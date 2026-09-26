@@ -2,7 +2,6 @@ package com.shilapi.xcertplay.airplay
 
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
-import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -39,12 +38,9 @@ interface AirPlaySessionListener {
 interface AirPlayMediaHandler {
     fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? = null
     fun onAudio(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Map<String, Any?>? = null
-    fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? = null
     fun onFeedback(session: AirPlaySession): Map<String, Any?>? = null
     fun onTeardown(session: AirPlaySession, type: Int) {}
     fun onSessionClosed(session: AirPlaySession) {}
-    fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {}
-    fun onSetupResponseSent(session: AirPlaySession) {}
 }
 
 /**
@@ -316,7 +312,6 @@ class AirPlaySession(
                     }
                 }
                 output.flush()
-                notifySetupResponseSent()
             }
         } catch (error: Exception) {
             closeReason = "control I/O failed: ${error.message ?: error.javaClass.simpleName}"
@@ -387,14 +382,6 @@ class AirPlaySession(
                 }
             }
             else -> RtspMessage.Response(status = 200)
-        }
-    }
-
-    private fun notifySetupResponseSent() {
-        try {
-            media.onSetupResponseSent(this)
-        } catch (error: Exception) {
-            Log.w(TAG, "airplay SETUP response callback failed", error)
         }
     }
 
@@ -484,17 +471,6 @@ class AirPlaySession(
                         "airplay audio stream type=$type accepted=${streamResponse != null} " +
                             "dataPort=${streamResponse?.get("dataPort") ?: "none"} " +
                             "controlPort=${streamResponse?.get("controlPort") ?: "none"}",
-                    )
-                    if (streamResponse != null) {
-                        activeStreams.add(type)
-                        result.add(streamResponse)
-                    }
-                }
-                STREAM_TYPE_DATA -> {
-                    val streamResponse = media.onDataStream(this, stream)
-                    debugLog(
-                        "airplay data stream type=$type accepted=${streamResponse != null} " +
-                            "dataPort=${streamResponse?.get("dataPort") ?: "none"}",
                     )
                     if (streamResponse != null) {
                         activeStreams.add(type)
@@ -705,7 +681,6 @@ class AirPlaySession(
         const val STREAM_TYPE_MAIN_AUDIO = 100
         const val STREAM_TYPE_ALT_AUDIO = 101
         const val STREAM_TYPE_MAIN_HIGH_AUDIO = 102
-        const val STREAM_TYPE_DATA = 130
 
         const val READ_CHUNK_BYTES = 16 * 1024
         const val EVENT_READY_POLL_MILLIS = 25L

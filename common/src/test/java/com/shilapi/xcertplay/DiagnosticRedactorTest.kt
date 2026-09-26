@@ -6,12 +6,12 @@ import java.nio.file.Files
 
 class DiagnosticRedactorTest {
     @Test fun payloadAndCredentialLinesNeverReachReports() {
-        for (line in listOf("TRACE IAP2 tx key", "hotspot passphrase=secret", "token=secret", "certificate bytes=607", "rx body={phone: 'Jane'}", "ok\nsecret", "wifi ssid=Home", "wireless name=Jane Smith’s iPhone")) {
+        for (line in listOf("TRACE IAP2 tx key", "passphrase=secret", "token=secret", "certificate bytes=607", "rx body={phone: 'Jane'}", "ok\nsecret", "ssid=Home", "device name=Jane Smith’s iPhone")) {
             assertNull(line, DiagnosticRedactor.redact(line))
         }
     }
     @Test fun stateTransitionsSurviveWithoutAddressesOrIdentifiers() {
-        val line = DiagnosticRedactor.redact("connected peer=C0:A6:00:29:58:0A ip=192.168.31.71 id=0123456789abcdef0123456789abcdef ipv6=fe80::1234:5678:abcd:9%p2p0")!!
+        val line = DiagnosticRedactor.redact("connected peer=C0:A6:00:29:58:0A ip=192.168.31.71 id=0123456789abcdef0123456789abcdef ipv6=fe80::1234:5678:abcd:9%usb0")!!
         assertTrue(line.contains("connected"))
         assertFalse(line.contains("C0:A6")); assertFalse(line.contains("192.168")); assertFalse(line.contains("012345")); assertFalse(line.contains("fe80"))
     }
@@ -36,7 +36,7 @@ class DiagnosticRedactorTest {
             repeat(10) { session ->
                 SessionLogFile(folder.resolve("diplay.log")).use {
                     it.reset("session=$session")
-                    it.append(if (session == 3) "Wi-Fi P2P create rejected code=0" else "CarPlay connected")
+                    it.append(if (session == 3) "USB permission rejected code=0" else "CarPlay connected")
                     it.append("password=secret")
                 }
             }
@@ -47,17 +47,5 @@ class DiagnosticRedactorTest {
             assertTrue(history.any { it.contains("rejected code=0") })
             assertFalse(history.any { it.contains("secret") })
         } finally { folder.deleteRecursively() }
-    }
-    @Test fun safeWifiMetadataSurvivesWithoutWeakeningCredentialFilters() {
-        val lines = listOf(
-            "Wi-Fi P2P preflight wifiEnabled=true locationEnabled=false permissionGranted=true stationMHz=5180",
-            "Wi-Fi P2P create mode=FIXED_2_GHZ frequencyMHz=2437",
-            "Wi-Fi P2P create rejected code=0 reason=generic error",
-            "Wi-Fi P2P ready mode=FIXED_2_GHZ band=2.4 GHz channel=6 frequencyMHz=2437",
-            "Wi-Fi P2P channel requestedMHz=2437 actualMHz=2412 matched=false",
-            "wireless hotspot backend=Wi-Fi P2P iface=p2p0 host=192.168.49.1 band=5 GHz channel=36 frequency=5180MHz",
-        )
-        for (line in lines) assertNotNull(line, DiagnosticRedactor.redact(line))
-        assertFalse(DiagnosticRedactor.redact(lines.last())!!.contains("192.168.49.1"))
     }
 }

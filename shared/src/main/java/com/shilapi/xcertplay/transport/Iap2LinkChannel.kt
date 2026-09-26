@@ -344,29 +344,9 @@ class Iap2LinkChannel private constructor(
             controlSessionVersion = 2,
             zeroAcknowledgements = true,
         )
-        private val WIRELESS_LINK_CONFIG = Iap2LinkConfig(
-            maxOutgoing = 4,
-            controlSessionVersion = 2,
-        )
 
         /** Opens and immediately starts a wired iAP2 link, taking ownership of the supplied stream. */
         fun open(underlying: BlockingDuplexByteStream): Iap2LinkChannel =
-            Iap2LinkChannel(underlying, WIRED_LINK_CONFIG, initiateNegotiation = true)
-                .also { it.worker.start() }
-
-        /**
-         * Opens a wireless RFCOMM link. LIVI sends the iAP2 marker but lets the phone initiate
-         * synchronization, and keeps acknowledgements enabled for Bluetooth.
-         */
-        fun openWireless(underlying: BlockingDuplexByteStream): Iap2LinkChannel =
-            Iap2LinkChannel(underlying, WIRELESS_LINK_CONFIG, initiateNegotiation = false)
-                .also { it.worker.start() }
-
-        /**
-         * Opens the iAP2 link carried by an AirPlay type-130 tunnel. The accessory initiates
-         * synchronization and zero-acknowledgement mode matches the Wi-Fi transport.
-         */
-        fun openTunnel(underlying: BlockingDuplexByteStream): Iap2LinkChannel =
             Iap2LinkChannel(underlying, WIRED_LINK_CONFIG, initiateNegotiation = true)
                 .also { it.worker.start() }
 

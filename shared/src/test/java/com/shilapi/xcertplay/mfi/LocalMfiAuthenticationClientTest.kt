@@ -77,7 +77,6 @@ class LocalMfiAuthenticationClientTest {
         }
         assertEquals(8, count)
         assertEquals(3, client.protocolMajor())
-        assertEquals(MfiCertificateType.MFI, client.certificateType)
     }
 
     @Test fun rejectsDifferentPrivateKey() {

@@ -23,12 +23,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Hosts the AirPlay TCP listener for both NCM/VPN and local-only Wi-Fi transports.
- *
- * The wired path also owns the Android VPN tunnel and NCM IPv6 bridge. VPN consent is requested
- * with [prepare] before binding.
- */
+/** Hosts the AirPlay TCP listener and the wired NCM/VPN IPv6 bridge. */
 class CarPlayVpnService : VpnService() {
     inner class LocalBinder : Binder() {
         val service: CarPlayVpnService get() = this@CarPlayVpnService
@@ -114,39 +109,7 @@ class CarPlayVpnService : VpnService() {
         }
     }
 
-    /**
-     * Starts the AirPlay listener on the local-only Wi-Fi AP address without establishing a VPN or
-     * NCM bridge.
-     */
-    @Synchronized
-    fun attachWireless(
-        bindAddress: InetAddress,
-        config: AirPlayConfig,
-        identity: AirPlayIdentity,
-        pairings: PairingStore,
-        mfi: MfiAuthenticator?,
-        listener: AirPlaySessionListener,
-        media: AirPlayMediaHandler,
-    ): AttachResult {
-        if (active.get()) {
-            Log.i(TAG, "replacing stale local-only Wi-Fi attachment")
-            releaseLocked()
-        }
-        active.set(true)
-        val generation = ++attachGeneration
-        return try {
-            startAirPlayServer(
-                generation,
-                AirPlayAttachment(bindAddress, config, identity, pairings, mfi, listener, media),
-            )
-            AttachResult.Started
-        } catch (error: Exception) {
-            releaseLocked()
-            AttachResult.Failed(error.message ?: error.javaClass.simpleName)
-        }
-    }
-
-    /** Releases the active AirPlay listener and whichever VPN/NCM transport resources are active. */
+    /** Releases the active AirPlay listener and VPN/NCM transport resources. */
     @Synchronized
     fun detach() {
         releaseLocked()

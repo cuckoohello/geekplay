@@ -5,29 +5,29 @@
     "tag": "Independent community project",
     "badge": "PUBLIC PREVIEW",
     "title": "Your iPhone.\nAt home in your car.",
-    "intro": "Maps, music and conversations on your car display. DiPlay brings wired and wireless CarPlay to compatible Android head units, with the familiar DiAuto interface.",
+    "intro": "Maps, music and conversations on your car display. DiPlay brings wired USB CarPlay to compatible Android head units, with the familiar DiAuto interface.",
     "download": "Download APK",
     "install": "How to install",
     "promise": "No jailbreak, dongle, account or authentication server required.",
-    "requires": "Install on the car, not the iPhone. Wireless requires Android 10 or later and working Wi-Fi Direct. Compatibility depends on the head unit, firmware and iOS version.",
+    "requires": "Install on the car, not the iPhone. A USB data port and host-mode support are required. Compatibility depends on the head unit, firmware and iOS version.",
     "gallery": "A familiar drive",
     "captions": [
-      "A clear home screen with aligned wireless and USB controls.",
+      "A clear home screen for wired USB CarPlay.",
       "Display size, performance and connection settings. Screenshots show the English app interface."
     ],
     "setup": "Install on your car",
     "steps": [
       "While parked, download the APK and install it using the method supported by your head unit.",
-      "Open DiPlay and allow the requested Bluetooth, Wi-Fi/location and microphone permissions.",
-      "Pair your iPhone in the car’s Bluetooth settings. Keep Bluetooth and Wi-Fi on, choose Connect phone, select your paired iPhone and allow CarPlay on the phone.",
-      "For wired use, connect a USB data cable and choose Connect with USB. Approve any USB, Trust or local VPN prompts."
+      "Open DiPlay and allow microphone, optional location and notification permissions when requested.",
+      "Connect your iPhone using a USB data cable and choose Connect with USB.",
+      "Approve any USB access, Trust, CarPlay or local VPN prompts."
     ],
     "adb": "Installation & connection help",
-    "bssid": "ADB is not required for everyday use. APK installation options depend on the car. No manual MAC address entry.",
+    "bssid": "ADB is not required for everyday use. APK installation options depend on the car. A charge-only USB cable will not work.",
     "whats": "In this release",
     "features": [
-      "Wired and wireless CarPlay with local authentication.",
-      "5 GHz preference, fixed-channel 2.4 GHz fallback and remembered successful configurations.",
+      "Wired USB CarPlay with local software authentication.",
+      "Automatic Apple USB-device discovery and NCM network setup.",
       "Icon/text size, resolution and frame-rate controls; Apply reconnects CarPlay.",
       "Diagnostic reports saved locally for user-controlled sharing."
     ],
@@ -50,29 +50,29 @@
     "tag": "مشروع مجتمعي مستقل",
     "badge": "نسخة تجريبية عامة",
     "title": "آيفونك.\nعلى شاشة سيارتك.",
-    "intro": "خرائطك وموسيقاك ومحادثاتك على شاشة السيارة. يوفّر DiPlay كار بلاي سلكياً ولاسلكياً لشاشات أندرويد المتوافقة، بواجهة مألوفة من DiAuto.",
+    "intro": "خرائطك وموسيقاك ومحادثاتك على شاشة السيارة. يوفّر DiPlay كار بلاي سلكياً عبر USB لشاشات أندرويد المتوافقة، بواجهة مألوفة من DiAuto.",
     "download": "تنزيل APK",
     "install": "طريقة التثبيت",
     "promise": "لا حاجة إلى جيلبريك أو قطعة خارجية أو حساب أو خادم مصادقة.",
-    "requires": "ثبّت التطبيق على شاشة السيارة، وليس الآيفون. يتطلب الاتصال اللاسلكي أندرويد 10 أو أحدث ودعم Wi-Fi Direct. يعتمد التوافق على الشاشة ونظامها وإصدار iOS.",
+    "requires": "ثبّت التطبيق على شاشة السيارة، وليس الآيفون. يلزم منفذ USB للبيانات ودعم وضع المضيف. يعتمد التوافق على الشاشة ونظامها وإصدار iOS.",
     "gallery": "تجربة مألوفة",
     "captions": [
-      "واجهة واضحة مع محاذاة أزرار الاتصال اللاسلكي وUSB.",
+      "واجهة واضحة لاتصال CarPlay السلكي عبر USB.",
       "إعدادات حجم العرض والأداء والاتصال. الصور تعرض واجهة التطبيق الإنجليزية."
     ],
     "setup": "التثبيت على شاشة السيارة",
     "steps": [
       "والسيارة متوقفة، نزّل ملف APK وثبّته بالطريقة التي تدعمها شاشة سيارتك.",
-      "افتح DiPlay وامنح أذونات البلوتوث والواي فاي/الموقع والميكروفون المطلوبة.",
-      "اقرن الآيفون من إعدادات بلوتوث السيارة. أبقِ البلوتوث والواي فاي مفعّلين، ثم اختر Connect phone وحدّد الآيفون المقترن واسمح بكار بلاي على الهاتف.",
-      "للاتصال السلكي، استخدم كابل USB يدعم نقل البيانات واختر Connect with USB. وافق على طلبات USB أو الوثوق أو اتصال VPN المحلي إن ظهرت."
+      "افتح DiPlay وامنح أذونات الميكروفون والموقع الاختياري والإشعارات عند طلبها.",
+      "صل الآيفون بكابل USB يدعم نقل البيانات واختر Connect with USB.",
+      "وافق على طلبات USB أو الوثوق أو CarPlay أو اتصال VPN المحلي إن ظهرت."
     ],
     "adb": "دليل التثبيت والمساعدة في الاتصال",
     "bssid": "لا تحتاج إلى ADB للاستخدام اليومي. تختلف طريقة تثبيت APK حسب السيارة. لا حاجة لإدخال عنوان MAC يدوياً.",
     "whats": "في هذا الإصدار",
     "features": [
-      "كار بلاي سلكي ولاسلكي بمصادقة محلية.",
-      "تفضيل 5 غيغاهرتز مع الرجوع إلى قنوات ثابتة على 2.4 غيغاهرتز وتذكّر الإعدادات الناجحة.",
+      "CarPlay سلكي عبر USB بمصادقة برمجية محلية.",
+      "اكتشاف تلقائي لجهاز Apple وإعداد شبكة NCM عبر USB.",
       "التحكم بحجم الأيقونات والنصوص والدقة ومعدل الإطارات، مع إعادة الاتصال عند التطبيق.",
       "حفظ تقارير التشخيص محلياً لتشاركها بنفسك."
     ],
@@ -95,29 +95,29 @@
     "tag": "Независимый проект сообщества",
     "badge": "ОТКРЫТОЕ ТЕСТИРОВАНИЕ",
     "title": "Ваш iPhone.\nНа экране автомобиля.",
-    "intro": "Карты, музыка и общение на экране автомобиля. DiPlay добавляет проводной и беспроводной CarPlay на совместимые головные устройства Android со знакомым интерфейсом DiAuto.",
+    "intro": "Карты, музыка и общение на экране автомобиля. DiPlay добавляет проводной CarPlay через USB на совместимые головные устройства Android со знакомым интерфейсом DiAuto.",
     "download": "Скачать APK",
     "install": "Как установить",
     "promise": "Без джейлбрейка, адаптера, аккаунта и сервера аутентификации.",
-    "requires": "Установите приложение на головное устройство, а не на iPhone. Для беспроводного подключения нужны Android 10 или новее и работающий Wi-Fi Direct. Совместимость зависит от устройства, прошивки и версии iOS.",
+    "requires": "Установите приложение на головное устройство, а не на iPhone. Нужны USB-порт передачи данных и режим USB Host. Совместимость зависит от устройства, прошивки и версии iOS.",
     "gallery": "Знакомый интерфейс",
     "captions": [
-      "Главный экран с выровненными элементами беспроводного и USB-подключения.",
+      "Главный экран проводного CarPlay через USB.",
       "Размер интерфейса, производительность и подключение. На снимках — английский интерфейс приложения."
     ],
     "setup": "Установка в автомобиле",
     "steps": [
       "На стоянке скачайте APK и установите его способом, поддерживаемым головным устройством.",
-      "Откройте DiPlay и предоставьте запрошенные разрешения Bluetooth, Wi-Fi/геолокации и микрофона.",
-      "Выполните сопряжение iPhone в настройках Bluetooth автомобиля. Включите Bluetooth и Wi-Fi, нажмите Connect phone, выберите iPhone и разрешите CarPlay на телефоне.",
-      "Для проводного подключения используйте USB-кабель с передачей данных и нажмите Connect with USB. Подтвердите запросы USB, доверия и локального VPN, если они появятся."
+      "Откройте DiPlay и предоставьте разрешения для микрофона, необязательной геолокации и уведомлений.",
+      "Подключите iPhone USB-кабелем с передачей данных и нажмите Connect with USB.",
+      "Подтвердите запросы USB, доверия, CarPlay и локального VPN, если они появятся."
     ],
     "adb": "Инструкция и помощь с подключением",
     "bssid": "Для повседневной работы ADB не нужен. Способ установки APK зависит от автомобиля. Вводить MAC-адрес вручную не требуется.",
     "whats": "В этом выпуске",
     "features": [
-      "Проводной и беспроводной CarPlay с локальной аутентификацией.",
-      "Приоритет 5 ГГц, резервные фиксированные каналы 2,4 ГГц и запоминание успешных настроек.",
+      "Проводной CarPlay через USB с локальной программной аутентификацией.",
+      "Автоматическое обнаружение USB-устройств Apple и настройка сети NCM.",
       "Размер значков и текста, разрешение и частота кадров; применение настроек переподключает CarPlay.",
       "Локальное сохранение диагностических отчётов для отправки по вашему выбору."
     ],
@@ -140,29 +140,29 @@
     "tag": "Proyecto comunitario independiente",
     "badge": "VERSIÓN PRELIMINAR PÚBLICA",
     "title": "Tu iPhone.\nEn la pantalla de tu coche.",
-    "intro": "Mapas, música y conversaciones en la pantalla del coche. DiPlay ofrece CarPlay por USB e inalámbrico en unidades Android compatibles, con la interfaz familiar de DiAuto.",
+    "intro": "Mapas, música y conversaciones en la pantalla del coche. DiPlay ofrece CarPlay por USB en unidades Android compatibles, con la interfaz familiar de DiAuto.",
     "download": "Descargar APK",
     "install": "Cómo instalar",
     "promise": "Sin jailbreak, adaptador, cuenta ni servidor de autenticación.",
-    "requires": "Instala la app en el coche, no en el iPhone. La conexión inalámbrica requiere Android 10 o posterior y Wi-Fi Direct funcional. La compatibilidad depende del equipo, el firmware y la versión de iOS.",
+    "requires": "Instala la app en el coche, no en el iPhone. Se requiere un puerto USB de datos con modo host. La compatibilidad depende del equipo, el firmware y la versión de iOS.",
     "gallery": "Una experiencia familiar",
     "captions": [
-      "Pantalla de inicio con los controles inalámbricos y USB alineados.",
+      "Pantalla de inicio para CarPlay por USB.",
       "Tamaño de interfaz, rendimiento y conexión. Las capturas muestran la app en inglés."
     ],
     "setup": "Instalar en el coche",
     "steps": [
       "Con el coche estacionado, descarga el APK e instálalo mediante el método que admita tu unidad.",
-      "Abre DiPlay y concede los permisos solicitados de Bluetooth, Wi-Fi/ubicación y micrófono.",
-      "Empareja el iPhone desde los ajustes Bluetooth del coche. Activa Bluetooth y Wi-Fi, pulsa Connect phone, selecciona el iPhone y permite CarPlay en el teléfono.",
-      "Para USB, usa un cable de datos y pulsa Connect with USB. Acepta las solicitudes de USB, confianza o VPN local que aparezcan."
+      "Abre DiPlay y concede los permisos de micrófono, ubicación opcional y notificaciones cuando se soliciten.",
+      "Conecta el iPhone con un cable USB de datos y pulsa Connect with USB.",
+      "Acepta las solicitudes de USB, confianza, CarPlay o VPN local que aparezcan."
     ],
     "adb": "Guía de instalación y conexión",
     "bssid": "No necesitas ADB para el uso diario. El método de instalación del APK depende del coche. No hay que introducir direcciones MAC.",
     "whats": "En esta versión",
     "features": [
-      "CarPlay por USB e inalámbrico con autenticación local.",
-      "Preferencia por 5 GHz, alternativa con canales fijos de 2,4 GHz y memoria de configuraciones correctas.",
+      "CarPlay por USB con autenticación de software local.",
+      "Detección automática de dispositivos USB Apple y configuración de red NCM.",
       "Ajustes de iconos, texto, resolución y frecuencia de imagen; aplicar vuelve a conectar CarPlay.",
       "Informes de diagnóstico guardados localmente para compartir cuando tú decidas."
     ],
@@ -185,29 +185,29 @@
     "tag": "独立社区项目",
     "badge": "公开预览版",
     "title": "你的 iPhone。\n你的车载屏幕。",
-    "intro": "在车载屏幕上使用地图、音乐和通话。DiPlay 为兼容的安卓车机带来有线和无线 CarPlay，采用熟悉的 DiAuto 界面。",
+    "intro": "在车载屏幕上使用地图、音乐和通话。DiPlay 为兼容的安卓车机提供有线 USB CarPlay，并采用熟悉的 DiAuto 界面。",
     "download": "下载 APK",
     "install": "安装方法",
     "promise": "无需越狱、转接盒、账号或认证服务器。",
-    "requires": "请安装在车机上，而非 iPhone 上。无线连接需要 Android 10 或更高版本及可用的 Wi-Fi Direct。兼容性取决于车机、固件和 iOS 版本。",
+    "requires": "请安装在车机上，而非 iPhone 上。需要支持主机模式的 USB 数据接口。兼容性取决于车机、固件和 iOS 版本。",
     "gallery": "熟悉的驾乘体验",
     "captions": [
-      "无线和 USB 连接控件整齐对齐的主界面。",
+      "用于有线 USB CarPlay 的简洁主界面。",
       "界面大小、性能和连接设置。截图展示的是英文应用界面。"
     ],
     "setup": "安装到车机",
     "steps": [
       "停车后下载 APK，并通过车机支持的方式安装。",
-      "打开 DiPlay，授予所需的蓝牙、Wi-Fi/位置及麦克风权限。",
-      "在车机蓝牙设置中配对 iPhone。保持蓝牙和 Wi-Fi 开启，点击 Connect phone，选择已配对的 iPhone，并在手机上允许 CarPlay。",
-      "有线连接请使用 USB 数据线，并点击 Connect with USB。如出现 USB、信任或本地 VPN 提示，请确认。"
+      "打开 DiPlay，并按需授予麦克风、可选位置和通知权限。",
+      "使用 USB 数据线连接 iPhone，然后点击 Connect with USB。",
+      "如出现 USB、信任、CarPlay 或本地 VPN 提示，请确认。"
     ],
     "adb": "安装与连接指南",
     "bssid": "日常使用不需要 ADB。APK 安装方式取决于车机。无需手动输入 MAC 地址。",
     "whats": "本次更新",
     "features": [
-      "支持有线及无线 CarPlay，认证在本地完成。",
-      "优先使用 5 GHz，可回退至 2.4 GHz 固定信道，并记住成功的配置。",
+      "支持有线 USB CarPlay，并使用本地软件认证。",
+      "自动发现 Apple USB 设备并建立 NCM 网络。",
       "支持图标和文字大小、分辨率及帧率设置；应用更改时会重新连接 CarPlay。",
       "诊断报告保存在本地，由你决定是否分享。"
     ],
