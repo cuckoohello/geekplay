@@ -1,6 +1,6 @@
 # DiPlay
 
-**Wired CarPlay for compatible Android head units.** Familiar DiAuto interface, local software authentication, and no wireless setup. Independent app: `com.shihab.diplay`.
+**Wired CarPlay for Geely Android head units.** Android 5.1+ support, familiar DiAuto interface, local software authentication, and no wireless setup. Independent app: `com.shihab.diplay`.
 
 [Download & website](https://shihabal3amri.github.io/DiPlay/) · [Release](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.1.0) · [Report a problem](https://github.com/shihabal3amri/DiPlay/issues/new/choose)
 

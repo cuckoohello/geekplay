@@ -278,11 +278,13 @@ class IphoneUsbHost(
 
     private fun permissionPendingIntent(): PendingIntent {
         val intent = Intent(permissionAction).setPackage(appContext.packageName)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
         return PendingIntent.getBroadcast(
             appContext,
             0,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            flags,
         )
     }
 
@@ -351,6 +353,9 @@ class Iap2UsbSession internal constructor(
     fun read(timeoutMillis: Long): ByteArray? = synchronized(readLock) {
         checkOpen()
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return@synchronized readLegacy(timeoutMillis)
+        }
         val request = UsbRequest()
         var initialized = false
         try {
@@ -395,6 +400,22 @@ class Iap2UsbSession internal constructor(
         }
     }
 
+    private fun readLegacy(timeoutMillis: Long): ByteArray? {
+        val buffer = ByteArray(USBMUX_READ_CHUNK_BYTES)
+        val timeout = timeoutMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val transferred = connection.bulkTransfer(
+            inEndpoint,
+            buffer,
+            buffer.size,
+            timeout,
+        )
+        if (transferred < 0) {
+            checkOpen()
+            return null
+        }
+        return buffer.copyOf(transferred)
+    }
+
     override fun close() {
         val requestToCancel = synchronized(stateLock) {
             if (closed) return
@@ -414,6 +435,7 @@ class Iap2UsbSession internal constructor(
         if (closed) throw IphoneUsbException.DeviceUnavailable("USBMUX session is closed")
     }
 
+    @android.annotation.TargetApi(Build.VERSION_CODES.O)
     private fun drainCancelledRead(request: UsbRequest) {
         if (!request.cancel()) {
             throw failSession("Android could not cancel timed out USBMUX read request")

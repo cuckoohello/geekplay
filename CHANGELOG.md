@@ -1,3 +1,10 @@
+# Geely Android 5.1 wired branch
+
+- Targeted the mobile APK at Geely Android 5.1+ head units (`minSdk 21`).
+- Removed Android Auto, Android Automotive and unused Compose packaging.
+- Added API 21-compatible USB, media, VPN, notification, location and pairing-code paths.
+- Retained wired USB CarPlay and local software MFi authentication only.
+
 # 0.1.0 release restored — 2026-09-25
 
 - Rebuilt and signed the APK locally with explicitly supplied runtime authentication assets.

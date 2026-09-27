@@ -1,3 +1,12 @@
+# Geely Android 5.1 wired branch — 2026-09-27
+
+- Built the mobile-only APK with `minSdk 21` and `targetSdk 37`.
+- 91 JVM/Robolectric tests passed with zero failures or errors.
+- Debug lint passed with no errors or `NewApi` findings.
+- APK manifest inspection confirmed wired USB permissions/components only; no Bluetooth, Wi-Fi, Android Auto or Android Automotive declarations remain.
+- Source, DEX-definition and APK-asset scans found no wireless CarPlay, non-local MFi backend, Car App or bundled credential artifacts.
+- No Android 5.1 emulator image or Geely head unit was available for runtime validation.
+
 # Restored 0.1.0 release — 2026-09-25
 
 - Built from the current public source with explicitly selected external authentication assets and the existing local Android signing key.

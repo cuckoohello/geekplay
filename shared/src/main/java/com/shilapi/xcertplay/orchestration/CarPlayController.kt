@@ -94,7 +94,7 @@ class CarPlayController(
     private enum class Phase { IDLE, MFI, IPHONE, REENUMERATION, DATAPATHS, CONTROL }
 
     private val appContext = context.applicationContext
-    private val usbManager = context.getSystemService(UsbManager::class.java)
+    private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val iphoneHost = IphoneUsbHost(
         appContext,
         usbManager,

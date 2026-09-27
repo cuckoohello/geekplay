@@ -27,10 +27,10 @@ body:
     id: reproduce
     attributes:
       label: What happened and how to reproduce it
-      description: 'Include expected behavior, steps, display settings and whether the car is also connected to a Wi-Fi network. For wireless, include the band/channel if the report shows it.'
+      description: 'Include expected behavior, steps, display settings, Geely model/system version, Android version and USB cable/port details.'
     validations: {required: true}
   - type: textarea
     id: diagnostics
     attributes:
       label: Diagnostic report or recording
-      description: 'Settings → Save diagnostic report; Android 10+ saves to Downloads/DiPlay. Attach the reviewed file here. If export fails, describe exactly when.'
+      description: 'Settings → Save diagnostic report; Android 10+ saves to Downloads/DiPlay and Android 5.1-9 uses a document picker. Attach the reviewed file here. If export fails, describe exactly when.'

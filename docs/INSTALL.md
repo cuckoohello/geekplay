@@ -17,7 +17,7 @@ Start with 30 fps, Efficient video (HEVC) off and Default icon/text size. Try 80
 
 ## Connection recovery and reports
 
-Use **Settings → Save diagnostic report** after reproducing a problem. Android 10+ saves to **Downloads/DiPlay**; Android 9 uses a document picker. Review the file, then attach it to a GitHub issue with car model, DiLink/Android versions, iPhone/iOS, transport and reproduction steps. Nothing is uploaded automatically.
+Use **Settings → Save diagnostic report** after reproducing a problem. Android 10+ saves to **Downloads/DiPlay**; Android 5.1-9 uses a document picker. Review the file, then attach it to a GitHub issue with car model, system/Android versions, iPhone/iOS and reproduction steps. Nothing is uploaded automatically.
 
 APK installation restrictions are controlled by your car's firmware. ADB is optional if your car supports it, not an app runtime requirement:
 
