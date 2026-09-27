@@ -107,8 +107,9 @@ class NcmUsbBridge internal constructor(
             closed = true
         }
         statusThread?.let { thread ->
+            thread.interrupt()
             try {
-                thread.join(STATUS_READ_TIMEOUT_MILLIS + 250L)
+                thread.join(STATUS_POLL_TIMEOUT_MILLIS + 250L)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
@@ -128,11 +129,18 @@ class NcmUsbBridge internal constructor(
         var loggedFirst = false
         while (statusRunning.get()) {
             val transferred = try {
-                connection.bulkTransfer(endpoint, buffer, buffer.size, STATUS_READ_TIMEOUT_MILLIS)
+                connection.bulkTransfer(endpoint, buffer, buffer.size, STATUS_POLL_TIMEOUT_MILLIS)
             } catch (_: RuntimeException) {
                 return
             }
-            if (transferred <= 0) continue
+            if (transferred <= 0) {
+                try {
+                    Thread.sleep(STATUS_POLL_INTERVAL_MILLIS)
+                } catch (_: InterruptedException) {
+                    return
+                }
+                continue
+            }
             if (!loggedFirst) {
                 loggedFirst = true
                 Log.i(
@@ -235,7 +243,8 @@ class NcmUsbBridge internal constructor(
     companion object {
         private const val READ_CHUNK_BYTES = 32 * 1024
         private const val USB_PACKET_SIZE = 512
-        private const val STATUS_READ_TIMEOUT_MILLIS = 1_000
+        private const val STATUS_POLL_TIMEOUT_MILLIS = 20
+        private const val STATUS_POLL_INTERVAL_MILLIS = 500L
         private const val MAX_QUEUED_FRAMES = 256
         private const val MAX_QUEUED_BYTES = 1 shl 20
         private const val NANOS_PER_MILLISECOND = 1_000_000L
