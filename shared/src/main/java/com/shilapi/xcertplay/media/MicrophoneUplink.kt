@@ -8,7 +8,6 @@ import com.shilapi.xcertplay.airplay.AudioCodecKind
 import com.shilapi.xcertplay.airplay.MicrophoneConfig
 import com.shilapi.xcertplay.airplay.MicrophoneCounters
 import com.shilapi.xcertplay.airplay.MicrophonePacketizer
-import com.shilapi.xcertplay.airplay.toHexString
 import java.io.Closeable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -24,7 +23,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeable {
     private val running = AtomicBoolean(false)
-    private val firstPacketLogged = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var opusEncoder: OpusEncoder? = null
@@ -190,14 +188,6 @@ internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeabl
         )
         try {
             socket.send(DatagramPacket(packet, packet.size, config.host, config.port))
-            if (firstPacketLogged.compareAndSet(false, true)) {
-                Log.i(
-                    TAG,
-                    "microphone first packet bytes=${packet.size} body=${body.size} " +
-                        "head=${packet.copyOf(minOf(packet.size, 16)).toHexString()} " +
-                        "port=${config.port}",
-                )
-            }
         } catch (error: Exception) {
             if (running.get()) throw error
         }

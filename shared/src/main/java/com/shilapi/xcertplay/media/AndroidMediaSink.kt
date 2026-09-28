@@ -15,7 +15,6 @@ import com.shilapi.xcertplay.airplay.AudioFormat
 import com.shilapi.xcertplay.airplay.MediaSink
 import com.shilapi.xcertplay.airplay.MicrophoneConfig
 import com.shilapi.xcertplay.airplay.VideoCodec
-import com.shilapi.xcertplay.airplay.toHexString
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -545,13 +544,9 @@ private class AudioRenderer(
     private var startThresholdBytes = 0
     private var fadeApplied = false
     private var droppedPacketsLogged = false
-    private var firstAacPayloadLogged = false
     private var firstOpusShortPacketLogged = false
-    private var firstInputQueuedLogged = false
     private var inputQueued = 0
     private var inputDropped = 0
-    private var outputBuffers = 0
-    private var firstPcmLogged = false
     private val thread = Thread(::run, "carplay-audio").apply { isDaemon = true }
 
     fun start() {
@@ -611,13 +606,6 @@ private class AudioRenderer(
                 setByteBuffer("csd-2", ByteBuffer.wrap(opusSeekPreRoll()))
             }
         }
-        if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
-            Log.i(
-                TAG,
-                "audio AAC config rate=${format.sampleRate} channels=${format.channels} " +
-                    "csd0=${aacAudioSpecificConfig().toHexString()}",
-            )
-        }
         codec = try {
             MediaCodec.createDecoderByType(mime).also {
                 it.configure(mediaFormat, null, null, 0)
@@ -674,12 +662,6 @@ private class AudioRenderer(
                 AudioTrack.MODE_STREAM,
             )
         }
-        Log.i(
-            TAG,
-            "audio track prepared type=${format.payloadType} audioType=${format.audioType} " +
-                "codec=${format.codec} " +
-                "rate=${format.sampleRate} channels=${format.channels}",
-        )
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {
@@ -788,14 +770,6 @@ private class AudioRenderer(
             AudioCodecKind.AAC_LC -> {
                 val accessUnit = rtp.copyOfRange(12, rtp.size)
                 if (accessUnit.isNotEmpty()) {
-                    if (!firstAacPayloadLogged) {
-                        firstAacPayloadLogged = true
-                        Log.i(
-                            TAG,
-                            "audio AAC access unit bytes=${accessUnit.size} " +
-                                "head=${accessUnit.copyOf(minOf(accessUnit.size, 16)).toHexString()}",
-                        )
-                    }
                     feedCodec(
                         MediaCodecSupport.adtsFrame(accessUnit, format.sampleRate, format.channels),
                         timestampUs,
@@ -807,11 +781,7 @@ private class AudioRenderer(
                 if (accessUnit.size < MIN_OPUS_PACKET_BYTES) {
                     if (!firstOpusShortPacketLogged) {
                         firstOpusShortPacketLogged = true
-                        Log.i(
-                            TAG,
-                            "audio Opus skipping short packet bytes=${accessUnit.size} " +
-                                "head=${accessUnit.toHexString()}",
-                        )
+                        Log.w(TAG, "audio Opus skipping short packet bytes=${accessUnit.size}")
                     }
                     return
                 }
@@ -843,14 +813,6 @@ private class AudioRenderer(
             input.put(payload)
             codec.queueInputBuffer(index, 0, payload.size, presentationTimeUs, 0)
             inputQueued++
-            if (!firstInputQueuedLogged) {
-                firstInputQueuedLogged = true
-                Log.i(
-                    TAG,
-                    "audio decoder first input codec=${format.codec} bytes=${payload.size} " +
-                        "head=${payload.copyOf(minOf(payload.size, 16)).toHexString()}",
-                )
-            }
         } else {
             codec.queueInputBuffer(index, 0, 0, 0, 0)
             inputDropped++
@@ -867,17 +829,6 @@ private class AudioRenderer(
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
                 index >= 0 -> {
                     val size = info.size
-                    if (size > 0) {
-                        outputBuffers++
-                        if (outputBuffers == 1 || outputBuffers % DECODED_BUFFER_LOG_INTERVAL == 0) {
-                            Log.i(
-                                TAG,
-                                "audio decoder output codec=${format.codec} " +
-                                    "buffers=$outputBuffers bytes=$size " +
-                                    "queued=$inputQueued dropped=$inputDropped",
-                            )
-                        }
-                    }
                     if (size > 0) {
                         val output = codec.getOutputBuffer(index)
                         if (output != null) {
@@ -898,15 +849,6 @@ private class AudioRenderer(
 
     private fun writePcm(data: ByteArray, offset: Int = 0, length: Int = data.size) {
         val track = track ?: return
-        if (!firstPcmLogged && length > 0) {
-            firstPcmLogged = true
-            val end = minOf(data.size, offset + minOf(length, 16))
-            Log.i(
-                TAG,
-                "audio first PCM type=${format.payloadType} bytes=$length " +
-                    "head=${data.copyOfRange(offset, end).toHexString()}",
-            )
-        }
         if (!fadeApplied) {
             applyFadeIn(data, offset, length)
             fadeApplied = true
@@ -1002,6 +944,5 @@ private class AudioRenderer(
         const val MIN_TRACK_BUFFER_BYTES = 16 * 1024
         const val MIN_START_BUFFER_BYTES = 4 * 1024
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
-        const val DECODED_BUFFER_LOG_INTERVAL = 50
     }
 }

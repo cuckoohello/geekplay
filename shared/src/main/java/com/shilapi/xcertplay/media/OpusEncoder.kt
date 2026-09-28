@@ -36,7 +36,6 @@ internal class OpusEncoder(bitrate: Int) : Closeable {
     private val bufferInfo = MediaCodec.BufferInfo()
     private var presentationTimeUs = 0L
     private var closed = false
-    private var outputPackets = 0
 
     val available: Boolean get() = codec != null && !closed
 
@@ -97,14 +96,6 @@ internal class OpusEncoder(bitrate: Int) : Closeable {
                         buffer.limit(bufferInfo.offset + bufferInfo.size)
                         buffer.get(bytes)
                         output.add(bytes)
-                        outputPackets++
-                        if (outputPackets <= FIRST_PACKET_LOG_COUNT) {
-                            Log.i(
-                                TAG,
-                                "Opus microphone packet=$outputPackets bytes=${bytes.size} " +
-                                    "head=${bytes.copyOf(minOf(bytes.size, 16)).toHexString()}",
-                            )
-                        }
                     }
                     codec.releaseOutputBuffer(index, false)
                 }
@@ -136,6 +127,5 @@ internal class OpusEncoder(bitrate: Int) : Closeable {
         const val INPUT_TIMEOUT_US = 10_000L
         const val INPUT_DURATION_US = 20_000L
         const val MAX_INPUT_BYTES = 4_096
-        const val FIRST_PACKET_LOG_COUNT = 3
     }
 }

@@ -7,7 +7,6 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 enum class AudioCodecKind { AAC_LC, OPUS, LPCM }
 
@@ -42,9 +41,8 @@ class AudioStream(
     }
 
     private val closed = AtomicBoolean(false)
-    private val receivedPackets = AtomicInteger()
-    private val decryptedPackets = AtomicInteger()
-    private val authenticationFailures = AtomicInteger()
+    private val shortPacketLogged = AtomicBoolean(false)
+    private val authenticationFailureLogged = AtomicBoolean(false)
     private var dataSocket: DatagramSocket? = null
     private var controlSocket: DatagramSocket? = null
     private var dataThread: Thread? = null
@@ -85,9 +83,8 @@ class AudioStream(
                 if (closed.get()) return else continue
             }
             val wire = packet.data.copyOf(packet.length)
-            val packetNumber = receivedPackets.incrementAndGet()
             if (wire.size < RTP_HEADER_LEN + TAIL_LEN) {
-                if (packetNumber == 1) {
+                if (shortPacketLogged.compareAndSet(false, true)) {
                     android.util.Log.w(
                         TAG,
                         "audio stream type=$streamType short packet bytes=${wire.size}",
@@ -112,12 +109,10 @@ class AudioStream(
             val payload = try {
                 AirPlayCrypto.chachaOpen(key, nonce, sealed, aad)
             } catch (error: Exception) {
-                val failureNumber = authenticationFailures.incrementAndGet()
-                if (failureNumber == 1) {
+                if (authenticationFailureLogged.compareAndSet(false, true)) {
                     android.util.Log.w(
                         TAG,
-                        "audio stream type=$streamType first decrypt failure " +
-                            "wire=${wire.toHexString()}",
+                        "audio stream type=$streamType decrypt failure bytes=${wire.size}",
                         error,
                     )
                 }
@@ -125,21 +120,6 @@ class AudioStream(
                 continue
             }
             val rtp = wire.copyOf(RTP_HEADER_LEN) + payload
-            val decryptedNumber = decryptedPackets.incrementAndGet()
-            if (decryptedNumber <= FIRST_PACKET_LOG_COUNT) {
-                android.util.Log.i(
-                    TAG,
-                    "audio stream type=$streamType packet=$decryptedNumber sample=$sample " +
-                        "wireBytes=${wire.size} payloadBytes=${payload.size} " +
-                        "payloadHead=${payload.copyOf(minOf(payload.size, 16)).toHexString()}",
-                )
-            } else if (decryptedNumber % PACKET_LOG_INTERVAL == 0) {
-                android.util.Log.i(
-                    TAG,
-                    "audio stream type=$streamType decrypted=$decryptedNumber " +
-                        "authFailures=${authenticationFailures.get()}",
-                )
-            }
             listener.onPacket(wire, rtp, sample, null)
             if (!started) {
                 started = true
@@ -173,9 +153,6 @@ class AudioStream(
             ((source[offset + 2].toInt() and 0xff) shl 8) or
             (source[offset + 3].toInt() and 0xff)
 
-    private fun ByteArray.toHexString(): String =
-        joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
     private companion object {
         const val TAG = "xcertplay-usb"
         const val DATAGRAM_BYTES = 4_096
@@ -183,8 +160,6 @@ class AudioStream(
         const val TAG_LEN = 16
         const val NONCE_LEN = 8
         const val TAIL_LEN = TAG_LEN + NONCE_LEN
-        const val FIRST_PACKET_LOG_COUNT = 3
-        const val PACKET_LOG_INTERVAL = 100
     }
 }
 

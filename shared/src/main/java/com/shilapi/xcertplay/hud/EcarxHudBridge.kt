@@ -3,10 +3,7 @@ package com.shilapi.xcertplay.hud
 import android.content.Context
 import android.content.Intent
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
-import org.json.JSONObject
 import java.io.Closeable
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -122,19 +119,6 @@ internal class EcarxHudBridge(
         }
         dispatch("route frame") {
             val change = route.accept(frame.messageId, frame.payload)
-            val guidance = route.current()
-            reportHudDebug(
-                hypothesisId = if (change == RouteGuidanceChange.NONE) "B" else "C",
-                point = "route-frame",
-                values = mapOf(
-                    "messageId" to "0x${frame.messageId.toString(16)}",
-                    "payloadBytes" to frame.payload.size,
-                    "change" to change.name,
-                    "guidancePresent" to (guidance != null),
-                    "maneuverType" to guidance?.maneuverType,
-                    "nextDistanceMeters" to guidance?.distanceToNextManeuverMeters,
-                ),
-            )
             when (change) {
                 RouteGuidanceChange.GUIDANCE -> publishCurrent()
                 RouteGuidanceChange.CLEAR -> clearOutput()
@@ -175,18 +159,14 @@ internal class EcarxHudBridge(
         }
     }
 
-    private fun publishCurrent(force: Boolean = false) {
-        if (!receiverAvailable && !resolveReceiverIfAvailable()) {
-            reportHudDebug("A", "publish-without-receiver")
-            return
-        }
+    private fun publishCurrent() {
+        if (!receiverAvailable && !resolveReceiverIfAvailable()) return
         val guidance = route.current() ?: run {
-            reportHudDebug("C", "publish-without-guidance")
             clearOutput()
             return
         }
         val info = AmapNavigationInfo.active(guidance)
-        if (!force && info == lastSent) return
+        if (info == lastSent) return
         val firstUpdate = !showing
         val previousIcon = lastSent?.icon
 
@@ -236,15 +216,6 @@ internal class EcarxHudBridge(
         }
         val resolved = receiverInfo?.packageName == EXTRASERVICE_PACKAGE &&
             receiverInfo.name == EXTRASERVICE_RECEIVER
-        reportHudDebug(
-            hypothesisId = "A",
-            point = "receiver-resolve",
-            values = mapOf(
-                "resolved" to resolved,
-                "package" to receiverInfo?.packageName,
-                "receiver" to receiverInfo?.name,
-            ),
-        )
         receiverAvailable = resolved
         if (!resolved) {
             if (!unavailableLogged) {
@@ -264,7 +235,6 @@ internal class EcarxHudBridge(
             intent = newHudIntent()
                 .putExtra(EXTRA_KEY_TYPE, NAVIGATION_STATE_KEY_TYPE)
                 .putExtra(EXTRA_STATE, state),
-            values = mapOf("state" to state),
         )
 
     private fun sendNavigationInfo(info: AmapNavigationInfo): Boolean =
@@ -289,33 +259,19 @@ internal class EcarxHudBridge(
                 .putExtra(EXTRA_ROUTE_REMAIN_TIME, info.etaSeconds.asHudInt())
                 .putExtra(EXTRA_ROUNDABOUT_NUMBER, info.roundaboutExit)
                 .putExtra(EXTRA_SAPA_NAME, ""),
-            values = mapOf(
-                "icon" to info.icon,
-                "roundaboutExit" to info.roundaboutExit,
-                "nextDistanceMeters" to info.nextDistanceMeters,
-                "destinationDistanceMeters" to info.destinationDistanceMeters,
-                "etaSeconds" to info.etaSeconds,
-            ),
         )
 
     private fun sendHudBroadcast(
         point: String,
         intent: Intent,
-        values: Map<String, Any?>,
     ): Boolean {
-        val accepted = try {
+        return try {
             appContext.sendBroadcast(intent)
             true
         } catch (error: Throwable) {
             logFailure("HUD $point", error)
             false
         }
-        reportHudDebug(
-            hypothesisId = "D",
-            point = point,
-            values = values + ("accepted" to accepted),
-        )
-        return accepted
     }
 
     private fun newHudIntent(): Intent =
@@ -345,49 +301,7 @@ internal class EcarxHudBridge(
         log("$operation failed=${error.javaClass.simpleName}")
     }
 
-    // #region debug-point A-E:hud-runtime
-    private fun reportHudDebug(
-        hypothesisId: String,
-        point: String,
-        values: Map<String, Any?> = emptyMap(),
-    ) {
-        Thread(
-            {
-                runCatching {
-                    val payload = JSONObject().apply {
-                        put("sessionId", DEBUG_SESSION_ID)
-                        put("runId", "post-fix")
-                        put("hypothesisId", hypothesisId)
-                        put("ts", System.currentTimeMillis())
-                        put("location", "EcarxHudBridge:$point")
-                        put("msg", "[DEBUG] HUD $point")
-                        put("data", JSONObject(values))
-                    }.toString().toByteArray(Charsets.UTF_8)
-                    val connection = URL(DEBUG_SERVER_URL).openConnection() as HttpURLConnection
-                    connection.connectTimeout = DEBUG_TIMEOUT_MILLIS
-                    connection.readTimeout = DEBUG_TIMEOUT_MILLIS
-                    connection.requestMethod = "POST"
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(payload) }
-                    connection.responseCode
-                    connection.disconnect()
-                }
-            },
-            "diplay-hud-debug",
-        ).apply {
-            isDaemon = true
-            start()
-        }
-    }
-    // #endregion
-
     companion object {
-        // #region debug-point A-E:hud-runtime
-        private const val DEBUG_SERVER_URL = "http://192.168.43.171:7777/event"
-        private const val DEBUG_SESSION_ID = "hud-not-showing"
-        private const val DEBUG_TIMEOUT_MILLIS = 1_000
-        // #endregion
         private const val AUTONAVI_STANDARD_BROADCAST_SEND = "AUTONAVI_STANDARD_BROADCAST_SEND"
         private const val EXTRASERVICE_PACKAGE = "com.neusoft.extraservice"
         private const val EXTRASERVICE_RECEIVER =
