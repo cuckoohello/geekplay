@@ -4,6 +4,7 @@ package com.shilapi.xcertplay
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -55,6 +56,10 @@ class DiPlayActivity : ComponentActivity() {
         if (uri != null) exportDiagnostics(uri)
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -64,7 +69,7 @@ class DiPlayActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.statusBars())
         }
         setupError = runCatching { DiPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
-            "Local setup could not finish. Reinstall the complete DiPlay beta APK and try again."
+            getString(R.string.setup_error)
         }
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "home"
         render()
@@ -92,7 +97,10 @@ class DiPlayActivity : ComponentActivity() {
             }
         }
     }
-    override fun onPause() { handler.removeCallbacks(tick); super.onPause() }
+    override fun onPause() {
+        handler.removeCallbacks(tick)
+        super.onPause()
+    }
 
     private fun render() {
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
@@ -100,9 +108,12 @@ class DiPlayActivity : ComponentActivity() {
         val content = column().apply { setPadding(dp(32), dp(24), dp(32), dp(32)) }
         scroll.addView(content)
         val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_carplay); contentDescription = "CarPlay" }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        header.addView(label("DiPlay", 26, TEXT, true).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, dp(56), 1f))
-        header.addView(button(if (page == "home") "Car home" else "Back", false) {
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_carplay)
+            contentDescription = getString(R.string.carplay_content_description)
+        }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        header.addView(label(getString(R.string.app_name), 26, TEXT, true).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, dp(56), 1f))
+        header.addView(button(getString(if (page == "home") R.string.car_home else R.string.back), false) {
             if (page == "home") startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
             else { page = "home"; render() }
         }, LinearLayout.LayoutParams(dp(130), dp(56)))
@@ -121,20 +132,20 @@ class DiPlayActivity : ComponentActivity() {
         val wide = resources.configuration.screenWidthDp >= 850
         val body = column()
         val left = column()
-        left.addView(label("YOUR PHONE. YOUR DRIVE.", 12, ACCENT, true).apply { letterSpacing = .16f })
-        left.addView(label("A familiar drive.", if (wide) 42 else 36, TEXT, true).apply { setPadding(0, dp(12), 0, dp(10)) })
-        left.addView(label("Your maps, music and conversations.\nCarPlay, right here on your car display.", 19, MUTED))
+        left.addView(label(getString(R.string.home_eyebrow), 12, ACCENT, true).apply { letterSpacing = .16f })
+        left.addView(label(getString(R.string.home_title), if (wide) 42 else 36, TEXT, true).apply { setPadding(0, dp(12), 0, dp(10)) })
+        left.addView(label(getString(R.string.home_description), 19, MUTED))
         val card = card()
-        card.addView(label("WIRED CARPLAY", 12, ACCENT, true).apply { letterSpacing = .12f })
-        status = label("Ready when you are", 24, TEXT, true).apply { setPadding(0, dp(10), 0, dp(16)) }
+        card.addView(label(getString(R.string.wired_carplay), 12, ACCENT, true).apply { letterSpacing = .12f })
+        status = label(getString(R.string.status_ready), 24, TEXT, true).apply { setPadding(0, dp(10), 0, dp(16)) }
         card.addView(status)
-        connectButton = button("Connect with USB", true) {
+        connectButton = button(getString(R.string.connect_with_usb), true) {
             if (CarPlayBackgroundSession.hasSession()) openProjection()
             else connect()
         }
         card.addView(connectButton, matchButton())
-        card.addView(label("Plug your iPhone into a USB data port.\nAllow Trust and CarPlay when your iPhone asks.", 15, MUTED).apply { setPadding(0, dp(14), 0, 0) })
-        disconnectButton = button("Disconnect", false) {
+        card.addView(label(getString(R.string.usb_connection_help), 15, MUTED).apply { setPadding(0, dp(14), 0, 0) })
+        disconnectButton = button(getString(R.string.disconnect), false) {
             disconnectButton?.isEnabled = false
             CarPlayBackgroundSession.stop { runOnUiThread { refreshStatus() } }
         }.apply { visibility = View.GONE }
@@ -142,16 +153,16 @@ class DiPlayActivity : ComponentActivity() {
         val right = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.ic_carplay)
-            contentDescription = "CarPlay icon"
+            contentDescription = getString(R.string.carplay_icon_content_description)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val branding = column().apply {
             gravity = Gravity.CENTER
             addView(logo, LinearLayout.LayoutParams(dp(96), dp(96)))
         }
-        right.addView(button("Settings", false) { page = "settings"; render() }, matchButton())
-        right.addView(label("Make DiPlay feel right for your car.", 14, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(24)) })
-        right.addView(label("PUBLIC PREVIEW  ·  ${version()}", 12, MUTED).apply { letterSpacing = .08f })
+        right.addView(button(getString(R.string.settings), false) { page = "settings"; render() }, matchButton())
+        right.addView(label(getString(R.string.home_settings_hint), 14, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(24)) })
+        right.addView(label(getString(R.string.public_preview_version, version()), 12, MUTED).apply { letterSpacing = .08f })
         if (wide) {
             fun columns(first: View, second: View, stretchSecond: Boolean = false) = row().apply {
                 gravity = Gravity.TOP
@@ -176,71 +187,113 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     private fun settings(content: LinearLayout) {
-        content.addView(label("Your drive, your way.", 34, TEXT, true))
-        content.addView(label("Apply reconnects CarPlay for icon size, resolution and frame rate. Other changes apply to your next connection.", 17, MUTED).apply { setPadding(0, dp(8), 0, dp(24)) })
-        section(content, "Automatic connection") { card ->
-            toggle(card, "Connect when DiPlay opens", "Start the wired USB connection automatically.", DiPlayPreferences.autoConnect(this)) { DiPlayPreferences.saveAutoConnect(this, it) }
-            toggle(card, "Open after the car starts", "Availability depends on your head unit’s startup settings.", AirPlayPersistence.loadAutoStartOnBoot(this)) { AirPlayPersistence.saveAutoStartOnBoot(this, it) }
+        content.addView(label(getString(R.string.settings_title), 34, TEXT, true))
+        content.addView(label(getString(R.string.settings_description), 17, MUTED).apply { setPadding(0, dp(8), 0, dp(24)) })
+        section(content, getString(R.string.language_section)) { card ->
+            val languages = listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
+            choice(
+                card,
+                getString(R.string.app_language),
+                listOf(
+                    getString(R.string.language_simplified_chinese),
+                    getString(R.string.language_english),
+                ),
+                languages.indexOf(AirPlayPersistence.loadAppLanguage(this)).coerceAtLeast(0),
+                reconnectOnChange = false,
+            ) { selection ->
+                AirPlayPersistence.saveAppLanguage(this, languages[selection])
+                refreshSessionNotification()
+                recreate()
+            }
         }
-        section(content, "Display and performance") { card ->
+        section(content, getString(R.string.automatic_connection)) { card ->
+            toggle(card, getString(R.string.connect_when_open), getString(R.string.connect_when_open_description), DiPlayPreferences.autoConnect(this)) { DiPlayPreferences.saveAutoConnect(this, it) }
+            toggle(card, getString(R.string.open_after_car_starts), getString(R.string.open_after_car_starts_description), AirPlayPersistence.loadAutoStartOnBoot(this)) { AirPlayPersistence.saveAutoStartOnBoot(this, it) }
+        }
+        section(content, getString(R.string.display_and_performance)) { card ->
             iconSizeControl(card)
-            choice(card, "Resolution", listOf("Native", "80% · lighter load", "60% · lightest load"), listOf(10, 8, 6).indexOf(AirPlayPersistence.loadDisplayScaleTenths(this)).coerceAtLeast(0)) { AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[it]) }
-            choice(card, "Frame rate", listOf("30 fps · lighter load", "60 fps · smoother motion"), if (AirPlayPersistence.loadFps(this) == 60) 1 else 0) { AirPlayPersistence.saveFps(this, if (it == 1) 60 else 30) }
-            toggle(card, "Efficient video", "Use HEVC. Leave off for the widest head-unit compatibility.", AirPlayPersistence.loadHevcEnabled(this)) { AirPlayPersistence.saveHevcEnabled(this, it) }
-            toggle(card, "Right-hand drive", "Place CarPlay’s controls closer to the driver.", AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it) }
-            toggle(card, "Full screen", "Hide the car’s system bars while CarPlay is open.", AirPlayPersistence.loadHideTopBar(this) && AirPlayPersistence.loadHideBottomBar(this)) {
+            choice(card, getString(R.string.resolution), listOf(getString(R.string.resolution_native), getString(R.string.resolution_80), getString(R.string.resolution_60)), listOf(10, 8, 6).indexOf(AirPlayPersistence.loadDisplayScaleTenths(this)).coerceAtLeast(0)) { AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[it]) }
+            choice(card, getString(R.string.frame_rate), listOf(getString(R.string.frame_rate_30), getString(R.string.frame_rate_60)), if (AirPlayPersistence.loadFps(this) == 60) 1 else 0) { AirPlayPersistence.saveFps(this, if (it == 1) 60 else 30) }
+            toggle(card, getString(R.string.efficient_video), getString(R.string.efficient_video_description), AirPlayPersistence.loadHevcEnabled(this)) { AirPlayPersistence.saveHevcEnabled(this, it) }
+            toggle(card, getString(R.string.right_hand_drive), getString(R.string.right_hand_drive_description), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it) }
+            toggle(card, getString(R.string.full_screen), getString(R.string.full_screen_description), AirPlayPersistence.loadHideTopBar(this) && AirPlayPersistence.loadHideBottomBar(this)) {
                 AirPlayPersistence.saveHideTopBar(this, it); AirPlayPersistence.saveHideBottomBar(this, it)
             }
         }
-        section(content, "Permissions and connection help") { card ->
-            card.addView(label("Microphone enables Siri and calls. Location is optional for navigation data. USB mode may ask for a local VPN connection.", 16, MUTED))
-            card.addView(button("App permissions", false) { openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, matchButton(16, 60))
+        section(content, getString(R.string.permissions_and_connection_help)) { card ->
+            card.addView(label(getString(R.string.permissions_description), 16, MUTED))
+            card.addView(button(getString(R.string.app_permissions), false) { openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, matchButton(16, 60))
         }
-        section(content, "About and diagnostics") { card ->
-            card.addView(button("About DiPlay", false) { page = "about"; render() }, matchButton(0, 60))
-            exportButton = button(if (exportInProgress) "Saving report…" else "Save diagnostic report", false) {
+        section(content, getString(R.string.about_and_diagnostics)) { card ->
+            card.addView(button(getString(R.string.about_diplay), false) { page = "about"; render() }, matchButton(0, 60))
+            exportButton = button(getString(if (exportInProgress) R.string.saving_report else R.string.save_diagnostic_report), false) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) exportDiagnostics()
                 else chooseReportDestination()
             }.apply { isEnabled = !exportInProgress }
             card.addView(exportButton, matchButton(10, 60))
-            val destination = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Reports save to Downloads/DiPlay. " else "Choose where to save your report. "
-            card.addView(label(destination + "Nothing is sent automatically. Protocol payloads and credentials are excluded.", 14, MUTED).apply { setPadding(0, dp(12), 0, 0) })
+            val destination = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                R.string.report_destination_downloads
+            } else {
+                R.string.report_destination_picker
+            }
+            card.addView(label(getString(destination), 14, MUTED).apply { setPadding(0, dp(12), 0, 0) })
         }
     }
 
     private fun about(content: LinearLayout) {
-        content.addView(label("DiPlay", 40, TEXT, true))
-        content.addView(label("CarPlay, at home in your car.", 20, MUTED).apply { setPadding(0, dp(8), 0, dp(24)) })
-        section(content, "Public preview · ${version()}") { card ->
-            card.addView(label("An independent wired CarPlay receiver for Android head units, with local authentication. A standard iPhone can connect without a jailbreak, Mac, dongle or sign-in.\n\nThis preview uses an experimental accessory identity. Compatibility with every iPhone and head unit is still being tested. It is not an Apple-certified product.", 17, TEXT))
+        content.addView(label(getString(R.string.app_name), 40, TEXT, true))
+        content.addView(label(getString(R.string.about_tagline), 20, MUTED).apply { setPadding(0, dp(8), 0, dp(24)) })
+        section(content, getString(R.string.public_preview_title, version())) { card ->
+            card.addView(label(getString(R.string.about_preview_body), 17, TEXT))
         }
-        section(content, "Made possible by open source") { card ->
-            card.addView(label("Receiver based on xcertplay, licensed under GPL-3.0. DiPlay’s interface follows DiAuto’s design, licensed under AGPL-3.0.\n\nIncludes AndroidX and Bouncy Castle. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. DiPlay is an independent project.", 16, MUTED))
+        section(content, getString(R.string.open_source_title)) { card ->
+            card.addView(label(getString(R.string.open_source_body), 16, MUTED))
         }
     }
 
     private fun iconSizeControl(parent: LinearLayout) {
         val presets = com.shilapi.xcertplay.airplay.CarPlayUiScale.presets
-        fun label(percent: Int) = com.shilapi.xcertplay.airplay.CarPlayUiScale.label(percent)
-        val control = button("Icon and text size · ${label(AirPlayPersistence.loadUiScalePercent(this))}", false) {}
+        fun localizedLabel(percent: Int) = getString(
+            when (com.shilapi.xcertplay.airplay.CarPlayUiScale.sanitize(percent)) {
+                75 -> R.string.ui_scale_smaller
+                85 -> R.string.ui_scale_small
+                115 -> R.string.ui_scale_large
+                else -> R.string.ui_scale_default
+            },
+        )
+        val control = button(
+            getString(
+                R.string.icon_text_size_summary,
+                localizedLabel(AirPlayPersistence.loadUiScalePercent(this)),
+            ),
+            false,
+        ) {}
         control.setOnClickListener {
             val current = AirPlayPersistence.loadUiScalePercent(this)
             var selection = presets.indexOf(current)
-            AlertDialog.Builder(this).setTitle("CarPlay icon and text size")
-                .setSingleChoiceItems(arrayOf("Smaller · 75%", "Small · 85%", "Default", "Large · 115%"), selection) { _, index -> selection = index }
-                .setPositiveButton(if (CarPlayBackgroundSession.hasSession()) "Apply and reconnect" else "Save") { _, _ ->
+            AlertDialog.Builder(this).setTitle(R.string.icon_text_size_title)
+                .setSingleChoiceItems(
+                    arrayOf(
+                        getString(R.string.ui_scale_smaller_option),
+                        getString(R.string.ui_scale_small_option),
+                        getString(R.string.ui_scale_default_option),
+                        getString(R.string.ui_scale_large_option),
+                    ),
+                    selection,
+                ) { _, index -> selection = index }
+                .setPositiveButton(if (CarPlayBackgroundSession.hasSession()) R.string.common_apply_and_reconnect else R.string.common_save) { _, _ ->
                     val selected = presets[selection]
                     DisplayDiagnosticSnapshot.selection(this, current, selected,
                         selected != current && CarPlayBackgroundSession.hasSession())
                     AirPlayPersistence.saveUiScalePercent(this, selected)
-                    control.text = "Icon and text size · ${label(selected)}"
+                    control.text = getString(R.string.icon_text_size_summary, localizedLabel(selected))
                     if (selected != current && CarPlayBackgroundSession.hasSession()) {
                         connect()
                     }
-                }.setNegativeButton("Cancel", null).show()
+                }.setNegativeButton(R.string.common_cancel, null).show()
         }
         parent.addView(control, matchButton(0, 60))
-        parent.addView(label("Smaller sizes use more processing power. Choose Default if playback slows. Applying a size reconnects CarPlay.", 14, MUTED).apply {
+        parent.addView(label(getString(R.string.icon_text_size_description), 14, MUTED).apply {
             setPadding(0, dp(8), 0, dp(18))
         })
     }
@@ -261,16 +314,26 @@ class DiPlayActivity : ComponentActivity() {
         startActivity(Intent(this, CarPlayHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
+    private fun refreshSessionNotification() {
+        if (!CarPlayBackgroundSession.hasSession()) return
+        val service = Intent(this, DiPlaySessionService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(service)
+        } else {
+            startService(service)
+        }
+    }
+
     private fun refreshStatus() {
         val running = CarPlayBackgroundSession.hasSession()
         status?.text = when {
-            setupError != null -> "Setup needs attention"
-            CarPlayBackgroundSession.active -> "CarPlay connected"
-            running -> "Connecting to your iPhone…"
-            else -> "Ready when you are"
+            setupError != null -> getString(R.string.status_setup_attention)
+            CarPlayBackgroundSession.active -> getString(R.string.status_carplay_connected)
+            running -> getString(R.string.status_connecting_iphone)
+            else -> getString(R.string.status_ready)
         }
         if (lastRunning != running) {
-            connectButton?.text = if (running) "Open CarPlay" else "Connect with USB"
+            connectButton?.text = getString(if (running) R.string.open_carplay else R.string.connect_with_usb)
             disconnectButton?.visibility = if (running) View.VISIBLE else View.GONE
             disconnectButton?.isEnabled = true
             lastRunning = running
@@ -284,15 +347,15 @@ class DiPlayActivity : ComponentActivity() {
         // the result callback and the background writer's exception handler ever run.
         runCatching { export.launch(reportFileName()) }.onFailure {
             toast(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                "This head unit could not open a save location. Please try saving to Downloads again."
-                else "This head unit has no available file picker to save the report.")
+                getString(R.string.save_location_downloads_failed)
+                else getString(R.string.save_location_picker_unavailable))
         }
     }
 
     private fun exportDiagnostics(uri: Uri? = null) {
         if (exportInProgress) return
         exportInProgress = true
-        exportButton?.apply { isEnabled = false; text = "Saving report…" }
+        exportButton?.apply { isEnabled = false; text = getString(R.string.saving_report) }
         val appContext = applicationContext
         val fileName = reportFileName()
         Thread({
@@ -328,26 +391,26 @@ class DiPlayActivity : ComponentActivity() {
             runOnUiThread {
                 exportInProgress = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                exportButton?.apply { isEnabled = true; text = "Save diagnostic report" }
+                exportButton?.apply { isEnabled = true; text = getString(R.string.save_diagnostic_report) }
                 if (result.isSuccess) {
-                    AlertDialog.Builder(this).setTitle("Diagnostic report saved")
-                        .setMessage(if (uri == null) "Downloads/DiPlay/$fileName" else "Your report was saved to the selected location.")
-                        .setPositiveButton("Done", null).show()
+                    AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_saved)
+                        .setMessage(if (uri == null) "Downloads/DiPlay/$fileName" else getString(R.string.diagnostic_report_saved_selected))
+                        .setPositiveButton(R.string.common_done, null).show()
                 } else {
-                    AlertDialog.Builder(this).setTitle("Could not save the report")
-                        .setMessage("Check that storage is available, or choose another save location.")
-                        .setPositiveButton("Choose location") { _, _ -> chooseReportDestination() }
-                        .setNegativeButton("Close", null).show()
+                    AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_failed)
+                        .setMessage(R.string.diagnostic_report_failed_message)
+                        .setPositiveButton(R.string.common_choose_location) { _, _ -> chooseReportDestination() }
+                        .setNegativeButton(R.string.common_close, null).show()
                 }
             }
         }, "diplay-export").start()
     }
     private fun permissionHelp(title: String, body: String) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("App settings") { _, _ ->
+        AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(R.string.common_app_settings) { _, _ ->
             openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }.setNegativeButton("Later", null).show()
+        }.setNegativeButton(R.string.common_later, null).show()
     }
-    private fun openSystem(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast("Open this setting from your car’s Settings app.") } }
+    private fun openSystem(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast(getString(R.string.open_car_settings_error)) } }
     private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
     private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.1.0-beta.1"
     private fun section(parent: LinearLayout, title: String, build: (LinearLayout) -> Unit) {
@@ -361,23 +424,36 @@ class DiPlayActivity : ComponentActivity() {
         line.addView(Switch(this).apply { contentDescription = title; isChecked = value; minHeight = dp(56); buttonTintList = ColorStateList.valueOf(ACCENT); setOnCheckedChangeListener { _, checked -> save(checked) } })
         parent.addView(line)
     }
-    private fun choice(parent: LinearLayout, title: String, options: List<String>, current: Int, save: (Int) -> Unit) {
+    private fun choice(
+        parent: LinearLayout,
+        title: String,
+        options: List<String>,
+        current: Int,
+        reconnectOnChange: Boolean = true,
+        save: (Int) -> Unit,
+    ) {
         var selection = current
-        val button = button("$title · ${options[selection]}", false) {}
+        val button = button(getString(R.string.choice_summary, title, options[selection]), false) {}
         button.setOnClickListener {
             var pendingSelection = selection
             AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(options.toTypedArray(), selection) { _, index -> pendingSelection = index }
-                .setPositiveButton(if (CarPlayBackgroundSession.hasSession()) "Apply and reconnect" else "Save") { _, _ ->
+                .setPositiveButton(
+                    if (reconnectOnChange && CarPlayBackgroundSession.hasSession()) {
+                        getString(R.string.common_apply_and_reconnect)
+                    } else {
+                        getString(R.string.common_save)
+                    },
+                ) { _, _ ->
                     if (pendingSelection != selection) {
                         selection = pendingSelection
                         save(selection)
-                        button.text = "$title · ${options[selection]}"
-                        if (CarPlayBackgroundSession.hasSession()) {
+                        button.text = getString(R.string.choice_summary, title, options[selection])
+                        if (reconnectOnChange && CarPlayBackgroundSession.hasSession()) {
                             connect()
                         }
                     }
-                }.setNegativeButton("Cancel", null).show()
+                }.setNegativeButton(R.string.common_cancel, null).show()
         }
         parent.addView(button, matchButton(0, 60)); parent.addView(space(12))
     }

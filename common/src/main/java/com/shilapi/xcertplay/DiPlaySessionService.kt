@@ -23,11 +23,12 @@ class DiPlaySessionService : Service() {
             return START_NOT_STICKY
         }
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val localizedContext = AirPlayPersistence.loadAppLanguage(this).wrap(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL,
-                    "CarPlay connection",
+                    localizedContext.getString(R.string.notification_channel_carplay),
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
@@ -53,13 +54,13 @@ class DiPlaySessionService : Service() {
         }
         val notification = builder
             .setSmallIcon(R.drawable.ic_diplay_notification)
-            .setContentTitle("DiPlay")
-            .setContentText("CarPlay connection running")
+            .setContentTitle(localizedContext.getString(R.string.app_name))
+            .setContentText(localizedContext.getString(R.string.notification_connection_running))
             .setContentIntent(open).setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
                     R.drawable.ic_diplay_notification,
-                    "Disconnect",
+                    localizedContext.getString(R.string.disconnect),
                     stop,
                 ).build(),
             )
