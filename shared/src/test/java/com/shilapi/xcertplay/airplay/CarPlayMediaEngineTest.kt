@@ -3,7 +3,12 @@ package com.shilapi.xcertplay.airplay
 import java.io.Closeable
 import java.net.Socket
 import java.math.BigInteger
+import java.net.InetAddress
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,6 +70,199 @@ class CarPlayMediaEngineTest {
         assertTrue(streams.isEmpty())
     }
 
+    @Test
+    fun dataStreamDeliversCommPayloadToSinkWhenRelayIsNotRegistered() {
+        val received = LinkedBlockingQueue<ByteArray>()
+        val sink = object : MediaSink {
+            override fun onIapMessage(bytes: ByteArray) {
+                received.offer(bytes)
+            }
+        }
+        val session = testSession()
+        val engine = CarPlayMediaEngine(sink)
+        verifyPair(session)
+
+        try {
+            val seed = 7L
+            val response = requireNotNull(
+                engine.onDataStream(
+                    session,
+                    mapOf(
+                        "clientTypeUUID" to IAP_DATASTREAM_UUID.lowercase(),
+                        "seed" to seed,
+                        "streamConnectionID" to -1L,
+                    ),
+                ),
+            )
+            val port = response["dataPort"] as Int
+            assertEquals(130, response["type"])
+            assertEquals(BigInteger("18446744073709551615"), response["streamConnectionID"])
+
+            val key = AirPlayCrypto.hkdfSha512(
+                requireNotNull(session.sharedSecret),
+                "DataStream-Salt$seed".toByteArray(Charsets.US_ASCII),
+                DATASTREAM_OUTPUT_KEY.toByteArray(Charsets.US_ASCII),
+                32,
+            )
+            val payload = byteArrayOf(5, 4, 3, 2)
+            Socket(InetAddress.getByName("127.0.0.1"), port).use { socket ->
+                socket.getOutputStream().write(encryptedFrame(key, commPackage(payload)))
+                socket.getOutputStream().flush()
+            }
+
+            assertTrue(
+                received.poll(1, TimeUnit.SECONDS)?.contentEquals(payload) == true,
+            )
+        } finally {
+            engine.onTeardown(session, 130)
+            session.close()
+        }
+    }
+
+    @Test
+    fun relayIsAttachedOnlyAfterSetupResponseIsSent() {
+        val session = testSession()
+        val engine = CarPlayMediaEngine(object : MediaSink {})
+        var attached: com.shilapi.xcertplay.transport.BlockingDuplexByteStream? = null
+        engine.setIapTunnelHandler { stream ->
+            attached = stream
+            true
+        }
+        verifyPair(session)
+
+        try {
+            assertNotNull(
+                engine.onDataStream(
+                    session,
+                    mapOf(
+                        "clientTypeUUID" to IAP_DATASTREAM_UUID,
+                        "seed" to 8L,
+                    ),
+                ),
+            )
+            assertNull(attached)
+
+            engine.onSetupResponseSent(session)
+            assertNotNull(attached)
+        } finally {
+            engine.onTeardown(session, 130)
+            session.close()
+        }
+    }
+
+    @Test
+    fun dataStreamRequiresCompletedPairVerify() {
+        val session = testSession()
+        val engine = CarPlayMediaEngine(object : MediaSink {})
+        val clientEphemeral = AirPlayCrypto.x25519Generate()
+        session.pairVerify.handle(
+            Tlv8Codec.encode(
+                listOf(
+                    Tlv8Item(0x06, byteArrayOf(1)),
+                    Tlv8Item(0x03, clientEphemeral.publicKey),
+                ),
+            ),
+        )
+        assertNotNull(session.sharedSecret)
+        assertTrue(!session.isPairVerified)
+
+        try {
+            assertNull(
+                engine.onDataStream(
+                    session,
+                    mapOf(
+                        "clientTypeUUID" to IAP_DATASTREAM_UUID,
+                        "seed" to 9L,
+                    ),
+                ),
+            )
+        } finally {
+            session.close()
+        }
+    }
+
+    private fun verifyPair(session: AirPlaySession) {
+        val clientEphemeral = AirPlayCrypto.x25519Generate()
+        val responseM2 = Tlv8Codec.decode(
+            session.pairVerify.handle(
+                Tlv8Codec.encode(
+                    listOf(
+                        Tlv8Item(0x06, byteArrayOf(1)),
+                        Tlv8Item(0x03, clientEphemeral.publicKey),
+                    ),
+                ),
+            ),
+        )
+        val serverEphemeral = requireNotNull(responseM2[0x03])
+        val shared = AirPlayCrypto.x25519Shared(clientEphemeral.privateKey, serverEphemeral)
+        val encryptionKey = AirPlayCrypto.hkdfSha512(
+            shared,
+            PAIR_VERIFY_ENCRYPT_SALT.toByteArray(Charsets.US_ASCII),
+            PAIR_VERIFY_ENCRYPT_INFO.toByteArray(Charsets.US_ASCII),
+        )
+        val signature = AirPlayCrypto.ed25519Sign(
+            CONTROLLER_KEYS.privateKey,
+            concatBytes(
+                clientEphemeral.publicKey,
+                CONTROLLER_ID.toByteArray(Charsets.UTF_8),
+                serverEphemeral,
+            ),
+        )
+        val responseM4 = Tlv8Codec.decode(
+            session.pairVerify.handle(
+                Tlv8Codec.encode(
+                    listOf(
+                        Tlv8Item(0x06, byteArrayOf(3)),
+                        Tlv8Item(
+                            0x05,
+                            AirPlayCrypto.chachaSeal(
+                                encryptionKey,
+                                AirPlayCrypto.nonceLabel(PAIR_VERIFY_M3_NONCE),
+                                Tlv8Codec.encode(
+                                    listOf(
+                                        Tlv8Item(0x01, CONTROLLER_ID.toByteArray(Charsets.UTF_8)),
+                                        Tlv8Item(0x0a, signature),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(4, responseM4[0x06]?.single()?.toInt())
+        assertNotNull(session.sharedSecret)
+        assertTrue(session.isPairVerified)
+    }
+
+    private fun commPackage(payload: ByteArray): ByteArray =
+        ByteArray(PACKAGE_HEADER_BYTES + payload.size).also { packet ->
+            writeU32Be(packet, 0, packet.size)
+            packet[16] = 'c'.code.toByte()
+            packet[17] = 'o'.code.toByte()
+            packet[18] = 'm'.code.toByte()
+            packet[19] = 'm'.code.toByte()
+            payload.copyInto(packet, PACKAGE_HEADER_BYTES)
+        }
+
+    private fun encryptedFrame(key: ByteArray, plaintext: ByteArray): ByteArray {
+        val header = byteArrayOf(
+            (plaintext.size and 0xff).toByte(),
+            ((plaintext.size ushr 8) and 0xff).toByte(),
+        )
+        return concatBytes(
+            header,
+            AirPlayCrypto.chachaSeal(key, AirPlayCrypto.nonce64(0), plaintext, header),
+        )
+    }
+
+    private fun writeU32Be(target: ByteArray, offset: Int, value: Int) {
+        target[offset] = (value ushr 24).toByte()
+        target[offset + 1] = (value ushr 16).toByte()
+        target[offset + 2] = (value ushr 8).toByte()
+        target[offset + 3] = value.toByte()
+    }
+
     private fun testSession(): AirPlaySession = AirPlaySession(
         socket = Socket(),
         config = AirPlayConfig(
@@ -75,9 +273,23 @@ class CarPlayMediaEngineTest {
             main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480),
         ),
         identity = AirPlayIdentity.generate(),
-        pairings = PairingStore(),
+        pairings = PairingStore().apply {
+            save(CONTROLLER_ID, CONTROLLER_KEYS.publicKey)
+        },
         mfi = null,
         listener = object : AirPlaySessionListener {},
         media = object : AirPlayMediaHandler {},
     )
+
+    private companion object {
+        const val IAP_DATASTREAM_UUID = "E9459FD0-BCAD-4C45-820F-1E72447EF2F2"
+        const val DATASTREAM_OUTPUT_KEY = "DataStream-Output-Encryption-Key"
+        const val PACKAGE_HEADER_BYTES = 32
+        const val CONTROLLER_ID = "test-controller"
+        const val PAIR_VERIFY_ENCRYPT_SALT = "Pair-Verify-Encrypt-Salt"
+        const val PAIR_VERIFY_ENCRYPT_INFO = "Pair-Verify-Encrypt-Info"
+        const val PAIR_VERIFY_M3_NONCE = "PV-Msg03"
+
+        val CONTROLLER_KEYS = AirPlayCrypto.ed25519Generate()
+    }
 }

@@ -1,9 +1,13 @@
 package com.shilapi.xcertplay.airplay
 
 import android.util.Log
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.Closeable
 import java.io.File
 import java.math.BigInteger
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 
 /** Rendering seam for the decrypted CarPlay media streams. */
@@ -19,12 +23,13 @@ interface MediaSink {
     fun onAudioStopped(type: Int) {}
     fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {}
     fun onMicrophoneStopped(type: Int) {}
+    fun onIapMessage(bytes: ByteArray) {}
 }
 
 /**
- * Concrete [AirPlayMediaHandler] that binds screen and audio ports, decrypts their payloads, and
- * hands decoded media to a [MediaSink]. Telephony and speech streams can additionally return a
- * PCM microphone uplink through the sink.
+ * Concrete [AirPlayMediaHandler] that binds screen, audio, and optional iAP2 DataStream ports,
+ * decrypts their payloads, and hands decoded media to a [MediaSink]. Telephony and speech streams
+ * can additionally return a PCM microphone uplink through the sink.
  */
 class CarPlayMediaEngine(
     private val sink: MediaSink,
@@ -45,10 +50,22 @@ class CarPlayMediaEngine(
         @Volatile var originNs: Long? = null,
     )
 
+    private data class PendingIapTunnel(
+        val bridge: AirPlayIapTunnelStream,
+        val handler: (BlockingDuplexByteStream) -> Boolean,
+    )
+
     private val streams = ConcurrentHashMap<StreamKey, Closeable>()
     private val audioMeta = ConcurrentHashMap<Int, AudioMeta>()
     private val pendingMicrophone = ConcurrentHashMap<Int, MicrophoneConfig>()
     private val audioCaptures = ConcurrentHashMap<Int, AudioPacketCapture>()
+    private val pendingIapTunnels = ConcurrentHashMap<AirPlaySession, PendingIapTunnel>()
+    @Volatile private var iapTunnelHandler: ((BlockingDuplexByteStream) -> Boolean)? = null
+
+    override fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {
+        iapTunnelHandler = handler
+    }
+
     override fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? {
         val key = outputKey(session, stream) ?: return null
         val streamKey = StreamKey(session, type)
@@ -148,6 +165,85 @@ class CarPlayMediaEngine(
         )
     }
 
+    override fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? {
+        val uuid = (stream["clientTypeUUID"] as? String)?.uppercase() ?: return null
+        if (uuid != IAP_DATASTREAM_UUID) return null
+        if (!session.isPairVerified) return null
+        val shared = session.sharedSecret ?: return null
+        val seed = unsignedPlistDecimal(stream["seed"]) ?: return null
+        session.logDebug(
+            "AirPlay iAP SETUP uuid=$uuid seed=$seed " +
+                "streamConnectionID=${unsignedPlistDecimal(stream["streamConnectionID"]) ?: "none"}",
+        )
+        val key = AirPlayCrypto.hkdfSha512(
+            shared,
+            "DataStream-Salt$seed".toByteArray(Charsets.US_ASCII),
+            DATASTREAM_OUTPUT_KEY.toByteArray(Charsets.US_ASCII),
+            32,
+        )
+        val tunnel = IapTunnel(readKey = key, bindAddress = dataStreamBindAddress(session))
+        val bridge = AirPlayIapTunnelStream(session, tunnel)
+        val handler = iapTunnelHandler
+        val streamKey = StreamKey(session, STREAM_TYPE_DATA)
+        val boundStream: Closeable
+        val port = try {
+            if (handler != null) {
+                val boundPort = bridge.listen()
+                session.logDebug(
+                    "AirPlay iAP tunnel listening address=" +
+                        "${session.localAddress?.hostAddress ?: "wildcard"} port=$boundPort",
+                )
+                replacePendingIapTunnel(session, PendingIapTunnel(bridge, handler))
+                boundStream = bridge
+                boundPort
+            } else {
+                val boundPort = tunnel.listen(
+                    object : IapTunnel.Listener {
+                        override fun onIap(bytes: ByteArray) = sink.onIapMessage(bytes)
+
+                        override fun onClosed(cause: Throwable?) {
+                            Log.w(
+                                TAG,
+                                "iAP tunnel ended reason=${cause?.message ?: "peer EOF"}",
+                            )
+                            session.close()
+                        }
+                    },
+                )
+                boundStream = tunnel
+                boundPort
+            }
+        } catch (error: Throwable) {
+            bridge.close()
+            throw error
+        }
+        streams.put(streamKey, boundStream)?.close()
+        return linkedMapOf<String, Any?>(
+            "type" to STREAM_TYPE_DATA,
+            "streamID" to 1L,
+            "dataPort" to port,
+        ).apply {
+            stream["streamConnectionID"]?.let { connectionId ->
+                this["streamConnectionID"] = unsignedPlistInteger(connectionId)
+            }
+        }
+    }
+
+    override fun onSetupResponseSent(session: AirPlaySession) {
+        val pending = pendingIapTunnels.remove(session) ?: return
+        val attached = try {
+            pending.handler(pending.bridge)
+        } catch (error: Throwable) {
+            Log.w(TAG, "iAP tunnel relay attachment failed", error)
+            false
+        }
+        if (!attached) {
+            Log.w(TAG, "iAP tunnel relay attachment was rejected after SETUP")
+            pending.bridge.close()
+            session.close()
+        }
+    }
+
     override fun onFeedback(session: AirPlaySession): Map<String, Any?>? {
         val active = audioMeta.values.toList()
         if (active.isEmpty()) return null
@@ -178,6 +274,7 @@ class CarPlayMediaEngine(
     }
 
     override fun onTeardown(session: AirPlaySession, type: Int) {
+        if (type == STREAM_TYPE_DATA) clearPendingIapTunnel(session)
         if (pendingMicrophone.remove(type) != null) sink.onMicrophoneStopped(type)
         audioMeta.remove(type)
         audioCaptures.remove(type)?.close()
@@ -187,6 +284,7 @@ class CarPlayMediaEngine(
     }
 
     override fun onSessionClosed(session: AirPlaySession) {
+        clearPendingIapTunnel(session)
         val sessionStreams = streams.keys.filter { it.session === session }
         sessionStreams
             .filter { isScreenStreamType(it.type) }
@@ -197,6 +295,21 @@ class CarPlayMediaEngine(
         audioCaptures.values.forEach(AudioPacketCapture::close)
         audioCaptures.clear()
     }
+
+    private fun replacePendingIapTunnel(session: AirPlaySession, next: PendingIapTunnel) {
+        pendingIapTunnels.put(session, next)?.bridge?.close()
+    }
+
+    private fun clearPendingIapTunnel(session: AirPlaySession) {
+        pendingIapTunnels.remove(session)?.bridge?.close()
+    }
+
+    private fun dataStreamBindAddress(session: AirPlaySession): InetAddress =
+        session.localAddress ?: when (session.remoteAddress) {
+            is Inet6Address -> InetAddress.getByName("::")
+            is Inet4Address -> InetAddress.getByName("0.0.0.0")
+            else -> InetAddress.getByName("0.0.0.0")
+        }
 
     private fun outputKey(session: AirPlaySession, stream: Map<String, Any?>): ByteArray? {
         return dataStreamKey(session, stream, DATASTREAM_OUTPUT_KEY)
@@ -265,8 +378,10 @@ class CarPlayMediaEngine(
         const val STREAM_TYPE_MAIN_SCREEN = 110
         const val STREAM_TYPE_ALT_SCREEN = 111
         const val STREAM_TYPE_MAIN_AUDIO = 100
+        const val STREAM_TYPE_DATA = 130
         const val DATASTREAM_OUTPUT_KEY = "DataStream-Output-Encryption-Key"
         const val DATASTREAM_INPUT_KEY = "DataStream-Input-Encryption-Key"
+        const val IAP_DATASTREAM_UUID = "E9459FD0-BCAD-4C45-820F-1E72447EF2F2"
         const val OPUS_24K = 0x20000000L
         const val OPUS_48K = 0x40000000L
     }
