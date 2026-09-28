@@ -13,6 +13,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -24,6 +26,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
@@ -237,6 +240,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var latestStage = "Preparing CarPlay"
     private var darkMode = false
     private var activeAirPlaySession: AirPlaySession? = null
+    private var mediaButtonSession: MediaSession? = null
     private val activeScreenStreamTypes = mutableSetOf<Int>()
     private var handshakeResetInProgress = false
     private var startAfterHandshakeReset = false
@@ -315,6 +319,7 @@ class CarPlayHostActivity : ComponentActivity() {
         loadPersistedSettings()
         locationPermissionAvailable = hasFineLocationPermission()
         setContentView(buildContentView())
+        initializeMediaButtonSession()
         applyFullscreenMode()
         onBackPressedDispatcher.addCallback(
             this,
@@ -452,6 +457,8 @@ class CarPlayHostActivity : ComponentActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)
+        mediaButtonSession?.release()
+        mediaButtonSession = null
         currentSurface?.let { surface ->
             sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
             sink?.clearSurface(SCREEN_TYPE_ALT, surface)
@@ -2109,6 +2116,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     activeAirPlaySession = session
                     CarPlayBackgroundSession.active = true
+                    mediaButtonSession?.isActive = true
                     reconnectAttempts = 0
                     syncAirPlayDarkMode()
                     if (menuOpen) return@runOnUiThread
@@ -2120,6 +2128,9 @@ class CarPlayHostActivity : ComponentActivity() {
                 runOnUiThread {
                     if (activeAirPlaySession === session) activeAirPlaySession = null
                     CarPlayBackgroundSession.active = false
+                    if (controllerGeneration == restartGeneration) {
+                        mediaButtonSession?.isActive = false
+                    }
                     if (menuOpen || controllerGeneration != restartGeneration) {
                         return@runOnUiThread
                     }
@@ -2132,6 +2143,9 @@ class CarPlayHostActivity : ComponentActivity() {
 
             override fun onTransportError(message: String) {
                 runOnUiThread {
+                    if (controllerGeneration == restartGeneration) {
+                        mediaButtonSession?.isActive = false
+                    }
                     if (menuOpen || controllerGeneration != restartGeneration) {
                         return@runOnUiThread
                     }
@@ -2195,6 +2209,7 @@ class CarPlayHostActivity : ComponentActivity() {
         snapshot.sink.setScreenStreamActiveChangedListener { type, active ->
             onScreenStreamStateChanged(restartGeneration, type, active)
         }
+        mediaButtonSession?.isActive = CarPlayBackgroundSession.active
         currentSurface?.let(::attachSurface)
         val serviceReused = snapshot.controller.hasActiveAirPlayAttachment()
         appendLog(
@@ -2310,6 +2325,48 @@ class CarPlayHostActivity : ComponentActivity() {
             } catch (error: Throwable) {
                 Log.w(TAG, "Could not send AirPlay dark mode update", error)
             }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initializeMediaButtonSession() {
+        val actions = PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_REWIND
+        mediaButtonSession = MediaSession(this, MEDIA_SESSION_TAG).apply {
+            setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
+            )
+            setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+                    .build(),
+            )
+            setCallback(
+                object : MediaSession.Callback() {
+                    override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                        val event = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent
+                            ?: return super.onMediaButtonEvent(mediaButtonIntent)
+                        if (!CarPlayMediaKeyMapper.handles(event.keyCode)) {
+                            return super.onMediaButtonEvent(mediaButtonIntent)
+                        }
+                        val mediaIndex = CarPlayMediaKeyMapper.mediaIndex(
+                            keyCode = event.keyCode,
+                            action = event.action,
+                            repeatCount = event.repeatCount,
+                        )
+                        val queued = mediaIndex?.let {
+                            this@CarPlayHostActivity.controller?.sendMedia(it)
+                        } ?: false
+                        if (mediaIndex != null && !queued) {
+                            Log.w(TAG, "CarPlay media button dropped: no active session")
+                        }
+                        return true
+                    }
+                },
+            )
         }
     }
 
@@ -2486,6 +2543,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun shutdown(terminateProcess: Boolean, reason: String, completion: () -> Unit = {}) {
         if (!shuttingDown.compareAndSet(false, true)) { completion(); return }
+        mediaButtonSession?.isActive = false
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
         val oldController = controller
@@ -2717,6 +2775,7 @@ class CarPlayHostActivity : ComponentActivity() {
         const val TAG = "xcertplay-usb"
         const val SCREEN_TYPE_MAIN = 110
         const val SCREEN_TYPE_ALT = 111
+        const val MEDIA_SESSION_TAG = "DiPlayCarPlay"
         const val LOG_RETENTION_MILLIS = 5 * 60_000L
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val RECONNECT_DELAY_MILLIS = 2_000L

@@ -24,6 +24,8 @@ object AirPlayHid {
     const val KNOB_HID_UID = 0x2a2a2a2b
     const val MEDIA_HID_UID = 0x2a2a2a2c
     const val TELEPHONY_HID_UID = 0x2a2a2a2d
+    const val MEDIA_NEXT_TRACK_INDEX = 4
+    const val MEDIA_PREVIOUS_TRACK_INDEX = 5
 
     private const val TOUCH_CONTACTS = 2
     private const val BYTES_PER_FINGER = 6
