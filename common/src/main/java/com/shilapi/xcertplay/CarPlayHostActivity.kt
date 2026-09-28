@@ -436,12 +436,18 @@ class CarPlayHostActivity : ComponentActivity() {
             recreate()
             return
         }
+        CarPlayBackgroundSession.projectionForeground = true
         locationPermissionAvailable = hasFineLocationPermission()
         if (locationReportingEnabled && !locationPermissionAvailable && !menuOpen) {
             requestLocationPermission()
         }
         maybeStartCarPlay()
         applyFullscreenMode()
+    }
+
+    override fun onPause() {
+        CarPlayBackgroundSession.projectionForeground = false
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -2902,6 +2908,7 @@ class CarPlayHostActivity : ComponentActivity() {
 /** Process-local hand-off for keeping the CarPlay session alive while no Activity is visible. */
 internal object CarPlayBackgroundSession {
     @Volatile var active = false
+    @Volatile var projectionForeground = false
     private var stopAction: (((() -> Unit)) -> Unit)? = null
     private var stopping = false
     private var owner: Any? = null
@@ -2962,6 +2969,7 @@ internal object CarPlayBackgroundSession {
         sink = null
         if (!keepOwner) { stopAction = null; owner = null }
         active = false
+        projectionForeground = false
         width = 0
         height = 0
     }

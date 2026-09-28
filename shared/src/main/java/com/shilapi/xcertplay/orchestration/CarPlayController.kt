@@ -264,6 +264,22 @@ class CarPlayController(
         }
     }
 
+    fun requestSiri(): Boolean {
+        if (closed) return false
+        val session = activeSession ?: return false
+        if (!session.isEventChannelReady()) return false
+        return try {
+            touchExecutor.execute {
+                if (!session.invokeSiri()) {
+                    debugLog("Siri request dropped: event channel is unavailable")
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun close() {
         synchronized(this) {
             if (closed) return
