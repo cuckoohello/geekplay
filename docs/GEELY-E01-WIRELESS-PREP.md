@@ -17,11 +17,14 @@ verified on the vehicle:
    wireless Identification, Wi-Fi configuration, and AirPlay handoff control messages.
 6. The AirPlay type-130 receiver decrypts the iAP DataStream and can expose an owned
    `BlockingDuplexByteStream` to a future, explicitly registered tunnel relay.
+7. `AirPlayIapRelayController` can be enabled from the DiPlay settings UI to register that relay,
+   open `Iap2Session.openTunnel()`, and monitor the negotiated link without sending control data.
 
-No current activity, settings page, or `CarPlayController` registers the type-130 tunnel relay or
-calls `Iap2Session.openTunnel()`. Without that registration, an iPhone-proposed type-130 stream is
-decoded only to the default no-op `MediaSink.onIapMessage()` callback. Installing this preparation
-therefore preserves wired-only runtime behavior.
+The relay setting defaults to disabled. Without explicit opt-in, an iPhone-proposed type-130 stream
+is decoded only to the default no-op `MediaSink.onIapMessage()` callback. When enabled, the
+controller negotiates and drains the tunnel session but deliberately sends no Identification, MFi,
+Wi-Fi, or CarPlay control messages. Installing this preparation therefore preserves wired-only
+runtime behavior by default.
 
 ## Change matrix
 
@@ -32,7 +35,9 @@ therefore preserves wired-only runtime behavior.
 | Hotspot address | No wireless address helper | Adds IPv6/IPv4 selection helper | Bind listener and mDNS to `ap0`, not the default network | None |
 | GOC SPP | No E01 Bluetooth data transport | Adds `GocSppTransport` with 12-byte address handshake | Bypass unavailable Android Framework Bluetooth | None until explicitly connected |
 | Wireless iAP2 | Wired control only | Adds wireless link entry points and control codecs | Encode the E01 Bluetooth-to-Wi-Fi handoff | None until explicitly opened |
-| AirPlay type-130 | Unsupported data stream | Adds encrypted iAP DataStream receiver and optional relay callback | Provide the post-handoff iAP2 transport seam | No relay is registered or started |
+| AirPlay type-130 | Unsupported data stream | Adds encrypted iAP DataStream receiver and optional relay callback | Provide the post-handoff iAP2 transport seam | No relay is registered while the setting remains off |
+| Relay controller | No owner for the optional callback | Registers only when the saved UI setting is enabled; owns one tunnel session and unregisters before teardown | Make the AirPlay-to-iAP2 seam exercisable without the full wireless stack | Disabled by default; sends no application messages |
+| Relay UI | No user control | Adds Settings > Wireless preparation > AirPlay iAP relay (experimental) | Require explicit human opt-in | Applies to the next connection |
 | Manifest | No multicast permission | Adds `CHANGE_WIFI_MULTICAST_STATE` | Required to retain mDNS packets on Wi-Fi | No behavior change |
 | Dependencies | No JmDNS | Adds `org.jmdns:jmdns:3.6.3` | Interface-bound mDNS on Android 5.1 | APK dependency only |
 
@@ -48,8 +53,10 @@ GOC SPP LocalSocket
   -> iPhone connects to AirPlay
   -> iPhone SETUP type 130 with the CarPlay iAP UUID
   -> encrypted APTransport `comm` records enter IapTunnel
-  -> future controller explicitly registers relay handler
-  -> handler opens Iap2Session.openTunnel()
+  -> enabled CarPlayController registers the relay handler
+  -> AirPlayIapRelayController opens Iap2Session.openTunnel()
+  -> link reaches READY and incoming message IDs are drained without payload logging
+  -> future E01 controller replaces the monitor with Iap2WirelessControlClient
   -> close Bluetooth bootstrap
 ```
 
@@ -63,9 +70,20 @@ invalid package lengths. Its outbound direction waits for both the iPhone data c
 encrypted AirPlay event channel before sending `iAPSendMessage`. No iAP payload bytes, hotspot
 passwords, or pairing material are emitted by its diagnostics.
 
+The current relay controller is transport-only. It does not make wireless CarPlay functional by
+itself, and it must not be treated as proof that Bluetooth bootstrap, Wi-Fi handoff, or CarPlay
+control is complete.
+
 ## Vehicle-side configuration
 
 No TCC, Viking, Monad, cloud, or firmware configuration is required.
+
+Relay setting:
+
+| Field | Path | Normal value | Vehicle test value | Verification |
+|---|---|---|---|---|
+| AirPlay iAP relay | DiPlay > Settings > Wireless preparation | Off | On only for the controlled type-130 test | Next connection logs `AirPlay iAP relay registered in transport-only mode` |
+| Preference key | `xcertplay_airplay/airplay_iap_relay_enabled` | `false` | `true` | Diagnostic report shows `AirPlay iAP relay: enabled (transport only)` |
 
 Before the future wireless integration test, a human must configure the E01 system hotspot and
 record these values from the vehicle UI:
@@ -100,7 +118,9 @@ ANDROID_SDK_ROOT="$HOME/Library/Android/sdk" \
 
 The shared test suite includes the type-130 checks: fragmented encrypted `comm` delivery, invalid
 package-length termination, bounded bridge reads, event-channel outbound iAP delivery, default
-sink behavior, and delayed relay attachment after the RTSP `SETUP` response is written.
+sink behavior, delayed relay attachment after the RTSP `SETUP` response is written, single-session
+relay ownership, duplicate rejection, and teardown. The common test suite verifies that the UI
+setting defaults off, persists, and is present in both supported languages.
 
 Runtime acceptance, after an explicit wireless test build exists:
 
@@ -114,11 +134,16 @@ Runtime acceptance, after an explicit wireless test build exists:
 6. Call `attachWireless()` with the same address and verify port 7000 listens only on that address.
 7. Confirm an iPhone control-service discovery and probe event is redacted through
    `diagnosticSummary()`.
-8. Confirm type-130 `SETUP` returns a nonzero `dataPort`, then send one known non-sensitive iAP2
-   probe through the explicit relay and verify its response reaches `Iap2Session.openTunnel()`.
-9. Send a malformed type-130 package in the isolated test environment and verify that only the
+8. Turn on the relay setting, reconnect, and confirm
+   `AirPlay iAP relay registered in transport-only mode`.
+9. Confirm type-130 `SETUP` returns a nonzero `dataPort`, followed by
+   `AirPlay iAP relay tunnel accepted` and `AirPlay iAP relay link ready`.
+10. Confirm no Identification, MFi, Wi-Fi credential, or CarPlay start-session message is sent by
+    the transport-only monitor.
+11. Send a malformed type-130 package in the isolated test environment and verify that only the
    AirPlay session closes without process restart or unbounded memory growth.
-10. Close Bonjour and detach the listener; confirm the AirPlay listener, type-130 listener, and
+12. Turn the relay setting off, reconnect, and confirm `AirPlay iAP relay disabled`.
+13. Close Bonjour and detach the listener; confirm the AirPlay listener, type-130 listener, and
     multicast lock are gone.
 
 ## Stop and rollback
@@ -127,9 +152,11 @@ Stop before MFi, Wi-Fi credential transmission, or AirPlay pairing when any of t
 
 - `goc_spp` is unavailable, the target iPhone MAC is uncertain, or GOC restarts;
 - `ap0` is absent, the hotspot password is unknown, or mDNS is blocked;
+- the relay accepts more than one concurrent tunnel or emits any application-level control frame;
 - original HFP/A2DP is interrupted.
 
 Runtime rollback is `CarPlayBonjour.close()` followed by `CarPlayVpnService.detach()`. If original
 Bluetooth does not recover, restart the original Bluetooth service or the head unit. Code rollback
-is `git revert <type-130-tunnel-commit>` followed by `git revert <wireless-prep-commit>`, or
-deletion of the feature branch.
+is `git revert <relay-controller-ui-commit>`, then `git revert bd5297d` if the type-130 receiver
+must also be removed. The UI-only rollback is to turn off Settings > Wireless preparation >
+AirPlay iAP relay and reconnect.

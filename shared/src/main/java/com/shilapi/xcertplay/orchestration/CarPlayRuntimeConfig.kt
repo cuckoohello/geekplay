@@ -15,6 +15,7 @@ class CarPlayRuntimeConfig(
     val label: String = "xcertplay",
     val hostName: String = "xcertplay",
     val locationReportingEnabled: Boolean = false,
+    val airPlayIapRelayEnabled: Boolean = false,
 ) {
     init {
         require(iphoneDevices.all { it.vendorId == APPLE_VENDOR_ID }) {

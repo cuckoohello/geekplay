@@ -107,6 +107,8 @@ class CarPlayController(
     )
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val iapRelayController =
+        if (config.airPlayIapRelayEnabled) AirPlayIapRelayController(::debugLog) else null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hudBridge = EcarxHudBridge(appContext) { message -> debugLog(message) }
     private val hostId = UUID.randomUUID().toString().uppercase(Locale.US)
@@ -224,6 +226,14 @@ class CarPlayController(
         synchronized(this) {
             if (closed) return
         }
+        val relay = iapRelayController
+        if (relay != null) {
+            media.setIapTunnelHandler(relay::accept)
+            debugLog("AirPlay iAP relay registered in transport-only mode")
+        } else {
+            media.setIapTunnelHandler(null)
+            debugLog("AirPlay iAP relay disabled")
+        }
         permissionCloseable = iphoneHost.registerPermissionReceiver(::onIphonePermission)
         attachCloseable = iphoneHost.registerAttachReceiver(::onIphoneAttached)
         hudBridge.start()
@@ -290,6 +300,7 @@ class CarPlayController(
             if (closed) return
             closed = true
         }
+        media.setIapTunnelHandler(null)
         closeReceivers()
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
@@ -300,6 +311,7 @@ class CarPlayController(
         Thread(
             {
                 try {
+                    closeBestEffort("AirPlay iAP relay") { iapRelayController?.close() }
                     closeBestEffort("CSM") { csm?.close() }
                     csm = null
                     closeBestEffort("USBMUX") { mux?.close() }

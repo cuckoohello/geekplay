@@ -129,6 +129,7 @@ class CarPlayHostActivity : ComponentActivity() {
         hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
         hostMac = DiPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
         locationReportingEnabled = locationReportingEnabled,
+        airPlayIapRelayEnabled = AirPlayPersistence.loadAirPlayIapRelayEnabled(this),
     )
 
     private val vpnConsent =
@@ -2357,6 +2358,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 "decoder=${if (airPlayConfig.hevc && hevcSoftwareDecoderEnabled) "software" else "hardware"} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"} " +
+                "iapRelay=${if (config.airPlayIapRelayEnabled) "enabled" else "disabled"} " +
                 "mfi=local-software",
         )
         Log.i(
@@ -2368,6 +2370,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 "softwareHevc=${airPlayConfig.hevc && hevcSoftwareDecoderEnabled} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${config.locationReportingEnabled} " +
+                "iapRelay=${config.airPlayIapRelayEnabled} " +
                 "mfi=local-software",
         )
         val renderer = createMediaSink(
