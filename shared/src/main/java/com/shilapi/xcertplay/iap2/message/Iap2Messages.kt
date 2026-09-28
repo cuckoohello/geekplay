@@ -23,6 +23,25 @@ object Iap2Messages {
     fun reader(frame: Iap2Frame): Iap2BodyReader = Iap2BodyReader.of(frame)
 }
 
+/** Parameters carried by the optional `wireless` group of 0x4301. */
+data class Iap2WirelessSessionParameters(
+    val ssid: String,
+    val passphrase: String,
+    val channel: Int,
+    val ipAddresses: List<String>,
+    val securityType: Int,
+) {
+    init {
+        require(ssid.isNotBlank()) { "wireless SSID must not be blank" }
+        require(channel in 0..0xff) { "wireless channel must be in 0..255" }
+        require(ipAddresses.isNotEmpty()) { "wireless IP address list must not be empty" }
+        require(securityType in 0..0xff) { "wireless security type must be in 0..255" }
+        require(passphrase.isNotEmpty() || securityType == 0) {
+            "wireless passphrase is required for secured Wi-Fi"
+        }
+    }
+}
+
 data class Iap2ClusterAsset(
     val assetId: String,
     val assetVersion: Long,
@@ -41,6 +60,7 @@ object Iap2CarPlayMessages {
         sourceVersion: String,
         wiredIpv6Addresses: List<String> = emptyList(),
         wiredReserved: Long? = null,
+        wireless: Iap2WirelessSessionParameters? = null,
         deviceIdentifier: String? = null,
         sdkVersion: String? = null,
         clusterAsset: Iap2ClusterAsset? = null,
@@ -55,6 +75,15 @@ object Iap2CarPlayMessages {
                 group(0) {
                     wiredIpv6Addresses.forEach { string(0, it) }
                     optionalU32(1, wiredReserved)
+                }
+            }
+            wireless?.let {
+                group(1) {
+                    string(0, it.ssid)
+                    string(1, it.passphrase)
+                    u8(2, it.channel)
+                    it.ipAddresses.forEach { address -> string(3, address) }
+                    u8(4, it.securityType)
                 }
             }
             u32(2, airPlayPort)
@@ -88,13 +117,19 @@ object Iap2CarPlayMessages {
                 identifier = it.optionalString(1),
             )
         }
+        val wireless = body.optionalGroup(1)?.let {
+            Iap2AvailabilityState(
+                available = decodeAvailability(it.optionalU8(0), "wireless"),
+                identifier = it.optionalString(1),
+            )
+        }
         val themeAssets = body.optionalGroup(2)?.let {
             Iap2AvailabilityState(
                 available = decodeAvailability(it.optionalU8(0), "themeAssets"),
                 identifier = null,
             )
         }
-        return Iap2CarPlayAvailability(wired, themeAssets)
+        return Iap2CarPlayAvailability(wired, wireless, themeAssets)
     }
 
     private fun decodeAvailability(value: Int?, label: String): Boolean? {
@@ -113,7 +148,54 @@ data class Iap2AvailabilityState(
 
 data class Iap2CarPlayAvailability(
     val wired: Iap2AvailabilityState?,
+    val wireless: Iap2AvailabilityState?,
     val themeAssets: Iap2AvailabilityState?,
+)
+
+/** Typed codecs for Wi-Fi sharing and Wireless CarPlay notifications. */
+object Iap2WirelessMessages {
+    fun accessoryWiFiConfiguration(
+        ssid: String,
+        passphrase: String,
+        channel: Int,
+        securityType: Int,
+        bssid: ByteArray? = null,
+    ): Iap2Frame = Iap2Messages.build(Iap2Endpoints.ACCESSORY_WIFI_CONFIGURATION) {
+        optionalBytes(0, bssid)
+        string(1, ssid)
+        string(2, passphrase)
+        u8(3, securityType)
+        u8(4, channel)
+    }
+
+    fun wirelessCarPlayAvailability(frame: Iap2Frame): Boolean {
+        require(frame.messageId == Iap2Endpoints.WIRELESS_CARPLAY_UPDATE.id) {
+            "Expected WirelessCarPlayUpdate, got 0x${frame.messageId.toString(16)}"
+        }
+        return when (val value = Iap2Messages.reader(frame).u8(0)) {
+            0 -> false
+            1 -> true
+            else -> throw Iap2ProtocolException(
+                "WirelessCarPlayUpdate availability must be 0 or 1, got $value",
+            )
+        }
+    }
+
+    fun deviceTransportIdentifier(frame: Iap2Frame): Iap2DeviceTransportIdentifier {
+        require(frame.messageId == Iap2Endpoints.DEVICE_TRANSPORT_IDENTIFIER.id) {
+            "Expected DeviceTransportIdentifierNotification, got 0x${frame.messageId.toString(16)}"
+        }
+        val body = Iap2Messages.reader(frame)
+        return Iap2DeviceTransportIdentifier(
+            bluetoothMac = body.optionalString(0),
+            usbTransportIdentifier = body.optionalString(1),
+        )
+    }
+}
+
+data class Iap2DeviceTransportIdentifier(
+    val bluetoothMac: String?,
+    val usbTransportIdentifier: String?,
 )
 
 /** Typed accessory-authentication bodies. */

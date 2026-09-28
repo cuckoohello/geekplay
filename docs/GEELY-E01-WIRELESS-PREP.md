@@ -11,6 +11,10 @@ verified on the vehicle:
    address without creating a VPN or USB NCM bridge.
 3. `wirelessHostAddress()` prefers a scoped IPv6 link-local address and otherwise uses the usable
    IPv4 address exposed by the hotspot, including E01's observed `ap0` address.
+4. `GocSppTransport` opens E01's RESERVED `goc_spp` LocalSocket, sends the separately flushed
+   12-byte Bluetooth-address handshake, and exposes an owned `BlockingDuplexByteStream`.
+5. `Iap2Session.openWireless()` and `Iap2WirelessControlClient` encode the Bluetooth bootstrap,
+   wireless Identification, Wi-Fi configuration, and AirPlay handoff control messages.
 
 No current activity, settings page, or `CarPlayController` calls these components. Installing this
 commit therefore preserves wired-only runtime behavior.
@@ -22,6 +26,8 @@ commit therefore preserves wired-only runtime behavior.
 | `CarPlayVpnService` | Could only bind AirPlay through USB NCM/VPN | Adds `attachWireless(bindAddress, ...)` | Reuse the same AirPlay session server after Wi-Fi handoff | None until called |
 | Bonjour | No service publication/discovery | Adds `CarPlayBonjour` with Android NSD or interface-bound JmDNS | Advertise the receiver and find iPhone control service on the hotspot | None until constructed |
 | Hotspot address | No wireless address helper | Adds IPv6/IPv4 selection helper | Bind listener and mDNS to `ap0`, not the default network | None |
+| GOC SPP | No E01 Bluetooth data transport | Adds `GocSppTransport` with 12-byte address handshake | Bypass unavailable Android Framework Bluetooth | None until explicitly connected |
+| Wireless iAP2 | Wired control only | Adds wireless link entry points and control codecs | Encode the E01 Bluetooth-to-Wi-Fi handoff | None until explicitly opened |
 | Manifest | No multicast permission | Adds `CHANGE_WIFI_MULTICAST_STATE` | Required to retain mDNS packets on Wi-Fi | No behavior change |
 | Dependencies | No JmDNS | Adds `org.jmdns:jmdns:3.6.3` | Interface-bound mDNS on Android 5.1 | APK dependency only |
 
@@ -39,8 +45,9 @@ GOC SPP LocalSocket
   -> close Bluetooth bootstrap
 ```
 
-The first three steps are not implemented or validated in this branch. The upstream Android
-Framework Bluetooth and Wi-Fi P2P paths must not be enabled on E01.
+The first three steps have isolated implementations but are not connected to an Activity or
+controller, and none has been validated on the vehicle. The upstream Android Framework Bluetooth
+and Wi-Fi P2P paths must not be enabled on E01.
 
 ## Vehicle-side configuration
 
@@ -81,11 +88,15 @@ Runtime acceptance, after an explicit wireless test build exists:
 
 1. Confirm `gocsdk` has one stable PID and original HFP/A2DP work.
 2. Confirm `ap0` is UP and has a non-loopback IPv4 or scoped IPv6 address.
-3. Start Bonjour with the `ap0` address and verify `_airplay._tcp` is visible from the iPhone.
-4. Call `attachWireless()` with the same address and verify port 7000 listens only on that address.
-5. Confirm an iPhone control-service discovery and probe event is redacted through
+3. Connect `GocSppTransport` with the paired iPhone MAC, confirm the handshake is separate, then
+   close it and verify original Bluetooth remains healthy.
+4. Open the wireless iAP2 session and stop after `AA00`; do not send Wi-Fi credentials or run MFi
+   until the link and target channel are proven.
+5. Start Bonjour with the `ap0` address and verify `_airplay._tcp` is visible from the iPhone.
+6. Call `attachWireless()` with the same address and verify port 7000 listens only on that address.
+7. Confirm an iPhone control-service discovery and probe event is redacted through
    `diagnosticSummary()`.
-6. Close Bonjour and detach the listener; confirm the listener port and multicast lock are gone.
+8. Close Bonjour and detach the listener; confirm the listener port and multicast lock are gone.
 
 ## Stop and rollback
 

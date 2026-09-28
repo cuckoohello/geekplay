@@ -8,7 +8,32 @@ import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import java.io.IOException
 import kotlin.math.min
 
-/** Required identity for the minimal wired iAP2 identification exchange. */
+/** The wireless transport identity advertised on the Bluetooth identification session. */
+class Iap2WirelessIdentification(
+    val bluetoothMac: String,
+    val ssid: String,
+) {
+    private val macBytes: ByteArray
+
+    init {
+        require(MAC_ADDRESS.matches(bluetoothMac)) {
+            "bluetoothMac must be six colon-separated hexadecimal bytes"
+        }
+        require(ssid.isNotBlank()) { "Wireless SSID must not be blank" }
+        require('\u0000' !in ssid) { "Wireless SSID must not contain U+0000" }
+        macBytes = ByteArray(6) { index ->
+            bluetoothMac.substring(index * 3, index * 3 + 2).toInt(16).toByte()
+        }
+    }
+
+    internal fun bluetoothMacBytes(): ByteArray = macBytes.copyOf()
+
+    private companion object {
+        private val MAC_ADDRESS = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+    }
+}
+
+/** Required identity for the minimal wired or wireless iAP2 identification exchange. */
 data class Iap2IdentificationConfig(
     val name: String,
     val modelIdentifier: String,
@@ -21,9 +46,34 @@ data class Iap2IdentificationConfig(
     val language: String = "en",
     /** This app's own EA protocol identifier; it deliberately does not claim a CarPlay EA flag. */
     val externalAccessoryProtocol: String = "com.shilapi.xcertplay",
+    /** Non-null selects the Bluetooth and Wireless CarPlay transport components. */
+    val wireless: Iap2WirelessIdentification? = null,
     /** Advertises and enables iAP2 LocationInformation from the accessory to the phone. */
     val locationInformationEnabled: Boolean = false,
 ) {
+    constructor(
+        name: String,
+        modelIdentifier: String,
+        manufacturer: String,
+        serialNumber: String,
+        firmwareVersion: String,
+        hardwareVersion: String,
+        wireless: Iap2WirelessIdentification,
+        language: String = "en",
+        externalAccessoryProtocol: String = "com.shilapi.xcertplay",
+    ) : this(
+        name = name,
+        modelIdentifier = modelIdentifier,
+        manufacturer = manufacturer,
+        serialNumber = serialNumber,
+        firmwareVersion = firmwareVersion,
+        hardwareVersion = hardwareVersion,
+        carPlayUsbInterfaceNumber = 0,
+        language = language,
+        externalAccessoryProtocol = externalAccessoryProtocol,
+        wireless = wireless,
+    )
+
     init {
         listOf(name, modelIdentifier, manufacturer, serialNumber, firmwareVersion, hardwareVersion).forEach {
             require(it.isNotBlank()) { "Identification identity strings must not be blank" }
@@ -63,7 +113,7 @@ sealed class Iap2IdentificationException(message: String) : IOException(message)
 }
 
 /**
- * Synchronous accessory-side wired identification over an already owned CSM channel.
+ * Synchronous accessory-side wired or wireless identification over an already owned CSM channel.
  *
  * This is intentionally only identification: it neither invokes MFi nor itself starts any
  * CarPlay, subscription, power, media, or UI service.
@@ -105,8 +155,9 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         private const val MAXIMUM_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val NANOS_PER_MILLISECOND = 1_000_000L
 
-        /** Builds the smallest honest LIVI-compatible wired IdentificationInformation. */
+        /** Builds the smallest honest LIVI-compatible wired or wireless IdentificationInformation. */
         fun identificationInformation(config: Iap2IdentificationConfig): Iap2Frame {
+            val wireless = config.wireless
             val sentMessages = if (config.locationInformationEnabled) {
                 MESSAGES_SENT_BY_ACCESSORY + LOCATION_INFORMATION
             } else {
@@ -124,9 +175,24 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                 string(3, config.serialNumber)
                 string(4, config.firmwareVersion)
                 string(5, config.hardwareVersion)
-                u16List(6, sentMessages.asIterable())
-                u16List(7, receivedMessages.asIterable())
-                u8(8, 2)
+                u16List(
+                    6,
+                    if (wireless == null) {
+                        sentMessages.asIterable()
+                    } else {
+                        sentMessages.filterNot { it == POWER_SOURCE_UPDATE }.toIntArray().asIterable() +
+                            ACCESSORY_WIFI_CONFIGURATION_INFORMATION
+                    },
+                )
+                u16List(
+                    7,
+                    if (wireless == null) {
+                        receivedMessages.asIterable()
+                    } else {
+                        receivedMessages.asIterable() + WIRELESS_PHONE_MESSAGES.asIterable()
+                    },
+                )
+                u8(8, if (wireless == null) 2 else 0)
                 u16(9, 20)
                 group(10) {
                     u8(0, 1)
@@ -135,12 +201,31 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                 }
                 string(12, config.language)
                 strings(13, listOf(config.language))
-                group(16) {
-                    u16(0, 0)
-                    string(1, "USBHostTransport")
-                    void(2)
-                    u8(3, config.carPlayUsbInterfaceNumber)
-                    void(4)
+                if (wireless == null) {
+                    group(16) {
+                        u16(0, 0)
+                        string(1, "USBHostTransport")
+                        void(2)
+                        u8(3, config.carPlayUsbInterfaceNumber)
+                        void(4)
+                    }
+                } else {
+                    group(17) {
+                        u16(0, 0)
+                        string(1, "blue")
+                        void(2)
+                        bytes(3, wireless.bluetoothMacBytes())
+                        string(4, "blue")
+                        void(5)
+                    }
+                    group(24) {
+                        u16(0, 1)
+                        string(1, wireless.ssid)
+                        void(2)
+                        u16(3, 1)
+                        void(4)
+                        void(5)
+                    }
                 }
                 if (config.locationInformationEnabled) {
                     group(22) {
@@ -198,11 +283,14 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             0x4155, // CallStateUpdate
             0x4300, // CarPlayAvailability
         )
+        private const val POWER_SOURCE_UPDATE = 0xae03
         private const val CARPLAY_AVAILABILITY = 0x4300
         private const val CARPLAY_START_SESSION = 0x4301
+        private const val ACCESSORY_WIFI_CONFIGURATION_INFORMATION = 0x5703
         private const val LOCATION_INFORMATION = 0xfffb
         private const val START_LOCATION_INFORMATION = 0xfffa
         private const val STOP_LOCATION_INFORMATION = 0xfffc
+        private val WIRELESS_PHONE_MESSAGES = intArrayOf(0x4e0d, 0x4e0e, 0x5702)
         internal const val ROUTE_GUIDANCE_COMPONENT_ID = 42
         private const val MAXIMUM_ROAD_NAME_LENGTH = 64
         private const val ROUTE_GUIDANCE_MANEUVER_CAPACITY = 8

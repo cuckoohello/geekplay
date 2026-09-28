@@ -122,6 +122,20 @@ class Iap2Session private constructor(
         ): Iap2Session =
             Iap2Session(Iap2CsmChannel.open(underlying), traceContext, onTrace)
 
+        fun openWireless(
+            underlying: BlockingDuplexByteStream,
+            traceContext: String = "wireless",
+            onTrace: (String) -> Unit = {},
+        ): Iap2Session =
+            Iap2Session(Iap2CsmChannel.openWireless(underlying), traceContext, onTrace)
+
+        fun openTunnel(
+            underlying: BlockingDuplexByteStream,
+            traceContext: String = "wireless-tunnel",
+            onTrace: (String) -> Unit = {},
+        ): Iap2Session =
+            Iap2Session(Iap2CsmChannel.openTunnel(underlying), traceContext, onTrace)
+
         fun wrap(
             channel: Iap2CsmChannel,
             traceContext: String = "iap2",

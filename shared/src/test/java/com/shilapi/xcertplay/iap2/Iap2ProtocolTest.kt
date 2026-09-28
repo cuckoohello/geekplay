@@ -20,8 +20,8 @@ import org.junit.Test
 class Iap2ProtocolTest {
     @Test
     fun catalogRegistersEveryReferenceEndpointOnce() {
-        assertEquals(141, Iap2Endpoints.ALL.size)
-        assertEquals(141, Iap2Endpoints.ALL.map { it.id }.toSet().size)
+        assertEquals(145, Iap2Endpoints.ALL.size)
+        assertEquals(145, Iap2Endpoints.ALL.map { it.id }.toSet().size)
     }
 
     @Test

@@ -104,9 +104,35 @@ object Iap2Endpoints {
                     field(4, "isAvailable", Iap2WireType.VOID),
                 ),
             ),
+            field(
+                17,
+                "BluetoothTransport",
+                Iap2WireType.GROUP,
+                children = listOf(
+                    field(0, "componentID", Iap2WireType.U16),
+                    field(1, "name", Iap2WireType.STRING),
+                    field(2, "isSupported", Iap2WireType.VOID),
+                    field(3, "bluetoothMAC", Iap2WireType.BYTES),
+                    field(4, "transportName", Iap2WireType.STRING),
+                    field(5, "isAvailable", Iap2WireType.VOID),
+                ),
+            ),
             field(20, "VehicleInformation", Iap2WireType.GROUP),
             field(21, "VehicleStatus", Iap2WireType.GROUP),
             field(22, "LocationInformation", Iap2WireType.GROUP),
+            field(
+                24,
+                "WirelessCarPlayTransport",
+                Iap2WireType.GROUP,
+                children = listOf(
+                    field(0, "componentID", Iap2WireType.U16),
+                    field(1, "SSID", Iap2WireType.STRING),
+                    field(2, "isSupported", Iap2WireType.VOID),
+                    field(3, "transportIdentifier", Iap2WireType.U16),
+                    field(4, "isAvailable", Iap2WireType.VOID),
+                    field(5, "isEnabled", Iap2WireType.VOID),
+                ),
+            ),
             field(
                 30,
                 "RouteGuidanceDisplayComponent",
@@ -245,6 +271,15 @@ object Iap2Endpoints {
                 ),
             ),
             field(
+                1,
+                "wireless",
+                Iap2WireType.GROUP,
+                children = listOf(
+                    field(0, "wirelessAvailable", Iap2WireType.U8),
+                    field(1, "bluetoothIdentifier", Iap2WireType.STRING),
+                ),
+            ),
+            field(
                 2,
                 "themeAssets",
                 Iap2WireType.GROUP,
@@ -265,6 +300,18 @@ object Iap2Endpoints {
                 children = listOf(
                     field(0, "wiredIP", Iap2WireType.STRING, repeatable = true),
                     field(1, "reserved", Iap2WireType.U32),
+                ),
+            ),
+            field(
+                1,
+                "wireless",
+                Iap2WireType.GROUP,
+                children = listOf(
+                    field(0, "SSID", Iap2WireType.STRING),
+                    field(1, "passphrase", Iap2WireType.STRING),
+                    field(2, "channel", Iap2WireType.U8),
+                    field(3, "wirelessIP", Iap2WireType.STRING, repeatable = true),
+                    field(4, "securityType", Iap2WireType.U8),
                 ),
             ),
             field(2, "airPlayPort", Iap2WireType.U32),
@@ -295,6 +342,26 @@ object Iap2Endpoints {
         "MatchedDigitalCarKeys",
         "DigitalCarKey_Matching",
         Iap2Direction.IPHONE_TO_ACCESSORY,
+    )
+
+    val REQUEST_ACCESSORY_WIFI_CONFIGURATION = endpoint(
+        0x5702,
+        "RequestAccessoryWiFiConfigurationInformation",
+        "WiFiSharing",
+        Iap2Direction.IPHONE_TO_ACCESSORY,
+    )
+    val ACCESSORY_WIFI_CONFIGURATION = endpoint(
+        0x5703,
+        "AccessoryWiFiConfigurationInformation",
+        "WiFiSharing",
+        Iap2Direction.ACCESSORY_TO_IPHONE,
+        fields = listOf(
+            field(0, "BSSID", Iap2WireType.BYTES),
+            field(1, "SSID", Iap2WireType.STRING),
+            field(2, "passphrase", Iap2WireType.STRING),
+            field(3, "securityType", Iap2WireType.U8),
+            field(4, "channel", Iap2WireType.U8),
+        ),
     )
 
     val GPRMC_DATA_STATUS_VALUES = endpoint(
@@ -429,6 +496,23 @@ object Iap2Endpoints {
         Iap2Direction.IPHONE_TO_ACCESSORY,
         fields = listOf(field(0, "deviceUUID", Iap2WireType.STRING)),
     )
+    val WIRELESS_CARPLAY_UPDATE = endpoint(
+        0x4e0d,
+        "WirelessCarPlayUpdate",
+        "DeviceNotifications",
+        Iap2Direction.IPHONE_TO_ACCESSORY,
+        fields = listOf(field(0, "availability", Iap2WireType.U8, required = true)),
+    )
+    val DEVICE_TRANSPORT_IDENTIFIER = endpoint(
+        0x4e0e,
+        "DeviceTransportIdentifierNotification",
+        "DeviceNotifications",
+        Iap2Direction.IPHONE_TO_ACCESSORY,
+        fields = listOf(
+            field(0, "bluetoothMAC", Iap2WireType.STRING),
+            field(1, "usbTransportIdentifier", Iap2WireType.STRING),
+        ),
+    )
     val EXTERNAL_ACCESSORY_OPEN_SESSION = endpoint(
         0xea00,
         "externalAccessory_openEASession",
@@ -485,6 +569,8 @@ object Iap2Endpoints {
         CARPLAY_START_SESSION,
         AVAILABLE_DIGITAL_CAR_KEYS,
         MATCHED_DIGITAL_CAR_KEYS,
+        REQUEST_ACCESSORY_WIFI_CONFIGURATION,
+        ACCESSORY_WIFI_CONFIGURATION,
         GPRMC_DATA_STATUS_VALUES,
         START_LOCATION_INFORMATION,
         LOCATION_INFORMATION,
@@ -507,6 +593,8 @@ object Iap2Endpoints {
         DEVICE_LANGUAGE_UPDATE,
         DEVICE_TIME_UPDATE,
         DEVICE_UUID_UPDATE,
+        WIRELESS_CARPLAY_UPDATE,
+        DEVICE_TRANSPORT_IDENTIFIER,
         EXTERNAL_ACCESSORY_OPEN_SESSION,
         EXTERNAL_ACCESSORY_CLOSE_SESSION,
         EXTERNAL_ACCESSORY_STATUS_SESSION,
