@@ -1,8 +1,12 @@
 package com.shilapi.xcertplay
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.ColorStateList
@@ -75,6 +79,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
+import com.shilapi.xcertplay.transport.IphoneUsbMatcher
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
@@ -100,6 +105,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
     private lateinit var airPlayIdentity: AirPlayIdentity
+    private var iphoneDetachReceiver: BroadcastReceiver? = null
 
     private fun createRuntimeConfig(): CarPlayRuntimeConfig = CarPlayRuntimeConfig(
         identification = Iap2IdentificationConfig(
@@ -317,6 +323,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()
+        registerIphoneDetachReceiver()
         darkMode = isDarkMode(resources.configuration.uiMode)
         advancedAudioChannelMappingSupported =
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
@@ -464,6 +471,10 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        iphoneDetachReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }
+        }
+        iphoneDetachReceiver = null
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)
         mediaButtonSession?.release()
@@ -2550,6 +2561,41 @@ class CarPlayHostActivity : ComponentActivity() {
         startActivity(Intent(this, DiPlayActivity::class.java)
             .putExtra("page", page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
+
+    private fun registerIphoneDetachReceiver() {
+        if (iphoneDetachReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val device = intent.usbDevice() ?: return
+                if (!IphoneUsbDetachRouting.shouldReturnHome(intent.action, device.vendorId)) return
+                returnToDiPlayAfterIphoneDetach()
+            }
+        }
+        val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        iphoneDetachReceiver = receiver
+    }
+
+    private fun returnToDiPlayAfterIphoneDetach() {
+        if (shuttingDown.get()) return
+        appendLog("iPhone USB detached; returning to DiPlay")
+        activeScreenStreamTypes.clear()
+        showDiPlayHome()
+        CarPlayBackgroundSession.stop()
+        finish()
+    }
+
+    private fun Intent.usbDevice(): UsbDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
 
     private fun openSettingsMenu() = showDiPlayHome("settings")
 
