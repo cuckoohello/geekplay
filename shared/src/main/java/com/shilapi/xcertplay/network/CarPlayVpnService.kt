@@ -7,6 +7,7 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.system.OsConstants
 import android.util.Log
 import com.shilapi.xcertplay.airplay.AirPlayConfig
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
@@ -86,6 +87,7 @@ class CarPlayVpnService : VpnService() {
             val builder = Builder()
                 .addAddress(linkLocal, LINK_PREFIX)
                 .addRoute(LINK_LOCAL_ROUTE, LINK_PREFIX)
+                .allowFamily(OsConstants.AF_INET)
                 .setSession(SESSION_NAME)
                 .setMtu(TUN_MTU)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
