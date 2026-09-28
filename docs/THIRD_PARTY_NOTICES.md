@@ -23,6 +23,8 @@ CarPlay and the CarPlay icon are Apple Inc. marks/assets. This asset is not cove
 - AndroidX and Jetpack Compose — Android Open Source Project; Apache License 2.0.
 - Kotlin standard library — JetBrains; Apache License 2.0.
 - Bouncy Castle 1.79 — The Legion of the Bouncy Castle Inc.; Bouncy Castle license (MIT-style).
+- JmDNS 3.6.3 — JmDNS contributors; Apache License 2.0.
+- SLF4J 2.0.7 — QOS.ch; MIT license.
 
 Gradle dependency declarations and version catalog accompany the source. License files available in the resolved artifacts are included under `docs/licenses/dependencies/`.
 

@@ -83,6 +83,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.IphoneUsbMatcher
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -857,14 +858,7 @@ class CarPlayHostActivity : ComponentActivity() {
             isChecked = hevcEnabled
             contentDescription = getString(R.string.hevc_video_content_description)
             showText = false
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(MENU_ACCENT, MENU_SECONDARY),
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(MENU_ACCENT_TRACK, MENU_TRACK_OFF),
-            )
+            applyCarPlayTint()
             setOnCheckedChangeListener { _, checked ->
                 if (hevcEnabled == checked) return@setOnCheckedChangeListener
                 hevcEnabled = checked
@@ -902,14 +896,7 @@ class CarPlayHostActivity : ComponentActivity() {
             isChecked = hevcSoftwareDecoderEnabled
             contentDescription = getString(R.string.hevc_software_content_description)
             showText = false
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(MENU_ACCENT, MENU_SECONDARY),
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(MENU_ACCENT_TRACK, MENU_TRACK_OFF),
-            )
+            applyCarPlayTint()
             setOnCheckedChangeListener { _, checked ->
                 if (hevcSoftwareDecoderEnabled == checked) return@setOnCheckedChangeListener
                 hevcSoftwareDecoderEnabled = checked
@@ -1225,14 +1212,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 isChecked = locationReportingEnabled
                 contentDescription = getString(R.string.report_location_content_description)
                 showText = false
-                thumbTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(MENU_ACCENT, MENU_SECONDARY),
-                )
-                trackTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(MENU_ACCENT_TRACK, MENU_TRACK_OFF),
-                )
+                applyCarPlayTint()
                 setOnCheckedChangeListener { _, checked ->
                     onLocationReportingChanged(checked)
                 }
@@ -1714,14 +1694,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 isChecked = checked
                 contentDescription = description
                 showText = false
-                thumbTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(MENU_ACCENT, MENU_SECONDARY),
-                )
-                trackTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(MENU_ACCENT_TRACK, MENU_TRACK_OFF),
-                )
+                applyCarPlayTint()
                 setOnCheckedChangeListener { _, value -> onChanged(value) }
             },
             LinearLayout.LayoutParams(
@@ -1751,6 +1724,18 @@ class CarPlayHostActivity : ComponentActivity() {
                 onChanged(text?.toString().orEmpty())
             }
         }
+
+    private fun Switch.applyCarPlayTint() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        thumbTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(MENU_ACCENT, MENU_SECONDARY),
+        )
+        trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(MENU_ACCENT_TRACK, MENU_TRACK_OFF),
+        )
+    }
 
     private fun menuText(
         text: String,
@@ -2056,8 +2041,20 @@ class CarPlayHostActivity : ComponentActivity() {
         return AirPlayIcon(bounds.outWidth, bounds.outHeight, encoded)
     }
 
-    private fun defaultAirPlayIconBytes(): ByteArray =
-        resources.openRawResource(R.drawable.ic_carplay).use { it.readBytes() }
+    private fun defaultAirPlayIconBytes(): ByteArray {
+        val icon = BitmapFactory.decodeResource(resources, R.drawable.ic_carplay)
+            ?: throw IllegalStateException("Packaged AirPlay icon could not be decoded")
+        return try {
+            ByteArrayOutputStream().use { output ->
+                check(icon.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                    "Packaged AirPlay icon could not be encoded"
+                }
+                output.toByteArray()
+            }
+        } finally {
+            icon.recycle()
+        }
+    }
 
     private fun updateAirPlayIconPreview() {
         val preview = iconPreviewView ?: return
@@ -2200,6 +2197,7 @@ class CarPlayHostActivity : ComponentActivity() {
         onAudioStreamActiveChanged = { type, active ->
             onAudioStreamStateChanged(controllerGeneration, type, active)
         },
+        appContext = applicationContext,
     )
 
     private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine =

@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.media
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
@@ -37,7 +38,9 @@ class AndroidMediaSink(
     navigationAudioStreamType: Int = NavigationAudioRoute.DEFAULT_STREAM_TYPE,
     onScreenStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
     onAudioStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
+    appContext: Context? = null,
 ) : MediaSink {
+    private val appContext = appContext?.applicationContext ?: appContext
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
     private val audioStreamState = AudioStreamActivityState(onAudioStreamActiveChanged)
@@ -137,7 +140,7 @@ class AndroidMediaSink(
     @Synchronized
     override fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {
         val uplink = microphoneUplinks[type]
-            ?: MicrophoneUplink(config).also { microphoneUplinks[type] = it }
+            ?: MicrophoneUplink(appContext, config).also { microphoneUplinks[type] = it }
         if (!uplink.start()) microphoneUplinks.remove(type, uplink)
     }
 

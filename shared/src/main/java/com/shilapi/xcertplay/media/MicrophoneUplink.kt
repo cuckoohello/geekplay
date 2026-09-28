@@ -1,8 +1,12 @@
 package com.shilapi.xcertplay.media
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
 import com.shilapi.xcertplay.airplay.AudioCodecKind
 import com.shilapi.xcertplay.airplay.MicrophoneConfig
@@ -21,7 +25,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The recorder runs only while the matching audio stream is active, so callers start this after
  * the first downlink audio packet and close it on stream teardown.
  */
-internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeable {
+internal class MicrophoneUplink(
+    context: Context?,
+    private val config: MicrophoneConfig,
+) : Closeable {
+    private val appContext = context?.applicationContext ?: context
     private val running = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var socket: DatagramSocket? = null
@@ -30,6 +38,19 @@ internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeabl
 
     fun start(): Boolean {
         if (!running.compareAndSet(false, true)) return true
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val context = appContext
+            if (
+                context == null ||
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED
+            ) {
+                Log.w(TAG, "microphone start rejected: RECORD_AUDIO permission is unavailable")
+                running.set(false)
+                return false
+            }
+        }
 
         val channelMask = if (config.channels >= 2) {
             AndroidAudioFormat.CHANNEL_IN_STEREO

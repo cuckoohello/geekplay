@@ -114,6 +114,38 @@ class CarPlayVpnService : VpnService() {
         }
     }
 
+    /**
+     * Starts an AirPlay listener on an existing local Wi-Fi network without creating a VPN or NCM
+     * bridge. The caller owns the hotspot and must detach this listener before releasing it.
+     */
+    @Synchronized
+    fun attachWireless(
+        bindAddress: InetAddress,
+        config: AirPlayConfig,
+        identity: AirPlayIdentity,
+        pairings: PairingStore,
+        mfi: MfiAuthenticator?,
+        listener: AirPlaySessionListener,
+        media: AirPlayMediaHandler,
+    ): AttachResult {
+        if (active.get()) {
+            Log.i(TAG, "replacing stale local Wi-Fi AirPlay attachment")
+            releaseLocked()
+        }
+        active.set(true)
+        val generation = ++attachGeneration
+        return try {
+            startAirPlayServer(
+                generation,
+                AirPlayAttachment(bindAddress, config, identity, pairings, mfi, listener, media),
+            )
+            AttachResult.Started
+        } catch (error: Exception) {
+            releaseLocked()
+            AttachResult.Failed(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
     /** Releases the active AirPlay listener and VPN/NCM transport resources. */
     @Synchronized
     fun detach() {
