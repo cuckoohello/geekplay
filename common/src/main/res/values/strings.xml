@@ -131,6 +131,14 @@
     <string name="report_location_to_iphone">Report location to iPhone</string>
     <string name="report_location_content_description">Report Android location to the iPhone</string>
     <string name="report_location_description">Sends precise Android location as CarPlay GPS data when the iPhone requests it.</string>
+    <string name="gps_status_description">Shows the head unit’s GPS receiver only. Coordinates appear after a GPS fix.</string>
+    <string name="gps_status_permission_required">GPS: precise Location permission required</string>
+    <string name="gps_status_provider_disabled">GPS: disabled in head unit settings</string>
+    <string name="gps_status_searching">GPS: searching for satellites</string>
+    <string name="gps_status_fixed">GPS: fixed</string>
+    <string name="gps_status_unavailable">GPS: unavailable</string>
+    <string name="gps_status_satellites">Satellites: %1$d visible, %2$d used</string>
+    <string name="gps_status_coordinates">GPS coordinates: %1$s</string>
     <string name="debug_logs">Debug logs</string>
     <string name="debug_logs_description">Show on-screen debug logs</string>
     <string name="airplay_icon">AirPlay icon</string>

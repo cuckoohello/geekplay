@@ -25,10 +25,16 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.location.GpsStatusFormatter
+import com.shilapi.xcertplay.location.GpsStatusMonitor
+import com.shilapi.xcertplay.location.GpsStatusSnapshot
+import com.shilapi.xcertplay.location.GpsStatusState
+import com.shilapi.xcertplay.location.GpsStatusSubscription
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,9 +52,20 @@ class DiPlayActivity : ComponentActivity() {
     private var initialLaunch = true
     private var exportInProgress = false
     private var exportButton: Button? = null
+    private var locationReportingSwitch: Switch? = null
+    private var gpsStatusView: TextView? = null
+    private var gpsStatusSubscription: GpsStatusSubscription? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         connect()
     }
+    private val locationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (!hasFineLocationPermission()) {
+                AirPlayPersistence.saveLocationReportingEnabled(this, false)
+                locationReportingSwitch?.isChecked = false
+            }
+            GpsStatusMonitor.refresh(this)
+        }
     private val tick = object : Runnable {
         override fun run() { refreshStatus(); handler.postDelayed(this, 1000) }
     }
@@ -89,6 +106,10 @@ class DiPlayActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); render() }
     override fun onResume() {
         super.onResume(); handler.removeCallbacks(tick); handler.post(tick)
+        if (page == "settings") {
+            startGpsStatusUpdates()
+            GpsStatusMonitor.refresh(this)
+        }
         if (initialLaunch) {
             initialLaunch = false
             if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
@@ -99,11 +120,15 @@ class DiPlayActivity : ComponentActivity() {
     }
     override fun onPause() {
         handler.removeCallbacks(tick)
+        stopGpsStatusUpdates()
         super.onPause()
     }
 
     private fun render() {
+        stopGpsStatusUpdates()
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
+        locationReportingSwitch = null
+        gpsStatusView = null
         val scroll = ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; clipToPadding = false }
         val content = column().apply { setPadding(dp(32), dp(24), dp(32), dp(32)) }
         scroll.addView(content)
@@ -210,6 +235,9 @@ class DiPlayActivity : ComponentActivity() {
             toggle(card, getString(R.string.connect_when_open), getString(R.string.connect_when_open_description), DiPlayPreferences.autoConnect(this)) { DiPlayPreferences.saveAutoConnect(this, it) }
             toggle(card, getString(R.string.open_after_car_starts), getString(R.string.open_after_car_starts_description), AirPlayPersistence.loadAutoStartOnBoot(this)) { AirPlayPersistence.saveAutoStartOnBoot(this, it) }
         }
+        section(content, getString(R.string.location)) { card ->
+            locationSettings(card)
+        }
         section(content, getString(R.string.display_and_performance)) { card ->
             iconSizeControl(card)
             choice(card, getString(R.string.resolution), listOf(getString(R.string.resolution_native), getString(R.string.resolution_80), getString(R.string.resolution_60)), listOf(10, 8, 6).indexOf(AirPlayPersistence.loadDisplayScaleTenths(this)).coerceAtLeast(0)) { AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[it]) }
@@ -250,6 +278,98 @@ class DiPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.open_source_body), 16, MUTED))
         }
     }
+
+    private fun locationSettings(parent: LinearLayout) {
+        val line = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        val text = column().apply {
+            addView(label(getString(R.string.report_location_to_iphone), 18, TEXT, true))
+            addView(label(getString(R.string.report_location_description), 14, MUTED).apply {
+                setPadding(0, dp(6), dp(16), 0)
+            })
+        }
+        line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
+        val reportingSwitch = Switch(this).apply {
+            contentDescription = getString(R.string.report_location_content_description)
+            isChecked = AirPlayPersistence.loadLocationReportingEnabled(this@DiPlayActivity)
+            minHeight = dp(56)
+            buttonTintList = ColorStateList.valueOf(ACCENT)
+            setOnCheckedChangeListener { _, enabled ->
+                onLocationReportingChanged(enabled)
+            }
+        }
+        locationReportingSwitch = reportingSwitch
+        line.addView(reportingSwitch)
+        parent.addView(line)
+
+        gpsStatusView = label("", 16, MUTED).apply {
+            setPadding(0, dp(14), 0, 0)
+        }
+        parent.addView(gpsStatusView)
+        parent.addView(label(getString(R.string.gps_status_description), 14, MUTED).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
+        startGpsStatusUpdates()
+    }
+
+    private fun onLocationReportingChanged(enabled: Boolean) {
+        AirPlayPersistence.saveLocationReportingEnabled(this, enabled)
+        if (enabled && !hasFineLocationPermission()) {
+            locationPermission.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    private fun startGpsStatusUpdates() {
+        if (gpsStatusSubscription != null) return
+        gpsStatusView?.text = gpsStatusText(GpsStatusMonitor.currentSnapshot(this))
+        gpsStatusSubscription = GpsStatusMonitor.observe(this) { snapshot ->
+            gpsStatusView?.text = gpsStatusText(snapshot)
+        }
+    }
+
+    private fun stopGpsStatusUpdates() {
+        gpsStatusSubscription?.close()
+        gpsStatusSubscription = null
+    }
+
+    private fun gpsStatusText(snapshot: GpsStatusSnapshot): String = buildString {
+        append(
+            getString(
+                when (snapshot.state) {
+                    GpsStatusState.PERMISSION_REQUIRED -> R.string.gps_status_permission_required
+                    GpsStatusState.PROVIDER_DISABLED -> R.string.gps_status_provider_disabled
+                    GpsStatusState.SEARCHING -> R.string.gps_status_searching
+                    GpsStatusState.FIXED -> R.string.gps_status_fixed
+                    GpsStatusState.UNAVAILABLE -> R.string.gps_status_unavailable
+                },
+            ),
+        )
+        if (snapshot.visibleSatelliteCount > 0) {
+            append('\n')
+            append(
+                getString(
+                    R.string.gps_status_satellites,
+                    snapshot.visibleSatelliteCount,
+                    snapshot.satellitesUsedInFix,
+                ),
+            )
+        }
+        GpsStatusFormatter.coordinates(snapshot)?.let { coordinates ->
+            append('\n')
+            append(getString(R.string.gps_status_coordinates, coordinates))
+        }
+    }
+
+    private fun hasFineLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
 
     private fun iconSizeControl(parent: LinearLayout) {
         val presets = com.shilapi.xcertplay.airplay.CarPlayUiScale.presets

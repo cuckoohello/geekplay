@@ -23,22 +23,22 @@ class AndroidCarPlayLocationProvider(
     context: Context,
     private val preferredLocationAgeMillis: Long = DEFAULT_PREFERRED_LOCATION_AGE_MILLIS,
 ) : Iap2LocationProvider {
+    private val applicationContext = context.applicationContext
     private val locationManager =
-        context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val stateLock = Any()
     private val preferredProviders = buildList {
-        add(LocationManager.GPS_PROVIDER)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(LocationManager.FUSED_PROVIDER)
         }
         add(LocationManager.NETWORK_PROVIDER)
     }.filter { it in locationManager.allProviders }
-    private val latestFixes = ConcurrentHashMap<String, Location>()
+    private val latestFixes = ConcurrentHashMap<String, CarPlayLocationFix>()
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val provider = location.provider ?: return
             if (provider in preferredProviders) {
-                latestFixes[provider] = location
+                latestFixes[provider] = location.toCarPlayLocationFix()
             }
         }
 
@@ -48,14 +48,24 @@ class AndroidCarPlayLocationProvider(
     }
 
     private var started = false
+    private var gpsStatusSubscription: GpsStatusSubscription? = null
 
     @SuppressLint("MissingPermission")
     override fun start(): Boolean = synchronized(stateLock) {
         if (started) {
             true
         } else {
+            val subscription = GpsStatusMonitor.observe(applicationContext) { snapshot ->
+                snapshot.fix?.let { fix ->
+                    latestFixes[LocationManager.GPS_PROVIDER] = fix.toCarPlayLocationFix()
+                }
+            }
+            gpsStatusSubscription = subscription
+            GpsStatusMonitor.currentSnapshot(applicationContext).fix?.let { fix ->
+                latestFixes[LocationManager.GPS_PROVIDER] = fix.toCarPlayLocationFix()
+            }
             seedLastKnownLocations()
-            var subscribedProviders = 0
+            var subscribedProviders = if (subscription.sourceStarted) 1 else 0
             for (provider in preferredProviders) {
                 try {
                     locationManager.requestLocationUpdates(
@@ -72,6 +82,8 @@ class AndroidCarPlayLocationProvider(
             }
             started = subscribedProviders > 0
             if (!started) {
+                gpsStatusSubscription?.close()
+                gpsStatusSubscription = null
                 Log.w(TAG, "No Android location provider could be started")
             }
             started
@@ -87,7 +99,7 @@ class AndroidCarPlayLocationProvider(
                 Log.w(TAG, "Could not read last known location from $provider", error)
                 null
             } ?: continue
-            latestFixes[provider] = location
+            latestFixes[provider] = location.toCarPlayLocationFix()
             Log.i(
                 TAG,
                 "Seeded $provider location ageMs=${(System.currentTimeMillis() - location.time).coerceAtLeast(0)}",
@@ -107,35 +119,52 @@ class AndroidCarPlayLocationProvider(
         } catch (_: Exception) {
             // Already unregistered.
         }
+        gpsStatusSubscription?.close()
+        gpsStatusSubscription = null
     }
 
     override fun latestNmea(): String? {
         val fix = latestFix() ?: return null
         return try {
-            NmeaLocationEncoder.encode(
-                CarPlayLocationFix(
-                    latitudeDegrees = fix.latitude,
-                    longitudeDegrees = fix.longitude,
-                    altitudeMeters = fix.altitude.takeIf { fix.hasAltitude() }?.toDouble(),
-                    bearingDegrees = fix.bearing.takeIf { fix.hasBearing() }?.toDouble(),
-                    speedMetersPerSecond = fix.speed.takeIf { fix.hasSpeed() }?.toDouble(),
-                    accuracyMeters = fix.accuracy.takeIf { fix.hasAccuracy() }?.toDouble(),
-                    timestampMillis = fix.time,
-                ),
-            )
+            NmeaLocationEncoder.encode(fix)
         } catch (error: Throwable) {
             Log.w(TAG, "Could not encode Android location as NMEA", error)
             null
         }
     }
 
-    private fun latestFix(): Location? {
+    private fun latestFix(): CarPlayLocationFix? {
         val now = System.currentTimeMillis()
-        return preferredProviders.asSequence()
-            .mapNotNull(latestFixes::get)
-            .filter { now - it.time <= preferredLocationAgeMillis }
-            .maxByOrNull { it.time }
+        return newestFreshCarPlayLocationFix(
+            fixes = preferredProviders.asSequence()
+                .plus(LocationManager.GPS_PROVIDER)
+                .mapNotNull(latestFixes::get),
+            nowMillis = now,
+            maximumAgeMillis = preferredLocationAgeMillis,
+        )
     }
+
+    private fun Location.toCarPlayLocationFix(): CarPlayLocationFix =
+        CarPlayLocationFix(
+            latitudeDegrees = latitude,
+            longitudeDegrees = longitude,
+            altitudeMeters = altitude.takeIf { hasAltitude() },
+            bearingDegrees = bearing.takeIf { hasBearing() }?.toDouble(),
+            speedMetersPerSecond = speed.takeIf { hasSpeed() }?.toDouble(),
+            accuracyMeters = accuracy.takeIf { hasAccuracy() }?.toDouble(),
+            timestampMillis = time,
+        )
+
+    private fun GpsLocationFix.toCarPlayLocationFix(): CarPlayLocationFix =
+        CarPlayLocationFix(
+            latitudeDegrees = latitudeDegrees,
+            longitudeDegrees = longitudeDegrees,
+            altitudeMeters = altitudeMeters,
+            bearingDegrees = bearingDegrees,
+            speedMetersPerSecond = speedMetersPerSecond,
+            accuracyMeters = accuracyMeters,
+            timestampMillis = timestampMillis,
+        )
 
     companion object {
         private const val TAG = "CarPlayLocation"
@@ -144,3 +173,18 @@ class AndroidCarPlayLocationProvider(
         private const val DEFAULT_PREFERRED_LOCATION_AGE_MILLIS = 30_000L
     }
 }
+
+internal fun newestFreshCarPlayLocationFix(
+    fixes: Sequence<CarPlayLocationFix>,
+    nowMillis: Long,
+    maximumAgeMillis: Long,
+): CarPlayLocationFix? =
+    fixes
+        .mapNotNull { fix ->
+            fix.timestampMillis?.let { timestampMillis -> fix to timestampMillis }
+        }
+        .filter { (_, timestampMillis) ->
+            nowMillis - timestampMillis <= maximumAgeMillis
+        }
+        .maxByOrNull { (_, timestampMillis) -> timestampMillis }
+        ?.first
