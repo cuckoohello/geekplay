@@ -214,6 +214,28 @@ class AirPlayInfoPlistTest {
     }
 
     @Test
+    fun alternateAudioIncludesUnqualifiedWiredCapability() {
+        val info = AirPlayInfoPlist.build(
+            AirPlayConfig(
+                deviceName = "test",
+                deviceId = "02:00:00:00:00:02",
+                btMac = "02:00:00:00:00:02",
+                sourceVersion = "366.0",
+                main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+            ),
+        )
+
+        val alternateAudio = (info["audioFormats"] as List<*>)
+            .map { it as Map<*, *> }
+            .filter { it["type"] == 101 }
+        assertTrue(alternateAudio.any { !it.containsKey("audioType") })
+        assertEquals(
+            setOf(null, "compatibility", "default"),
+            alternateAudio.map { it["audioType"] }.toSet(),
+        )
+    }
+
+    @Test
     fun mainAltAndHighAudioStreamsAreDeclared() {
         val info = AirPlayInfoPlist.build(
             AirPlayConfig(

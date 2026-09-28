@@ -9,6 +9,7 @@ import com.shilapi.xcertplay.airplay.AirPlayIdentity
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.airplay.SafeAreaCodec
 import com.shilapi.xcertplay.airplay.SafeAreaRect
+import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
 
@@ -33,6 +34,8 @@ object AirPlayPersistence {
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER = "hevc_software_decoder"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
+    private const val KEY_NAVIGATION_AUDIO_STREAM_TYPE = "navigation_audio_stream_type"
+    private const val KEY_NAVIGATION_AUDIO_DUCKING_ENABLED = "navigation_audio_ducking_enabled"
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_DEBUG_LOGS_ENABLED = "debug_logs_enabled"
     private const val KEY_MANUFACTURER = "manufacturer"
@@ -106,6 +109,29 @@ object AirPlayPersistence {
     fun saveAdvancedAudioChannelMapping(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ADVANCED_AUDIO_CHANNEL_MAPPING, enabled)
+            .apply()
+    }
+
+    fun loadNavigationAudioStreamType(context: Context): Int = NavigationAudioRoute.sanitize(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(
+            KEY_NAVIGATION_AUDIO_STREAM_TYPE,
+            NavigationAudioRoute.DEFAULT_STREAM_TYPE,
+        ),
+    )
+
+    fun saveNavigationAudioStreamType(context: Context, streamType: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_NAVIGATION_AUDIO_STREAM_TYPE, NavigationAudioRoute.sanitize(streamType))
+            .apply()
+    }
+
+    fun loadNavigationAudioDuckingEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NAVIGATION_AUDIO_DUCKING_ENABLED, false)
+
+    fun saveNavigationAudioDuckingEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_NAVIGATION_AUDIO_DUCKING_ENABLED, enabled)
             .apply()
     }
 

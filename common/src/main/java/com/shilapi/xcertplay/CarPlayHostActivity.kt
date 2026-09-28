@@ -16,6 +16,7 @@ import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.session.MediaSession
@@ -73,6 +74,7 @@ import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
+import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
@@ -222,6 +224,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var hevcSoftwareDecoderEnabled = false
     private var advancedAudioChannelMappingSupported = false
     private var advancedAudioChannelMapping = false
+    private var navigationAudioStreamType = NavigationAudioRoute.DEFAULT_STREAM_TYPE
     private var debugLogsEnabled = false
     private var autoStartOnBoot = false
     private var manufacturer = AirPlayPersistence.DEFAULT_MANUFACTURER
@@ -248,6 +251,12 @@ class CarPlayHostActivity : ComponentActivity() {
     private var darkMode = false
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
+    private var navigationAudioFocus: NavigationAudioFocusController? = null
+    private val navigationAudioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        mainHandler.post {
+            if (!isDestroyed) appendLog("Navigation audio focus changed: $change")
+        }
+    }
     private val activeScreenStreamTypes = mutableSetOf<Int>()
     private var handshakeResetInProgress = false
     private var startAfterHandshakeReset = false
@@ -323,6 +332,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()
+        initializeNavigationAudioFocus()
         registerIphoneDetachReceiver()
         darkMode = isDarkMode(resources.configuration.uiMode)
         advancedAudioChannelMappingSupported =
@@ -371,6 +381,7 @@ class CarPlayHostActivity : ComponentActivity() {
         advancedAudioChannelMapping =
             advancedAudioChannelMappingSupported &&
                 AirPlayPersistence.loadAdvancedAudioChannelMapping(this)
+        navigationAudioStreamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
         debugLogsEnabled = AirPlayPersistence.loadDebugLogsEnabled(this)
         autoStartOnBoot = AirPlayPersistence.loadAutoStartOnBoot(this)
         manufacturer = AirPlayPersistence.loadManufacturer(this)
@@ -483,6 +494,8 @@ class CarPlayHostActivity : ComponentActivity() {
         iphoneDetachReceiver = null
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(expireOldLogLines)
+        releaseNavigationAudioFocus()
+        navigationAudioFocus = null
         mediaButtonSession?.release()
         mediaButtonSession = null
         currentSurface?.let { surface ->
@@ -2164,8 +2177,12 @@ class CarPlayHostActivity : ComponentActivity() {
         videoHeight = videoHeight,
         preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
         advancedAudioChannelMapping = advancedAudioChannelMapping,
+        navigationAudioStreamType = navigationAudioStreamType,
         onScreenStreamActiveChanged = { type, active ->
             onScreenStreamStateChanged(controllerGeneration, type, active)
+        },
+        onAudioStreamActiveChanged = { type, active ->
+            onAudioStreamStateChanged(controllerGeneration, type, active)
         },
     )
 
@@ -2198,6 +2215,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     if (activeAirPlaySession === session) activeAirPlaySession = null
                     CarPlayBackgroundSession.active = false
                     if (controllerGeneration == restartGeneration) {
+                        releaseNavigationAudioFocus()
                         mediaButtonSession?.isActive = false
                     }
                     if (menuOpen || controllerGeneration != restartGeneration) {
@@ -2213,6 +2231,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onTransportError(message: String) {
                 runOnUiThread {
                     if (controllerGeneration == restartGeneration) {
+                        releaseNavigationAudioFocus()
                         mediaButtonSession?.isActive = false
                     }
                     if (menuOpen || controllerGeneration != restartGeneration) {
@@ -2277,6 +2296,9 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         snapshot.sink.setScreenStreamActiveChangedListener { type, active ->
             onScreenStreamStateChanged(restartGeneration, type, active)
+        }
+        snapshot.sink.setAudioStreamActiveChangedListener { type, active ->
+            onAudioStreamStateChanged(generation, type, active)
         }
         mediaButtonSession?.isActive = CarPlayBackgroundSession.active
         currentSurface?.let(::attachSurface)
@@ -2538,6 +2560,7 @@ class CarPlayHostActivity : ComponentActivity() {
         if (!CarPlayBackgroundSession.isOwner(this)) return
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress) return
         val size = activeDisplaySize ?: return
+        releaseNavigationAudioFocus()
         appendLog(reason)
         activeScreenStreamTypes.clear()
         setConnectionStage(reason)
@@ -2647,6 +2670,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun shutdown(terminateProcess: Boolean, reason: String, completion: () -> Unit = {}) {
         if (!shuttingDown.compareAndSet(false, true)) { completion(); return }
+        releaseNavigationAudioFocus()
         mediaButtonSession?.isActive = false
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
@@ -2760,6 +2784,66 @@ class CarPlayHostActivity : ComponentActivity() {
             }
             updateDebugOverlays()
         }
+    }
+
+    private fun onAudioStreamStateChanged(generation: Int, type: Int, active: Boolean) {
+        if (type != AUDIO_STREAM_ALTERNATE) return
+        runOnUiThread {
+            if (shuttingDown.get() || generation != restartGeneration) return@runOnUiThread
+            if (active) {
+                val duckingEnabled =
+                    AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
+                val focusGain = if (duckingEnabled) {
+                    NavigationAudioFocusGain.MAY_DUCK
+                } else {
+                    NavigationAudioFocusGain.TRANSIENT
+                }
+                val focusResult = runCatching {
+                    navigationAudioFocus?.update(
+                        navigationAudioStreamType,
+                        focusGain,
+                    ) ?: NavigationAudioFocusResult.REJECTED
+                }.onFailure {
+                    Log.w(TAG, "Navigation audio focus update failed", it)
+                }.getOrDefault(NavigationAudioFocusResult.REJECTED)
+                val focusState = when (focusResult) {
+                    NavigationAudioFocusResult.GRANTED -> "granted"
+                    NavigationAudioFocusResult.REJECTED -> "not granted"
+                }
+                appendLog(
+                    "Navigation audio started stream=$navigationAudioStreamType " +
+                        "ducking=${if (duckingEnabled) "enabled" else "disabled"} " +
+                        "focusGain=$focusGain " +
+                        "focus=$focusState",
+                )
+                setVolumeControlStream(navigationAudioStreamType)
+            } else {
+                releaseNavigationAudioFocus()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initializeNavigationAudioFocus() {
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        navigationAudioFocus = NavigationAudioFocusController(
+            requestFocus = { streamType, focusGain ->
+                audioManager.requestAudioFocus(
+                    navigationAudioFocusListener,
+                    streamType,
+                    focusGain.platformValue,
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            },
+            abandonFocus = {
+                audioManager.abandonAudioFocus(navigationAudioFocusListener)
+            },
+        )
+    }
+
+    private fun releaseNavigationAudioFocus() {
+        runCatching { navigationAudioFocus?.deactivate() }
+            .onFailure { Log.w(TAG, "Navigation audio focus release failed", it) }
+        setVolumeControlStream(AudioManager.STREAM_MUSIC)
     }
 
     private fun setStatus(message: String) {
@@ -2879,6 +2963,7 @@ class CarPlayHostActivity : ComponentActivity() {
         const val TAG = "xcertplay-usb"
         const val SCREEN_TYPE_MAIN = 110
         const val SCREEN_TYPE_ALT = 111
+        const val AUDIO_STREAM_ALTERNATE = 101
         const val MEDIA_SESSION_TAG = "DiPlayCarPlay"
         const val LOG_RETENTION_MILLIS = 5 * 60_000L
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L

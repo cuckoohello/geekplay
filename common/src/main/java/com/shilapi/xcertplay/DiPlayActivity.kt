@@ -12,6 +12,9 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -35,10 +38,12 @@ import com.shilapi.xcertplay.location.GpsStatusMonitor
 import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
+import com.shilapi.xcertplay.media.NavigationAudioRoute
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.sin
 
 /** DiAuto's visual language, with a connection flow for an independent CarPlay receiver. */
 class DiPlayActivity : ComponentActivity() {
@@ -55,6 +60,17 @@ class DiPlayActivity : ComponentActivity() {
     private var locationReportingSwitch: Switch? = null
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
+    private var navigationTestTrack: AudioTrack? = null
+    private var navigationTestFocus: NavigationAudioFocusController? = null
+    private var navigationTestVolumeControlStream: Int? = null
+    private val stopNavigationTest = Runnable { stopNavigationAudioTest() }
+    private val navigationTestFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS ||
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        ) {
+            handler.post { stopNavigationAudioTest() }
+        }
+    }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         connect()
     }
@@ -121,6 +137,7 @@ class DiPlayActivity : ComponentActivity() {
     override fun onPause() {
         handler.removeCallbacks(tick)
         stopGpsStatusUpdates()
+        stopNavigationAudioTest()
         super.onPause()
     }
 
@@ -237,6 +254,9 @@ class DiPlayActivity : ComponentActivity() {
         }
         section(content, getString(R.string.location)) { card ->
             locationSettings(card)
+        }
+        section(content, getString(R.string.navigation_audio)) { card ->
+            navigationAudioControl(card)
         }
         section(content, getString(R.string.display_and_performance)) { card ->
             iconSizeControl(card)
@@ -418,6 +438,210 @@ class DiPlayActivity : ComponentActivity() {
         })
     }
 
+    private fun navigationAudioControl(parent: LinearLayout) {
+        val streamTypes = NavigationAudioRoute.selectableStreamTypes
+        var selectedStream = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        val channelButtons = linkedMapOf<Int, Button>()
+        fun selectStream(streamType: Int) {
+            if (selectedStream == streamType) return
+            selectedStream = streamType
+            AirPlayPersistence.saveNavigationAudioStreamType(this, streamType)
+            channelButtons.forEach { (channel, button) ->
+                applyButtonStyle(button, channel == streamType)
+            }
+        }
+        parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
+            setPadding(0, dp(12), 0, dp(10))
+        })
+        streamTypes.chunked(NAVIGATION_CHANNEL_BUTTONS_PER_ROW).forEach { rowStreamTypes ->
+            val row = row()
+            rowStreamTypes.forEachIndexed { index, streamType ->
+                val channelButton = button(streamType.toString(), streamType == selectedStream) {
+                    selectStream(streamType)
+                }.apply {
+                    contentDescription = "${getString(R.string.navigation_channel)} $streamType"
+                }
+                channelButtons[streamType] = channelButton
+                row.addView(channelButton, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
+                    if (index < rowStreamTypes.lastIndex) rightMargin = dp(8)
+                })
+            }
+            repeat(NAVIGATION_CHANNEL_BUTTONS_PER_ROW - rowStreamTypes.size) {
+                row.addView(View(this), LinearLayout.LayoutParams(0, dp(56), 1f))
+            }
+            parent.addView(row, LinearLayout.LayoutParams(-1, dp(56)).apply {
+                bottomMargin = dp(8)
+            })
+        }
+        toggle(
+            parent,
+            getString(R.string.navigation_ducking),
+            getString(R.string.navigation_ducking_description),
+            AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
+        ) { enabled ->
+            AirPlayPersistence.saveNavigationAudioDuckingEnabled(this, enabled)
+        }
+        parent.addView(button(getString(R.string.navigation_test_channel), false) {
+            testNavigationAudio()
+        }, matchButton(0, 60))
+        parent.addView(label(
+            getString(R.string.navigation_test_description),
+            14,
+            MUTED,
+        ).apply { setPadding(0, dp(12), 0, 0) })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun testNavigationAudio() {
+        stopNavigationAudioTest()
+        if (CarPlayBackgroundSession.hasSession()) {
+            toast(getString(R.string.navigation_test_disconnect))
+            return
+        }
+        val streamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (audioManager == null) {
+            toast(getString(R.string.navigation_test_audio_unavailable))
+            return
+        }
+        val focus = NavigationAudioFocusController(
+            requestFocus = { stream, focusGain ->
+                audioManager.requestAudioFocus(
+                    navigationTestFocusListener,
+                    stream,
+                    focusGain.platformValue,
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            },
+            abandonFocus = {
+                audioManager.abandonAudioFocus(navigationTestFocusListener)
+            },
+        )
+        navigationTestFocus = focus
+        val duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
+        val focusGain = if (duckingEnabled) {
+            NavigationAudioFocusGain.MAY_DUCK
+        } else {
+            NavigationAudioFocusGain.TRANSIENT
+        }
+        val focusResult = runCatching {
+            focus.update(streamType, focusGain)
+        }.getOrDefault(NavigationAudioFocusResult.REJECTED)
+        if (focusResult == NavigationAudioFocusResult.REJECTED) {
+            navigationTestFocus = null
+            toast(getString(R.string.navigation_test_focus_denied, streamType))
+            return
+        }
+
+        val samples = navigationTestSamples()
+        val track = runCatching { createNavigationTestTrack(streamType) }
+            .getOrElse {
+                stopNavigationAudioTest()
+                toast(getString(R.string.navigation_test_open_failed, streamType))
+                return
+            }
+        navigationTestTrack = track
+        val started = runCatching {
+            track.play()
+            Thread(
+                {
+                    runCatching {
+                        track.write(samples, 0, samples.size)
+                    }
+                },
+                "diplay-navigation-test-audio",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+            track.playState == AudioTrack.PLAYSTATE_PLAYING
+        }.getOrDefault(false)
+        if (!started) {
+            stopNavigationAudioTest()
+            toast(getString(R.string.navigation_test_play_failed, streamType))
+            return
+        }
+        setVolumeControlStream(streamType)
+        navigationTestVolumeControlStream = streamType
+        handler.postDelayed(
+            stopNavigationTest,
+            NAVIGATION_TEST_DURATION_MILLIS.toLong() + NAVIGATION_TEST_RELEASE_DELAY_MILLIS,
+        )
+        toast(getString(
+            R.string.navigation_test_running,
+            streamType,
+        ))
+    }
+
+    private fun stopNavigationAudioTest() {
+        handler.removeCallbacks(stopNavigationTest)
+        navigationTestTrack?.let { track ->
+            runCatching { track.stop() }
+            runCatching { track.flush() }
+            runCatching { track.release() }
+        }
+        navigationTestTrack = null
+        runCatching { navigationTestFocus?.deactivate() }
+        navigationTestFocus = null
+        if (navigationTestVolumeControlStream != null) {
+            setVolumeControlStream(AudioManager.STREAM_MUSIC)
+        }
+        navigationTestVolumeControlStream = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createNavigationTestTrack(streamType: Int): AudioTrack {
+        val bufferSize = AudioTrack.getMinBufferSize(
+            NAVIGATION_TEST_SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(NAVIGATION_TEST_BUFFER_BYTES)
+        // E01 routes AMap's navigation track by this legacy stream type, not AudioAttributes.
+        val track = AudioTrack(
+            streamType,
+            NAVIGATION_TEST_SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            bufferSize,
+            AudioTrack.MODE_STREAM,
+        )
+        check(track.state == AudioTrack.STATE_INITIALIZED)
+        return track
+    }
+
+    private fun navigationTestSamples(): ShortArray {
+        val sampleCount =
+            NAVIGATION_TEST_SAMPLE_RATE * NAVIGATION_TEST_DURATION_MILLIS / MILLIS_PER_SECOND
+        val cycleSampleCount =
+            NAVIGATION_TEST_SAMPLE_RATE * NAVIGATION_TEST_CHIME_CYCLE_MILLIS / MILLIS_PER_SECOND
+        val firstNoteSampleCount =
+            NAVIGATION_TEST_SAMPLE_RATE * NAVIGATION_TEST_FIRST_NOTE_MILLIS / MILLIS_PER_SECOND
+        val secondNoteStartSample =
+            NAVIGATION_TEST_SAMPLE_RATE * NAVIGATION_TEST_SECOND_NOTE_START_MILLIS / MILLIS_PER_SECOND
+        val secondNoteEndSample = secondNoteStartSample + firstNoteSampleCount
+        return ShortArray(sampleCount) { sample ->
+            val cycleSample = sample % cycleSampleCount
+            val noteFrequency = when {
+                cycleSample < firstNoteSampleCount -> NAVIGATION_TEST_FIRST_NOTE_HZ
+                cycleSample in secondNoteStartSample until secondNoteEndSample ->
+                    NAVIGATION_TEST_SECOND_NOTE_HZ
+                else -> 0
+            }
+            if (noteFrequency == 0) {
+                0
+            } else {
+                val noteSample = if (cycleSample < firstNoteSampleCount) {
+                    cycleSample
+                } else {
+                    cycleSample - secondNoteStartSample
+                }
+                (
+                    sin(2.0 * Math.PI * noteFrequency * noteSample / NAVIGATION_TEST_SAMPLE_RATE) *
+                        NAVIGATION_TEST_AMPLITUDE
+                    ).toInt().toShort()
+            }
+        }
+    }
+
     private fun connect() {
         if (setupError != null) { toast(setupError!!); return }
         val preferences = getSharedPreferences("diplay", MODE_PRIVATE)
@@ -489,6 +713,7 @@ class DiPlayActivity : ComponentActivity() {
                     appendLine("Saved video preference (may differ from active session): ${if (AirPlayPersistence.loadHevcEnabled(appContext)) "HEVC" else "H.264"}; ${AirPlayPersistence.loadFps(appContext)} fps")
                     appendLine("Icon and text size: ${com.shilapi.xcertplay.airplay.CarPlayUiScale.label(AirPlayPersistence.loadUiScalePercent(appContext))}")
                     appendLine("Saved resolution preference (may differ from active session): ${AirPlayPersistence.loadDisplayScaleTenths(appContext) * 10}%")
+                    appendLine("Navigation audio stream: ${AirPlayPersistence.loadNavigationAudioStreamType(appContext)}")
                     appendLine("Session: ${if (CarPlayBackgroundSession.active) "active" else if (CarPlayBackgroundSession.hasSession()) "connecting" else "stopped"}")
                     appendLine("Head-unit board: ${Build.BOARD}; hardware: ${Build.HARDWARE}; build: ${Build.DISPLAY}")
                     appendLine()
@@ -586,11 +811,19 @@ class DiPlayActivity : ComponentActivity() {
         setLineSpacing(dp(3).toFloat(), 1f)
     }
     private fun button(title: String, primary: Boolean, click: () -> Unit) = Button(this).apply {
-        text = title; isAllCaps = false; textSize = 18f; setTextColor(if (primary) BG else TEXT)
+        text = title; isAllCaps = false; textSize = 18f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x336F9FD9), rounded(if (primary) ACCENT else SURFACE, if (primary) ACCENT else BORDER), null)
+        applyButtonStyle(this, primary)
         setPadding(dp(16), 0, dp(16), 0); minHeight = dp(56); stateListAnimator = null
         setOnClickListener { click() }
+    }
+    private fun applyButtonStyle(button: Button, primary: Boolean) {
+        button.setTextColor(if (primary) BG else TEXT)
+        button.background = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x336F9FD9),
+            rounded(if (primary) ACCENT else SURFACE, if (primary) ACCENT else BORDER),
+            null,
+        )
     }
     private fun rounded(color: Int, stroke: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(20).toFloat(); setStroke(dp(1), stroke) }
     private fun matchButton(top: Int = 0, height: Int = 68) = LinearLayout.LayoutParams(-1, dp(height)).apply { topMargin = dp(top) }
@@ -604,5 +837,17 @@ class DiPlayActivity : ComponentActivity() {
         private val TEXT = Color.rgb(241, 245, 252)
         private val MUTED = Color.rgb(168, 182, 202)
         private val WARNING = Color.rgb(255, 196, 128)
+        private const val NAVIGATION_CHANNEL_BUTTONS_PER_ROW = 5
+        private const val NAVIGATION_TEST_DURATION_MILLIS = 5_000
+        private const val NAVIGATION_TEST_RELEASE_DELAY_MILLIS = 200L
+        private const val NAVIGATION_TEST_SAMPLE_RATE = 44_100
+        private const val NAVIGATION_TEST_BUFFER_BYTES = 4_096
+        private const val NAVIGATION_TEST_CHIME_CYCLE_MILLIS = 1_000
+        private const val NAVIGATION_TEST_FIRST_NOTE_MILLIS = 280
+        private const val NAVIGATION_TEST_SECOND_NOTE_START_MILLIS = 420
+        private const val NAVIGATION_TEST_FIRST_NOTE_HZ = 523
+        private const val NAVIGATION_TEST_SECOND_NOTE_HZ = 659
+        private const val NAVIGATION_TEST_AMPLITUDE = Short.MAX_VALUE * 0.22
+        private const val MILLIS_PER_SECOND = 1_000
     }
 }

@@ -111,12 +111,12 @@ object AirPlayInfoPlist {
         entertainmentRate: Int,
         microphone: Boolean,
     ): List<Map<String, Any?>> {
-        fun format(type: Int, audioType: String, outputFormats: Int, inputFormats: Int? = null): Map<String, Any?> {
+        fun format(type: Int, audioType: String?, outputFormats: Int, inputFormats: Int? = null): Map<String, Any?> {
             val entry = linkedMapOf<String, Any?>(
                 "type" to type,
-                "audioType" to audioType,
                 "audioOutputFormats" to outputFormats,
             )
+            if (audioType != null) entry["audioType"] = audioType
             if (inputFormats != null) entry["audioInputFormats"] = inputFormats
             return entry
         }
@@ -132,6 +132,7 @@ object AirPlayInfoPlist {
 
         return listOf(
             format(100, "compatibility", pcm, pcmInput),
+            format(101, null, pcm),
             format(101, "compatibility", pcm),
             format(100, "default", pcm or opus, inputFormats),
             format(100, "alert", pcm or opus),

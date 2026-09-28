@@ -11,6 +11,8 @@
     <string name="common_later">稍后</string>
     <string name="common_set">设置</string>
     <string name="common_reset">重置</string>
+    <string name="common_on">开启</string>
+    <string name="common_off">关闭</string>
     <string name="common_enabled">已开启</string>
     <string name="common_disabled">已关闭</string>
     <string name="common_empty">（空）</string>
@@ -48,6 +50,7 @@
     <string name="connect_when_open_description">自动启动有线 USB 连接。</string>
     <string name="open_after_car_starts">车机启动后打开</string>
     <string name="open_after_car_starts_description">是否可用取决于车机的开机启动设置。</string>
+    <string name="navigation_audio">导航音频</string>
     <string name="display_and_performance">显示与性能</string>
     <string name="resolution">分辨率</string>
     <string name="resolution_native">原生</string>
@@ -89,6 +92,18 @@
     <string name="ui_scale_default_option">默认</string>
     <string name="ui_scale_large_option">大 · 115%</string>
     <string name="icon_text_size_description">较小的控件会增加处理负载。播放卡顿时请选择“默认”。应用大小后 CarPlay 会重新连接。</string>
+    <string name="navigation_channel">导航声道</string>
+    <string name="navigation_ducking">导航播报时压低音乐</string>
+    <string name="navigation_ducking_description">始终保留导航焦点以让实体音量键控制导航；关闭后车机可能暂时暂停而非降低其他音源。</string>
+    <string name="navigation_test_channel">测试所选声道</string>
+    <string name="navigation_test_description">使用所选声道播放 5 秒测试提示音，并保持该声道的导航焦点。</string>
+    <string name="navigation_test_disconnect">测试导航声道前请先断开 CarPlay。</string>
+    <string name="navigation_test_audio_unavailable">音频服务不可用。</string>
+    <string name="navigation_test_focus_denied">stream %1$d 未获得导航音频焦点。</string>
+    <string name="navigation_test_open_failed">车机无法打开 stream %1$d。</string>
+    <string name="navigation_test_play_failed">车机无法播放 stream %1$d。</string>
+    <string name="navigation_test_running">正在测试导航 stream %1$d。</string>
+
     <string name="save_location_downloads_failed">车机无法打开保存位置，请重试保存到“下载”。</string>
     <string name="save_location_picker_unavailable">车机没有可用于保存报告的文件选择器。</string>
     <string name="diagnostic_report_saved">诊断报告已保存</string>

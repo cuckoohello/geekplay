@@ -11,6 +11,8 @@
     <string name="common_later">Later</string>
     <string name="common_set">Set</string>
     <string name="common_reset">Reset</string>
+    <string name="common_on">on</string>
+    <string name="common_off">off</string>
     <string name="common_enabled">enabled</string>
     <string name="common_disabled">disabled</string>
     <string name="common_empty">(empty)</string>
@@ -48,6 +50,7 @@
     <string name="connect_when_open_description">Start the wired USB connection automatically.</string>
     <string name="open_after_car_starts">Open after the car starts</string>
     <string name="open_after_car_starts_description">Availability depends on your head unit’s startup settings.</string>
+    <string name="navigation_audio">Navigation audio</string>
     <string name="display_and_performance">Display and performance</string>
     <string name="resolution">Resolution</string>
     <string name="resolution_native">Native</string>
@@ -89,6 +92,18 @@
     <string name="ui_scale_default_option">Default</string>
     <string name="ui_scale_large_option">Large · 115%</string>
     <string name="icon_text_size_description">Smaller sizes use more processing power. Choose Default if playback slows. Applying a size reconnects CarPlay.</string>
+    <string name="navigation_channel">Navigation channel</string>
+    <string name="navigation_ducking">Lower music during directions</string>
+    <string name="navigation_ducking_description">Keep navigation focus for the vehicle volume keys; when off, the vehicle may temporarily pause rather than lower other audio.</string>
+    <string name="navigation_test_channel">Test selected channel</string>
+    <string name="navigation_test_description">Plays a 5-second test sound using the selected channel while keeping its navigation focus.</string>
+    <string name="navigation_test_disconnect">Disconnect CarPlay before testing a navigation channel.</string>
+    <string name="navigation_test_audio_unavailable">Audio service is unavailable.</string>
+    <string name="navigation_test_focus_denied">Navigation audio focus was not granted for stream %1$d.</string>
+    <string name="navigation_test_open_failed">The head unit could not open stream %1$d.</string>
+    <string name="navigation_test_play_failed">The head unit could not play stream %1$d.</string>
+    <string name="navigation_test_running">Testing navigation stream %1$d.</string>
+
     <string name="save_location_downloads_failed">This head unit could not open a save location. Please try saving to Downloads again.</string>
     <string name="save_location_picker_unavailable">This head unit has no available file picker to save the report.</string>
     <string name="diagnostic_report_saved">Diagnostic report saved</string>

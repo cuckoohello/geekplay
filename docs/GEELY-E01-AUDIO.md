@@ -1,0 +1,129 @@
+# Geely E01 CarPlay audio routing
+
+Status: 2026-09-28
+
+## Scope
+
+This note records the wired CarPlay audio-routing investigation on a Geely E01
+head unit running Android 5.1 / API 22. It covers main audio, alternate
+navigation audio, Android stream selection, and the remaining app-specific
+limitation.
+
+No MFi certificate or private-key material is included.
+
+## Data flow
+
+1. `AirPlayInfoPlist` advertises supported CarPlay audio stream formats.
+2. The iPhone selects stream type 100 for main audio and type 101 for
+   alternate audio.
+3. `CarPlayMediaEngine` parses the RTSP `SETUP` metadata.
+4. `AndroidMediaSink` creates a legacy `AudioTrack` on API 22.
+5. `navigation_audio_stream_type` selects the legacy navigation stream on any
+   head unit. The default is 10; the settings page also exposes 16, 4, and 3
+   for device-specific testing.
+6. AudioFlinger and the head-unit audio policy route stream 3 as media and the
+   selected navigation stream independently.
+7. `navigation_audio_ducking_enabled` controls whether `CarPlayHostActivity`
+   requests transient ducking AudioFocus for Type 101. It defaults to `false`;
+   hardware volume control uses the selected navigation stream in both modes.
+
+## Verified evidence
+
+| Observation | Evidence | Conclusion |
+| --- | --- | --- |
+| E01 vendor streams | `dumpsys audio` lists `STREAM_MUSIC` 3, `STREAM_NAVI_TTS` 10, and `STREAM_NAVI_ALERT` 16 | Stream 10 is the navigation TTS channel |
+| Amap navigation | RTSP repeatedly negotiated `type=100`, `audioType=media`; prepared route was 3 | Amap mixes its navigation into main audio in the tested flow |
+| Apple Maps navigation | RTSP negotiated `type=101`, `audioType=default`; prepared route was 10 | Apple Maps uses CarPlay alternateAudio |
+| Android routing | AudioFlinger simultaneously showed active DiPlay tracks with Type 3 and Type 10 | Stream 10 was not remapped to media |
+| Volume-key selection | During active Type 3 and Type 10 playback, media volume changed 15 -> 16 -> 18 while navigation stayed 18 | The Activity still directed hardware volume keys to media |
+| Stability | No fatal exception or audio-renderer failure during either navigation run | The concurrent streams are stable |
+
+The supporting temporary captures were:
+
+- `/tmp/e01-audio-route-postfix.txt`
+- `/tmp/e01-audio-route-apple-maps.txt`
+- `/tmp/e01-audioflinger-apple-maps.txt`
+
+They are not repository artifacts; the durable findings are recorded here.
+
+## Change matrix
+
+| Area | Before | After | Reason | Impact |
+| --- | --- | --- | --- | --- |
+| Type 101 capability | Only labeled `compatibility` and `default` entries | Adds one unqualified type 101 entry and retains labeled entries | Match the observed wired receiver capability shape | Apple Maps can negotiate alternateAudio |
+| API 22 AudioTrack | Non-phone audio used stream 3 | Navigation uses the user-selected stream on every model, defaulting to vendor stream 10; media remains stream 3 | Preserve separate media/navigation mixer channels without overriding explicit settings by model | AudioFlinger receives independent tracks |
+| Volume keys | Activity implicitly controls the system-selected stream | Type 101 start selects the configured navigation stream; stop restores stream 3 | Keep the hardware volume target aligned with active navigation speech | Implemented and unit-tested; physical E01 validation remains |
+| Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
+| Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
+| Music ducking setting | Type 101 always requested transient ducking focus | `navigation_audio_ducking_enabled` defaults to `false`; the settings-page switch can enable it without changing the selected stream | Let users choose whether directions lower background music | The value is read at each Type 101 start, so the next prompt uses the new value without reconnecting |
+| Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream and request navigation focus only when music ducking is enabled | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
+| AudioFocus | DiPlay did not request focus for navigation | When enabled, Type 101 requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; stop, session loss, restart, shutdown, and Activity destruction abandon it | Match the navigation prompt lifecycle used by Android navigation apps | Disabled mode does not request focus; repeated callbacks remain idempotent |
+
+## Known limitation
+
+Amap used type 100/media for both music and navigation in the tested session.
+Once iOS mixes those sources into one PCM stream, the receiver cannot separate
+them into independent E01 channels. Apple Maps is the reference validation path
+because it supplied type 101 alternateAudio.
+
+The analyzed Amap Auto 9.1 configuration confirms that its local TTS engine
+passes the selected Android stream type to both legacy `AudioTrack` and
+`requestAudioFocus`. That validates the settings-test method, but it does not
+change the CarPlay limitation above: a receiver-side stream choice only applies
+after iOS supplies a separate Type 101 stream.
+
+## Validation checklist
+
+- Disconnect CarPlay, open DiPlay Settings -> Navigation audio, and select
+  stream 10.
+- Tap `Test selected channel`; confirm a short tone is audible and
+  `dumpsys audio` attributes it to `STREAM_NAVI_TTS`.
+- Repeat the local test for streams 16, 4, and 3. Record audibility, mixer
+  behavior, and the hardware volume category for every option.
+- Re-select the preferred stream, close and reopen DiPlay, and confirm the
+  selection persists.
+- Leave `Lower music during directions` disabled, play background audio from
+  another app, and tap `Test selected channel`.
+- Confirm the background audio remains at its previous level and `dumpsys
+  audio` shows no DiPlay navigation focus owner during the disabled test.
+- Enable `Lower music during directions`, repeat the test, and confirm the
+  background audio follows the head unit's ducking policy.
+- Start wired CarPlay and keep music playing. Confirm main audio creates
+  AudioFlinger Type 3.
+- Start Apple Maps navigation and trigger at least one spoken instruction.
+- Confirm Type 101 creates the selected AudioFlinger stream concurrently with
+  Type 3.
+- With ducking disabled, confirm the next Type 101 prompt logs
+  `ducking=disabled focus=not requested` and music remains at full volume.
+- With ducking enabled, confirm the session log contains
+  `ducking=enabled focus=granted`.
+- Press a hardware volume key during the prompt and confirm only the selected
+  navigation stream changes.
+- After Type 101 teardown, confirm the volume key changes `STREAM_MUSIC` and
+  the navigation focus owner is absent.
+- Repeat after one Activity recreation and one CarPlay reconnect to confirm
+  that focus is restored while active and never remains after teardown.
+- Confirm CarPlay remains visible and no `AndroidRuntime`, `AudioTrack`, or
+  audio-focus exception is logged.
+
+## Build status and known lint debt
+
+- Targeted audio lifecycle tests pass.
+- All 128 shared/common unit tests pass.
+- The credential-bearing debug APK builds successfully with
+  `DIPLAY_AUTH_ASSETS_DIR`.
+- Current debug APK SHA-256:
+  `adebe628d74437a7df2a7be6572f118fb2917dc4d7a5d837b037bccafce3e13b`.
+- Aggregated `:mobile:lintDebug` passes.
+- Standalone library lint remains blocked by existing debt: one
+  `MissingPermission` error in
+  `shared/src/main/java/com/shilapi/xcertplay/media/MicrophoneUplink.kt:70`
+  and 19 existing common-module resource/API/manifest errors. No lint error
+  points to a line added by this change.
+
+## Rollback
+
+Revert the dedicated music-ducking settings commit to restore unconditional
+`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, then rebuild with the same
+`DIPLAY_AUTH_ASSETS_DIR`. The unused SharedPreferences key is harmless and can
+remain on the device.
