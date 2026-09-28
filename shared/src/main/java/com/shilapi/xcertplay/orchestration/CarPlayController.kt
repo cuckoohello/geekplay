@@ -18,6 +18,7 @@ import com.shilapi.xcertplay.airplay.AirPlayMediaHandler
 import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.PairingStore
+import com.shilapi.xcertplay.hud.EcarxHudBridge
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
@@ -107,6 +108,7 @@ class CarPlayController(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val hudBridge = EcarxHudBridge(appContext) { message -> debugLog(message) }
     private val hostId = UUID.randomUUID().toString().uppercase(Locale.US)
     private val systemBuid = UUID.randomUUID().toString().uppercase(Locale.US)
     private val lifecycleLock = Any()
@@ -156,11 +158,13 @@ class CarPlayController(
 
         override fun onSessionEnded(session: AirPlaySession) {
             if (activeSession === session) activeSession = null
+            hudBridge.clear()
             debugLog("AirPlay session ended peer=${session.host}")
             uiListener?.onSessionEnded(session)
         }
 
         override fun onTransportError(message: String) {
+            hudBridge.clear()
             debugLog("AirPlay transport error: $message")
             uiListener?.onTransportError(message)
         }
@@ -222,6 +226,7 @@ class CarPlayController(
         }
         permissionCloseable = iphoneHost.registerPermissionReceiver(::onIphonePermission)
         attachCloseable = iphoneHost.registerAttachReceiver(::onIphoneAttached)
+        hudBridge.start()
         startMfi()
     }
 
@@ -289,6 +294,7 @@ class CarPlayController(
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
         touchExecutor.shutdownNow()
+        hudBridge.close()
         val service = vpnService
         unbindVpn()
         Thread(
@@ -377,6 +383,7 @@ class CarPlayController(
 
     private fun startIphone() {
         availabilityPollGeneration.incrementAndGet()
+        hudBridge.clear()
         phase = Phase.IPHONE
         reenumerationAttempts = 0
         onStatus(CarPlayStatus.DiscoveringIphone)
@@ -683,7 +690,7 @@ class CarPlayController(
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
                 timeoutMillis = Iap2WiredControlClient.NO_TIMEOUT_MILLIS,
                 locationProvider = locationProvider,
-                onIncoming = { },
+                onIncoming = hudBridge::onFrame,
                 onProgress = { message -> debugLog("wired $message") },
             )
             onStatus(
@@ -698,6 +705,7 @@ class CarPlayController(
             if (!ncmOwnedLocally) vpnService?.detach()
             fail(error)
         } finally {
+            hudBridge.clear()
             if (ncmOwnedLocally) ncm.close()
         }
     }

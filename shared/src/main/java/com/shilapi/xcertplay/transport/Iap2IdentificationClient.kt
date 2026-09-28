@@ -150,6 +150,13 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         void(18)
                     }
                 }
+                group(30) {
+                    u16(0, ROUTE_GUIDANCE_COMPONENT_ID)
+                    string(1, "RouteGuidance")
+                    u16(2, MAXIMUM_ROAD_NAME_LENGTH)
+                    u16(4, MAXIMUM_ROAD_NAME_LENGTH)
+                    u16(6, ROUTE_GUIDANCE_MANEUVER_CAPACITY)
+                }
             }
         }
 
@@ -196,5 +203,8 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         private const val LOCATION_INFORMATION = 0xfffb
         private const val START_LOCATION_INFORMATION = 0xfffa
         private const val STOP_LOCATION_INFORMATION = 0xfffc
+        internal const val ROUTE_GUIDANCE_COMPONENT_ID = 42
+        private const val MAXIMUM_ROAD_NAME_LENGTH = 64
+        private const val ROUTE_GUIDANCE_MANEUVER_CAPACITY = 8
     }
 }

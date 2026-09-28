@@ -107,6 +107,18 @@ object Iap2Endpoints {
             field(20, "VehicleInformation", Iap2WireType.GROUP),
             field(21, "VehicleStatus", Iap2WireType.GROUP),
             field(22, "LocationInformation", Iap2WireType.GROUP),
+            field(
+                30,
+                "RouteGuidanceDisplayComponent",
+                Iap2WireType.GROUP,
+                children = listOf(
+                    field(0, "Identifier", Iap2WireType.U16, required = true),
+                    field(1, "Name", Iap2WireType.STRING, required = true),
+                    field(2, "MaxCurrentRoadNameLength", Iap2WireType.U16),
+                    field(4, "MaxAfterManeuverRoadNameLength", Iap2WireType.U16),
+                    field(6, "MaxGuidanceManeuverStorageCapacity", Iap2WireType.U16),
+                ),
+            ),
         ),
     )
     val IDENTIFICATION_ACCEPTED = endpoint(
@@ -336,6 +348,11 @@ object Iap2Endpoints {
         "StartRouteGuidanceUpdates",
         "Navigation",
         Iap2Direction.ACCESSORY_TO_IPHONE,
+        fields = listOf(
+            field(0, "RouteGuidanceDisplayComponentIdentifier", Iap2WireType.U16, required = true),
+            field(1, "CurrentRoadName", Iap2WireType.VOID),
+            field(2, "DestinationRoadName", Iap2WireType.VOID),
+        ),
     )
     val STOP_ROUTE_GUIDANCE_UPDATES = endpoint(
         0x5203,
