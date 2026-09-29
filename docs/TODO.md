@@ -20,14 +20,17 @@ Baseline: `feat/android-5.1-wired-carplay` at `9c2c244`
 
 ## 2. Fix GPS state remaining at locating when coordinates exist
 
-- Status: Pending diagnosis.
-- Current behavior: valid GPS coordinates are already available, but the UI
-  continues to display the locating state.
-- Evidence to collect:
-  - Raw location callback coordinates, provider, timestamp, accuracy, and fix
-    age.
-  - GPS state-machine input and output for the same callback.
-  - The location payload forwarded to the active CarPlay session.
+- Status: Code fixed; pending E01 vehicle validation.
+- Root cause: GE13 GPS wall time can differ from Android wall time, while the
+  UI used `Location.time` as its freshness clock. The CarPlay path also allowed
+  invalid `(0,0)` fixes to compete by timestamp and rebuilt active NMEA from
+  possibly invalid Android locations.
+- Fix:
+  - Use monotonic callback receipt time for freshness.
+  - Reject invalid coordinates and accuracy, and prefer live GPS over network.
+  - Validate and forward the receiver's original GGA/RMC pair before using the
+    generated NMEA fallback.
+- Vehicle procedure: `docs/GEELY-E01-GPS.md`.
 - Acceptance:
   - A valid, non-stale coordinate changes the UI from locating to located.
   - The displayed state and CarPlay location payload represent the same fix.

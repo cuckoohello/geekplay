@@ -47,6 +47,34 @@ class Iap2LocationClientTest {
     }
 
     @Test
+    fun nmeaEncoderRejectsZeroCoordinatesInsteadOfClaimingAValidFix() {
+        val error = runCatching {
+            NmeaLocationEncoder.encode(
+                CarPlayLocationFix(
+                    latitudeDegrees = 0.0,
+                    longitudeDegrees = 0.0,
+                    timestampMillis = 1L,
+                ),
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun usableFixRejectsNonPositiveAccuracy() {
+        assertFalse(
+            isUsableCarPlayLocationFix(
+                CarPlayLocationFix(
+                    latitudeDegrees = 30.274084,
+                    longitudeDegrees = 120.155070,
+                    accuracyMeters = 0.0,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun identificationAdvertisesLocationMessagesAndComponentOnlyWhenEnabled() {
         val base = wiredIdentification(locationInformationEnabled = false)
         val enabled = wiredIdentification(locationInformationEnabled = true)

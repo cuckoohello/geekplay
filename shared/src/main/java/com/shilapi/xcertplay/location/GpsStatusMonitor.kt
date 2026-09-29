@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,17 +33,39 @@ data class GpsLocationFix(
     val speedMetersPerSecond: Double?,
     val accuracyMeters: Double?,
     val timestampMillis: Long,
+    val receivedElapsedRealtimeMillis: Long,
 ) {
     companion object {
-        fun from(location: Location): GpsLocationFix = GpsLocationFix(
-            latitudeDegrees = location.latitude,
-            longitudeDegrees = location.longitude,
-            altitudeMeters = location.altitude.takeIf { location.hasAltitude() },
-            bearingDegrees = location.bearing.takeIf { location.hasBearing() }?.toDouble(),
-            speedMetersPerSecond = location.speed.takeIf { location.hasSpeed() }?.toDouble(),
-            accuracyMeters = location.accuracy.takeIf { location.hasAccuracy() }?.toDouble(),
-            timestampMillis = location.time,
-        )
+        fun from(
+            location: Location,
+            receivedElapsedRealtimeMillis: Long,
+        ): GpsLocationFix? {
+            val latitudeDegrees = location.latitude
+            val longitudeDegrees = location.longitude
+            val accuracyMeters = location.accuracy
+                .takeIf { location.hasAccuracy() }
+                ?.toDouble()
+            if (!areUsableLocationCoordinates(latitudeDegrees, longitudeDegrees) ||
+                !isUsableLocationAccuracy(accuracyMeters)
+            ) {
+                return null
+            }
+            return GpsLocationFix(
+                latitudeDegrees = latitudeDegrees,
+                longitudeDegrees = longitudeDegrees,
+                altitudeMeters = location.altitude
+                    .takeIf { location.hasAltitude() && it.isFinite() },
+                bearingDegrees = location.bearing
+                    .takeIf { location.hasBearing() && it.isFinite() }
+                    ?.toDouble(),
+                speedMetersPerSecond = location.speed
+                    .takeIf { location.hasSpeed() && it.isFinite() && it >= 0f }
+                    ?.toDouble(),
+                accuracyMeters = accuracyMeters,
+                timestampMillis = location.time,
+                receivedElapsedRealtimeMillis = receivedElapsedRealtimeMillis,
+            )
+        }
     }
 }
 
@@ -51,6 +74,11 @@ data class GpsStatusSnapshot(
     val visibleSatelliteCount: Int = 0,
     val satellitesUsedInFix: Int = 0,
     val fix: GpsLocationFix? = null,
+)
+
+internal data class RawNmeaSnapshot(
+    val nmea: String?,
+    val inputActive: Boolean,
 )
 
 object GpsStatusFormatter {
@@ -89,6 +117,7 @@ object GpsStatusMonitor {
     private const val UPDATE_INTERVAL_MILLIS = 1_000L
     private const val MIN_DISTANCE_METERS = 0f
     private const val FRESH_FIX_AGE_MILLIS = 30_000L
+    private const val FRESH_RAW_NMEA_AGE_MILLIS = 3_000L
 
     private val stateLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -98,9 +127,11 @@ object GpsStatusMonitor {
     private var locationManager: LocationManager? = null
     private var locationUpdatesRegistered = false
     private var satelliteStatusMonitor: AutoCloseable? = null
+    private var rawNmeaMonitor: AutoCloseable? = null
     private var monitoring = false
     private var sourceFailure = false
     private var latestFix: GpsLocationFix? = null
+    private val rawNmeaFixCache = NmeaFixCache()
     private var visibleSatelliteCount = 0
     private var satellitesUsedInFix = 0
 
@@ -115,8 +146,18 @@ object GpsStatusMonitor {
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             if (location.provider != LocationManager.GPS_PROVIDER) return
+            val receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+            val fix = GpsLocationFix.from(location, receivedElapsedRealtimeMillis)
+            if (fix == null) {
+                Log.w(
+                    TAG,
+                    "Ignored unusable GPS fix wallAgeMs=" +
+                        (System.currentTimeMillis() - location.time),
+                )
+                return
+            }
             synchronized(stateLock) {
-                latestFix = GpsLocationFix.from(location)
+                latestFix = fix
                 sourceFailure = false
                 publishLocked()
                 scheduleFixExpiryLocked()
@@ -135,6 +176,7 @@ object GpsStatusMonitor {
             if (provider != LocationManager.GPS_PROVIDER) return
             synchronized(stateLock) {
                 latestFix = null
+                rawNmeaFixCache.clear()
                 visibleSatelliteCount = 0
                 satellitesUsedInFix = 0
                 publishLocked()
@@ -178,6 +220,20 @@ object GpsStatusMonitor {
         snapshotLocked()
     }
 
+    internal fun rawNmeaSnapshot(): RawNmeaSnapshot = synchronized(stateLock) {
+        val nowElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+        RawNmeaSnapshot(
+            nmea = rawNmeaFixCache.latestFix(
+                nowElapsedRealtimeMillis = nowElapsedRealtimeMillis,
+                maximumAgeMillis = FRESH_RAW_NMEA_AGE_MILLIS,
+            )?.nmea,
+            inputActive = rawNmeaFixCache.hasRecentInput(
+                nowElapsedRealtimeMillis = nowElapsedRealtimeMillis,
+                maximumAgeMillis = FRESH_RAW_NMEA_AGE_MILLIS,
+            ),
+        )
+    }
+
     private fun removeObserver(observerId: Long) {
         synchronized(stateLock) {
             observers.remove(observerId)
@@ -214,6 +270,7 @@ object GpsStatusMonitor {
             locationUpdatesRegistered = true
             monitoring = true
             scheduleSatelliteStatusMonitorLocked(manager)
+            scheduleRawNmeaMonitorLocked(manager)
             seedLastKnownGpsFixLocked(manager)
             scheduleFixExpiryLocked()
             return true
@@ -233,7 +290,19 @@ object GpsStatusMonitor {
             Log.w(TAG, "Could not read last known GPS location", error)
             null
         } ?: return
-        latestFix = GpsLocationFix.from(location)
+        val elapsedRealtimeMillis = location.elapsedRealtimeNanos
+            .takeIf { it > 0L }
+            ?.div(NANOS_PER_MILLISECOND)
+            ?: return
+        val fix = GpsLocationFix.from(location, elapsedRealtimeMillis) ?: return
+        if (isFreshGpsLocationFix(
+                fix = fix,
+                nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+                maximumAgeMillis = FRESH_FIX_AGE_MILLIS,
+            )
+        ) {
+            latestFix = fix
+        }
     }
 
     private fun scheduleSatelliteStatusMonitorLocked(manager: LocationManager) {
@@ -257,6 +326,54 @@ object GpsStatusMonitor {
             null
         }
 
+    private fun scheduleRawNmeaMonitorLocked(manager: LocationManager) {
+        mainHandler.post {
+            synchronized(stateLock) {
+                if (!monitoring || rawNmeaMonitor != null) return@post
+                rawNmeaMonitor = createRawNmeaMonitor(manager)
+            }
+        }
+    }
+
+    private fun createRawNmeaMonitor(manager: LocationManager): AutoCloseable? =
+        try {
+            LegacyGpsNmeaMonitor(manager, ::onNmeaReceived).also { it.start() }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not subscribe to raw GPS NMEA", error)
+            null
+        }
+
+    private fun onNmeaReceived(timestampMillis: Long, nmea: String) {
+        val receivedElapsedRealtimeMillis = SystemClock.elapsedRealtime()
+        synchronized(stateLock) {
+            var accepted = false
+            for (sentence in nmea.lineSequence()) {
+                accepted = rawNmeaFixCache.add(
+                    value = sentence,
+                    receivedElapsedRealtimeMillis = receivedElapsedRealtimeMillis,
+                ) || accepted
+            }
+            if (!accepted) return
+            val rawFix = rawNmeaFixCache.latestFix(
+                nowElapsedRealtimeMillis = receivedElapsedRealtimeMillis,
+                maximumAgeMillis = FRESH_RAW_NMEA_AGE_MILLIS,
+            ) ?: return
+            latestFix = GpsLocationFix(
+                latitudeDegrees = rawFix.latitudeDegrees,
+                longitudeDegrees = rawFix.longitudeDegrees,
+                altitudeMeters = rawFix.altitudeMeters,
+                bearingDegrees = rawFix.bearingDegrees,
+                speedMetersPerSecond = rawFix.speedMetersPerSecond,
+                accuracyMeters = null,
+                timestampMillis = timestampMillis,
+                receivedElapsedRealtimeMillis = rawFix.receivedElapsedRealtimeMillis,
+            )
+            sourceFailure = false
+            publishLocked()
+            scheduleFixExpiryLocked()
+        }
+    }
+
     private fun onSatelliteEvent(
         event: GpsSatelliteEvent,
         visible: Int = visibleSatelliteCount,
@@ -267,6 +384,7 @@ object GpsStatusMonitor {
                 GpsSatelliteEvent.STARTED -> sourceFailure = false
                 GpsSatelliteEvent.STOPPED -> {
                     latestFix = null
+                    rawNmeaFixCache.clear()
                     visibleSatelliteCount = 0
                     satellitesUsedInFix = 0
                 }
@@ -320,13 +438,22 @@ object GpsStatusMonitor {
     }
 
     private fun isFresh(fix: GpsLocationFix): Boolean =
-        System.currentTimeMillis() - fix.timestampMillis in 0..FRESH_FIX_AGE_MILLIS
+        isFreshGpsLocationFix(
+            fix = fix,
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+            maximumAgeMillis = FRESH_FIX_AGE_MILLIS,
+        )
 
     private fun scheduleFixExpiryLocked() {
         mainHandler.removeCallbacks(fixExpiry)
         val fix = latestFix ?: return
         if (!isFresh(fix)) return
-        val delay = (fix.timestampMillis + FRESH_FIX_AGE_MILLIS - System.currentTimeMillis() + 1L)
+        val delay = (
+            fix.receivedElapsedRealtimeMillis +
+                FRESH_FIX_AGE_MILLIS -
+                SystemClock.elapsedRealtime() +
+                1L
+            )
             .coerceAtLeast(1L)
         mainHandler.postDelayed(fixExpiry, delay)
     }
@@ -341,6 +468,13 @@ object GpsStatusMonitor {
                     .onFailure { Log.w(TAG, "Could not unsubscribe GPS satellite status", it) }
             }
         }
+        rawNmeaMonitor?.let { monitor ->
+            rawNmeaMonitor = null
+            mainHandler.post {
+                runCatching { monitor.close() }
+                    .onFailure { Log.w(TAG, "Could not unsubscribe raw GPS NMEA", it) }
+            }
+        }
         if (locationUpdatesRegistered) {
             runCatching { locationManager?.removeUpdates(locationListener) }
                 .onFailure { Log.w(TAG, "Could not unsubscribe GPS updates", it) }
@@ -348,6 +482,7 @@ object GpsStatusMonitor {
         locationUpdatesRegistered = false
         monitoring = false
         latestFix = null
+        rawNmeaFixCache.clear()
         visibleSatelliteCount = 0
         satellitesUsedInFix = 0
     }
@@ -413,3 +548,31 @@ private class LegacyGpsStatusMonitor(
         locationManager.removeGpsStatusListener(listener)
     }
 }
+
+@Suppress("DEPRECATION")
+private class LegacyGpsNmeaMonitor(
+    private val locationManager: LocationManager,
+    private val onNmeaReceived: (Long, String) -> Unit,
+) : AutoCloseable {
+    private val listener = GpsStatus.NmeaListener(onNmeaReceived)
+
+    @SuppressLint("MissingPermission")
+    fun start() {
+        check(locationManager.addNmeaListener(listener)) {
+            "GPS NMEA listener was rejected"
+        }
+    }
+
+    override fun close() {
+        locationManager.removeNmeaListener(listener)
+    }
+}
+
+internal fun isFreshGpsLocationFix(
+    fix: GpsLocationFix,
+    nowElapsedRealtimeMillis: Long,
+    maximumAgeMillis: Long,
+): Boolean =
+    nowElapsedRealtimeMillis - fix.receivedElapsedRealtimeMillis in 0..maximumAgeMillis
+
+private const val NANOS_PER_MILLISECOND = 1_000_000L

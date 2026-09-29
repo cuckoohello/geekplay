@@ -30,6 +30,11 @@ data class CarPlayLocationFix(
     }
 }
 
+fun isUsableCarPlayLocationFix(fix: CarPlayLocationFix): Boolean =
+    !(fix.latitudeDegrees == 0.0 && fix.longitudeDegrees == 0.0) &&
+        (fix.accuracyMeters == null ||
+            (fix.accuracyMeters.isFinite() && fix.accuracyMeters > 0.0))
+
 /** Supplies location data only while the phone has subscribed to iAP2 LocationInformation. */
 interface Iap2LocationProvider : AutoCloseable {
     /** Starts location updates and returns whether at least one source was subscribed. */
@@ -47,6 +52,9 @@ interface Iap2LocationProvider : AutoCloseable {
 /** LIVI-compatible $GPGGA + $GPRMC encoding used by iAP2 0xFFFB. */
 object NmeaLocationEncoder {
     fun encode(fix: CarPlayLocationFix): String {
+        require(isUsableCarPlayLocationFix(fix)) {
+            "NMEA requires non-zero coordinates and positive accuracy when accuracy is present"
+        }
         val timestamp = fix.timestampMillis
             ?.takeIf { it > 0 }
             ?.let(::ofEpochMilli)
