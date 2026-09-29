@@ -2014,7 +2014,9 @@ class CarPlayHostActivity : ComponentActivity() {
     )
 
     private fun updateDebugOverlays() {
-        connectionPanel?.visibility = if (activeScreenStreamTypes.isEmpty()) View.VISIBLE else View.GONE
+        val carPlayVisible = activeScreenStreamTypes.isNotEmpty()
+        connectionPanel?.visibility = if (carPlayVisible) View.GONE else View.VISIBLE
+        applyFullscreenMode()
     }
 
     private fun friendlyStage(message: String): String = when {
@@ -2053,8 +2055,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun applyFullscreenMode() {
-        val hideTop = hideTopBar
-        val hideBottom = hideBottomBar
+        val carPlayVisible = activeScreenStreamTypes.isNotEmpty()
+        val hideTop = carPlayVisible && hideTopBar
+        val hideBottom = carPlayVisible && hideBottomBar
         WindowCompat.setDecorFitsSystemWindows(window, !(hideTop && hideBottom))
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (hideTop) {

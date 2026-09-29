@@ -3,21 +3,31 @@
 ## Scope
 
 - Target: Geely E01 / GE13, Android 5.1 (API 22), 1920x720 landscape display.
-- Settings use one three-column implementation. Each content/detail column scrolls independently
-  when the available display is narrower; there is no legacy single-column settings page.
+- Settings use a two-pane implementation: task navigation on the left and one scrollable workspace
+  on the right. There is no permanently reserved detail pane.
+- Non-CarPlay screens use the system status bar instead of an app-owned header.
 - Connected CarPlay remains full-screen. No persistent return rail is added.
 
 ## Information architecture
 
-| Left category | Main content | Detail pane |
-|---|---|---|
-| CarPlay | Wired/wireless enablement, startup, location, steering-wheel Siri | Selected transport status and wireless network configuration |
-| Display & instruments | UI scale, resolution, frame rate, codec, driving side, full-screen mode, HUD | Display and return-method summary |
-| Audio | Navigation stream, ducking and test | Active audio summary |
-| Advanced | Accessory identity, physical display calibration, system bars and decoder override | Custom icon, safe area and application lifecycle |
-| Diagnostics | Language, permissions, debug logs, report and about | Version and session state |
+| Category | Contents |
+|---|---|
+| Connection | Wired/wireless enablement, automatic startup, selected transport and wireless network configuration |
+| Driving | HUD, location sharing, driving side, steering-wheel Siri and key mappings |
+| Display | UI scale, resolution, frame rate, codec, CarPlay system bars, physical calibration, safe area and icon |
+| Sound | Navigation stream, music ducking, channel test and optional advanced mapping |
+| System | Accessory identity, language, permissions, debug logs, report, version, session state and application lifecycle |
 
-The right-hand wireless detail pane owns the choice between:
+## Change matrix
+
+| Area | Before | After | Reason | Impact |
+|---|---|---|---|---|
+| Navigation model | CarPlay, Display & instruments, Audio, Advanced, Diagnostics | Connection, Driving, Display, Sound, System | Match tasks drivers recognize instead of implementation layers | Common controls are easier to predict and find |
+| Workspace | Permanent navigation, content and detail columns | Navigation plus one scrollable workspace | The detail pane was empty or repetitive outside connection setup | More room for controls and less visual fragmentation |
+| Transport detail | Fixed right-hand pane | Inline under the selected wired/wireless route | Keep configuration next to the route being changed | Connection setup reads in one direction |
+| System bars | App header plus hidden status bar | System status bar and no app header | Avoid duplicate chrome outside projection | More usable height with standard system affordances |
+
+The connection workspace owns the choice between:
 
 - Head-unit hotspot (`WirelessHotspotMode.MANUAL`)
 - Persistent Wi-Fi Direct group (`WirelessHotspotMode.WIFI_P2P`)
@@ -58,7 +68,7 @@ group SSID is inserted into iAP2 Identification after group creation.
 - `CarPlayTransportPolicyTest`: all enablement combinations and wired priority.
 - `CarPlayFeaturePersistenceTest`: defaults and independent persistence.
 - `GeelyVrKeyRoutingTest`: disabled Siri routing falls through to the OEM receiver.
-- `GkPlayWideSettingsLayoutTest`: renders at 1920x720, verifies three columns and all visible
+- `GkPlayWideSettingsLayoutTest`: renders at 1920x720, verifies two panes and all visible
   settings categories, including every setting migrated from the removed Host settings page.
 - Build gate:
   `./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug`

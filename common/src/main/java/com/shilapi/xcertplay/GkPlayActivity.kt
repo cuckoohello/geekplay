@@ -51,11 +51,11 @@ import kotlin.math.sin
 /** DiAuto's visual language, with a connection flow for an independent CarPlay receiver. */
 class GkPlayActivity : ComponentActivity() {
     private enum class SettingsCategory {
-        CARPLAY,
+        CONNECTION,
+        DRIVING,
         DISPLAY,
         AUDIO,
-        ADVANCED,
-        DIAGNOSTICS,
+        SYSTEM,
     }
 
     private enum class CarPlayRoute {
@@ -65,7 +65,7 @@ class GkPlayActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var page = "home"
-    private var settingsCategory = SettingsCategory.CARPLAY
+    private var settingsCategory = SettingsCategory.CONNECTION
     private var selectedCarPlayRoute = CarPlayRoute.WIRELESS
     private var setupError: String? = null
     private var status: TextView? = null
@@ -138,8 +138,8 @@ class GkPlayActivity : ComponentActivity() {
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "home"
         settingsCategory = savedInstanceState
             ?.getString(STATE_SETTINGS_CATEGORY)
-            ?.let { saved -> SettingsCategory.entries.firstOrNull { it.name == saved } }
-            ?: SettingsCategory.CARPLAY
+            ?.let(::restoreSettingsCategory)
+            ?: SettingsCategory.CONNECTION
         selectedCarPlayRoute = savedInstanceState
             ?.getString(STATE_CARPLAY_ROUTE)
             ?.let { saved -> CarPlayRoute.entries.firstOrNull { it.name == saved } }
@@ -170,6 +170,15 @@ class GkPlayActivity : ComponentActivity() {
         outState.putString(STATE_CARPLAY_ROUTE, selectedCarPlayRoute.name)
         super.onSaveInstanceState(outState)
     }
+
+    private fun restoreSettingsCategory(saved: String): SettingsCategory? =
+        SettingsCategory.entries.firstOrNull { it.name == saved }
+            ?: when (saved) {
+                "CARPLAY" -> SettingsCategory.CONNECTION
+                "ADVANCED", "DIAGNOSTICS" -> SettingsCategory.SYSTEM
+                else -> null
+            }
+
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); render() }
     override fun onResume() {
         super.onResume()
@@ -453,11 +462,11 @@ class GkPlayActivity : ComponentActivity() {
         }
         val categoryNavigation = column()
         listOf(
-            SettingsCategory.CARPLAY to R.string.settings_category_carplay,
+            SettingsCategory.CONNECTION to R.string.settings_category_carplay,
+            SettingsCategory.DRIVING to R.string.settings_category_advanced,
             SettingsCategory.DISPLAY to R.string.settings_category_display,
             SettingsCategory.AUDIO to R.string.settings_category_audio,
-            SettingsCategory.ADVANCED to R.string.settings_category_advanced,
-            SettingsCategory.DIAGNOSTICS to R.string.settings_category_diagnostics,
+            SettingsCategory.SYSTEM to R.string.settings_category_diagnostics,
         ).forEach { (category, title) ->
             categoryNavigation.addView(
                 settingsNavigationItem(getString(title), category),
@@ -487,34 +496,21 @@ class GkPlayActivity : ComponentActivity() {
             ).apply { topMargin = dp(8) },
         )
 
-        val centerContent = column().apply { setPadding(dp(28), dp(20), dp(28), dp(28)) }
-        buildWideSettingsCategory(centerContent)
-        val center = ScrollView(this).apply {
+        val workspaceContent = column().apply { setPadding(dp(40), dp(24), dp(56), dp(32)) }
+        buildWideSettingsCategory(workspaceContent)
+        val workspace = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            addView(centerContent)
-        }
-
-        val detailContent = column().apply { setPadding(dp(24), dp(20), dp(24), dp(28)) }
-        buildWideSettingsDetail(detailContent)
-        val detail = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setBackgroundColor(SURFACE)
-            addView(detailContent)
+            addView(workspaceContent)
         }
 
         body.addView(
             navigation,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.18f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.20f),
         )
         body.addView(
-            center,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.50f),
-        )
-        body.addView(
-            detail,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.32f),
+            workspace,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.80f),
         )
         root.addView(
             body,
@@ -553,15 +549,15 @@ class GkPlayActivity : ComponentActivity() {
 
     private fun buildWideSettingsCategory(parent: LinearLayout) {
         when (settingsCategory) {
-            SettingsCategory.CARPLAY -> buildWideCarPlaySettings(parent)
+            SettingsCategory.CONNECTION -> buildWideConnectionSettings(parent)
+            SettingsCategory.DRIVING -> buildWideDrivingSettings(parent)
             SettingsCategory.DISPLAY -> buildWideDisplaySettings(parent)
             SettingsCategory.AUDIO -> buildWideAudioSettings(parent)
-            SettingsCategory.ADVANCED -> buildWideAdvancedSettings(parent)
-            SettingsCategory.DIAGNOSTICS -> buildWideDiagnosticsSettings(parent)
+            SettingsCategory.SYSTEM -> buildWideSystemSettings(parent)
         }
     }
 
-    private fun buildWideCarPlaySettings(parent: LinearLayout) {
+    private fun buildWideConnectionSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_carplay))
         wideSection(parent, getString(R.string.connection_methods)) {
             transportRow(
@@ -590,15 +586,7 @@ class GkPlayActivity : ComponentActivity() {
                 },
             )
         }
-        wideSection(parent, getString(R.string.carplay_controls)) {
-            toggle(
-                it,
-                getString(R.string.steering_wheel_siri),
-                getString(R.string.steering_wheel_siri_description),
-                AirPlayPersistence.loadSteeringWheelSiriEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveSteeringWheelSiriEnabled(this, enabled)
-            }
+        wideSection(parent, getString(R.string.automatic_connection)) {
             toggle(
                 it,
                 getString(R.string.connect_when_open),
@@ -614,6 +602,49 @@ class GkPlayActivity : ComponentActivity() {
                 AirPlayPersistence.loadAutoStartOnBoot(this),
             ) { enabled ->
                 AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
+            }
+        }
+        val routeTitle = getString(
+            if (selectedCarPlayRoute == CarPlayRoute.WIRED) {
+                R.string.wired_carplay_title
+            } else {
+                R.string.wireless_carplay_title
+            },
+        )
+        wideSection(parent, routeTitle) {
+            buildCarPlayDetail(it, includeTitle = false)
+        }
+    }
+
+    private fun buildWideDrivingSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.settings_category_advanced))
+        wideSection(parent, getString(R.string.carplay_controls)) {
+            toggle(
+                it,
+                getString(R.string.steering_wheel_siri),
+                getString(R.string.steering_wheel_siri_description),
+                AirPlayPersistence.loadSteeringWheelSiriEnabled(this),
+            ) { enabled ->
+                AirPlayPersistence.saveSteeringWheelSiriEnabled(this, enabled)
+            }
+            toggle(
+                it,
+                getString(R.string.right_hand_drive),
+                getString(R.string.right_hand_drive_description),
+                AirPlayPersistence.loadRightHandDrive(this),
+            ) { enabled ->
+                AirPlayPersistence.saveRightHandDrive(this, enabled)
+            }
+        }
+        wideSection(parent, getString(R.string.instrument_and_hud)) {
+            toggle(
+                it,
+                getString(R.string.hud_navigation),
+                getString(R.string.hud_navigation_description),
+                AirPlayPersistence.loadHudEnabled(this),
+            ) { enabled ->
+                AirPlayPersistence.saveHudEnabled(this, enabled)
+                toast(getString(R.string.applies_next_connection))
             }
         }
         wideSection(parent, getString(R.string.location)) {
@@ -667,14 +698,6 @@ class GkPlayActivity : ComponentActivity() {
             }
             toggle(
                 it,
-                getString(R.string.right_hand_drive),
-                getString(R.string.right_hand_drive_description),
-                AirPlayPersistence.loadRightHandDrive(this),
-            ) { enabled ->
-                AirPlayPersistence.saveRightHandDrive(this, enabled)
-            }
-            toggle(
-                it,
                 getString(R.string.full_screen),
                 getString(R.string.full_screen_description),
                 AirPlayPersistence.loadHideTopBar(this) &&
@@ -684,16 +707,11 @@ class GkPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveHideBottomBar(this, enabled)
             }
         }
-        wideSection(parent, getString(R.string.instrument_and_hud)) {
-            toggle(
-                it,
-                getString(R.string.hud_navigation),
-                getString(R.string.hud_navigation_description),
-                AirPlayPersistence.loadHudEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveHudEnabled(this, enabled)
-                toast(getString(R.string.applies_next_connection))
-            }
+        wideSection(parent, getString(R.string.display_calibration)) {
+            displayCalibrationControls(it)
+        }
+        wideSection(parent, getString(R.string.airplay_icon)) {
+            airPlayAppearanceControls(it)
         }
     }
 
@@ -716,8 +734,74 @@ class GkPlayActivity : ComponentActivity() {
         }
     }
 
-    private fun buildWideAdvancedSettings(parent: LinearLayout) {
-        wideTitle(parent, getString(R.string.settings_category_advanced))
+    private fun displayCalibrationControls(parent: LinearLayout) {
+        val physicalBases = listOf(
+            com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.WIDTH,
+            com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.HEIGHT,
+        )
+        choice(
+            parent,
+            getString(R.string.physical_size_basis),
+            listOf(getString(R.string.widest_width), getString(R.string.longest_height)),
+            physicalBases.indexOf(
+                AirPlayPersistence.loadPhysicalSizeBasis(this),
+            ).coerceAtLeast(0),
+        ) { selection ->
+            AirPlayPersistence.savePhysicalSizeBasis(this, physicalBases[selection])
+        }
+        val physicalLengths = (
+            com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MIN_WIDTH_PHYSICAL_MM..
+                com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MAX_WIDTH_PHYSICAL_MM
+            step com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.WIDTH_PHYSICAL_MM_STEP
+            ).toList()
+        choice(
+            parent,
+            getString(R.string.physical_length),
+            physicalLengths.map { value -> "$value mm" },
+            physicalLengths.indexOf(
+                AirPlayPersistence.loadWidthPhysicalMm(this),
+            ).coerceAtLeast(0),
+        ) { selection ->
+            AirPlayPersistence.saveWidthPhysicalMm(this, physicalLengths[selection])
+        }
+        toggle(
+            parent,
+            getString(R.string.hide_top_bar),
+            getString(R.string.hide_top_bar_description),
+            AirPlayPersistence.loadHideTopBar(this),
+        ) { enabled ->
+            AirPlayPersistence.saveHideTopBar(this, enabled)
+        }
+        toggle(
+            parent,
+            getString(R.string.hide_bottom_bar),
+            getString(R.string.hide_bottom_bar_description),
+            AirPlayPersistence.loadHideBottomBar(this),
+        ) { enabled ->
+            AirPlayPersistence.saveHideBottomBar(this, enabled)
+        }
+        toggle(
+            parent,
+            getString(R.string.draw_outside_safe_area),
+            getString(R.string.draw_outside_safe_area_description),
+            AirPlayPersistence.loadSafeAreaDrawOutside(this),
+        ) { enabled ->
+            AirPlayPersistence.saveSafeAreaDrawOutside(this, enabled)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            toggle(
+                parent,
+                getString(R.string.hevc_software_decoder),
+                getString(R.string.hevc_software_content_description),
+                AirPlayPersistence.loadHevcSoftwareDecoderEnabled(this),
+            ) { enabled ->
+                AirPlayPersistence.saveHevcSoftwareDecoderEnabled(this, enabled)
+            }
+        }
+    }
+
+    private fun buildWideSystemSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.settings_category_diagnostics))
         wideSection(parent, getString(R.string.identity_and_appearance)) {
             editableSetting(
                 it,
@@ -741,75 +825,6 @@ class GkPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveOemLabel(this, value)
             }
         }
-        wideSection(parent, getString(R.string.display_calibration)) {
-            val physicalBases = listOf(
-                com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.WIDTH,
-                com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.HEIGHT,
-            )
-            choice(
-                it,
-                getString(R.string.physical_size_basis),
-                listOf(getString(R.string.widest_width), getString(R.string.longest_height)),
-                physicalBases.indexOf(
-                    AirPlayPersistence.loadPhysicalSizeBasis(this),
-                ).coerceAtLeast(0),
-            ) { selection ->
-                AirPlayPersistence.savePhysicalSizeBasis(this, physicalBases[selection])
-            }
-            val physicalLengths = (
-                com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MIN_WIDTH_PHYSICAL_MM..
-                    com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MAX_WIDTH_PHYSICAL_MM
-                step com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.WIDTH_PHYSICAL_MM_STEP
-                ).toList()
-            choice(
-                it,
-                getString(R.string.physical_length),
-                physicalLengths.map { value -> "$value mm" },
-                physicalLengths.indexOf(
-                    AirPlayPersistence.loadWidthPhysicalMm(this),
-                ).coerceAtLeast(0),
-            ) { selection ->
-                AirPlayPersistence.saveWidthPhysicalMm(this, physicalLengths[selection])
-            }
-            toggle(
-                it,
-                getString(R.string.hide_top_bar),
-                getString(R.string.hide_top_bar_description),
-                AirPlayPersistence.loadHideTopBar(this),
-            ) { enabled ->
-                AirPlayPersistence.saveHideTopBar(this, enabled)
-            }
-            toggle(
-                it,
-                getString(R.string.hide_bottom_bar),
-                getString(R.string.hide_bottom_bar_description),
-                AirPlayPersistence.loadHideBottomBar(this),
-            ) { enabled ->
-                AirPlayPersistence.saveHideBottomBar(this, enabled)
-            }
-            toggle(
-                it,
-                getString(R.string.draw_outside_safe_area),
-                getString(R.string.draw_outside_safe_area_description),
-                AirPlayPersistence.loadSafeAreaDrawOutside(this),
-            ) { enabled ->
-                AirPlayPersistence.saveSafeAreaDrawOutside(this, enabled)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                toggle(
-                    it,
-                    getString(R.string.hevc_software_decoder),
-                    getString(R.string.hevc_software_content_description),
-                    AirPlayPersistence.loadHevcSoftwareDecoderEnabled(this),
-                ) { enabled ->
-                    AirPlayPersistence.saveHevcSoftwareDecoderEnabled(this, enabled)
-                }
-            }
-        }
-    }
-
-    private fun buildWideDiagnosticsSettings(parent: LinearLayout) {
-        wideTitle(parent, getString(R.string.settings_category_diagnostics))
         wideSection(parent, getString(R.string.language_section)) {
             val languages = listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
             choice(
@@ -873,74 +888,36 @@ class GkPlayActivity : ComponentActivity() {
             }.apply { isEnabled = !exportInProgress }
             it.addView(exportButton, matchButton(10, 60))
         }
-    }
-
-    private fun buildWideSettingsDetail(parent: LinearLayout) {
-        when (settingsCategory) {
-            SettingsCategory.CARPLAY -> buildCarPlayDetail(parent)
-            SettingsCategory.DISPLAY -> {
-                wideTitle(parent, getString(R.string.display_summary))
-                detailValue(
-                    parent,
-                    getString(R.string.output_resolution),
-                    "1920 × 720",
-                )
-                detailValue(
-                    parent,
-                    getString(R.string.hud_navigation),
-                    getString(
-                        if (AirPlayPersistence.loadHudEnabled(this)) {
-                            R.string.common_enabled
-                        } else {
-                            R.string.common_disabled
-                        },
-                    ),
-                )
-                detailValue(
-                    parent,
-                    getString(R.string.connected_return_method),
-                    getString(R.string.connected_return_method_value),
-                )
-            }
-            SettingsCategory.AUDIO -> {
-                wideTitle(parent, getString(R.string.audio_summary))
-                detailValue(
-                    parent,
-                    getString(R.string.navigation_channel),
-                    AirPlayPersistence.loadNavigationAudioStreamType(this).toString(),
-                )
-                parent.addView(
-                    label(getString(R.string.navigation_test_description), 14, MUTED).apply {
-                        setPadding(0, dp(16), 0, 0)
+        wideSection(parent, getString(R.string.system_summary)) {
+            detailValue(it, getString(R.string.version_label), version())
+            detailValue(
+                it,
+                getString(R.string.session_label),
+                getString(
+                    when {
+                        CarPlayBackgroundSession.active -> R.string.status_carplay_connected
+                        CarPlayBackgroundSession.hasSession() -> R.string.status_connecting_iphone
+                        else -> R.string.status_ready
                     },
-                )
+                ),
+            )
+            setupError?.let { error ->
+                it.addView(label(error, 15, WARNING).apply {
+                    setPadding(0, dp(16), 0, 0)
+                })
             }
-            SettingsCategory.ADVANCED -> buildAdvancedSettingsDetail(parent)
-            SettingsCategory.DIAGNOSTICS -> {
-                wideTitle(parent, getString(R.string.system_summary))
-                detailValue(parent, getString(R.string.version_label), version())
-                detailValue(
-                    parent,
-                    getString(R.string.session_label),
-                    getString(
-                        when {
-                            CarPlayBackgroundSession.active -> R.string.status_carplay_connected
-                            CarPlayBackgroundSession.hasSession() -> R.string.status_connecting_iphone
-                            else -> R.string.status_ready
-                        },
-                    ),
-                )
-                setupError?.let {
-                    parent.addView(label(it, 15, WARNING).apply {
-                        setPadding(0, dp(16), 0, 0)
-                    })
-                }
-            }
+            it.addView(
+                button(getString(R.string.exit_application), false) {
+                    CarPlayBackgroundSession.stop {
+                        runOnUiThread { finishAndRemoveTask() }
+                    }
+                },
+                matchButton(20, 56),
+            )
         }
     }
 
-    private fun buildAdvancedSettingsDetail(parent: LinearLayout) {
-        wideTitle(parent, getString(R.string.advanced_tools))
+    private fun airPlayAppearanceControls(parent: LinearLayout) {
         detailValue(
             parent,
             getString(R.string.airplay_icon),
@@ -986,14 +963,6 @@ class GkPlayActivity : ComponentActivity() {
                 ).apply { setPadding(0, dp(20), 0, 0) },
             )
         }
-        parent.addView(
-            button(getString(R.string.exit_application), false) {
-                CarPlayBackgroundSession.stop {
-                    runOnUiThread { finishAndRemoveTask() }
-                }
-            },
-            matchButton(20, 56),
-        )
     }
 
     private fun openSafeAreaEditor() {
@@ -1057,9 +1026,12 @@ class GkPlayActivity : ComponentActivity() {
     }
 
 
-    private fun buildCarPlayDetail(parent: LinearLayout) {
+    private fun buildCarPlayDetail(
+        parent: LinearLayout,
+        includeTitle: Boolean = true,
+    ) {
         if (selectedCarPlayRoute == CarPlayRoute.WIRED) {
-            wideTitle(parent, getString(R.string.wired_carplay_title))
+            if (includeTitle) wideTitle(parent, getString(R.string.wired_carplay_title))
             detailValue(
                 parent,
                 getString(R.string.connection_status),
@@ -1084,7 +1056,7 @@ class GkPlayActivity : ComponentActivity() {
             return
         }
 
-        wideTitle(parent, getString(R.string.wireless_carplay_title))
+        if (includeTitle) wideTitle(parent, getString(R.string.wireless_carplay_title))
         choice(
             parent,
             getString(R.string.wireless_network_mode),

@@ -39,12 +39,13 @@
 
     <string name="settings_title">Your drive, your way.</string>
     <string name="settings_title_compact">Settings</string>
-    <string name="settings_category_carplay">CarPlay</string>
-    <string name="settings_category_display">Display &amp; instruments</string>
-    <string name="settings_category_audio">Audio</string>
-    <string name="settings_category_advanced">Advanced</string>
-    <string name="settings_category_diagnostics">Diagnostics</string>
+    <string name="settings_category_carplay">Connection</string>
+    <string name="settings_category_display">Display</string>
+    <string name="settings_category_audio">Sound</string>
+    <string name="settings_category_advanced">Driving</string>
+    <string name="settings_category_diagnostics">System</string>
     <string name="connection_methods">Connection methods</string>
+    <string name="automatic_connection">Automatic connection</string>
     <string name="wired_carplay_title">Wired CarPlay</string>
     <string name="wired_carplay_description">Connect automatically over USB</string>
     <string name="wireless_carplay_title">Wireless CarPlay</string>

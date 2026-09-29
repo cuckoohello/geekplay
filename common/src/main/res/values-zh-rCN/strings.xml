@@ -39,12 +39,13 @@
 
     <string name="settings_title">按你的方式驾驶。</string>
     <string name="settings_title_compact">设置</string>
-    <string name="settings_category_carplay">CarPlay</string>
-    <string name="settings_category_display">显示与仪表</string>
-    <string name="settings_category_audio">音频</string>
-    <string name="settings_category_advanced">高级</string>
-    <string name="settings_category_diagnostics">诊断</string>
+    <string name="settings_category_carplay">连接</string>
+    <string name="settings_category_display">画面</string>
+    <string name="settings_category_audio">声音</string>
+    <string name="settings_category_advanced">驾驶与控制</string>
+    <string name="settings_category_diagnostics">系统</string>
     <string name="connection_methods">连接方式</string>
+    <string name="automatic_connection">自动连接</string>
     <string name="wired_carplay_title">有线 CarPlay</string>
     <string name="wired_carplay_description">接入 USB 后自动连接</string>
     <string name="wireless_carplay_title">无线 CarPlay</string>

@@ -81,13 +81,8 @@ class GkPlayWideSettingsLayoutTest {
             R.string.settings_category_carplay,
             R.string.wired_carplay_title,
             R.string.wireless_carplay_title,
-            R.string.steering_wheel_siri,
             R.string.connect_when_open,
             R.string.open_after_car_starts,
-            R.string.report_location_to_iphone,
-            R.string.gps_status_description,
-            R.string.steering_wheel_controls,
-            R.string.steering_wheel_reset,
             R.string.back,
         )
 
@@ -112,10 +107,9 @@ class GkPlayWideSettingsLayoutTest {
         val rootLayout = refreshedRoot as ViewGroup
         assertEquals(1, rootLayout.childCount)
         val columns = rootLayout.getChildAt(0) as ViewGroup
-        assertEquals(3, columns.childCount)
+        assertEquals(2, columns.childCount)
         assertTrue(columns.getChildAt(0).width > 0)
         assertTrue(columns.getChildAt(1).width > columns.getChildAt(0).width)
-        assertTrue(columns.getChildAt(2).width > columns.getChildAt(0).width)
         val networkMode = requireNotNull(
             findTextContaining(
                 refreshedRoot,
@@ -133,9 +127,17 @@ class GkPlayWideSettingsLayoutTest {
             R.string.resolution,
             R.string.frame_rate,
             R.string.efficient_video,
-            R.string.right_hand_drive,
             R.string.full_screen,
-            R.string.hud_navigation,
+            R.string.physical_size_basis,
+            R.string.physical_length,
+            R.string.hide_top_bar,
+            R.string.hide_bottom_bar,
+            R.string.draw_outside_safe_area,
+            R.string.airplay_icon,
+            R.string.choose_image,
+            R.string.default_icon,
+            R.string.safe_area,
+            R.string.reset_safe_area,
         )
         val iconSizePrefix = activity.getString(R.string.icon_text_size_summary, "")
             .substringBefore("·")
@@ -151,29 +153,26 @@ class GkPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_advanced),
-            R.string.manufacturer,
-            R.string.model,
-            R.string.oem_label,
-            R.string.physical_size_basis,
-            R.string.physical_length,
-            R.string.hide_top_bar,
-            R.string.hide_bottom_bar,
-            R.string.draw_outside_safe_area,
-            R.string.airplay_icon,
-            R.string.choose_image,
-            R.string.default_icon,
-            R.string.safe_area,
-            R.string.reset_safe_area,
-            R.string.exit_application,
+            R.string.steering_wheel_siri,
+            R.string.right_hand_drive,
+            R.string.hud_navigation,
+            R.string.report_location_to_iphone,
+            R.string.gps_status_description,
+            R.string.steering_wheel_controls,
+            R.string.steering_wheel_reset,
         )
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_diagnostics),
+            R.string.manufacturer,
+            R.string.model,
+            R.string.oem_label,
             R.string.app_language,
             R.string.app_permissions,
             R.string.debug_logs,
             R.string.about_gkplay,
             R.string.save_diagnostic_report,
+            R.string.exit_application,
         )
         activity.finish()
     }
