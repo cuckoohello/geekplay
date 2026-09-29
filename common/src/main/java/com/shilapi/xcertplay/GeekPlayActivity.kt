@@ -54,7 +54,7 @@ import java.util.Locale
 import kotlin.math.sin
 
 /** DiAuto's visual language, with a connection flow for an independent CarPlay receiver. */
-class GkPlayActivity : ComponentActivity() {
+class GeekPlayActivity : ComponentActivity() {
     private enum class SettingsCategory {
         CONNECTION,
         DRIVING,
@@ -170,7 +170,7 @@ class GkPlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showSystemStatusBar()
-        setupError = runCatching { GkPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
+        setupError = runCatching { GeekPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
             getString(R.string.setup_error)
         }
         e01NavigationAudioPolicy.apply(
@@ -234,7 +234,7 @@ class GkPlayActivity : ComponentActivity() {
         if (initialLaunch) {
             initialLaunch = false
             if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
-                GkPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null) {
+                GeekPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null) {
                 handler.post { connect() }
             }
         }
@@ -300,7 +300,7 @@ class GkPlayActivity : ComponentActivity() {
             setBackgroundColor(SURFACE)
             gravity = Gravity.CENTER
             addView(
-                ImageView(this@GkPlayActivity).apply {
+                ImageView(this@GeekPlayActivity).apply {
                     setImageResource(R.drawable.ic_carplay)
                     contentDescription = getString(R.string.carplay_content_description)
                 },
@@ -650,9 +650,9 @@ class GkPlayActivity : ComponentActivity() {
                 it,
                 getString(R.string.connect_when_open),
                 getString(R.string.connect_when_open_description),
-                GkPlayPreferences.autoConnect(this),
+                GeekPlayPreferences.autoConnect(this),
             ) { enabled ->
-                GkPlayPreferences.saveAutoConnect(this, enabled)
+                GeekPlayPreferences.saveAutoConnect(this, enabled)
             }
             toggle(
                 it,
@@ -918,7 +918,7 @@ class GkPlayActivity : ComponentActivity() {
         }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
-                button(getString(R.string.about_gkplay), false) {
+                button(getString(R.string.about_geekplay), false) {
                     page = "about"
                     render()
                 },
@@ -1047,7 +1047,7 @@ class GkPlayActivity : ComponentActivity() {
             addView(
                 button(getString(R.string.common_save), true) {
                     val rect = editor.currentRectForSource() ?: return@button
-                    AirPlayPersistence.saveSafeAreaRect(this@GkPlayActivity, width, height, rect)
+                    AirPlayPersistence.saveSafeAreaRect(this@GeekPlayActivity, width, height, rect)
                     safeAreaEditorActive = false
                     render()
                 },
@@ -1438,8 +1438,8 @@ class GkPlayActivity : ComponentActivity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                if (mode != AirPlayPersistence.loadWirelessHotspotMode(this@GkPlayActivity)) {
-                    AirPlayPersistence.saveWirelessHotspotMode(this@GkPlayActivity, mode)
+                if (mode != AirPlayPersistence.loadWirelessHotspotMode(this@GeekPlayActivity)) {
+                    AirPlayPersistence.saveWirelessHotspotMode(this@GeekPlayActivity, mode)
                     if (mode == WirelessHotspotMode.MANUAL) {
                         hotspotLookupState = AutomaticLookupState.IDLE
                     }
@@ -1447,7 +1447,7 @@ class GkPlayActivity : ComponentActivity() {
                 }
             }
             addView(
-                RadioButton(this@GkPlayActivity).apply {
+                RadioButton(this@GeekPlayActivity).apply {
                     isChecked = selected
                     isClickable = false
                     isFocusable = false
@@ -1645,7 +1645,7 @@ class GkPlayActivity : ComponentActivity() {
                     render()
                 }
             },
-            "gkplay-iphone-candidates",
+            "geekplay-iphone-candidates",
         ).apply {
             isDaemon = true
             start()
@@ -1714,7 +1714,7 @@ class GkPlayActivity : ComponentActivity() {
                     render()
                 }
             },
-            "gkplay-hotspot-detect",
+            "geekplay-hotspot-detect",
         ).apply {
             isDaemon = true
             start()
@@ -1845,7 +1845,7 @@ class GkPlayActivity : ComponentActivity() {
         line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         val reportingSwitch = Switch(this).apply {
             contentDescription = getString(R.string.report_location_content_description)
-            isChecked = AirPlayPersistence.loadLocationReportingEnabled(this@GkPlayActivity)
+            isChecked = AirPlayPersistence.loadLocationReportingEnabled(this@GeekPlayActivity)
             minHeight = dp(56)
             buttonTintList = ColorStateList.valueOf(ACCENT)
             setOnCheckedChangeListener { _, enabled ->
@@ -2223,7 +2223,7 @@ class GkPlayActivity : ComponentActivity() {
                         track.write(samples, 0, samples.size)
                     }
                 },
-                "gkplay-navigation-test-audio",
+                "geekplay-navigation-test-audio",
             ).apply {
                 isDaemon = true
                 start()
@@ -2360,7 +2360,7 @@ class GkPlayActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRED,
             CarPlayLaunchMode.WIRELESS -> Unit
         }
-        val preferences = getSharedPreferences("gkplay", MODE_PRIVATE)
+        val preferences = getSharedPreferences("geekplay", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !preferences.getBoolean("notification_asked", false)) {
             preferences.edit().putBoolean("notification_asked", true).apply()
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -2376,7 +2376,7 @@ class GkPlayActivity : ComponentActivity() {
 
     private fun refreshSessionNotification() {
         if (!CarPlayBackgroundSession.hasSession()) return
-        val service = Intent(this, GkPlaySessionService::class.java)
+        val service = Intent(this, GeekPlaySessionService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(service)
         } else {
@@ -2412,7 +2412,7 @@ class GkPlayActivity : ComponentActivity() {
         }
         connectButton?.isEnabled = setupError == null
     }
-    private fun reportFileName() = "GkPlay-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())}.txt"
+    private fun reportFileName() = "GeekPlay-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())}.txt"
 
     private fun chooseReportDestination() {
         // Some head units omit or disable DocumentsUI. Launch itself can throw, before
@@ -2433,7 +2433,7 @@ class GkPlayActivity : ComponentActivity() {
         Thread({
             val result = runCatching {
                 val report = buildString {
-                    appendLine("GkPlay ${version()} · private beta diagnostic report")
+                    appendLine("GeekPlay ${version()} · private beta diagnostic report")
                     appendLine("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
                     appendLine("Head unit: ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine(
@@ -2479,7 +2479,7 @@ class GkPlayActivity : ComponentActivity() {
                 exportButton?.apply { isEnabled = true; text = getString(R.string.save_diagnostic_report) }
                 if (result.isSuccess) {
                     AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_saved)
-                        .setMessage(if (uri == null) "Downloads/GkPlay/$fileName" else getString(R.string.diagnostic_report_saved_selected))
+                        .setMessage(if (uri == null) "Downloads/GeekPlay/$fileName" else getString(R.string.diagnostic_report_saved_selected))
                         .setPositiveButton(R.string.common_done, null).show()
                 } else {
                     AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_failed)
@@ -2488,7 +2488,7 @@ class GkPlayActivity : ComponentActivity() {
                         .setNegativeButton(R.string.common_close, null).show()
                 }
             }
-        }, "gkplay-export").start()
+        }, "geekplay-export").start()
     }
     private fun permissionHelp(title: String, body: String) {
         AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(R.string.common_app_settings) { _, _ ->

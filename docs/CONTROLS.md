@@ -56,7 +56,7 @@ value is versioned JSON rather than positional or delimiter-based text.
 
 ### Select a navigation stream
 
-1. Open GkPlay Settings.
+1. Open GeekPlay Settings.
 2. Open Navigation audio.
 3. Activate Navigation channel.
 4. Select the stream and save.
@@ -66,7 +66,7 @@ Cancelling the dialog leaves the saved stream unchanged.
 
 ### Configure steering-wheel keys
 
-1. Open GkPlay Settings.
+1. Open GeekPlay Settings.
 2. Open Steering-wheel controls.
 3. Activate Previous track, Next track, or Siri.
 4. Select a common Android key code, choose Not assigned, or choose Custom key
@@ -101,7 +101,7 @@ The raw OEM action and extras must be captured before adding another preset.
 
 ## Rollback
 
-Restore the expanded stream grid in `GkPlayActivity`, remove the steering-wheel
+Restore the expanded stream grid in `GeekPlayActivity`, remove the steering-wheel
 settings section, and revert `CarPlayMediaKeyMapper` to its fixed key-code
 switch. Removing the `steering_wheel_key_mappings` preference is optional;
 older builds ignore it.

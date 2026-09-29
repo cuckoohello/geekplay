@@ -18,11 +18,11 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
-class GkPlayWideSettingsLayoutTest {
+class GeekPlayWideSettingsLayoutTest {
     @Test
     fun rendersWideHomeWithoutAnAppHeader() {
         val activity = Robolectric.buildActivity(
-            GkPlayActivity::class.java,
+            GeekPlayActivity::class.java,
             Intent().putExtra("page", "home"),
         ).setup().get()
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -61,7 +61,7 @@ class GkPlayWideSettingsLayoutTest {
     @Test
     fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
         val activity = Robolectric.buildActivity(
-            GkPlayActivity::class.java,
+            GeekPlayActivity::class.java,
             Intent().putExtra("page", "settings"),
         ).setup().get()
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
@@ -283,14 +283,14 @@ class GkPlayWideSettingsLayoutTest {
             R.string.app_permissions,
             R.string.debug_logs,
             R.string.root_probe_run,
-            R.string.about_gkplay,
+            R.string.about_geekplay,
             R.string.save_diagnostic_report,
             R.string.exit_application,
         )
         activity.finish()
     }
 
-    private fun openCategory(activity: GkPlayActivity, category: Int): List<String> {
+    private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         requireNotNull(findText(root, activity.getString(category))).performClick()
         val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -303,7 +303,7 @@ class GkPlayWideSettingsLayoutTest {
     }
 
     private fun assertContains(
-        activity: GkPlayActivity,
+        activity: GeekPlayActivity,
         text: List<String>,
         vararg resources: Int,
     ) {

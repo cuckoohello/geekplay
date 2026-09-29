@@ -28,7 +28,7 @@ No MFi certificate or private-key material is included.
    `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` in both modes so Alfus selects the
    navigation stream for physical volume keys. With ducking disabled,
    `NAVI_MIX_SWITCH=0` prevents the OEM `SetHintMessage=1` reduction path.
-   If the setting cannot be verified, GkPlay does not request routing focus.
+   If the setting cannot be verified, GeekPlay does not request routing focus.
 
 ## Verified evidence
 
@@ -37,7 +37,7 @@ No MFi certificate or private-key material is included.
 | E01 vendor streams | `dumpsys audio` lists `STREAM_MUSIC` 3, `STREAM_NAVI_TTS` 10, and `STREAM_NAVI_ALERT` 16 | Stream 10 is the navigation TTS channel |
 | Amap navigation | RTSP repeatedly negotiated `type=100`, `audioType=media`; prepared route was 3 | Amap mixes its navigation into main audio in the tested flow |
 | Apple Maps navigation | RTSP negotiated `type=101`, `audioType=default`; prepared route was 10 | Apple Maps uses CarPlay alternateAudio |
-| Android routing | AudioFlinger simultaneously showed active GkPlay tracks with Type 3 and Type 10 | Stream 10 was not remapped to media |
+| Android routing | AudioFlinger simultaneously showed active GeekPlay tracks with Type 3 and Type 10 | Stream 10 was not remapped to media |
 | Volume-key selection | During active Type 3 and Type 10 playback, media volume changed 15 -> 16 -> 18 while navigation stayed 18 | The Activity still directed hardware volume keys to media |
 | Stability | No fatal exception or audio-renderer failure during either navigation run | The concurrent streams are stable |
 
@@ -77,13 +77,13 @@ after iOS supplies a separate Type 101 stream.
 
 ## Validation checklist
 
-- Disconnect CarPlay, open GkPlay Settings -> Navigation audio, and select
+- Disconnect CarPlay, open GeekPlay Settings -> Navigation audio, and select
   stream 10.
 - Tap `Test selected channel`; confirm a short tone is audible and
   `dumpsys audio` attributes it to `STREAM_NAVI_TTS`.
 - Repeat the local test for streams 16, 4, and 3. Record audibility, mixer
   behavior, and the hardware volume category for every option.
-- Re-select the preferred stream, close and reopen GkPlay, and confirm the
+- Re-select the preferred stream, close and reopen GeekPlay, and confirm the
   selection persists.
 - Leave `Lower music during directions` disabled, play background audio from
   another app, and tap `Test selected channel`.
@@ -116,7 +116,7 @@ after iOS supplies a separate Type 101 stream.
 - Targeted audio lifecycle tests pass.
 - All 148 shared/common unit tests pass.
 - The credential-bearing debug APK builds successfully with
-  `GKPLAY_AUTH_ASSETS_DIR`.
+  `GEEKPLAY_AUTH_ASSETS_DIR`.
 - Current debug APK: `geely-0.2.15-e01-alfus-volume-mfi-debug.apk`.
 - Current debug APK SHA-256:
   `45add2dacbdfb1fa5fd063ce44071bf1a2fa3f07b0dc4d58b59d1c724ed8f75f`.

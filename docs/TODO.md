@@ -58,12 +58,12 @@ Baseline: `feat/android-5.1-wired-carplay` at `afc4df6`
 
 - Status: Code complete; pending device UI validation.
 - Current behavior: the settings page renders every stream from 0 through 18
-  as a button grid in `GkPlayActivity`, consuming substantial vertical space.
+  as a button grid in `GeekPlayActivity`, consuming substantial vertical space.
 - Target interaction:
   - Show the currently selected navigation stream in one compact settings row.
   - Open a modal selector only when the row is activated.
   - Highlight the current value and persist the newly selected stream.
-- Implementation: `GkPlayActivity.navigationAudioControl()` now uses the
+- Implementation: `GeekPlayActivity.navigationAudioControl()` now uses the
   existing single-choice dialog pattern and keeps
   `NavigationAudioRoute.selectableStreamTypes` as the source of truth.
 - Vehicle procedure: `docs/CONTROLS.md`.

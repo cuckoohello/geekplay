@@ -46,7 +46,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     pendingResult.finish()
                 }
             },
-            "gkplay-wireless-auto-connect",
+            "geekplay-wireless-auto-connect",
         ).apply {
             isDaemon = true
             start()
@@ -79,7 +79,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     }
 
     private companion object {
-        const val TAG = "gkplay-wireless-auto"
+        const val TAG = "geekplay-wireless-auto"
         const val DUPLICATE_LAUNCH_WINDOW_MILLIS = 10_000L
         var lastAutomaticLaunchElapsedRealtime = Long.MIN_VALUE
 

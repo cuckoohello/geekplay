@@ -130,7 +130,7 @@
     <string name="permissions_description">麦克风用于 Siri 和通话；位置权限用于可选的导航数据；USB 模式可能会请求建立本地 VPN 连接。</string>
     <string name="app_permissions">应用权限</string>
     <string name="about_and_diagnostics">关于与诊断</string>
-    <string name="about_gkplay">关于 GeekPlay</string>
+    <string name="about_geekplay">关于 GeekPlay</string>
     <string name="saving_report">正在保存报告…</string>
     <string name="save_diagnostic_report">保存诊断报告</string>
 
@@ -225,7 +225,7 @@
     <string name="connection_help_starting">连接已就绪，正在等待第一帧 CarPlay 画面。</string>
     <string name="connection_help_failed">CarPlay 就绪前连接已中断，GeekPlay 将自动重试。</string>
     <string name="host_connection_help">请使用 USB 数据线连接并解锁 iPhone。\n按 iPhone 提示允许“信任”和 CarPlay。</string>
-    <string name="back_to_gkplay">返回 GeekPlay</string>
+    <string name="back_to_geekplay">返回 GeekPlay</string>
     <string name="location">位置</string>
     <string name="audio">音频</string>
     <string name="advanced_audio_mapping">高级音频声道映射</string>

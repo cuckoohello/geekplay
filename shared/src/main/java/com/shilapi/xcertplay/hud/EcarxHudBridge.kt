@@ -90,7 +90,7 @@ internal class EcarxHudBridge(
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val worker = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "gkplay-ecarx-hud").apply { isDaemon = true }
+        Thread(task, "geekplay-ecarx-hud").apply { isDaemon = true }
     }
 
     private var receiverAvailable = false

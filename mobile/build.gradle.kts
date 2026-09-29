@@ -3,7 +3,7 @@ plugins {
 }
 
 // Optional local-only input. CI and ordinary source builds contain no accessory identity.
-val localAuthenticationAssets = providers.environmentVariable("GKPLAY_AUTH_ASSETS_DIR")
+val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
 
 android {
@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.shihab.gkplay"
+        applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
         versionCode = 10

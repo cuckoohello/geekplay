@@ -130,7 +130,7 @@
     <string name="permissions_description">Microphone enables Siri and calls. Location is optional for navigation data. USB mode may ask for a local VPN connection.</string>
     <string name="app_permissions">App permissions</string>
     <string name="about_and_diagnostics">About and diagnostics</string>
-    <string name="about_gkplay">About GeekPlay</string>
+    <string name="about_geekplay">About GeekPlay</string>
     <string name="saving_report">Saving report…</string>
     <string name="save_diagnostic_report">Save diagnostic report</string>
 
@@ -225,7 +225,7 @@
     <string name="connection_help_starting">The connection is ready. Waiting for the first CarPlay frame.</string>
     <string name="connection_help_failed">The connection ended before CarPlay became ready. GeekPlay will retry automatically.</string>
     <string name="host_connection_help">Use a USB data cable and unlock your iPhone.\nAllow Trust and CarPlay if your iPhone asks.</string>
-    <string name="back_to_gkplay">Back to GeekPlay</string>
+    <string name="back_to_geekplay">Back to GeekPlay</string>
     <string name="location">Location</string>
     <string name="audio">Audio</string>
     <string name="advanced_audio_mapping">Advanced audio channel mapping</string>

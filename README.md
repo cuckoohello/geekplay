@@ -1,10 +1,10 @@
-# GkPlay
+# GeekPlay
 
-**Wired and wireless CarPlay for Geely GKUI head units.** Android 5.1+ support, a wide-screen in-car interface, and local software authentication. Independent app: `com.shihab.gkplay`.
+**Wired and wireless CarPlay for Geely GKUI head units.** Android 5.1+ support, a wide-screen in-car interface, and local software authentication. Independent app: `com.shihab.geekplay`.
 
 [Download & website](https://shihabal3amri.github.io/DiPlay/) · [Release](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.1.0) · [Report a problem](https://github.com/shihabal3amri/DiPlay/issues/new/choose)
 
-![GkPlay home](site/assets/home.png)
+![GeekPlay home](site/assets/home.png)
 
 ## 0.1.0 — public preview
 
@@ -17,10 +17,10 @@ Install on the **car**, not the iPhone. No jailbreak, dongle, Mac, account or au
 - Local diagnostic export. Reports are sent only if you choose to share them.
 - Separate installation alongside DiAuto. Run one projection app at a time.
 
-GkPlay uses a new application ID. It can coexist with the former DiPlay app, but settings,
+GeekPlay uses a new application ID. It can coexist with the former DiPlay app, but settings,
 permissions and pairing records are not migrated automatically.
 
-This is **not an Apple-certified product**. The APK bundles an experimental accessory identity recovered from public Carlinkit firmware, not a newly provisioned MFi identity for GkPlay. A bundled private key is extractable. Acceptance after future iOS updates, reliability across head units and suitability of that identity for general distribution are unresolved. This release invites community testing; it is not a guarantee of universal compatibility.
+This is **not an Apple-certified product**. The APK bundles an experimental accessory identity recovered from public Carlinkit firmware, not a newly provisioned MFi identity for GeekPlay. A bundled private key is extractable. Acceptance after future iOS updates, reliability across head units and suitability of that identity for general distribution are unresolved. This release invites community testing; it is not a guarantee of universal compatibility.
 
 Prior private builds completed physical wired picture, touch and audio tests. Some testers still report stuttering or icon-size changes that do not take effect. The 0.1.0 changes passed automated and emulator checks; a new physical-car session was not available at publication. Start with H.264 / 30 fps and Default icon size. See the compatibility notes before testing.
 
