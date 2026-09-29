@@ -50,6 +50,19 @@ android {
     }
 }
 
+// Rename APK outputs to geekplay-<versionName>-<featureTag>.apk so debug builds carrying
+// local MFi assets can be identified without opening them.
+val featureTag = "wireless-devices"
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(
+                "geekplay-${output.versionName.orNull ?: "0.0.0"}-$featureTag.apk"
+            )
+        }
+    }
+}
+
 dependencies {
     implementation(project(":common"))
     implementation(project(":shared"))
