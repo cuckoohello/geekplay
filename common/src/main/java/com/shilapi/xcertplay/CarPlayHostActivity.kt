@@ -1402,10 +1402,12 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
+        var bluetoothAddressField: EditText? = null
         section.addView(
             settingsInputRow(
                 label = "iPhone BT address",
                 value = AirPlayPersistence.loadWirelessBluetoothAddress(this@CarPlayHostActivity),
+                onInputCreated = { bluetoothAddressField = it },
             ) { text ->
                 AirPlayPersistence.saveWirelessBluetoothAddress(this@CarPlayHostActivity, text)
             },
@@ -1413,6 +1415,49 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(12) },
+        )
+        section.addView(
+            Button(this@CarPlayHostActivity).apply {
+                text = "Auto-detect from paired iPhone"
+                textSize = 14f
+                isAllCaps = false
+                setOnClickListener {
+                    isEnabled = false
+                    text = "Scanning..."
+                    val scanExecutor = Executors.newSingleThreadExecutor()
+                    scanExecutor.execute {
+                        val address = try {
+                            com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup(
+                                this@CarPlayHostActivity,
+                            ).use { it.connectedAddress() }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        runOnUiThread {
+                            if (address != null) {
+                                bluetoothAddressField?.setText(address)
+                                AirPlayPersistence.saveWirelessBluetoothAddress(
+                                    this@CarPlayHostActivity,
+                                    address,
+                                )
+                                text = "Detected: $address"
+                                appendLog("Auto-detected iPhone BT address: $address")
+                            } else {
+                                text = "Auto-detect (not found)"
+                                appendLog(
+                                    "Auto-detect failed; iPhone must be actively connected via HFP+A2DP",
+                                )
+                            }
+                            isEnabled = true
+                        }
+                        scanExecutor.shutdown()
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
         )
         section.addView(
             settingsInputRow(
