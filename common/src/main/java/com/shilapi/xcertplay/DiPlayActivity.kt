@@ -54,6 +54,7 @@ class DiPlayActivity : ComponentActivity() {
         CARPLAY,
         DISPLAY,
         AUDIO,
+        ADVANCED,
         DIAGNOSTICS,
     }
 
@@ -78,6 +79,7 @@ class DiPlayActivity : ComponentActivity() {
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
     private var navigationTestTrack: AudioTrack? = null
+    private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
     private var navigationTestVolumeControlStream: Int? = null
@@ -106,6 +108,19 @@ class DiPlayActivity : ComponentActivity() {
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) exportDiagnostics(uri)
     }
+    private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            imageCrop.launch(
+                Intent(this, ImageCropActivity::class.java)
+                    .setData(uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+        }
+    }
+    private val imageCrop =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) render()
+        }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
@@ -141,7 +156,10 @@ class DiPlayActivity : ComponentActivity() {
         render()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (page != "home") { page = "home"; render() }
+                if (safeAreaEditorActive) {
+                    safeAreaEditorActive = false
+                    render()
+                } else if (page != "home") { page = "home"; render() }
                 else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
             }
         })
@@ -184,7 +202,7 @@ class DiPlayActivity : ComponentActivity() {
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
         locationReportingSwitch = null
         gpsStatusView = null
-        if (page == "settings" && resources.displayMetrics.widthPixels >= WIDE_SETTINGS_MIN_WIDTH_PX) {
+        if (page == "settings") {
             setContentView(buildWideSettingsScreen())
             refreshStatus()
             return
@@ -210,7 +228,6 @@ class DiPlayActivity : ComponentActivity() {
         content.addView(header)
         content.addView(space(24))
         when (page) {
-            "settings" -> settings(content)
             "about" -> about(content)
             else -> home(content)
         }
@@ -476,6 +493,7 @@ class DiPlayActivity : ComponentActivity() {
             SettingsCategory.CARPLAY to R.string.settings_category_carplay,
             SettingsCategory.DISPLAY to R.string.settings_category_display,
             SettingsCategory.AUDIO to R.string.settings_category_audio,
+            SettingsCategory.ADVANCED to R.string.settings_category_advanced,
             SettingsCategory.DIAGNOSTICS to R.string.settings_category_diagnostics,
         ).forEach { (category, title) ->
             navigation.addView(
@@ -557,6 +575,7 @@ class DiPlayActivity : ComponentActivity() {
             SettingsCategory.CARPLAY -> buildWideCarPlaySettings(parent)
             SettingsCategory.DISPLAY -> buildWideDisplaySettings(parent)
             SettingsCategory.AUDIO -> buildWideAudioSettings(parent)
+            SettingsCategory.ADVANCED -> buildWideAdvancedSettings(parent)
             SettingsCategory.DIAGNOSTICS -> buildWideDiagnosticsSettings(parent)
         }
     }
@@ -628,27 +647,34 @@ class DiPlayActivity : ComponentActivity() {
         wideTitle(parent, getString(R.string.settings_category_display))
         wideSection(parent, getString(R.string.central_display)) {
             iconSizeControl(it)
+            val resolutionScales = (
+                com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MIN_TENTHS..
+                    com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MAX_TENTHS
+                ).toList()
             choice(
                 it,
                 getString(R.string.resolution),
-                listOf(
-                    getString(R.string.resolution_native),
-                    getString(R.string.resolution_80),
-                    getString(R.string.resolution_60),
-                ),
-                listOf(10, 8, 6).indexOf(
+                resolutionScales.map { scale ->
+                    if (scale == 10) getString(R.string.resolution_native) else "${scale * 10}%"
+                },
+                resolutionScales.indexOf(
                     AirPlayPersistence.loadDisplayScaleTenths(this),
                 ).coerceAtLeast(0),
             ) { selection ->
-                AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[selection])
+                AirPlayPersistence.saveDisplayScaleTenths(this, resolutionScales[selection])
             }
+            val frameRates = (
+                com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MIN_FPS..
+                    com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MAX_FPS
+                step com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.FPS_STEP
+                ).toList()
             choice(
                 it,
                 getString(R.string.frame_rate),
-                listOf(getString(R.string.frame_rate_30), getString(R.string.frame_rate_60)),
-                if (AirPlayPersistence.loadFps(this) == 60) 1 else 0,
+                frameRates.map { fps -> "$fps fps" },
+                frameRates.indexOf(AirPlayPersistence.loadFps(this)).coerceAtLeast(0),
             ) { selection ->
-                AirPlayPersistence.saveFps(this, if (selection == 1) 60 else 30)
+                AirPlayPersistence.saveFps(this, frameRates[selection])
             }
             toggle(
                 it,
@@ -704,6 +730,98 @@ class DiPlayActivity : ComponentActivity() {
                     AirPlayPersistence.loadAdvancedAudioChannelMapping(this),
                 ) { enabled ->
                     AirPlayPersistence.saveAdvancedAudioChannelMapping(this, enabled)
+                }
+            }
+        }
+    }
+
+    private fun buildWideAdvancedSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.settings_category_advanced))
+        wideSection(parent, getString(R.string.identity_and_appearance)) {
+            editableSetting(
+                it,
+                getString(R.string.manufacturer),
+                AirPlayPersistence.loadManufacturer(this),
+            ) { value ->
+                AirPlayPersistence.saveManufacturer(this, value)
+            }
+            editableSetting(
+                it,
+                getString(R.string.model),
+                AirPlayPersistence.loadModel(this),
+            ) { value ->
+                AirPlayPersistence.saveModel(this, value)
+            }
+            editableSetting(
+                it,
+                getString(R.string.oem_label),
+                AirPlayPersistence.loadOemLabel(this),
+            ) { value ->
+                AirPlayPersistence.saveOemLabel(this, value)
+            }
+        }
+        wideSection(parent, getString(R.string.display_calibration)) {
+            val physicalBases = listOf(
+                com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.WIDTH,
+                com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis.HEIGHT,
+            )
+            choice(
+                it,
+                getString(R.string.physical_size_basis),
+                listOf(getString(R.string.widest_width), getString(R.string.longest_height)),
+                physicalBases.indexOf(
+                    AirPlayPersistence.loadPhysicalSizeBasis(this),
+                ).coerceAtLeast(0),
+            ) { selection ->
+                AirPlayPersistence.savePhysicalSizeBasis(this, physicalBases[selection])
+            }
+            val physicalLengths = (
+                com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MIN_WIDTH_PHYSICAL_MM..
+                    com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.MAX_WIDTH_PHYSICAL_MM
+                step com.shilapi.xcertplay.airplay.AirPlayDisplaySettings.WIDTH_PHYSICAL_MM_STEP
+                ).toList()
+            choice(
+                it,
+                getString(R.string.physical_length),
+                physicalLengths.map { value -> "$value mm" },
+                physicalLengths.indexOf(
+                    AirPlayPersistence.loadWidthPhysicalMm(this),
+                ).coerceAtLeast(0),
+            ) { selection ->
+                AirPlayPersistence.saveWidthPhysicalMm(this, physicalLengths[selection])
+            }
+            toggle(
+                it,
+                getString(R.string.hide_top_bar),
+                getString(R.string.hide_top_bar_description),
+                AirPlayPersistence.loadHideTopBar(this),
+            ) { enabled ->
+                AirPlayPersistence.saveHideTopBar(this, enabled)
+            }
+            toggle(
+                it,
+                getString(R.string.hide_bottom_bar),
+                getString(R.string.hide_bottom_bar_description),
+                AirPlayPersistence.loadHideBottomBar(this),
+            ) { enabled ->
+                AirPlayPersistence.saveHideBottomBar(this, enabled)
+            }
+            toggle(
+                it,
+                getString(R.string.draw_outside_safe_area),
+                getString(R.string.draw_outside_safe_area_description),
+                AirPlayPersistence.loadSafeAreaDrawOutside(this),
+            ) { enabled ->
+                AirPlayPersistence.saveSafeAreaDrawOutside(this, enabled)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                toggle(
+                    it,
+                    getString(R.string.hevc_software_decoder),
+                    getString(R.string.hevc_software_content_description),
+                    AirPlayPersistence.loadHevcSoftwareDecoderEnabled(this),
+                ) { enabled ->
+                    AirPlayPersistence.saveHevcSoftwareDecoderEnabled(this, enabled)
                 }
             }
         }
@@ -816,6 +934,7 @@ class DiPlayActivity : ComponentActivity() {
                     },
                 )
             }
+            SettingsCategory.ADVANCED -> buildAdvancedSettingsDetail(parent)
             SettingsCategory.DIAGNOSTICS -> {
                 wideTitle(parent, getString(R.string.system_summary))
                 detailValue(parent, getString(R.string.version_label), version())
@@ -838,6 +957,124 @@ class DiPlayActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun buildAdvancedSettingsDetail(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.advanced_tools))
+        detailValue(
+            parent,
+            getString(R.string.airplay_icon),
+            getString(
+                if (AirPlayPersistence.loadCustomAirPlayIconFile(this) != null) {
+                    R.string.custom_icon_status
+                } else {
+                    R.string.default_icon_status
+                },
+            ),
+        )
+        parent.addView(
+            button(getString(R.string.choose_image), false) {
+                imagePicker.launch("image/*")
+            },
+            matchButton(8, 56),
+        )
+        parent.addView(
+            button(getString(R.string.default_icon), false) {
+                AirPlayPersistence.clearCustomAirPlayIcon(this)
+                render()
+            },
+            matchButton(8, 56),
+        )
+        parent.addView(
+            button(getString(R.string.safe_area), false) {
+                openSafeAreaEditor()
+            },
+            matchButton(20, 56),
+        )
+        parent.addView(
+            button(getString(R.string.reset_safe_area), false) {
+                resetSafeArea()
+            },
+            matchButton(8, 56),
+        )
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            parent.addView(
+                label(
+                    getString(R.string.android_legacy_compatibility_description),
+                    14,
+                    MUTED,
+                ).apply { setPadding(0, dp(20), 0, 0) },
+            )
+        }
+        parent.addView(
+            button(getString(R.string.exit_application), false) {
+                CarPlayBackgroundSession.stop {
+                    runOnUiThread { finishAndRemoveTask() }
+                }
+            },
+            matchButton(20, 56),
+        )
+    }
+
+    private fun openSafeAreaEditor() {
+        val detected = AirPlayPersistence.loadMaximumDetectedDisplay(this)
+        val width = detected.first.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val height = detected.second.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        if (width <= 0 || height <= 0) return
+        safeAreaEditorActive = true
+        val editor = SafeAreaEditorView(this)
+        val initial = AirPlayPersistence.loadSafeAreaRect(this, width, height)
+            ?: com.shilapi.xcertplay.airplay.AirPlaySafeArea.default(width, height)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(
+                editor,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        val controls = row().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(12), dp(24), dp(16))
+            addView(
+                button(getString(R.string.common_cancel), false) {
+                    safeAreaEditorActive = false
+                    render()
+                },
+                LinearLayout.LayoutParams(0, dp(56), 1f),
+            )
+            addView(
+                button(getString(R.string.common_save), true) {
+                    val rect = editor.currentRectForSource() ?: return@button
+                    AirPlayPersistence.saveSafeAreaRect(this@DiPlayActivity, width, height, rect)
+                    safeAreaEditorActive = false
+                    render()
+                },
+                LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(12) },
+            )
+        }
+        root.addView(
+            controls,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            ),
+        )
+        setContentView(root)
+        editor.post { editor.setRect(initial, width, height) }
+    }
+
+    private fun resetSafeArea() {
+        val detected = AirPlayPersistence.loadMaximumDetectedDisplay(this)
+        val width = detected.first.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val height = detected.second.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        if (width <= 0 || height <= 0) return
+        AirPlayPersistence.clearSafeAreaRect(this, width, height)
+        toast(getString(R.string.safe_area_reset))
+    }
+
 
     private fun buildCarPlayDetail(parent: LinearLayout) {
         if (selectedCarPlayRoute == CarPlayRoute.WIRED) {
@@ -1153,103 +1390,6 @@ class DiPlayActivity : ComponentActivity() {
     }
 
     private fun divider(): View = View(this).apply { setBackgroundColor(BORDER) }
-
-    private fun settings(content: LinearLayout) {
-        content.addView(label(getString(R.string.settings_title), 34, TEXT, true))
-        content.addView(label(getString(R.string.settings_description), 17, MUTED).apply { setPadding(0, dp(8), 0, dp(24)) })
-        section(content, getString(R.string.settings_category_carplay)) { card ->
-            toggle(
-                card,
-                getString(R.string.wired_carplay_title),
-                getString(R.string.wired_carplay_description),
-                AirPlayPersistence.loadWiredEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveWiredEnabled(this, enabled)
-            }
-            toggle(
-                card,
-                getString(R.string.wireless_carplay_title),
-                getString(R.string.wireless_carplay_description),
-                AirPlayPersistence.loadWirelessEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveWirelessEnabled(this, enabled)
-            }
-            toggle(
-                card,
-                getString(R.string.steering_wheel_siri),
-                getString(R.string.steering_wheel_siri_description),
-                AirPlayPersistence.loadSteeringWheelSiriEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveSteeringWheelSiriEnabled(this, enabled)
-            }
-        }
-        section(content, getString(R.string.language_section)) { card ->
-            val languages = listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
-            choice(
-                card,
-                getString(R.string.app_language),
-                listOf(
-                    getString(R.string.language_simplified_chinese),
-                    getString(R.string.language_english),
-                ),
-                languages.indexOf(AirPlayPersistence.loadAppLanguage(this)).coerceAtLeast(0),
-                reconnectOnChange = false,
-            ) { selection ->
-                AirPlayPersistence.saveAppLanguage(this, languages[selection])
-                refreshSessionNotification()
-                recreate()
-            }
-        }
-        section(content, getString(R.string.automatic_connection)) { card ->
-            toggle(card, getString(R.string.connect_when_open), getString(R.string.connect_when_open_description), DiPlayPreferences.autoConnect(this)) { DiPlayPreferences.saveAutoConnect(this, it) }
-            toggle(card, getString(R.string.open_after_car_starts), getString(R.string.open_after_car_starts_description), AirPlayPersistence.loadAutoStartOnBoot(this)) { AirPlayPersistence.saveAutoStartOnBoot(this, it) }
-        }
-        section(content, getString(R.string.location)) { card ->
-            locationSettings(card)
-        }
-        section(content, getString(R.string.navigation_audio)) { card ->
-            navigationAudioControl(card)
-        }
-        section(content, getString(R.string.steering_wheel_controls)) { card ->
-            steeringWheelControls(card)
-        }
-        section(content, getString(R.string.display_and_performance)) { card ->
-            iconSizeControl(card)
-            choice(card, getString(R.string.resolution), listOf(getString(R.string.resolution_native), getString(R.string.resolution_80), getString(R.string.resolution_60)), listOf(10, 8, 6).indexOf(AirPlayPersistence.loadDisplayScaleTenths(this)).coerceAtLeast(0)) { AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[it]) }
-            choice(card, getString(R.string.frame_rate), listOf(getString(R.string.frame_rate_30), getString(R.string.frame_rate_60)), if (AirPlayPersistence.loadFps(this) == 60) 1 else 0) { AirPlayPersistence.saveFps(this, if (it == 1) 60 else 30) }
-            toggle(card, getString(R.string.efficient_video), getString(R.string.efficient_video_description), AirPlayPersistence.loadHevcEnabled(this)) { AirPlayPersistence.saveHevcEnabled(this, it) }
-            toggle(card, getString(R.string.right_hand_drive), getString(R.string.right_hand_drive_description), AirPlayPersistence.loadRightHandDrive(this)) { AirPlayPersistence.saveRightHandDrive(this, it) }
-            toggle(card, getString(R.string.full_screen), getString(R.string.full_screen_description), AirPlayPersistence.loadHideTopBar(this) && AirPlayPersistence.loadHideBottomBar(this)) {
-                AirPlayPersistence.saveHideTopBar(this, it); AirPlayPersistence.saveHideBottomBar(this, it)
-            }
-            toggle(
-                card,
-                getString(R.string.hud_navigation),
-                getString(R.string.hud_navigation_description),
-                AirPlayPersistence.loadHudEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveHudEnabled(this, enabled)
-            }
-        }
-        section(content, getString(R.string.permissions_and_connection_help)) { card ->
-            card.addView(label(getString(R.string.permissions_description), 16, MUTED))
-            card.addView(button(getString(R.string.app_permissions), false) { openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, matchButton(16, 60))
-        }
-        section(content, getString(R.string.about_and_diagnostics)) { card ->
-            card.addView(button(getString(R.string.about_diplay), false) { page = "about"; render() }, matchButton(0, 60))
-            exportButton = button(getString(if (exportInProgress) R.string.saving_report else R.string.save_diagnostic_report), false) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) exportDiagnostics()
-                else chooseReportDestination()
-            }.apply { isEnabled = !exportInProgress }
-            card.addView(exportButton, matchButton(10, 60))
-            val destination = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                R.string.report_destination_downloads
-            } else {
-                R.string.report_destination_picker
-            }
-            card.addView(label(getString(destination), 14, MUTED).apply { setPadding(0, dp(12), 0, 0) })
-        }
-    }
 
     private fun about(content: LinearLayout) {
         content.addView(label(getString(R.string.app_name), 40, TEXT, true))
@@ -1580,7 +1720,7 @@ class DiPlayActivity : ComponentActivity() {
             when (command) {
                 SteeringWheelCommand.PREVIOUS_TRACK -> R.string.steering_wheel_previous
                 SteeringWheelCommand.NEXT_TRACK -> R.string.steering_wheel_next
-                SteeringWheelCommand.SIRI -> R.string.steering_wheel_siri
+                SteeringWheelCommand.SIRI -> R.string.steering_wheel_command_siri
             },
         )
 

@@ -43,7 +43,10 @@ class DiPlayWideSettingsLayoutTest {
             R.string.steering_wheel_siri,
             R.string.connect_when_open,
             R.string.open_after_car_starts,
-            R.string.location_reporting,
+            R.string.report_location_to_iphone,
+            R.string.gps_status_description,
+            R.string.steering_wheel_controls,
+            R.string.steering_wheel_reset,
         )
 
         val wirelessLabel = requireNotNull(
@@ -101,6 +104,24 @@ class DiPlayWideSettingsLayoutTest {
             R.string.navigation_channel,
             R.string.navigation_ducking,
             R.string.navigation_test_channel,
+        )
+        assertContains(
+            activity,
+            openCategory(activity, R.string.settings_category_advanced),
+            R.string.manufacturer,
+            R.string.model,
+            R.string.oem_label,
+            R.string.physical_size_basis,
+            R.string.physical_length,
+            R.string.hide_top_bar,
+            R.string.hide_bottom_bar,
+            R.string.draw_outside_safe_area,
+            R.string.airplay_icon,
+            R.string.choose_image,
+            R.string.default_icon,
+            R.string.safe_area,
+            R.string.reset_safe_area,
+            R.string.exit_application,
         )
         assertContains(
             activity,

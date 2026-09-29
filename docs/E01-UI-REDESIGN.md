@@ -3,8 +3,8 @@
 ## Scope
 
 - Target: Geely E01 / GE13, Android 5.1 (API 22), 1920x720 landscape display.
-- Settings use a fixed three-column shell on displays at least 1400 physical pixels wide.
-- Narrow displays keep the existing single-column fallback.
+- Settings use one three-column implementation. Each content/detail column scrolls independently
+  when the available display is narrower; there is no legacy single-column settings page.
 - Connected CarPlay remains full-screen. No persistent return rail is added.
 
 ## Information architecture
@@ -14,6 +14,7 @@
 | CarPlay | Wired/wireless enablement, startup, location, steering-wheel Siri | Selected transport status and wireless network configuration |
 | Display & instruments | UI scale, resolution, frame rate, codec, driving side, full-screen mode, HUD | Display and return-method summary |
 | Audio | Navigation stream, ducking and test | Active audio summary |
+| Advanced | Accessory identity, physical display calibration, system bars and decoder override | Custom icon, safe area and application lifecycle |
 | Diagnostics | Language, permissions, debug logs, report and about | Version and session state |
 
 The right-hand wireless detail pane owns the choice between:
@@ -58,7 +59,7 @@ group SSID is inserted into iAP2 Identification after group creation.
 - `CarPlayFeaturePersistenceTest`: defaults and independent persistence.
 - `GeelyVrKeyRoutingTest`: disabled Siri routing falls through to the OEM receiver.
 - `DiPlayWideSettingsLayoutTest`: renders at 1920x720, verifies three columns and all visible
-  settings categories.
+  settings categories, including every setting migrated from the removed Host settings page.
 - Build gate:
   `./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug`
 - Full lint:

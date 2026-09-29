@@ -66,7 +66,11 @@ class AppLanguageTest {
             DiPlayActivity::class.java,
             Intent(context, DiPlayActivity::class.java).putExtra("page", "settings"),
         ).setup()
-        val texts = collectText(controller.get().findViewById(android.R.id.content))
+        val activity = controller.get()
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        findText(content, activity.getString(R.string.settings_category_diagnostics))
+            ?.performClick()
+        val texts = collectText(activity.findViewById(android.R.id.content))
 
         expected.forEach { value -> assertTrue("$value was not rendered", value in texts) }
         controller.pause().stop().destroy()
@@ -79,5 +83,15 @@ class AppLanguageTest {
                 addAll(collectText(view.getChildAt(it)))
             }
         }
+    }
+
+    private fun findText(view: View, value: String): TextView? {
+        if (view is TextView && view.text.toString() == value) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findText(view.getChildAt(index), value)?.let { return it }
+            }
+        }
+        return null
     }
 }
