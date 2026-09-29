@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.network
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 
 /**
@@ -23,6 +24,8 @@ class WifiApConfigurationLookup(context: Context) {
     data class Snapshot(
         val ssid: String,
         val passphrase: String,
+        val band: ManualHotspotBand?,
+        val channel: Int?,
         val security: ManualHotspotSecurity,
     )
 
@@ -34,12 +37,7 @@ class WifiApConfigurationLookup(context: Context) {
     fun read(): Snapshot? {
         val manager = wifiManager ?: return null
         val configuration = readWifiApConfiguration(manager) ?: return null
-        val ssid = readStringField(configuration, "SSID")?.trim()?.removeSurrounding("\"")
-            ?.takeIf(String::isNotBlank) ?: return null
-        val passphrase = readStringField(configuration, "preSharedKey")
-            ?.trim()?.removeSurrounding("\"").orEmpty()
-        val security = readSecurity(configuration, passphrase)
-        return Snapshot(ssid = ssid, passphrase = passphrase, security = security)
+        return readLegacyWifiApSnapshot(configuration)
     }
 
     /**
@@ -91,28 +89,57 @@ class WifiApConfigurationLookup(context: Context) {
         method.invoke(manager, configuration, enabled) as? Boolean ?: true
     }.getOrDefault(false)
 
-    private fun readStringField(configuration: Any, name: String): String? = runCatching {
-        configuration.javaClass.getField(name).get(configuration) as? String
-    }.getOrNull()
-
-    private fun readSecurity(configuration: Any, passphrase: String): ManualHotspotSecurity {
-        val keyManagement = runCatching {
-            configuration.javaClass.getField("allowedKeyManagement").get(configuration)
-                as? java.util.BitSet
-        }.getOrNull()
-        val openOnly = keyManagement != null && keyManagement.get(0) &&
-            !keyManagement.get(1) && !keyManagement.get(4)
-        return when {
-            openOnly && passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
-            passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
-            else -> ManualHotspotSecurity.WPA2
-        }
-    }
-
     private companion object {
         const val WIFI_AP_STATE_ENABLED = 13
         const val WIFI_AP_STATE_FAILED = 14
         const val DEFAULT_TIMEOUT_MILLIS = 10_000L
         const val POLL_INTERVAL_MILLIS = 200L
+    }
+}
+
+internal fun readLegacyWifiApSnapshot(
+    configuration: Any,
+): WifiApConfigurationLookup.Snapshot? {
+    val ssid = readStringField(configuration, "SSID")?.trim()?.removeSurrounding("\"")
+        ?.takeIf(String::isNotBlank) ?: return null
+    val passphrase = readStringField(configuration, "preSharedKey")
+        ?.trim()?.removeSurrounding("\"").orEmpty()
+    val band = when (readIntField(configuration, "apBand")) {
+        0 -> ManualHotspotBand.GHZ_2_4
+        1 -> ManualHotspotBand.GHZ_5
+        -1 -> ManualHotspotBand.AUTO
+        else -> null
+    }
+    val channel = readIntField(configuration, "apChannel")
+        ?.takeIf { it in 0..196 }
+    val security = readSecurity(configuration, passphrase)
+    return WifiApConfigurationLookup.Snapshot(
+        ssid = ssid,
+        passphrase = passphrase,
+        band = band,
+        channel = channel,
+        security = security,
+    )
+}
+
+private fun readStringField(configuration: Any, name: String): String? = runCatching {
+    configuration.javaClass.getField(name).get(configuration) as? String
+}.getOrNull()
+
+private fun readIntField(configuration: Any, name: String): Int? = runCatching {
+    (configuration.javaClass.getField(name).get(configuration) as? Number)?.toInt()
+}.getOrNull()
+
+private fun readSecurity(configuration: Any, passphrase: String): ManualHotspotSecurity {
+    val keyManagement = runCatching {
+        configuration.javaClass.getField("allowedKeyManagement").get(configuration)
+            as? java.util.BitSet
+    }.getOrNull()
+    val openOnly = keyManagement != null && keyManagement.get(0) &&
+        !keyManagement.get(1) && !keyManagement.get(4)
+    return when {
+        openOnly && passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
+        passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
+        else -> ManualHotspotSecurity.WPA2
     }
 }

@@ -42,6 +42,7 @@ import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.NavigationAudioRoute
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,10 +64,19 @@ class GkPlayActivity : ComponentActivity() {
         WIRELESS,
     }
 
+    private enum class AutomaticLookupState {
+        IDLE,
+        LOADING,
+        READY,
+        FAILED,
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var page = "home"
     private var settingsCategory = SettingsCategory.CONNECTION
     private var selectedCarPlayRoute = CarPlayRoute.WIRELESS
+    private var iphoneLookupState = AutomaticLookupState.IDLE
+    private var hotspotLookupState = AutomaticLookupState.IDLE
     private var setupError: String? = null
     private var status: TextView? = null
     private var connectButton: Button? = null
@@ -586,6 +596,16 @@ class GkPlayActivity : ComponentActivity() {
                 },
             )
         }
+        val routeTitle = getString(
+            if (selectedCarPlayRoute == CarPlayRoute.WIRED) {
+                R.string.wired_carplay_title
+            } else {
+                R.string.wireless_carplay_title
+            },
+        )
+        wideSection(parent, routeTitle) {
+            buildCarPlayDetail(it, includeTitle = false)
+        }
         wideSection(parent, getString(R.string.automatic_connection)) {
             toggle(
                 it,
@@ -603,16 +623,6 @@ class GkPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
             }
-        }
-        val routeTitle = getString(
-            if (selectedCarPlayRoute == CarPlayRoute.WIRED) {
-                R.string.wired_carplay_title
-            } else {
-                R.string.wireless_carplay_title
-            },
-        )
-        wideSection(parent, routeTitle) {
-            buildCarPlayDetail(it, includeTitle = false)
         }
     }
 
@@ -1057,54 +1067,23 @@ class GkPlayActivity : ComponentActivity() {
         }
 
         if (includeTitle) wideTitle(parent, getString(R.string.wireless_carplay_title))
-        choice(
-            parent,
-            getString(R.string.wireless_network_mode),
-            listOf(
-                getString(R.string.fixed_head_unit_hotspot),
-                getString(R.string.wifi_direct),
-            ),
-            if (
-                AirPlayPersistence.loadWirelessHotspotMode(this) ==
-                com.shilapi.xcertplay.orchestration.WirelessHotspotMode.WIFI_P2P
-            ) {
-                1
-            } else {
-                0
-            },
-        ) { selection ->
-            AirPlayPersistence.saveWirelessHotspotMode(
-                this,
-                if (selection == 1) {
-                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.WIFI_P2P
-                } else {
-                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL
-                },
-            )
-            render()
-        }
-        editableSetting(
-            parent,
-            getString(R.string.iphone_bluetooth_address),
-            AirPlayPersistence.loadWirelessBluetoothAddress(this),
-        ) { value ->
-            AirPlayPersistence.saveWirelessBluetoothAddress(this, value)
-        }
-        parent.addView(
-            button(getString(R.string.detect_paired_iphone), false) {
-                detectPairedIphone()
-            },
-            matchButton(8, 56),
-        )
+        val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        startWirelessLookupsIfNeeded(hotspotMode)
+        wirelessModeSelector(parent, hotspotMode)
 
-        if (
-            AirPlayPersistence.loadWirelessHotspotMode(this) ==
-            com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL
-        ) {
+        if (hotspotMode == WirelessHotspotMode.MANUAL) {
+            automaticLookupStatus(
+                parent = parent,
+                state = hotspotLookupState,
+                loadingText = R.string.head_unit_hotspot_detecting,
+                readyText = R.string.head_unit_hotspot_detected,
+                failedText = R.string.head_unit_hotspot_not_found,
+            )
             editableSetting(
                 parent,
                 getString(R.string.hotspot_ssid),
                 AirPlayPersistence.loadManualHotspotSsid(this),
+                editable = hotspotLookupState == AutomaticLookupState.FAILED,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotSsid(this, value)
             }
@@ -1113,6 +1092,7 @@ class GkPlayActivity : ComponentActivity() {
                 getString(R.string.hotspot_password),
                 AirPlayPersistence.loadManualHotspotPassphrase(this),
                 password = true,
+                editable = hotspotLookupState == AutomaticLookupState.FAILED,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotPassphrase(this, value)
             }
@@ -1121,15 +1101,10 @@ class GkPlayActivity : ComponentActivity() {
                 getString(R.string.hotspot_channel),
                 AirPlayPersistence.loadManualHotspotChannel(this).toString(),
                 numeric = true,
+                editable = hotspotLookupState == AutomaticLookupState.FAILED,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotChannel(this, value.toIntOrNull() ?: 0)
             }
-            parent.addView(
-                button(getString(R.string.detect_head_unit_hotspot), false) {
-                    detectHeadUnitHotspot()
-                },
-                matchButton(8, 56),
-            )
         } else {
             parent.addView(
                 label(getString(R.string.wifi_direct_persistent_description), 14, MUTED).apply {
@@ -1137,6 +1112,142 @@ class GkPlayActivity : ComponentActivity() {
                 },
             )
         }
+        editableSetting(
+            parent,
+            getString(R.string.iphone_bluetooth_address),
+            AirPlayPersistence.loadWirelessBluetoothAddress(this),
+            editable = iphoneLookupState == AutomaticLookupState.FAILED,
+        ) { value ->
+            AirPlayPersistence.saveWirelessBluetoothAddress(this, value)
+        }
+        parent.addView(
+            label(getString(R.string.iphone_bluetooth_auto_description), 13, MUTED).apply {
+                setPadding(0, dp(7), 0, 0)
+            },
+        )
+        automaticLookupStatus(
+            parent = parent,
+            state = iphoneLookupState,
+            loadingText = R.string.paired_iphone_detecting,
+            readyText = R.string.paired_iphone_detected,
+            failedText = R.string.paired_iphone_not_found,
+        )
+    }
+
+    private fun wirelessModeSelector(
+        parent: LinearLayout,
+        currentMode: WirelessHotspotMode,
+    ) {
+        parent.addView(
+            label(getString(R.string.wireless_network_mode), 14, MUTED).apply {
+                setPadding(0, dp(12), 0, dp(8))
+            },
+        )
+        val choices = row()
+        choices.addView(
+            wirelessModeOption(
+                mode = WirelessHotspotMode.MANUAL,
+                currentMode = currentMode,
+                title = getString(R.string.fixed_head_unit_hotspot),
+                description = getString(R.string.fixed_head_unit_hotspot_description),
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        choices.addView(
+            wirelessModeOption(
+                mode = WirelessHotspotMode.WIFI_P2P,
+                currentMode = currentMode,
+                title = getString(R.string.wifi_direct),
+                description = getString(R.string.wifi_direct_mode_description),
+            ),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(12)
+            },
+        )
+        parent.addView(choices)
+    }
+
+    private fun wirelessModeOption(
+        mode: WirelessHotspotMode,
+        currentMode: WirelessHotspotMode,
+        title: String,
+        description: String,
+    ): View {
+        val selected = mode == currentMode
+        return row().apply {
+            isSelected = selected
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(88)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(
+                if (selected) SURFACE else BG,
+                if (selected) ACCENT else BORDER,
+                radiusDp = 8,
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                if (mode != AirPlayPersistence.loadWirelessHotspotMode(this@GkPlayActivity)) {
+                    AirPlayPersistence.saveWirelessHotspotMode(this@GkPlayActivity, mode)
+                    if (mode == WirelessHotspotMode.MANUAL) {
+                        hotspotLookupState = AutomaticLookupState.IDLE
+                    }
+                    render()
+                }
+            }
+            addView(
+                RadioButton(this@GkPlayActivity).apply {
+                    isChecked = selected
+                    isClickable = false
+                    isFocusable = false
+                    buttonTintList = ColorStateList(
+                        arrayOf(
+                            intArrayOf(android.R.attr.state_checked),
+                            intArrayOf(),
+                        ),
+                        intArrayOf(ACCENT, MUTED),
+                    )
+                },
+                LinearLayout.LayoutParams(dp(42), dp(52)),
+            )
+            addView(
+                column().apply {
+                    addView(label(title, 17, if (selected) ACCENT else TEXT, true))
+                    addView(label(description, 13, MUTED).apply {
+                        setPadding(0, dp(3), dp(8), 0)
+                    })
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            if (selected) {
+                addView(label(getString(R.string.current_selection), 13, ACCENT, true))
+            }
+        }
+    }
+
+    private fun automaticLookupStatus(
+        parent: LinearLayout,
+        state: AutomaticLookupState,
+        loadingText: Int,
+        readyText: Int,
+        failedText: Int,
+    ) {
+        val text = when (state) {
+            AutomaticLookupState.IDLE,
+            AutomaticLookupState.LOADING -> loadingText
+            AutomaticLookupState.READY -> readyText
+            AutomaticLookupState.FAILED -> failedText
+        }
+        val color = when (state) {
+            AutomaticLookupState.READY -> ACCENT
+            AutomaticLookupState.FAILED -> WARNING
+            else -> MUTED
+        }
+        parent.addView(
+            label(getString(text), 13, color).apply {
+                setPadding(0, dp(8), 0, 0)
+            },
+        )
     }
 
     private fun transportRow(
@@ -1200,6 +1311,7 @@ class GkPlayActivity : ComponentActivity() {
         value: String,
         password: Boolean = false,
         numeric: Boolean = false,
+        editable: Boolean = true,
         save: (String) -> Unit,
     ) {
         parent.addView(label(title, 14, MUTED).apply { setPadding(0, dp(12), 0, dp(6)) })
@@ -1211,6 +1323,8 @@ class GkPlayActivity : ComponentActivity() {
             setSingleLine(true)
             setPadding(dp(12), 0, dp(12), 0)
             background = rounded(BG, BORDER, radiusDp = 8)
+            isEnabled = editable
+            alpha = if (editable) 1f else 0.76f
             if (password) {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or
                     android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -1245,7 +1359,16 @@ class GkPlayActivity : ComponentActivity() {
         )
     }
 
+    private fun startWirelessLookupsIfNeeded(hotspotMode: WirelessHotspotMode) {
+        detectPairedIphone()
+        if (hotspotMode == WirelessHotspotMode.MANUAL) {
+            detectHeadUnitHotspot()
+        }
+    }
+
     private fun detectPairedIphone() {
+        if (iphoneLookupState != AutomaticLookupState.IDLE) return
+        iphoneLookupState = AutomaticLookupState.LOADING
         Thread(
             {
                 val address = runCatching {
@@ -1254,13 +1377,14 @@ class GkPlayActivity : ComponentActivity() {
                     }
                 }.getOrNull()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (address == null) {
-                        toast(getString(R.string.paired_iphone_not_found))
+                        iphoneLookupState = AutomaticLookupState.FAILED
                     } else {
                         AirPlayPersistence.saveWirelessBluetoothAddress(this, address)
-                        toast(getString(R.string.paired_iphone_detected))
-                        render()
+                        iphoneLookupState = AutomaticLookupState.READY
                     }
+                    render()
                 }
             },
             "gkplay-iphone-detect",
@@ -1271,21 +1395,30 @@ class GkPlayActivity : ComponentActivity() {
     }
 
     private fun detectHeadUnitHotspot() {
+        if (hotspotLookupState != AutomaticLookupState.IDLE) return
+        hotspotLookupState = AutomaticLookupState.LOADING
         Thread(
             {
                 val snapshot = runCatching {
                     com.shilapi.xcertplay.network.WifiApConfigurationLookup(this).read()
                 }.getOrNull()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (snapshot == null) {
-                        toast(getString(R.string.head_unit_hotspot_not_found))
+                        hotspotLookupState = AutomaticLookupState.FAILED
                     } else {
                         AirPlayPersistence.saveManualHotspotSsid(this, snapshot.ssid)
                         AirPlayPersistence.saveManualHotspotPassphrase(this, snapshot.passphrase)
                         AirPlayPersistence.saveManualHotspotSecurity(this, snapshot.security)
-                        toast(getString(R.string.head_unit_hotspot_detected))
-                        render()
+                        snapshot.band?.let {
+                            AirPlayPersistence.saveManualHotspotBand(this, it)
+                        }
+                        snapshot.channel?.let {
+                            AirPlayPersistence.saveManualHotspotChannel(this, it)
+                        }
+                        hotspotLookupState = AutomaticLookupState.READY
                     }
+                    render()
                 }
             },
             "gkplay-hotspot-detect",

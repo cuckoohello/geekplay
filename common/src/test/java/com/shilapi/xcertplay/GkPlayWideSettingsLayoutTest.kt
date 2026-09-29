@@ -3,8 +3,10 @@ package com.shilapi.xcertplay
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -86,6 +88,7 @@ class GkPlayWideSettingsLayoutTest {
             R.string.back,
         )
 
+        AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
         val wirelessLabel = requireNotNull(
             findText(root, activity.getString(R.string.wireless_carplay_title)),
         )
@@ -103,6 +106,39 @@ class GkPlayWideSettingsLayoutTest {
                 it.contains(activity.getString(R.string.wireless_network_mode))
             },
         )
+        assertContains(
+            activity,
+            wirelessDetailText,
+            R.string.fixed_head_unit_hotspot,
+            R.string.fixed_head_unit_hotspot_description,
+            R.string.wifi_direct,
+            R.string.wifi_direct_mode_description,
+            R.string.current_selection,
+            R.string.iphone_bluetooth_auto_description,
+            R.string.hotspot_ssid,
+            R.string.hotspot_password,
+            R.string.hotspot_channel,
+        )
+        assertEquals(
+            1,
+            wirelessDetailText.count { it == activity.getString(R.string.current_selection) },
+        )
+        assertTrue(
+            wirelessDetailText.indexOf(activity.getString(R.string.wireless_network_mode)) <
+                wirelessDetailText.indexOf(activity.getString(R.string.automatic_connection)),
+        )
+        assertTrue(
+            modeOption(
+                refreshedRoot,
+                activity.getString(R.string.fixed_head_unit_hotspot),
+            ).isSelected,
+        )
+        assertFalse(
+            modeOption(
+                refreshedRoot,
+                activity.getString(R.string.wifi_direct),
+            ).isSelected,
+        )
 
         val rootLayout = refreshedRoot as ViewGroup
         assertEquals(1, rootLayout.childCount)
@@ -119,6 +155,41 @@ class GkPlayWideSettingsLayoutTest {
         assertEquals(View.VISIBLE, networkMode.visibility)
         assertTrue(networkMode.width > 0)
         assertTrue(networkMode.height > 0)
+        assertEquals(0, countPlainButtons(networkMode.parent as View))
+
+        modeOption(
+            refreshedRoot,
+            activity.getString(R.string.wifi_direct),
+        ).performClick()
+        val wifiDirectRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        wifiDirectRoot.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        wifiDirectRoot.layout(0, 0, width, height)
+        val wifiDirectText = mutableListOf<String>()
+        collectText(wifiDirectRoot, wifiDirectText)
+        assertContains(
+            activity,
+            wifiDirectText,
+            R.string.fixed_head_unit_hotspot,
+            R.string.wifi_direct,
+            R.string.current_selection,
+            R.string.wifi_direct_persistent_description,
+        )
+        assertFalse(
+            modeOption(
+                wifiDirectRoot,
+                activity.getString(R.string.fixed_head_unit_hotspot),
+            ).isSelected,
+        )
+        assertTrue(
+            modeOption(
+                wifiDirectRoot,
+                activity.getString(R.string.wifi_direct),
+            ).isSelected,
+        )
+        assertFalse(wifiDirectText.contains(activity.getString(R.string.hotspot_ssid)))
 
         val displayText = openCategory(activity, R.string.settings_category_display)
         assertContains(
@@ -217,6 +288,21 @@ class GkPlayWideSettingsLayoutTest {
             }
         }
         return null
+    }
+
+    private fun countPlainButtons(view: View): Int {
+        var count = if (view.javaClass == Button::class.java) 1 else 0
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                count += countPlainButtons(view.getChildAt(index))
+            }
+        }
+        return count
+    }
+
+    private fun modeOption(root: View, title: String): View {
+        val titleView = requireNotNull(findText(root, title))
+        return requireNotNull(titleView.parent?.parent as? View)
     }
 
     private fun findTextContaining(view: View, text: String): TextView? {
