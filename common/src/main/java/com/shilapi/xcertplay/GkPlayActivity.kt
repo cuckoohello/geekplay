@@ -1775,6 +1775,9 @@ class GkPlayActivity : ComponentActivity() {
         section(content, getString(R.string.public_preview_title, version())) { card ->
             card.addView(label(getString(R.string.about_preview_body), 17, TEXT))
         }
+        section(content, getString(R.string.about_name_origin_title)) { card ->
+            card.addView(label(getString(R.string.about_name_origin_body), 16, MUTED))
+        }
         section(content, getString(R.string.open_source_title)) { card ->
             card.addView(label(getString(R.string.open_source_body), 16, MUTED))
         }
