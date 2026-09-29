@@ -56,7 +56,6 @@ object AirPlayPersistence {
     private const val KEY_SAFE_AREA_DRAW_OUTSIDE = "safe_area_draw_outside"
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
-    private const val KEY_AIRPLAY_IAP_RELAY_ENABLED = "airplay_iap_relay_enabled"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
@@ -210,16 +209,6 @@ object AirPlayPersistence {
     fun saveLocationReportingEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_LOCATION_REPORTING_ENABLED, enabled)
-            .apply()
-    }
-
-    fun loadAirPlayIapRelayEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AIRPLAY_IAP_RELAY_ENABLED, false)
-
-    fun saveAirPlayIapRelayEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_AIRPLAY_IAP_RELAY_ENABLED, enabled)
             .apply()
     }
 

@@ -50,9 +50,6 @@
     <string name="connect_when_open_description">自动启动有线 USB 连接。</string>
     <string name="open_after_car_starts">车机启动后打开</string>
     <string name="open_after_car_starts_description">是否可用取决于车机的开机启动设置。</string>
-    <string name="wireless_preparation">无线准备</string>
-    <string name="airplay_iap_relay">AirPlay iAP Relay（实验）</string>
-    <string name="airplay_iap_relay_description">下次连接时接受 AirPlay type-130 iAP2 传输。本开关不会启动蓝牙或配置 Wi-Fi。</string>
     <string name="navigation_audio">导航音频</string>
     <string name="display_and_performance">显示与性能</string>
     <string name="resolution">分辨率</string>

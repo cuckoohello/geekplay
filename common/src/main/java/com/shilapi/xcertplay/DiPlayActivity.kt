@@ -261,16 +261,6 @@ class DiPlayActivity : ComponentActivity() {
         section(content, getString(R.string.location)) { card ->
             locationSettings(card)
         }
-        section(content, getString(R.string.wireless_preparation)) { card ->
-            toggle(
-                card,
-                getString(R.string.airplay_iap_relay),
-                getString(R.string.airplay_iap_relay_description),
-                AirPlayPersistence.loadAirPlayIapRelayEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveAirPlayIapRelayEnabled(this, enabled)
-            }
-        }
         section(content, getString(R.string.navigation_audio)) { card ->
             navigationAudioControl(card)
         }
@@ -876,7 +866,6 @@ class DiPlayActivity : ComponentActivity() {
                     appendLine("Icon and text size: ${com.shilapi.xcertplay.airplay.CarPlayUiScale.label(AirPlayPersistence.loadUiScalePercent(appContext))}")
                     appendLine("Saved resolution preference (may differ from active session): ${AirPlayPersistence.loadDisplayScaleTenths(appContext) * 10}%")
                     appendLine("Navigation audio stream: ${AirPlayPersistence.loadNavigationAudioStreamType(appContext)}")
-                    appendLine("AirPlay iAP relay: ${if (AirPlayPersistence.loadAirPlayIapRelayEnabled(appContext)) "enabled (transport only)" else "disabled"}")
                     appendLine("Session: ${if (CarPlayBackgroundSession.active) "active" else if (CarPlayBackgroundSession.hasSession()) "connecting" else "stopped"}")
                     appendLine("Head-unit board: ${Build.BOARD}; hardware: ${Build.HARDWARE}; build: ${Build.DISPLAY}")
                     appendLine()

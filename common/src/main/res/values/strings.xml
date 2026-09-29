@@ -50,9 +50,6 @@
     <string name="connect_when_open_description">Start the wired USB connection automatically.</string>
     <string name="open_after_car_starts">Open after the car starts</string>
     <string name="open_after_car_starts_description">Availability depends on your head unit’s startup settings.</string>
-    <string name="wireless_preparation">Wireless preparation</string>
-    <string name="airplay_iap_relay">AirPlay iAP relay (experimental)</string>
-    <string name="airplay_iap_relay_description">Accept the AirPlay type-130 iAP2 transport on the next connection. This does not start Bluetooth or configure Wi-Fi.</string>
     <string name="navigation_audio">Navigation audio</string>
     <string name="display_and_performance">Display and performance</string>
     <string name="resolution">Resolution</string>

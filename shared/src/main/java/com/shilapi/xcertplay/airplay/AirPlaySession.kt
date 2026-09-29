@@ -2,7 +2,6 @@ package com.shilapi.xcertplay.airplay
 
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
-import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -43,8 +42,6 @@ interface AirPlayMediaHandler {
     fun onFeedback(session: AirPlaySession): Map<String, Any?>? = null
     fun onTeardown(session: AirPlaySession, type: Int) {}
     fun onSessionClosed(session: AirPlaySession) {}
-    fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {}
-    fun onSetupResponseSent(session: AirPlaySession) {}
 }
 
 /**
@@ -194,41 +191,6 @@ class AirPlaySession(
         sendCommand(linkedMapOf("type" to "requestSiri", "params" to linkedMapOf("siriAction" to 2))) &&
             sendCommand(linkedMapOf("type" to "requestSiri", "params" to linkedMapOf("siriAction" to 3)))
 
-    fun sendIapMessage(data: ByteArray, timeoutMillis: Long = 0L): Boolean {
-        require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
-        val command = linkedMapOf<String, Any?>(
-            "type" to "iAPSendMessage",
-            "params" to linkedMapOf("data" to data),
-        )
-        if (timeoutMillis == 0L) return sendCommand(command)
-
-        val deadlineNanos = System.nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
-        while (true) {
-            val sent = synchronized(eventWriteLock) {
-                if (eventSocket == null || eventCipher == null) {
-                    null
-                } else {
-                    sendCommandLocked(command)
-                }
-            }
-            if (sent != null) return sent
-            if (closed.get()) return false
-
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0) return false
-            val sleepMillis = minOf(
-                EVENT_READY_POLL_MILLIS,
-                (remainingNanos + NANOS_PER_MILLISECOND - 1) / NANOS_PER_MILLISECOND,
-            ).coerceAtLeast(1)
-            try {
-                Thread.sleep(sleepMillis)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return false
-            }
-        }
-    }
-
     fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
         pendingNightMode = night
         sendPendingNightModeLocked()
@@ -320,7 +282,6 @@ class AirPlaySession(
                     }
                 }
                 output.flush()
-                notifySetupResponseSent()
             }
         } catch (error: Exception) {
             closeReason = "control I/O failed: ${error.message ?: error.javaClass.simpleName}"
@@ -391,14 +352,6 @@ class AirPlaySession(
                 }
             }
             else -> RtspMessage.Response(status = 200)
-        }
-    }
-
-    private fun notifySetupResponseSent() {
-        try {
-            media.onSetupResponseSent(this)
-        } catch (error: Exception) {
-            Log.w(TAG, "airplay SETUP response callback failed", error)
         }
     }
 
@@ -716,8 +669,6 @@ class AirPlaySession(
         const val STREAM_TYPE_DATA = 130
 
         const val READ_CHUNK_BYTES = 16 * 1024
-        const val EVENT_READY_POLL_MILLIS = 25L
-        const val NANOS_PER_MILLISECOND = 1_000_000L
     }
 }
 

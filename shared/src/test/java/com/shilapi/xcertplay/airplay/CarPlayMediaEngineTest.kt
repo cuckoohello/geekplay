@@ -120,37 +120,6 @@ class CarPlayMediaEngineTest {
     }
 
     @Test
-    fun relayIsAttachedOnlyAfterSetupResponseIsSent() {
-        val session = testSession()
-        val engine = CarPlayMediaEngine(object : MediaSink {})
-        var attached: com.shilapi.xcertplay.transport.BlockingDuplexByteStream? = null
-        engine.setIapTunnelHandler { stream ->
-            attached = stream
-            true
-        }
-        verifyPair(session)
-
-        try {
-            assertNotNull(
-                engine.onDataStream(
-                    session,
-                    mapOf(
-                        "clientTypeUUID" to IAP_DATASTREAM_UUID,
-                        "seed" to 8L,
-                    ),
-                ),
-            )
-            assertNull(attached)
-
-            engine.onSetupResponseSent(session)
-            assertNotNull(attached)
-        } finally {
-            engine.onTeardown(session, 130)
-            session.close()
-        }
-    }
-
-    @Test
     fun dataStreamRequiresCompletedPairVerify() {
         val session = testSession()
         val engine = CarPlayMediaEngine(object : MediaSink {})
