@@ -10,6 +10,8 @@ import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.airplay.SafeAreaCodec
 import com.shilapi.xcertplay.airplay.SafeAreaRect
 import com.shilapi.xcertplay.media.NavigationAudioRoute
+import com.shilapi.xcertplay.orchestration.ManualHotspotBand
+import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
 
@@ -54,6 +56,13 @@ object AirPlayPersistence {
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
     private const val KEY_AIRPLAY_IAP_RELAY_ENABLED = "airplay_iap_relay_enabled"
+    private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
+    private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
+    private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
+    private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
+    private const val KEY_MANUAL_HOTSPOT_BAND = "manual_hotspot_band"
+    private const val KEY_MANUAL_HOTSPOT_CHANNEL = "manual_hotspot_channel"
+    private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
 
@@ -209,6 +218,82 @@ object AirPlayPersistence {
     fun saveAirPlayIapRelayEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_AIRPLAY_IAP_RELAY_ENABLED, enabled)
+            .apply()
+    }
+
+    fun loadWirelessEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIRELESS_ENABLED, false)
+
+    fun saveWirelessEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_WIRELESS_ENABLED, enabled)
+            .apply()
+    }
+
+    fun loadWirelessBluetoothAddress(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_BLUETOOTH_ADDRESS, "").orEmpty()
+
+    fun saveWirelessBluetoothAddress(context: Context, address: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_BLUETOOTH_ADDRESS, address.trim())
+            .apply()
+    }
+
+    fun loadManualHotspotSsid(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MANUAL_HOTSPOT_SSID, "").orEmpty()
+
+    fun saveManualHotspotSsid(context: Context, ssid: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_SSID, ssid)
+            .apply()
+    }
+
+    fun loadManualHotspotPassphrase(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MANUAL_HOTSPOT_PASSPHRASE, "").orEmpty()
+
+    fun saveManualHotspotPassphrase(context: Context, passphrase: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_PASSPHRASE, passphrase)
+            .apply()
+    }
+
+    fun loadManualHotspotBand(context: Context): ManualHotspotBand {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MANUAL_HOTSPOT_BAND, null)
+        return ManualHotspotBand.entries.firstOrNull { it.name == stored } ?: ManualHotspotBand.AUTO
+    }
+
+    fun saveManualHotspotBand(context: Context, band: ManualHotspotBand) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_BAND, band.name)
+            .apply()
+    }
+
+    fun loadManualHotspotChannel(context: Context): Int =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_MANUAL_HOTSPOT_CHANNEL, 0)
+            .coerceIn(0, 196)
+
+    fun saveManualHotspotChannel(context: Context, channel: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_MANUAL_HOTSPOT_CHANNEL, channel.coerceIn(0, 196))
+            .apply()
+    }
+
+    fun loadManualHotspotSecurity(context: Context): ManualHotspotSecurity {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MANUAL_HOTSPOT_SECURITY, null)
+        return ManualHotspotSecurity.entries.firstOrNull { it.name == stored }
+            ?: ManualHotspotSecurity.WPA2
+    }
+
+    fun saveManualHotspotSecurity(context: Context, security: ManualHotspotSecurity) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_SECURITY, security.name)
             .apply()
     }
 

@@ -114,23 +114,57 @@ class CarPlayHostActivity : ComponentActivity() {
     private lateinit var airPlayIdentity: AirPlayIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
-    private fun createRuntimeConfig(): CarPlayRuntimeConfig = CarPlayRuntimeConfig(
-        identification = Iap2IdentificationConfig(
-            name = "DiPlay",
-            modelIdentifier = normalizedModel(),
-            manufacturer = normalizedManufacturer(),
-            serialNumber = "DIPLAY-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
-            firmwareVersion = "0.1.0",
-            hardwareVersion = "1.0",
-            carPlayUsbInterfaceNumber = 3,
-            locationInformationEnabled = locationReportingEnabled,
-        ),
-        label = "DiPlay",
-        hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
-        hostMac = DiPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
-        locationReportingEnabled = locationReportingEnabled,
-        airPlayIapRelayEnabled = AirPlayPersistence.loadAirPlayIapRelayEnabled(this),
-    )
+    private fun createRuntimeConfig(): CarPlayRuntimeConfig {
+        val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
+        val wirelessBluetoothAddress = AirPlayPersistence
+            .loadWirelessBluetoothAddress(this)
+            .trim()
+            .takeIf { it.isNotBlank() }
+        val wirelessSsid = AirPlayPersistence.loadManualHotspotSsid(this)
+            .takeIf { it.isNotBlank() }
+        val wirelessPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this)
+            .takeIf { it.isNotEmpty() }
+        val wirelessIdentification = if (wirelessEnabled && wirelessBluetoothAddress != null &&
+            wirelessSsid != null
+        ) {
+            com.shilapi.xcertplay.transport.Iap2WirelessIdentification(
+                bluetoothMac = wirelessBluetoothAddress,
+                ssid = wirelessSsid,
+            )
+        } else {
+            null
+        }
+        return CarPlayRuntimeConfig(
+            identification = Iap2IdentificationConfig(
+                name = "DiPlay",
+                modelIdentifier = normalizedModel(),
+                manufacturer = normalizedManufacturer(),
+                serialNumber = "DIPLAY-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
+                firmwareVersion = "0.1.0",
+                hardwareVersion = "1.0",
+                carPlayUsbInterfaceNumber = 3,
+                locationInformationEnabled = locationReportingEnabled,
+                wireless = wirelessIdentification,
+            ),
+            label = "DiPlay",
+            hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
+            hostMac = DiPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
+            locationReportingEnabled = locationReportingEnabled,
+            airPlayIapRelayEnabled = AirPlayPersistence.loadAirPlayIapRelayEnabled(this),
+            transport = if (wirelessIdentification != null) {
+                com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRELESS
+            } else {
+                com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRED
+            },
+            wirelessHotspotMode = com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL,
+            wirelessBluetoothDeviceAddress = wirelessBluetoothAddress,
+            manualHotspotSsid = wirelessSsid,
+            manualHotspotPassphrase = wirelessPassphrase,
+            manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this),
+            manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this),
+            manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
+        )
+    }
 
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -608,6 +642,21 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
+        content.addView(
+            settingsCategoryHeader("Wireless CarPlay"),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(36) },
+        )
+        content.addView(
+            buildWirelessCarPlaySection(),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) },
+        )
+
         content.addView(
             settingsCategoryHeader(getString(R.string.location)),
             LinearLayout.LayoutParams(
@@ -1327,6 +1376,78 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         section.addView(
             seekBar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
+        )
+        return section
+    }
+
+    private fun buildWirelessCarPlaySection(): View {
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        section.addView(
+            settingsSwitchRow(
+                label = "Enable wireless CarPlay",
+                checked = AirPlayPersistence.loadWirelessEnabled(this@CarPlayHostActivity),
+                description = "Uses the paired iPhone Bluetooth address and the manual hotspot below. USB CarPlay remains active when disabled.",
+            ) { checked ->
+                AirPlayPersistence.saveWirelessEnabled(this@CarPlayHostActivity, checked)
+                appendLog("Wireless CarPlay ${if (checked) "enabled" else "disabled"}; applies on next start")
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        section.addView(
+            settingsInputRow(
+                label = "iPhone BT address",
+                value = AirPlayPersistence.loadWirelessBluetoothAddress(this@CarPlayHostActivity),
+            ) { text ->
+                AirPlayPersistence.saveWirelessBluetoothAddress(this@CarPlayHostActivity, text)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(12) },
+        )
+        section.addView(
+            settingsInputRow(
+                label = "Hotspot SSID",
+                value = AirPlayPersistence.loadManualHotspotSsid(this@CarPlayHostActivity),
+            ) { text ->
+                AirPlayPersistence.saveManualHotspotSsid(this@CarPlayHostActivity, text)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
+        )
+        section.addView(
+            settingsInputRow(
+                label = "Hotspot passphrase",
+                value = AirPlayPersistence.loadManualHotspotPassphrase(this@CarPlayHostActivity),
+                password = true,
+            ) { text ->
+                AirPlayPersistence.saveManualHotspotPassphrase(this@CarPlayHostActivity, text)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
+        )
+        section.addView(
+            settingsInputRow(
+                label = "Hotspot channel (0=auto)",
+                value = AirPlayPersistence.loadManualHotspotChannel(this@CarPlayHostActivity).toString(),
+                numeric = true,
+            ) { text ->
+                val value = text.toIntOrNull() ?: 0
+                AirPlayPersistence.saveManualHotspotChannel(this@CarPlayHostActivity, value)
+            },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
