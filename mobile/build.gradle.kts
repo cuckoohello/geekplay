@@ -63,6 +63,25 @@ androidComponents {
     }
 }
 
+// Convenience mirror: copy the freshly assembled APK to the repository root so operators
+// picking up the file do not need to remember the intermediate Gradle output path.
+val repositoryRootApkMirrorDir = rootDir
+val mirrorApkToRepositoryRoot by tasks.registering(Copy::class) {
+    group = "build"
+    description = "Copy the assembled APK to the repository root."
+    val apkDir = layout.buildDirectory.dir("outputs/apk/debug")
+    from(apkDir) {
+        include("geekplay-*.apk")
+    }
+    into(repositoryRootApkMirrorDir)
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    dependsOn("packageDebug")
+    mustRunAfter("createDebugApkListingFileRedirect")
+}
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(mirrorApkToRepositoryRoot)
+}
+
 dependencies {
     implementation(project(":common"))
     implementation(project(":shared"))
