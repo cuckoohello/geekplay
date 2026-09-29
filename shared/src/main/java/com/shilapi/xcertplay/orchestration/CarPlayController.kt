@@ -23,12 +23,14 @@ import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
 import com.shilapi.xcertplay.network.CarPlayVpnService
+import com.shilapi.xcertplay.transport.GocSppTransport
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.Iap2UsbMuxHost
 import com.shilapi.xcertplay.transport.Iap2UsbSession
 import com.shilapi.xcertplay.transport.Iap2WiredCarPlayEndpoint
 import com.shilapi.xcertplay.transport.Iap2WiredControlClient
 import com.shilapi.xcertplay.transport.Iap2WiredControlTerminal
+import com.shilapi.xcertplay.transport.Iap2WirelessControlClient
 import com.shilapi.xcertplay.transport.IphoneCarPlayConfiguration
 import com.shilapi.xcertplay.transport.IphoneUsbException
 import com.shilapi.xcertplay.transport.IphoneUsbHost
@@ -62,6 +64,8 @@ sealed class CarPlayStatus {
     data object AttachingNetwork : CarPlayStatus()
     data object RunningControl : CarPlayStatus()
     data object ControlEnded : CarPlayStatus()
+    data object WaitingForWirelessSpp : CarPlayStatus()
+    data object RunningWirelessControl : CarPlayStatus()
     data class Failed(val message: String) : CarPlayStatus()
 }
 
@@ -234,6 +238,11 @@ class CarPlayController(
             media.setIapTunnelHandler(null)
             debugLog("AirPlay iAP relay disabled")
         }
+        if (config.transport == CarPlayTransport.WIRELESS) {
+            hudBridge.start()
+            startWireless()
+            return
+        }
         permissionCloseable = iphoneHost.registerPermissionReceiver(::onIphonePermission)
         attachCloseable = iphoneHost.registerAttachReceiver(::onIphoneAttached)
         hudBridge.start()
@@ -354,6 +363,72 @@ class CarPlayController(
         onStatus(CarPlayStatus.DiscoveringMfi)
         val offlineDirectory = java.io.File(appContext.noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
         openLocalMfi(offlineDirectory)
+    }
+
+    private fun startWireless() {
+        val identification = config.identification
+        if (identification.wireless == null) {
+            fail(IllegalStateException("Wireless CarPlay requires Iap2IdentificationConfig.wireless"))
+            return
+        }
+        val bluetoothAddress = config.wirelessBluetoothDeviceAddress
+            ?: return fail(IllegalStateException("Wireless CarPlay requires wirelessBluetoothDeviceAddress"))
+        val ssid = config.manualHotspotSsid
+            ?: return fail(IllegalStateException("Wireless CarPlay requires manualHotspotSsid"))
+        val passphrase = config.manualHotspotPassphrase.orEmpty()
+        val offlineDirectory = java.io.File(appContext.noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
+        phase = Phase.MFI
+        onStatus(CarPlayStatus.DiscoveringMfi)
+        executor.execute {
+            try {
+                val client = LocalMfiAuthenticationClient.load(offlineDirectory) { size ->
+                    debugLog("mfi local signature digestBytes=$size")
+                }
+                if (closed) return@execute
+                mfiSession = MfiSession(client, null)
+                onStatus(CarPlayStatus.MfiReady)
+
+                onStatus(CarPlayStatus.WaitingForWirelessSpp)
+                val spp = GocSppTransport.connect(bluetoothAddress)
+                val session = Iap2Session.openWireless(spp) { }
+                csm = session
+                onStatus(CarPlayStatus.RunningWirelessControl)
+
+                val hotspotManager = com.shilapi.xcertplay.network.ManualHotspotManager(
+                    context = appContext,
+                    ssid = ssid,
+                    passphrase = passphrase,
+                    band = config.manualHotspotBand,
+                    channel = config.manualHotspotChannel,
+                    security = config.manualHotspotSecurity,
+                    onDiagnostic = ::debugLog,
+                )
+                val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
+                val hostAddresses = listOfNotNull(hotspot.hostAddress?.hostAddress)
+                    .ifEmpty { throw IllegalStateException("Manual hotspot did not report a host address") }
+                val endpoint = com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint(
+                    ssid = hotspot.ssid,
+                    passphrase = hotspot.passphrase,
+                    channel = hotspot.channel,
+                    security = hotspot.security,
+                    ipAddresses = hostAddresses,
+                    airPlayPort = airPlayConfig.port,
+                    deviceIdentifier = airPlayConfig.deviceId,
+                    publicKey = identity.publicKeyHex,
+                    sourceVersion = airPlayConfig.sourceVersion,
+                )
+                val mfi = Iap2MfiAuthenticationClient(client)
+                val result = Iap2WirelessControlClient(session, mfi).run(
+                    identification = identification,
+                    endpoint = endpoint,
+                    onProgress = ::debugLog,
+                )
+                debugLog("wireless control terminal=${result.terminal} stage=${result.stage}")
+                onStatus(CarPlayStatus.ControlEnded)
+            } catch (error: Throwable) {
+                fail(error)
+            }
+        }
     }
 
     private fun openLocalMfi(directory: java.io.File) {
@@ -921,6 +996,10 @@ class CarPlayController(
             "STEP iap2/wired: wired iAP2 control loop running"
         CarPlayStatus.ControlEnded ->
             "STEP control/end: the control window ended"
+        CarPlayStatus.WaitingForWirelessSpp ->
+            "STEP wireless/spp: opening the GOC SPP transport"
+        CarPlayStatus.RunningWirelessControl ->
+            "STEP iap2/wireless: wireless iAP2 control loop running"
         is CarPlayStatus.Failed ->
             "ERROR $message"
     }
@@ -933,5 +1012,6 @@ class CarPlayController(
         private const val DEVICE_AVAILABILITY_POLL_INTERVAL_MILLIS = 2_000L
         private const val MAXIMUM_REENUMERATION_ATTEMPTS = 2
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
+        private const val WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS = 15_000L
     }
 }

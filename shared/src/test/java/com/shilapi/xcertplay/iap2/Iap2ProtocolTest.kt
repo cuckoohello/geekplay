@@ -6,22 +6,27 @@ import com.shilapi.xcertplay.iap2.message.Iap2CarPlayMessages
 import com.shilapi.xcertplay.iap2.message.Iap2ClusterAsset
 import com.shilapi.xcertplay.iap2.message.Iap2ControlMessages
 import com.shilapi.xcertplay.iap2.message.Iap2Messages
+import com.shilapi.xcertplay.iap2.message.Iap2WirelessMessages
+import com.shilapi.xcertplay.iap2.message.Iap2WirelessSessionParameters
 import com.shilapi.xcertplay.iap2.trace.Iap2FrameFormatter
 import com.shilapi.xcertplay.iap2.trace.Iap2TraceDirection
 import com.shilapi.xcertplay.iap2.wire.Iap2CsmFramer
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import com.shilapi.xcertplay.iap2.wire.Iap2Parameter
 import com.shilapi.xcertplay.iap2.wire.Iap2ParameterList
+import com.shilapi.xcertplay.iap2.wire.Iap2ProtocolException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Iap2ProtocolTest {
     @Test
     fun catalogRegistersEveryReferenceEndpointOnce() {
-        assertEquals(145, Iap2Endpoints.ALL.size)
-        assertEquals(145, Iap2Endpoints.ALL.map { it.id }.toSet().size)
+        assertEquals(151, Iap2Endpoints.ALL.size)
+        assertEquals(151, Iap2Endpoints.ALL.map { it.id }.toSet().size)
     }
 
     @Test
@@ -68,10 +73,17 @@ class Iap2ProtocolTest {
     }
 
     @Test
-    fun carPlayStartSessionSupportsWiredOptionalFields() {
+    fun carPlayStartSessionSupportsReferenceOptionalFields() {
         val frame = Iap2CarPlayMessages.startSession(
             wiredIpv6Addresses = listOf("fe80::2"),
             wiredReserved = 3L,
+            wireless = Iap2WirelessSessionParameters(
+                ssid = "LIVI",
+                passphrase = "secret",
+                channel = 36,
+                ipAddresses = listOf("192.168.1.1", "192.168.1.2"),
+                securityType = 3,
+            ),
             airPlayPort = 7000,
             deviceIdentifier = "dev-1",
             publicKey = "pub",
@@ -82,14 +94,59 @@ class Iap2ProtocolTest {
         )
         val body = Iap2BodyReader.of(frame)
         val wired = body.group(0)
+        val wireless = body.group(1)
 
         assertEquals("fe80::2", wired.string(0))
         assertEquals(3L, wired.u32(1))
+        assertEquals("LIVI", wireless.string(0))
+        assertEquals(2, wireless.all(3).size)
+        assertEquals("192.168.1.2", wireless.all(3)[1].payload?.let { String(it).trimEnd('\u0000') })
         assertEquals(7000L, body.u32(2))
         assertEquals("27.0", body.string(6))
         assertEquals("cluster", body.group(7).string(0))
         assertEquals(4L, body.group(7).u32(1))
         assertEquals(1, body.u8(8))
+    }
+
+    @Test
+    fun wirelessCarPlayAvailabilityUsesBooleanReferenceSemantics() {
+        assertFalse(
+            Iap2WirelessMessages.wirelessCarPlayAvailability(
+                Iap2Messages.buildRaw(0x4e0d) { u8(0, 0) },
+            ),
+        )
+        assertTrue(
+            Iap2WirelessMessages.wirelessCarPlayAvailability(
+                Iap2Messages.buildRaw(0x4e0d) { u8(0, 1) },
+            ),
+        )
+        val invalid = Iap2Messages.buildRaw(0x4e0d) { u8(0, 2) }
+        try {
+            Iap2WirelessMessages.wirelessCarPlayAvailability(invalid)
+            throw AssertionError("Expected an invalid boolean availability to be rejected")
+        } catch (_: Iap2ProtocolException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun accessoryWifiConfigurationOmitsOrIncludesOptionalBssid() {
+        val withoutBssid = Iap2WirelessMessages.accessoryWiFiConfiguration(
+            ssid = "LIVI",
+            passphrase = "secret",
+            channel = 36,
+            securityType = 3,
+        )
+        val withBssid = Iap2WirelessMessages.accessoryWiFiConfiguration(
+            ssid = "LIVI",
+            passphrase = "secret",
+            channel = 36,
+            securityType = 3,
+            bssid = byteArrayOf(1, 2, 3, 4, 5, 6),
+        )
+
+        assertNull(Iap2BodyReader.of(withoutBssid).first(0))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), Iap2BodyReader.of(withBssid).bytes(0))
     }
 
     @Test

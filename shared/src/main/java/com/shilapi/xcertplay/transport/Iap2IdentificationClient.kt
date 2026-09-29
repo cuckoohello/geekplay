@@ -46,7 +46,7 @@ data class Iap2IdentificationConfig(
     val language: String = "en",
     /** This app's own EA protocol identifier; it deliberately does not claim a CarPlay EA flag. */
     val externalAccessoryProtocol: String = "com.shilapi.xcertplay",
-    /** Non-null selects the Bluetooth and Wireless CarPlay transport components. */
+    /** Non-null selects the wireless Bluetooth and WirelessCarPlay transport components. */
     val wireless: Iap2WirelessIdentification? = null,
     /** Advertises and enables iAP2 LocationInformation from the accessory to the phone. */
     val locationInformationEnabled: Boolean = false,
@@ -236,11 +236,12 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                     }
                 }
                 group(30) {
-                    u16(0, ROUTE_GUIDANCE_COMPONENT_ID)
+                    u16(0, 42)
                     string(1, "RouteGuidance")
-                    u16(2, MAXIMUM_ROAD_NAME_LENGTH)
-                    u16(4, MAXIMUM_ROAD_NAME_LENGTH)
-                    u16(6, ROUTE_GUIDANCE_MANEUVER_CAPACITY)
+                    // Without these limits the iPhone may omit road names from 0x5201/0x5202.
+                    u16(2, 64) // MaxCurrentRoadNameLength
+                    u16(4, 64) // MaxAfterManeuverRoadNameLength
+                    u16(6, 8)
                 }
             }
         }
@@ -291,8 +292,5 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         private const val START_LOCATION_INFORMATION = 0xfffa
         private const val STOP_LOCATION_INFORMATION = 0xfffc
         private val WIRELESS_PHONE_MESSAGES = intArrayOf(0x4e0d, 0x4e0e, 0x5702)
-        internal const val ROUTE_GUIDANCE_COMPONENT_ID = 42
-        private const val MAXIMUM_ROAD_NAME_LENGTH = 64
-        private const val ROUTE_GUIDANCE_MANEUVER_CAPACITY = 8
     }
 }

@@ -344,6 +344,24 @@ object Iap2Endpoints {
         Iap2Direction.IPHONE_TO_ACCESSORY,
     )
 
+    val REQUEST_WIFI_INFORMATION = endpoint(
+        0x5700,
+        "RequestWiFiInformation",
+        "WiFiSharing",
+        Iap2Direction.ACCESSORY_TO_IPHONE,
+    )
+    val WIFI_INFORMATION = endpoint(
+        0x5701,
+        "WiFiInformation",
+        "WiFiSharing",
+        Iap2Direction.IPHONE_TO_ACCESSORY,
+        fields = listOf(
+            field(0, "status", Iap2WireType.U8, required = true),
+            field(1, "securityType", Iap2WireType.U8),
+            field(2, "SSID", Iap2WireType.STRING),
+            field(3, "passphrase", Iap2WireType.STRING),
+        ),
+    )
     val REQUEST_ACCESSORY_WIFI_CONFIGURATION = endpoint(
         0x5702,
         "RequestAccessoryWiFiConfigurationInformation",
@@ -415,11 +433,6 @@ object Iap2Endpoints {
         "StartRouteGuidanceUpdates",
         "Navigation",
         Iap2Direction.ACCESSORY_TO_IPHONE,
-        fields = listOf(
-            field(0, "RouteGuidanceDisplayComponentIdentifier", Iap2WireType.U16, required = true),
-            field(1, "CurrentRoadName", Iap2WireType.VOID),
-            field(2, "DestinationRoadName", Iap2WireType.VOID),
-        ),
     )
     val STOP_ROUTE_GUIDANCE_UPDATES = endpoint(
         0x5203,
@@ -513,6 +526,7 @@ object Iap2Endpoints {
             field(1, "usbTransportIdentifier", Iap2WireType.STRING),
         ),
     )
+
     val EXTERNAL_ACCESSORY_OPEN_SESSION = endpoint(
         0xea00,
         "externalAccessory_openEASession",
@@ -569,6 +583,8 @@ object Iap2Endpoints {
         CARPLAY_START_SESSION,
         AVAILABLE_DIGITAL_CAR_KEYS,
         MATCHED_DIGITAL_CAR_KEYS,
+        REQUEST_WIFI_INFORMATION,
+        WIFI_INFORMATION,
         REQUEST_ACCESSORY_WIFI_CONFIGURATION,
         ACCESSORY_WIFI_CONFIGURATION,
         GPRMC_DATA_STATUS_VALUES,
@@ -636,6 +652,30 @@ object Iap2Endpoints {
         registryEndpoint(0x4170, "startListUpdatesHandler", "Communications", Iap2Direction.ACCESSORY_TO_IPHONE),
         registryEndpoint(0x4171, "ListUpdate", "Communications", Iap2Direction.IPHONE_TO_ACCESSORY),
         registryEndpoint(0x4172, "stopListUpdatesHandler", "Communications", Iap2Direction.ACCESSORY_TO_IPHONE),
+        registryEndpoint(
+            0x4E01,
+            "BluetoothComponentInfo",
+            "Bluetooth connection status",
+            Iap2Direction.ACCESSORY_TO_IPHONE,
+        ),
+        registryEndpoint(
+            0x4E03,
+            "StartBluetoothConnectionUpdates",
+            "Bluetooth connection status",
+            Iap2Direction.ACCESSORY_TO_IPHONE,
+        ),
+        registryEndpoint(
+            0x4E04,
+            "BluetoothConnectionUpdate",
+            "Bluetooth connection status",
+            Iap2Direction.IPHONE_TO_ACCESSORY,
+        ),
+        registryEndpoint(
+            0x4E05,
+            "StopBluetoothConnectionUpdates",
+            "Bluetooth connection status",
+            Iap2Direction.ACCESSORY_TO_IPHONE,
+        ),
         registryEndpoint(0xAD00, "appLinks_start", "App links and launch", Iap2Direction.ACCESSORY_TO_IPHONE),
         registryEndpoint(0xAD01, "AppLinksUpdate", "App links and launch", Iap2Direction.IPHONE_TO_ACCESSORY),
         registryEndpoint(0xAD02, "appLinks_stop", "App links and launch", Iap2Direction.ACCESSORY_TO_IPHONE),

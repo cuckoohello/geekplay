@@ -14,7 +14,7 @@ import org.junit.Test
 class Iap2WirelessControlClientTest {
     @Test
     fun accessoryWiFiConfigurationMatchesLiviVector() {
-        val frame = Iap2WirelessControlClient.accessoryWiFiConfiguration(wpaEndpoint())
+        val frame = Iap2WirelessControlClient.accessoryWiFiConfiguration(endpoint())
 
         assertEquals(
             "404000275703000900014c49564900000e00027365637265743132330000050003030005000424",
@@ -24,7 +24,7 @@ class Iap2WirelessControlClientTest {
 
     @Test
     fun carPlayStartSessionMatchesLiviWirelessVector() {
-        val frame = Iap2WirelessControlClient.carPlayStartSession(wpaEndpoint())
+        val frame = Iap2WirelessControlClient.carPlayStartSession(endpoint())
 
         assertEquals(
             "40400060430100350001000900004c49564900000e000173656372657431323300000500022400100003" +
@@ -87,29 +87,6 @@ class Iap2WirelessControlClientTest {
     }
 
     @Test
-    fun openWirelessEndpointAllowsAnEmptyPassphrase() {
-        val endpoint = Iap2WirelessCarPlayEndpoint(
-            ssid = "E01-Open",
-            passphrase = "",
-            channel = 0,
-            security = Iap2WirelessSecurity.NONE,
-            ipAddresses = listOf("192.168.43.1"),
-            airPlayPort = 7000,
-            deviceIdentifier = "e01",
-            publicKey = "public-key",
-            sourceVersion = "950.7.1",
-        )
-
-        val frame = Iap2WirelessControlClient.carPlayStartSession(endpoint)
-        val body = parameters(frame.payload)
-        val wireless = parameters(body.single { it.id == 1 }.payload)
-
-        assertEquals("E01-Open\u0000", wireless.single { it.id == 0 }.payload.decodeToString())
-        assertEquals("\u0000", wireless.single { it.id == 1 }.payload.decodeToString())
-        assertArrayEquals(byteArrayOf(0), wireless.single { it.id == 4 }.payload)
-    }
-
-    @Test
     fun wiredIdentificationKeepsCarPlayStartSessionDeclaration() {
         val config = Iap2IdentificationConfig(
             name = "wired",
@@ -128,7 +105,7 @@ class Iap2WirelessControlClientTest {
         assertTrue(0x4300 in u16Values(parameters.single { it.id == 7 }.payload))
     }
 
-    private fun wpaEndpoint(): Iap2WirelessCarPlayEndpoint = Iap2WirelessCarPlayEndpoint(
+    private fun endpoint(): Iap2WirelessCarPlayEndpoint = Iap2WirelessCarPlayEndpoint(
         ssid = "LIVI",
         passphrase = "secret123",
         channel = 36,

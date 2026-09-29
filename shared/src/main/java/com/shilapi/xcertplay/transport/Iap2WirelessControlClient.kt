@@ -9,10 +9,12 @@ import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import kotlin.math.min
 
 /**
- * Wireless iAP2 control after an owned Bluetooth or tunnel session is ready.
+ * The wireless LIVI control sequence after a CSM channel is ready:
+ * Identification, MFi, the five update subscriptions, then Wi-Fi credentials and the
+ * 0x4E0D/0x4E0E Wireless CarPlay transport notifications.
  *
- * This class only exchanges iAP2 frames. It neither creates a hotspot nor opens Bluetooth,
- * Bonjour, AirPlay, or media transports.
+ * The caller retains ownership of [session]. While [run] is active it is the only receiver and
+ * forwards each non-control CSM frame to [onIncoming].
  */
 class Iap2WirelessControlClient(
     private val session: Iap2Session,
@@ -63,11 +65,10 @@ class Iap2WirelessControlClient(
         var wirelessCarPlayAvailableSeen = false
         var locationActive = false
         var locationSentLogged = false
-        try {
-            while (true) {
+        while (true) {
                 val remaining = remainingMillis(deadlineNanos)
                 if (remaining == 0L) {
-                    return result(
+                    return Iap2WirelessControlResult(
                         Iap2WirelessControlTerminal.TIMED_OUT,
                         stage,
                         forwardedFrames,
@@ -90,7 +91,7 @@ class Iap2WirelessControlClient(
                 val incoming = session.recv(pollTimeout)
                 if (incoming == null) {
                     if (session.isClosed) {
-                        return result(
+                        return Iap2WirelessControlResult(
                             Iap2WirelessControlTerminal.CHANNEL_CLOSED,
                             stage,
                             forwardedFrames,
@@ -102,7 +103,7 @@ class Iap2WirelessControlClient(
                         )
                     }
                     if (remainingMillis(deadlineNanos) == 0L) {
-                        return result(
+                        return Iap2WirelessControlResult(
                             Iap2WirelessControlTerminal.TIMED_OUT,
                             stage,
                             forwardedFrames,
@@ -223,9 +224,6 @@ class Iap2WirelessControlClient(
                         forwardedFrames++
                     }
                 }
-            }
-        } finally {
-            locationProvider?.stop()
         }
     }
 
@@ -260,29 +258,11 @@ class Iap2WirelessControlClient(
         }
     }
 
-    private fun result(
-        terminal: Iap2WirelessControlTerminal,
-        stage: Iap2WirelessControlStage,
-        forwardedFrames: Int,
-        wifiConfigurationsSent: Int,
-        carPlayStartSessionsSent: Int,
-        transportNotificationSeen: Boolean,
-        postTransportWiFiConfigurationsSent: Int,
-        wirelessCarPlayAvailableSeen: Boolean,
-    ) = Iap2WirelessControlResult(
-        terminal,
-        stage,
-        forwardedFrames,
-        wifiConfigurationsSent,
-        carPlayStartSessionsSent,
-        transportNotificationSeen,
-        postTransportWiFiConfigurationsSent,
-        wirelessCarPlayAvailableSeen,
-    )
-
     companion object {
         private const val REQUEST_ACCESSORY_WIFI_CONFIGURATION = 0x5702
+        private const val ACCESSORY_WIFI_CONFIGURATION = 0x5703
         private const val CARPLAY_AVAILABILITY = 0x4300
+        private const val CARPLAY_START_SESSION = 0x4301
         private const val WIRELESS_CARPLAY_UPDATE = 0x4e0d
         private const val DEVICE_TRANSPORT_IDENTIFIER_NOTIFICATION = 0x4e0e
         private const val LOCATION_POLL_INTERVAL_MILLIS = 1_000L
@@ -303,7 +283,7 @@ class Iap2WirelessControlClient(
                 securityType = endpoint.security.wireValue,
             )
 
-        /** Wireless 0x4301 reply carrying the receiver address, port, and pairing identity. */
+        /** Wireless 0x4301 reply carrying the receiver address, port and pairing identity. */
         fun carPlayStartSession(endpoint: Iap2WirelessCarPlayEndpoint): Iap2Frame =
             Iap2CarPlayMessages.startSession(
                 wireless = Iap2WirelessSessionParameters(
@@ -331,9 +311,7 @@ class Iap2WirelessControlClient(
         }
 
         private fun requireRemaining(deadlineNanos: Long): Long = remainingMillis(deadlineNanos).also {
-            if (it == 0L) {
-                throw IphoneUsbException.TimedOut("Timed out during wireless iAP2 control bring-up")
-            }
+            if (it == 0L) throw IphoneUsbException.TimedOut("Timed out during wireless iAP2 control bring-up")
         }
 
         private fun remainingMillis(deadlineNanos: Long): Long {

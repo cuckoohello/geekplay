@@ -355,14 +355,17 @@ class Iap2LinkChannel private constructor(
                 .also { it.worker.start() }
 
         /**
-         * Opens a wireless RFCOMM link. The accessory sends the iAP2 marker and waits for the
-         * iPhone to initiate synchronization; acknowledgements stay enabled for Bluetooth.
+         * Opens a wireless RFCOMM link. LIVI sends the iAP2 marker but lets the phone initiate
+         * synchronization, and keeps acknowledgements enabled for Bluetooth.
          */
         fun openWireless(underlying: BlockingDuplexByteStream): Iap2LinkChannel =
             Iap2LinkChannel(underlying, WIRELESS_LINK_CONFIG, initiateNegotiation = false)
                 .also { it.worker.start() }
 
-        /** Opens an iAP2 link carried by an AirPlay type-130 tunnel. */
+        /**
+         * Opens the iAP2 link carried by an AirPlay type-130 tunnel. The accessory initiates
+         * synchronization and zero-acknowledgement mode matches the Wi-Fi transport.
+         */
         fun openTunnel(underlying: BlockingDuplexByteStream): Iap2LinkChannel =
             Iap2LinkChannel(underlying, WIRED_LINK_CONFIG, initiateNegotiation = true)
                 .also { it.worker.start() }

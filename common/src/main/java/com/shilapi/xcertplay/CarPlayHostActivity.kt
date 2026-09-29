@@ -3189,6 +3189,8 @@ class CarPlayHostActivity : ComponentActivity() {
         CarPlayStatus.AttachingNetwork -> "Attaching NCM/AirPlay network"
         CarPlayStatus.RunningControl -> "CarPlay control running"
         CarPlayStatus.ControlEnded -> "CarPlay control window ended"
+        CarPlayStatus.WaitingForWirelessSpp -> "Opening wireless SPP transport"
+        CarPlayStatus.RunningWirelessControl -> "Wireless CarPlay control running"
         is CarPlayStatus.Failed -> "Failed: ${message}"
     }
 

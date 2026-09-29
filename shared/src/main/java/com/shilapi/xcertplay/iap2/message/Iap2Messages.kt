@@ -33,12 +33,10 @@ data class Iap2WirelessSessionParameters(
 ) {
     init {
         require(ssid.isNotBlank()) { "wireless SSID must not be blank" }
+        require(passphrase.isNotBlank()) { "wireless passphrase must not be blank" }
         require(channel in 0..0xff) { "wireless channel must be in 0..255" }
         require(ipAddresses.isNotEmpty()) { "wireless IP address list must not be empty" }
         require(securityType in 0..0xff) { "wireless security type must be in 0..255" }
-        require(passphrase.isNotEmpty() || securityType == 0) {
-            "wireless passphrase is required for secured Wi-Fi"
-        }
     }
 }
 
@@ -168,6 +166,21 @@ object Iap2WirelessMessages {
         u8(4, channel)
     }
 
+    fun wifiInformation(frame: Iap2Frame): Iap2WifiInformation {
+        require(frame.messageId == Iap2Endpoints.WIFI_INFORMATION.id) {
+            "Expected WiFiInformation, got 0x${frame.messageId.toString(16)}"
+        }
+        val body = Iap2Messages.reader(frame)
+        val status = body.u8(0)
+        if (status != 0) return Iap2WifiInformation(status)
+        return Iap2WifiInformation(
+            status = status,
+            securityType = body.optionalU8(1),
+            ssid = body.optionalString(2),
+            passphrase = body.optionalString(3),
+        )
+    }
+
     fun wirelessCarPlayAvailability(frame: Iap2Frame): Boolean {
         require(frame.messageId == Iap2Endpoints.WIRELESS_CARPLAY_UPDATE.id) {
             "Expected WirelessCarPlayUpdate, got 0x${frame.messageId.toString(16)}"
@@ -175,9 +188,7 @@ object Iap2WirelessMessages {
         return when (val value = Iap2Messages.reader(frame).u8(0)) {
             0 -> false
             1 -> true
-            else -> throw Iap2ProtocolException(
-                "WirelessCarPlayUpdate availability must be 0 or 1, got $value",
-            )
+            else -> throw Iap2ProtocolException("WirelessCarPlayUpdate availability must be 0 or 1, got $value")
         }
     }
 
@@ -193,16 +204,32 @@ object Iap2WirelessMessages {
     }
 }
 
-data class Iap2DeviceTransportIdentifier(
-    val bluetoothMac: String?,
-    val usbTransportIdentifier: String?,
-)
-
-/** Typed accessory-authentication bodies. */
+/** Typed accessory-authentication bodies, including the BAA certificate package layout. */
 object Iap2AuthenticationMessages {
     fun accessoryCertificate(certificate: ByteArray): Iap2Frame =
         Iap2Messages.build(Iap2Endpoints.AUTHENTICATION_CERTIFICATE) {
             bytes(0, certificate)
+        }
+
+    /**
+     * Wraps an already encoded 0xAA01 body, as returned by the remote MFi/BAA transport.
+     * The body is parsed before wrapping so malformed parameter framing cannot escape this layer.
+     */
+    fun accessoryCertificateBody(body: ByteArray): Iap2Frame {
+        Iap2ParameterList.parse(body)
+        return Iap2Frame(Iap2Endpoints.AUTHENTICATION_CERTIFICATE.id, body)
+    }
+
+    /**
+     * The remote BAA service returns a package whose three fields are already the final 0xAA01
+     * parameter sequence. It is intentionally built through the raw endpoint wrapper because this
+     * package uses a schema variant that is not represented by the baseline MFi endpoint.
+     */
+    fun baaCertificatePackage(leaf: ByteArray, intermediate: ByteArray): Iap2Frame =
+        Iap2Messages.buildRaw(Iap2Endpoints.AUTHENTICATION_CERTIFICATE.id) {
+            bytes(0, leaf)
+            u8(1, 1)
+            bytes(2, intermediate)
         }
 
     fun response(signature: ByteArray): Iap2Frame =
@@ -217,6 +244,20 @@ object Iap2AuthenticationMessages {
         return Iap2Messages.reader(frame).bytes(0)
     }
 }
+
+data class Iap2WifiInformation(
+    val status: Int,
+    val securityType: Int? = null,
+    val ssid: String? = null,
+    val passphrase: String? = null,
+) {
+    val successful: Boolean get() = status == 0
+}
+
+data class Iap2DeviceTransportIdentifier(
+    val bluetoothMac: String?,
+    val usbTransportIdentifier: String?,
+)
 
 /** Typed codecs for power and subscription requests used during bring-up. */
 object Iap2ControlMessages {
@@ -244,7 +285,7 @@ object Iap2ControlMessages {
             }
         },
         Iap2Messages.build(Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES) {
-            u16(0, ROUTE_GUIDANCE_COMPONENT_ID)
+            u16(0, 42)
             void(1)
             void(2)
         },
@@ -274,6 +315,4 @@ object Iap2ControlMessages {
             string(0, nmeaSentence)
         }
     }
-
-    private const val ROUTE_GUIDANCE_COMPONENT_ID = 42
 }
