@@ -60,9 +60,10 @@ GOC SPP LocalSocket
   -> close Bluetooth bootstrap
 ```
 
-The first three steps have isolated implementations but are not connected to an Activity or
-controller, and none has been validated on the vehicle. The upstream Android Framework Bluetooth
-and Wi-Fi P2P paths must not be enabled on E01.
+The first three steps have isolated implementations but are not connected to the production
+Activity/controller. The separate diagnostic APK can now exercise the bootstrap up to AA00;
+only the local-socket/address-write stage has been demonstrated on the vehicle, as detailed below.
+The upstream Android Framework Bluetooth and Wi-Fi P2P paths must not be enabled on E01.
 
 The type-130 listener derives its read key from the verified AirPlay shared secret and the stream
 `seed`; it retains at most one 4 MiB APTransport package plus one encrypted frame and rejects
@@ -124,7 +125,7 @@ setting defaults off, persists, and is present in both supported languages.
 
 Runtime acceptance, after an explicit wireless test build exists:
 
-1. Confirm `gocsdk` has one stable PID and original HFP/A2DP work.
+1. Confirm the `gocsdk` process tree is stable with one controller owner and original HFP/A2DP work.
 2. Confirm `ap0` is UP and has a non-loopback IPv4 or scoped IPv6 address.
 3. Connect `GocSppTransport` with the paired iPhone MAC, confirm the handshake is separate, then
    close it and verify original Bluetooth remains healthy.
@@ -146,6 +147,37 @@ Runtime acceptance, after an explicit wireless test build exists:
 13. Close Bonjour and detach the listener; confirm the AirPlay listener, type-130 listener, and
     multicast lock are gone.
 
+Stock E01 finding (2026-09-28): this firmware runs the vendor Java bridge over
+`/dev/goc_serial` and does not create `/dev/socket/goc_spp`. The source-confirmed vendor commands
+`AT#SP\r\n` and `AT#SP<12-hex-address>\r\n` both reached `ON_CONNECT_SPP`, but no `SPC` success
+indication or local data socket followed. `AT#SY\r\n` reported `SR00` through `SR80`, so all SPP
+instances remained disconnected.
+
+A later approved temporary `/data/local/tmp/gocsdk-spp` copy enabled the native SPP gate at
+offset `0xBDB54` (`00` to `01`), created the socket, and allowed HFP/A2DP to reconnect. The probe
+completed the 12-byte local address write, then failed with `IOException` during link readiness.
+The old marker log meant asynchronous worker startup, so marker write completion and native
+RFCOMM connection are unproven. AA00 was not received. Step 3 is partially demonstrated; step 4
+has not passed. The stock ELF and init process were restored, with final Bluetooth-profile
+verification incomplete when the car disconnected. See the
+[updated probe runbook](GEELY-E01-WIRELESS-PROBE.md#next-vehicle-run-checklist) for the enhanced
+local diagnostics, concurrent SPP-event capture, and exact rollback checks.
+
+A second `gocsdk-spp` was generated and tested on 2026-09-29. It retains the gate change and
+attempts to replace the outgoing request builder with primitive `0x0016` for
+`00000000-deca-fade-deca-deafdecacafe`; its SHA-256 is
+`73363b33c6c4090144d80dec85d51df466d9f62175409ec82acdfe052ff113f4`.
+Runtime evidence and matching Synergy headers proved this patch invalid: UUID128 connect is
+primitive `0x000F`, while `0x0016` is `CSR_BT_SPP_AUDIO_ACCEPT_CONNECT_RES`. A bounded attempt
+completed the address and marker writes, then received `ECONNRESET` while the SPP worker was
+replaced. Follow-up exact-ELF/isolated execution identifies unaligned STM at `0x4968A` as a
+reproducible SIGBUS before the builder returns. The target's SPP/SDP path copies UUID bytes
+unchanged, so the earlier advice to reverse them was incorrect. Candidate v2 uses byte-safe copy
+and primitive `0x0F`; see [v2 validation](GOCSDK-UUID128-V2-VALIDATION.md).
+Do not issue another connection request with the old SHA. See the
+[patch manifest](GOCSDK-CARPLAY-UUID128-PATCH.md) and
+[runtime evidence](../artifacts/wireless-carplay/uuid128-run-20260929/summary.md).
+
 ## Stop and rollback
 
 Stop before MFi, Wi-Fi credential transmission, or AirPlay pairing when any of these occurs:
@@ -160,3 +192,6 @@ Bluetooth does not recover, restart the original Bluetooth service or the head u
 is `git revert <relay-controller-ui-commit>`, then `git revert bd5297d` if the type-130 receiver
 must also be removed. The UI-only rollback is to turn off Settings > Wireless preparation >
 AirPlay iAP relay and reconnect.
+
+For the isolated vendor SPP command test, rollback is the exact command `AT#SH\r\n` written to
+`/dev/goc_serial`. Do not send raw iAP2 bytes over that shared, line-delimited command channel.

@@ -62,6 +62,7 @@ class GocSppTransport private constructor(
                 return null
             } catch (failure: IOException) {
                 if (isClosed()) return EMPTY
+                if (isReadTimeoutIoException(failure)) return null
                 throw failAndClose(failure)
             }
         }
@@ -211,6 +212,29 @@ class GocSppTransport private constructor(
             "No such file or directory",
             "Connection refused",
         )
+
+        // Android 5.1 surfaces LocalSocket read-timeouts as ordinary IOException("Try again")
+        // instead of SocketTimeoutException. Treat only that exact would-block signature as
+        // "no data yet"; keep reset/pipe/EOF terminal.
+        private val READ_TIMEOUT_MESSAGES = listOf(
+            "EAGAIN",
+            "EWOULDBLOCK",
+            "Try again",
+            "Resource temporarily unavailable",
+        )
+
+        internal fun isReadTimeoutIoException(failure: IOException): Boolean {
+            var cause: Throwable? = failure
+            while (cause != null) {
+                if (cause is SocketTimeoutException) return true
+                val message = cause.message.orEmpty()
+                if (READ_TIMEOUT_MESSAGES.any { message.contains(it, ignoreCase = true) }) {
+                    return true
+                }
+                cause = cause.cause
+            }
+            return false
+        }
     }
 }
 

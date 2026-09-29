@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -154,6 +155,54 @@ class GocSppTransportTest {
     }
 
     @Test
+    fun readTimeoutSurfacedAsPlainIoExceptionReturnsNullAndKeepsSocketOpen() {
+        val messages = ArrayDeque(
+            listOf(
+                IoResult.Failure(IOException("read failed: EAGAIN (Try again)")),
+                IoResult.Failure(IOException("recvfrom failed: EWOULDBLOCK (Resource temporarily unavailable)")),
+                IoResult.Bytes(byteArrayOf(0x41, 0x42)),
+            ),
+        )
+        val stream = ScriptedInputStream(messages)
+        val socket = FakeGocSppSocket(inputStreamOverride = stream)
+        val transport = connect(socket, "AABBCCDDEEFF")
+
+        assertNull(transport.recv(8, 100))
+        assertNull(transport.recv(8, 100))
+        assertArrayEquals(byteArrayOf(0x41, 0x42), transport.recv(8, 100))
+        assertEquals(0, socket.closeCount)
+
+        transport.close()
+        assertEquals(1, socket.closeCount)
+    }
+
+    @Test
+    fun readTimeoutTreatsSocketTimeoutExceptionCauseAsNoData() {
+        val cause = java.net.SocketTimeoutException("wrapped")
+        val stream = ScriptedInputStream(
+            ArrayDeque(listOf(IoResult.Failure(IOException("wrapped", cause)))),
+        )
+        val socket = FakeGocSppSocket(inputStreamOverride = stream)
+        val transport = connect(socket, "AABBCCDDEEFF")
+
+        assertNull(transport.recv(4, 50))
+        assertEquals(0, socket.closeCount)
+    }
+
+    @Test
+    fun genuineReadFailuresRemainTerminal() {
+        val stream = ScriptedInputStream(
+            ArrayDeque(listOf(IoResult.Failure(IOException("Connection reset by peer")))),
+        )
+        val socket = FakeGocSppSocket(inputStreamOverride = stream)
+        val transport = connect(socket, "AABBCCDDEEFF")
+
+        val thrown = expectFailure<IOException> { transport.recv(4, 50) }
+        assertTrue(thrown.message!!.contains("Connection reset"))
+        assertEquals(1, socket.closeCount)
+    }
+
+    @Test
     fun closeIsIdempotentAndClosedStreamRejectsWrites() {
         val socket = FakeGocSppSocket()
         val transport = connect(socket, "AABBCCDDEEFF")
@@ -190,10 +239,11 @@ class GocSppTransportTest {
 
     private class FakeGocSppSocket(
         inputBytes: ByteArray = ByteArray(0),
+        inputStreamOverride: InputStream? = null,
         private val connectFailure: IOException? = null,
         outputFailure: IOException? = null,
     ) : GocSppSocket {
-        override val inputStream: InputStream = ByteArrayInputStream(inputBytes)
+        override val inputStream: InputStream = inputStreamOverride ?: ByteArrayInputStream(inputBytes)
         val recordingOutput = RecordingOutputStream(outputFailure)
         override val outputStream: OutputStream = recordingOutput
 
@@ -235,6 +285,39 @@ class GocSppTransportTest {
         override fun flush() {
             failure?.let { throw it }
             flushCount++
+        }
+    }
+
+    private sealed class IoResult {
+        class Bytes(val payload: ByteArray) : IoResult()
+        class Failure(val failure: IOException) : IoResult()
+        object EndOfStream : IoResult()
+    }
+
+    private class ScriptedInputStream(
+        private val script: ArrayDeque<IoResult>,
+    ) : InputStream() {
+        override fun read(): Int = throw UnsupportedOperationException("byte-at-a-time read is not used")
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val next = script.removeFirstOrNull() ?: return -1
+            return when (next) {
+                is IoResult.Bytes -> {
+                    val count = kotlin.math.min(length, next.payload.size)
+                    System.arraycopy(next.payload, 0, buffer, offset, count)
+                    if (count < next.payload.size) {
+                        script.addFirst(IoResult.Bytes(next.payload.copyOfRange(count, next.payload.size)))
+                    }
+                    count
+                }
+                is IoResult.Failure -> throw next.failure
+                IoResult.EndOfStream -> -1
+            }
+        }
+
+        override fun available(): Int {
+            val head = script.firstOrNull() ?: return 0
+            return if (head is IoResult.Bytes) head.payload.size else 0
         }
     }
 }
