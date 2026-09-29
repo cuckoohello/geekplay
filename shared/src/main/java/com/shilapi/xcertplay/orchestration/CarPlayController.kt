@@ -373,8 +373,12 @@ class CarPlayController(
         }
         val bluetoothAddress = config.wirelessBluetoothDeviceAddress
             ?: return fail(IllegalStateException("Wireless CarPlay requires wirelessBluetoothDeviceAddress"))
+        val manualMode = config.wirelessHotspotMode == WirelessHotspotMode.MANUAL
         val ssid = config.manualHotspotSsid
-            ?: return fail(IllegalStateException("Wireless CarPlay requires manualHotspotSsid"))
+        if (manualMode && ssid.isNullOrBlank()) {
+            fail(IllegalStateException("Manual wireless hotspot requires manualHotspotSsid"))
+            return
+        }
         val passphrase = config.manualHotspotPassphrase.orEmpty()
         val offlineDirectory = java.io.File(appContext.noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
         phase = Phase.MFI
@@ -394,25 +398,36 @@ class CarPlayController(
                 csm = session
                 onStatus(CarPlayStatus.RunningWirelessControl)
 
-                val hotspotManager = com.shilapi.xcertplay.network.ManualHotspotManager(
-                    context = appContext,
-                    ssid = ssid,
-                    passphrase = passphrase,
-                    band = config.manualHotspotBand,
-                    channel = config.manualHotspotChannel,
-                    security = config.manualHotspotSecurity,
-                    onDiagnostic = ::debugLog,
-                )
-                val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
-                if (!apLookup.isEnabled()) {
-                    debugLog("wireless hotspot not enabled; requesting setWifiApEnabled=true")
-                    if (!apLookup.ensureEnabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
-                        throw IllegalStateException(
-                            "Wireless CarPlay could not enable the head unit Wi-Fi hotspot",
-                        )
+                val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
+                    when (config.wirelessHotspotMode) {
+                        WirelessHotspotMode.MANUAL -> {
+                            val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
+                            if (!apLookup.isEnabled()) {
+                                debugLog("wireless hotspot not enabled; requesting setWifiApEnabled=true")
+                                if (!apLookup.ensureEnabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
+                                    throw IllegalStateException(
+                                        "Wireless CarPlay could not enable the head unit Wi-Fi hotspot",
+                                    )
+                                }
+                                debugLog("wireless hotspot reached ENABLED state")
+                            }
+                            com.shilapi.xcertplay.network.ManualHotspotManager(
+                                context = appContext,
+                                ssid = ssid!!,
+                                passphrase = passphrase,
+                                band = config.manualHotspotBand,
+                                channel = config.manualHotspotChannel,
+                                security = config.manualHotspotSecurity,
+                                onDiagnostic = ::debugLog,
+                            )
+                        }
+                        WirelessHotspotMode.WIFI_P2P ->
+                            com.shilapi.xcertplay.network.WifiP2pGroupBackend(appContext)
+                        WirelessHotspotMode.LOCAL_ONLY_HOTSPOT ->
+                            throw IllegalStateException(
+                                "LOCAL_ONLY_HOTSPOT mode is not supported on this head unit",
+                            )
                     }
-                    debugLog("wireless hotspot reached ENABLED state")
-                }
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
                 val hostAddresses = listOfNotNull(hotspot.hostAddress?.hostAddress)
                     .ifEmpty { throw IllegalStateException("Manual hotspot did not report a host address") }

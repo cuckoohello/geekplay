@@ -12,6 +12,7 @@ import com.shilapi.xcertplay.airplay.SafeAreaRect
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
 
@@ -57,6 +58,7 @@ object AirPlayPersistence {
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
     private const val KEY_AIRPLAY_IAP_RELAY_ENABLED = "airplay_iap_relay_enabled"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
+    private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
@@ -228,6 +230,19 @@ object AirPlayPersistence {
     fun saveWirelessEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_WIRELESS_ENABLED, enabled)
+            .apply()
+    }
+
+    fun loadWirelessHotspotMode(context: Context): WirelessHotspotMode {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_HOTSPOT_MODE, null)
+        return WirelessHotspotMode.entries.firstOrNull { it.name == stored }
+            ?: WirelessHotspotMode.MANUAL
+    }
+
+    fun saveWirelessHotspotMode(context: Context, mode: WirelessHotspotMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_HOTSPOT_MODE, mode.name)
             .apply()
     }
 

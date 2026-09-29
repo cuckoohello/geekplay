@@ -156,7 +156,7 @@ class CarPlayHostActivity : ComponentActivity() {
             } else {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRED
             },
-            wirelessHotspotMode = com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this),
             wirelessBluetoothDeviceAddress = wirelessBluetoothAddress,
             manualHotspotSsid = wirelessSsid,
             manualHotspotPassphrase = wirelessPassphrase,
@@ -1401,6 +1401,40 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
+        )
+        val modeButton = Button(this@CarPlayHostActivity).apply {
+            textSize = 14f
+            isAllCaps = false
+            fun refresh() {
+                val current = AirPlayPersistence.loadWirelessHotspotMode(this@CarPlayHostActivity)
+                text = when (current) {
+                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL ->
+                        "Hotspot mode: Manual (tap to switch to Wi-Fi P2P)"
+                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.WIFI_P2P ->
+                        "Hotspot mode: Wi-Fi P2P (persistent) — tap to switch to Manual"
+                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.LOCAL_ONLY_HOTSPOT ->
+                        "Hotspot mode: LocalOnly (unsupported) — tap to switch"
+                }
+            }
+            refresh()
+            setOnClickListener {
+                val current = AirPlayPersistence.loadWirelessHotspotMode(this@CarPlayHostActivity)
+                val next = when (current) {
+                    com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL ->
+                        com.shilapi.xcertplay.orchestration.WirelessHotspotMode.WIFI_P2P
+                    else -> com.shilapi.xcertplay.orchestration.WirelessHotspotMode.MANUAL
+                }
+                AirPlayPersistence.saveWirelessHotspotMode(this@CarPlayHostActivity, next)
+                appendLog("Wireless hotspot mode -> ${next.name}")
+                refresh()
+            }
+        }
+        section.addView(
+            modeButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
         )
         var bluetoothAddressField: EditText? = null
         section.addView(
