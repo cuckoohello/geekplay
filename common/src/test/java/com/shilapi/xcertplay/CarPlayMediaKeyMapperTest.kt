@@ -29,6 +29,7 @@ class CarPlayMediaKeyMapperTest {
     fun consumesReleaseButDoesNotRepeatTrackCommands() {
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_REWIND))
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOICE_ASSIST))
         assertFalse(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOLUME_UP))
         assertNull(
             CarPlayMediaKeyMapper.mediaIndex(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_UP, 0),
@@ -36,5 +37,38 @@ class CarPlayMediaKeyMapperTest {
         assertNull(
             CarPlayMediaKeyMapper.mediaIndex(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 1),
         )
+    }
+
+    @Test
+    fun mapsVoiceAssistToSiriWithoutMediaIndex() {
+        assertEquals(
+            SteeringWheelCommand.SIRI,
+            CarPlayMediaKeyMapper.command(
+                KeyEvent.KEYCODE_VOICE_ASSIST,
+                KeyEvent.ACTION_DOWN,
+                0,
+            ),
+        )
+        assertNull(CarPlayMediaKeyMapper.mediaIndex(SteeringWheelCommand.SIRI))
+    }
+
+    @Test
+    fun customMappingReassignsAConflictingKey() {
+        val mappings = SteeringWheelKeyMappings.DEFAULT
+            .withKeyCodes(
+                SteeringWheelCommand.PREVIOUS_TRACK,
+                listOf(KeyEvent.KEYCODE_MEDIA_NEXT),
+            )
+
+        assertEquals(
+            SteeringWheelCommand.PREVIOUS_TRACK,
+            mappings.commandFor(
+                KeyEvent.KEYCODE_MEDIA_NEXT,
+                KeyEvent.ACTION_DOWN,
+                0,
+            ),
+        )
+        assertTrue(mappings.keyCodesFor(SteeringWheelCommand.NEXT_TRACK).isEmpty())
+        assertFalse(mappings.handles(KeyEvent.KEYCODE_MEDIA_PREVIOUS))
     }
 }

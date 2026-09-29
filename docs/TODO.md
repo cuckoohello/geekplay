@@ -1,6 +1,6 @@
 # Project TODO
 
-Baseline: `feat/android-5.1-wired-carplay` at `9c2c244`
+Baseline: `feat/android-5.1-wired-carplay` at `afc4df6`
 
 ## 1. Verify navigation volume control without music ducking
 
@@ -53,3 +53,56 @@ Baseline: `feat/android-5.1-wired-carplay` at `9c2c244`
   - Steering-wheel activation uses the same intended Siri mode as voice
     control.
   - OEM voice-assistant fallback still works when CarPlay is inactive.
+
+## 4. Replace the expanded navigation-channel grid with an on-demand selector
+
+- Status: Code complete; pending device UI validation.
+- Current behavior: the settings page renders every stream from 0 through 18
+  as a button grid in `DiPlayActivity`, consuming substantial vertical space.
+- Target interaction:
+  - Show the currently selected navigation stream in one compact settings row.
+  - Open a modal selector only when the row is activated.
+  - Highlight the current value and persist the newly selected stream.
+- Implementation: `DiPlayActivity.navigationAudioControl()` now uses the
+  existing single-choice dialog pattern and keeps
+  `NavigationAudioRoute.selectableStreamTypes` as the source of truth.
+- Vehicle procedure: `docs/CONTROLS.md`.
+- Acceptance:
+  - The settings page no longer displays all 19 stream buttons at once.
+  - Opening and cancelling the selector does not change the saved stream.
+  - Selecting a stream updates the summary immediately and survives restart.
+  - The navigation-channel test uses the newly selected value.
+  - All values exposed by `NavigationAudioRoute.selectableStreamTypes` remain
+    available without clipping on the E01 display.
+
+## 5. Make steering-wheel button mappings user-configurable
+
+- Status: Code complete for Android `KeyEvent`; pending vehicle validation.
+- Current behavior:
+  - `CarPlayMediaKeyMapper` hardcodes Android rewind/previous/next key codes.
+  - `GeelyVrKeyReceiver` hardcodes the E01 voice-assistant broadcast event and
+    short/long-press action values.
+- Target interaction:
+  - Provide a compact mapping summary in settings and open an on-demand editor
+    to select the incoming key or OEM event and its CarPlay command.
+  - Support at least previous track, next track, and Siri while allowing future
+    commands to be added without another vehicle-specific receiver.
+- Implementation:
+  - Versioned JSON persists `keyCode -> command` mappings.
+  - Activity and MediaSession inputs use the same mapping decision.
+  - E01 media behavior remains the default preset; its OEM voice-button
+    broadcast remains a separate compatibility path.
+- Vehicle procedure: `docs/CONTROLS.md`.
+- Evidence to collect:
+  - Raw Android key code, action, repeat count, input device, and source.
+  - OEM broadcast action and extras for steering-wheel events not delivered as
+    Android key events.
+  - Duplicate or conflicting mappings across the two input paths.
+- Acceptance:
+  - Users can add, change, disable, and reset mappings without editing code.
+  - Mappings persist across process restart and app upgrade.
+  - Existing E01 media and VR behavior remains the default preset.
+  - Unknown or disabled inputs pass through to the OEM instead of being
+    consumed.
+  - Conflicting mappings are rejected or explicitly resolved in the UI.
+  - Mapping decisions and rejected inputs are visible in diagnostic logs.

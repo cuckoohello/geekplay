@@ -255,6 +255,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private var darkMode = false
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
+    private var lastSteeringKeyCode = KeyEvent.KEYCODE_UNKNOWN
+    private var lastSteeringKeyEventTime = Long.MIN_VALUE
     private var navigationAudioFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
     private var navigationVolumeControlForced = false
@@ -329,6 +331,10 @@ class CarPlayHostActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        handleSteeringWheelKeyEvent(event, source = "activity") ||
+            super.dispatchKeyEvent(event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -2450,25 +2456,76 @@ class CarPlayHostActivity : ComponentActivity() {
                     override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                         val event = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent
                             ?: return super.onMediaButtonEvent(mediaButtonIntent)
-                        if (!CarPlayMediaKeyMapper.handles(event.keyCode)) {
-                            return super.onMediaButtonEvent(mediaButtonIntent)
+                        return if (
+                            handleSteeringWheelKeyEvent(event, source = "media-session")
+                        ) {
+                            true
+                        } else {
+                            super.onMediaButtonEvent(mediaButtonIntent)
                         }
-                        val mediaIndex = CarPlayMediaKeyMapper.mediaIndex(
-                            keyCode = event.keyCode,
-                            action = event.action,
-                            repeatCount = event.repeatCount,
-                        )
-                        val queued = mediaIndex?.let {
-                            this@CarPlayHostActivity.controller?.sendMedia(it)
-                        } ?: false
-                        if (mediaIndex != null && !queued) {
-                            Log.w(TAG, "CarPlay media button dropped: no active session")
-                        }
-                        return true
                     }
                 },
             )
         }
+    }
+
+    @Synchronized
+    private fun handleSteeringWheelKeyEvent(
+        event: KeyEvent,
+        source: String,
+    ): Boolean {
+        val mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this)
+        if (!CarPlayMediaKeyMapper.handles(event.keyCode, mappings)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                appendLog(
+                    "Steering key unmapped source=$source keyCode=${event.keyCode} " +
+                        "name=${KeyEvent.keyCodeToString(event.keyCode)}",
+                )
+            }
+            return false
+        }
+        if (!CarPlayBackgroundSession.active) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                appendLog(
+                    "Steering key passed to OEM source=$source keyCode=${event.keyCode} " +
+                        "reason=session-inactive",
+                )
+            }
+            return false
+        }
+        val command = CarPlayMediaKeyMapper.command(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            mappings = mappings,
+        ) ?: return true
+        if (
+            event.keyCode == lastSteeringKeyCode &&
+            event.eventTime == lastSteeringKeyEventTime
+        ) {
+            return true
+        }
+        lastSteeringKeyCode = event.keyCode
+        lastSteeringKeyEventTime = event.eventTime
+        val activeController =
+            controller ?: CarPlayBackgroundSession.snapshot()?.controller
+        val queued = when (command) {
+            SteeringWheelCommand.PREVIOUS_TRACK,
+            SteeringWheelCommand.NEXT_TRACK -> {
+                val mediaIndex = checkNotNull(CarPlayMediaKeyMapper.mediaIndex(command))
+                activeController?.sendMedia(mediaIndex) == true
+            }
+            SteeringWheelCommand.SIRI ->
+                activeController?.requestSiri() == true
+        }
+        appendLog(
+            "Steering key mapped source=$source keyCode=${event.keyCode} " +
+                "name=${KeyEvent.keyCodeToString(event.keyCode)} command=$command queued=$queued",
+        )
+        if (!queued) {
+            Log.w(TAG, "CarPlay steering command dropped: command=$command no active event channel")
+        }
+        return true
     }
 
     private fun audioCaptureDirectory(): File? {

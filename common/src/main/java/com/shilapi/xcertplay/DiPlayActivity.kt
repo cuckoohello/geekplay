@@ -21,7 +21,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -262,6 +264,9 @@ class DiPlayActivity : ComponentActivity() {
         section(content, getString(R.string.navigation_audio)) { card ->
             navigationAudioControl(card)
         }
+        section(content, getString(R.string.steering_wheel_controls)) { card ->
+            steeringWheelControls(card)
+        }
         section(content, getString(R.string.display_and_performance)) { card ->
             iconSizeControl(card)
             choice(card, getString(R.string.resolution), listOf(getString(R.string.resolution_native), getString(R.string.resolution_80), getString(R.string.resolution_60)), listOf(10, 8, 6).indexOf(AirPlayPersistence.loadDisplayScaleTenths(this)).coerceAtLeast(0)) { AirPlayPersistence.saveDisplayScaleTenths(this, listOf(10, 8, 6)[it]) }
@@ -444,38 +449,18 @@ class DiPlayActivity : ComponentActivity() {
 
     private fun navigationAudioControl(parent: LinearLayout) {
         val streamTypes = NavigationAudioRoute.selectableStreamTypes
-        var selectedStream = AirPlayPersistence.loadNavigationAudioStreamType(this)
-        val channelButtons = linkedMapOf<Int, Button>()
-        fun selectStream(streamType: Int) {
-            if (selectedStream == streamType) return
-            selectedStream = streamType
-            AirPlayPersistence.saveNavigationAudioStreamType(this, streamType)
-            channelButtons.forEach { (channel, button) ->
-                applyButtonStyle(button, channel == streamType)
-            }
-        }
-        parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
-            setPadding(0, dp(12), 0, dp(10))
-        })
-        streamTypes.chunked(NAVIGATION_CHANNEL_BUTTONS_PER_ROW).forEach { rowStreamTypes ->
-            val row = row()
-            rowStreamTypes.forEachIndexed { index, streamType ->
-                val channelButton = button(streamType.toString(), streamType == selectedStream) {
-                    selectStream(streamType)
-                }.apply {
-                    contentDescription = "${getString(R.string.navigation_channel)} $streamType"
-                }
-                channelButtons[streamType] = channelButton
-                row.addView(channelButton, LinearLayout.LayoutParams(0, dp(56), 1f).apply {
-                    if (index < rowStreamTypes.lastIndex) rightMargin = dp(8)
-                })
-            }
-            repeat(NAVIGATION_CHANNEL_BUTTONS_PER_ROW - rowStreamTypes.size) {
-                row.addView(View(this), LinearLayout.LayoutParams(0, dp(56), 1f))
-            }
-            parent.addView(row, LinearLayout.LayoutParams(-1, dp(56)).apply {
-                bottomMargin = dp(8)
-            })
+        val selectedStream = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        choice(
+            parent = parent,
+            title = getString(R.string.navigation_channel),
+            options = streamTypes.map { getString(R.string.navigation_stream_option, it) },
+            current = streamTypes.indexOf(selectedStream).coerceAtLeast(0),
+            reconnectOnChange = false,
+        ) { selectedIndex ->
+            AirPlayPersistence.saveNavigationAudioStreamType(
+                this,
+                streamTypes[selectedIndex],
+            )
         }
         toggle(
             parent,
@@ -494,6 +479,164 @@ class DiPlayActivity : ComponentActivity() {
             14,
             MUTED,
         ).apply { setPadding(0, dp(12), 0, 0) })
+    }
+
+    private fun steeringWheelControls(parent: LinearLayout) {
+        var mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this)
+        val controls = linkedMapOf<SteeringWheelCommand, Button>()
+        fun refreshControls() {
+            controls.forEach { (command, control) ->
+                control.text = steeringWheelMappingSummary(command, mappings)
+            }
+        }
+        SteeringWheelCommand.entries.forEachIndexed { index, command ->
+            val control = button("", false) {
+                showSteeringWheelKeySelector(command, mappings) { updated ->
+                    mappings = updated
+                    AirPlayPersistence.saveSteeringWheelKeyMappings(this, updated)
+                    refreshControls()
+                }
+            }
+            controls[command] = control
+            parent.addView(control, matchButton(if (index == 0) 0 else 10, 60))
+        }
+        refreshControls()
+        parent.addView(
+            button(getString(R.string.steering_wheel_reset), false) {
+                AirPlayPersistence.resetSteeringWheelKeyMappings(this)
+                mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this)
+                refreshControls()
+                toast(getString(R.string.steering_wheel_reset_done))
+            },
+            matchButton(16, 56),
+        )
+        parent.addView(
+            label(getString(R.string.steering_wheel_description), 14, MUTED).apply {
+                setPadding(0, dp(12), 0, 0)
+            },
+        )
+    }
+
+    private fun showSteeringWheelKeySelector(
+        command: SteeringWheelCommand,
+        mappings: SteeringWheelKeyMappings,
+        onSave: (SteeringWheelKeyMappings) -> Unit,
+    ) {
+        val commonKeyCodes = SteeringWheelKeyMappings.commonKeyCodes
+        val currentKeyCodes = mappings.keyCodesFor(command)
+        val options = buildList {
+            add(getString(R.string.steering_wheel_disabled))
+            addAll(commonKeyCodes.map(::steeringKeyLabel))
+            add(getString(R.string.steering_wheel_custom_key))
+        }
+        val customOptionIndex = options.lastIndex
+        var pendingSelection = when {
+            currentKeyCodes.isEmpty() -> 0
+            currentKeyCodes.size == 1 && currentKeyCodes.single() in commonKeyCodes ->
+                commonKeyCodes.indexOf(currentKeyCodes.single()) + 1
+            else -> -1
+        }
+        AlertDialog.Builder(this)
+            .setTitle(steeringWheelCommandLabel(command))
+            .setSingleChoiceItems(
+                options.toTypedArray(),
+                pendingSelection,
+            ) { _, index ->
+                pendingSelection = index
+            }
+            .setPositiveButton(R.string.common_save) { _, _ ->
+                when (pendingSelection) {
+                    -1 -> Unit
+                    0 -> onSave(mappings.withKeyCodes(command, emptyList()))
+                    customOptionIndex ->
+                        showCustomSteeringWheelKeyDialog(command, mappings, onSave)
+                    else -> onSave(
+                        mappings.withKeyCodes(
+                            command,
+                            listOf(commonKeyCodes[pendingSelection - 1]),
+                        ),
+                    )
+                }
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun showCustomSteeringWheelKeyDialog(
+        command: SteeringWheelCommand,
+        mappings: SteeringWheelKeyMappings,
+        onSave: (SteeringWheelKeyMappings) -> Unit,
+    ) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = getString(R.string.steering_wheel_custom_key_hint)
+            setSingleLine(true)
+            mappings.keyCodesFor(command)
+                .singleOrNull()
+                ?.takeIf { it !in SteeringWheelKeyMappings.commonKeyCodes }
+                ?.let { setText(it.toString()) }
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(input, FrameLayout.LayoutParams(-1, dp(64)))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(steeringWheelCommandLabel(command))
+            .setView(container)
+            .setPositiveButton(R.string.common_save, null)
+            .setNegativeButton(R.string.common_cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val keyCode = input.text.toString().toIntOrNull()
+                if (keyCode == null || !SteeringWheelKeyMappings.isValidKeyCode(keyCode)) {
+                    input.error = getString(
+                        R.string.steering_wheel_custom_key_error,
+                        SteeringWheelKeyMappings.MIN_KEY_CODE,
+                        SteeringWheelKeyMappings.MAX_KEY_CODE,
+                    )
+                    return@setOnClickListener
+                }
+                onSave(mappings.withKeyCodes(command, listOf(keyCode)))
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun steeringWheelMappingSummary(
+        command: SteeringWheelCommand,
+        mappings: SteeringWheelKeyMappings,
+    ): String {
+        val keyCodes = mappings.keyCodesFor(command)
+        val value = if (keyCodes.isEmpty()) {
+            getString(R.string.steering_wheel_disabled)
+        } else {
+            keyCodes.joinToString(", ")
+        }
+        return getString(
+            R.string.steering_wheel_mapping_summary,
+            steeringWheelCommandLabel(command),
+            value,
+        )
+    }
+
+    private fun steeringWheelCommandLabel(command: SteeringWheelCommand): String =
+        getString(
+            when (command) {
+                SteeringWheelCommand.PREVIOUS_TRACK -> R.string.steering_wheel_previous
+                SteeringWheelCommand.NEXT_TRACK -> R.string.steering_wheel_next
+                SteeringWheelCommand.SIRI -> R.string.steering_wheel_siri
+            },
+        )
+
+    private fun steeringKeyLabel(keyCode: Int): String {
+        val platformName = KeyEvent.keyCodeToString(keyCode)
+            .removePrefix("KEYCODE_")
+            .replace('_', ' ')
+            .takeUnless { it == "UNKNOWN" }
+            ?: getString(R.string.steering_wheel_key)
+        return getString(R.string.steering_wheel_key_option, platformName, keyCode)
     }
 
     @Suppress("DEPRECATION")
@@ -846,7 +989,6 @@ class DiPlayActivity : ComponentActivity() {
         private val TEXT = Color.rgb(241, 245, 252)
         private val MUTED = Color.rgb(168, 182, 202)
         private val WARNING = Color.rgb(255, 196, 128)
-        private const val NAVIGATION_CHANNEL_BUTTONS_PER_ROW = 5
         private const val NAVIGATION_TEST_DURATION_MILLIS = 5_000
         private const val NAVIGATION_TEST_RELEASE_DELAY_MILLIS = 200L
         private const val NAVIGATION_TEST_SAMPLE_RATE = 44_100

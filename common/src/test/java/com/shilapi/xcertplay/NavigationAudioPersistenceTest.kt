@@ -25,6 +25,7 @@ class NavigationAudioPersistenceTest {
             NavigationAudioRoute.DEFAULT_STREAM_TYPE,
         )
         AirPlayPersistence.saveNavigationAudioDuckingEnabled(context, false)
+        AirPlayPersistence.resetSteeringWheelKeyMappings(context)
     }
 
     @Test
@@ -61,5 +62,41 @@ class NavigationAudioPersistenceTest {
 
         AirPlayPersistence.saveNavigationAudioDuckingEnabled(context, false)
         assertFalse(AirPlayPersistence.loadNavigationAudioDuckingEnabled(context))
+    }
+
+    @Test
+    fun steeringWheelMappingsDefaultAndRoundTrip() {
+        assertEquals(
+            SteeringWheelKeyMappings.DEFAULT,
+            AirPlayPersistence.loadSteeringWheelKeyMappings(context),
+        )
+        val custom = SteeringWheelKeyMappings.DEFAULT
+            .withKeyCodes(SteeringWheelCommand.PREVIOUS_TRACK, listOf(120))
+            .withKeyCodes(SteeringWheelCommand.SIRI, emptyList())
+
+        AirPlayPersistence.saveSteeringWheelKeyMappings(context, custom)
+
+        assertEquals(custom, AirPlayPersistence.loadSteeringWheelKeyMappings(context))
+    }
+
+    @Test
+    fun emptySteeringWheelMappingsRemainDisabled() {
+        val disabled = SteeringWheelKeyMappings.from(emptyMap())
+
+        AirPlayPersistence.saveSteeringWheelKeyMappings(context, disabled)
+
+        assertEquals(disabled, AirPlayPersistence.loadSteeringWheelKeyMappings(context))
+    }
+
+    @Test
+    fun invalidSteeringWheelMappingFallsBackToDefaults() {
+        context.getSharedPreferences("xcertplay_airplay", 0).edit()
+            .putString("steering_wheel_key_mappings", "{not-json")
+            .commit()
+
+        assertEquals(
+            SteeringWheelKeyMappings.DEFAULT,
+            AirPlayPersistence.loadSteeringWheelKeyMappings(context),
+        )
     }
 }

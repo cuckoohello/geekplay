@@ -36,6 +36,7 @@ object AirPlayPersistence {
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_NAVIGATION_AUDIO_STREAM_TYPE = "navigation_audio_stream_type"
     private const val KEY_NAVIGATION_AUDIO_DUCKING_ENABLED = "navigation_audio_ducking_enabled"
+    private const val KEY_STEERING_WHEEL_KEY_MAPPINGS = "steering_wheel_key_mappings"
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_DEBUG_LOGS_ENABLED = "debug_logs_enabled"
     private const val KEY_MANUFACTURER = "manufacturer"
@@ -132,6 +133,29 @@ object AirPlayPersistence {
     fun saveNavigationAudioDuckingEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_NAVIGATION_AUDIO_DUCKING_ENABLED, enabled)
+            .apply()
+    }
+
+    internal fun loadSteeringWheelKeyMappings(context: Context): SteeringWheelKeyMappings {
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_STEERING_WHEEL_KEY_MAPPINGS, null)
+            ?: return SteeringWheelKeyMappings.DEFAULT
+        return SteeringWheelKeyMappingsCodec.decode(encoded)
+            ?: SteeringWheelKeyMappings.DEFAULT
+    }
+
+    internal fun saveSteeringWheelKeyMappings(
+        context: Context,
+        mappings: SteeringWheelKeyMappings,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_STEERING_WHEEL_KEY_MAPPINGS, SteeringWheelKeyMappingsCodec.encode(mappings))
+            .apply()
+    }
+
+    internal fun resetSteeringWheelKeyMappings(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_STEERING_WHEEL_KEY_MAPPINGS)
             .apply()
     }
 
