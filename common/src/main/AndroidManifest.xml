@@ -54,6 +54,17 @@
         </receiver>
 
         <receiver
+            android:name="com.shilapi.xcertplay.WirelessCarPlayAutoConnectReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BLUETOOTH">
+            <intent-filter>
+                <action android:name="ecarx.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="ecarx.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name="com.shilapi.xcertplay.GeelyVrKeyReceiver"
             android:exported="true">
             <intent-filter android:priority="1000">

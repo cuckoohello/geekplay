@@ -7,16 +7,22 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import java.io.Closeable
 import java.lang.reflect.Array as ReflectArray
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+data class EcarxConnectedDevice(
+    val address: String,
+    val name: String,
+)
+
 /**
- * Read-only lookup for the iPhone MAC over the E01 ECARX Bluetooth services.
+ * Read-only lookup for phone-like devices over the E01 ECARX Bluetooth services.
  *
  * Standard [android.bluetooth.BluetoothAdapter] returns an empty bond database on E01 because
- * the vendor stack does not sync it. HFP and A2DP profiles exposed by ecarx.bluetooth.service
- * do report the phone that GOC is currently talking to, so their intersection is a reliable
- * indicator of the paired iPhone address.
+ * the vendor stack does not sync it. The intersection of connected HFP and A2DP devices is the
+ * reliable set of phones that GOC is currently talking to. The user still chooses which candidate
+ * should be used for Wireless CarPlay.
  */
 class EcarxConnectedIphoneLookup(context: Context) : Closeable {
     private val appContext = context.applicationContext
@@ -38,16 +44,19 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         bound = true
     }
 
-    /** Blocks up to [timeoutMillis] for both HFP and A2DP to report a connected iPhone. */
-    fun connectedAddress(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): String? {
+    /** Blocks up to [timeoutMillis] for both HFP and A2DP to report connected phone candidates. */
+    fun connectedDevices(
+        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    ): List<EcarxConnectedDevice> {
         ensureBound()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val hfpApi = hfpConnection.awaitApi(remaining(deadline)) ?: return null
-        val a2dpApi = a2dpConnection.awaitApi(remaining(deadline)) ?: return null
-        val hfp = queryConnectedAddresses(hfpApi)
-        val a2dp = queryConnectedAddresses(a2dpApi)
-        return hfp.intersect(a2dp).singleOrNull()
+        val hfpApi = hfpConnection.awaitApi(remaining(deadline)) ?: return emptyList()
+        val a2dpApi = a2dpConnection.awaitApi(remaining(deadline)) ?: return emptyList()
+        return connectedDevicesFromProfileApis(hfpApi, a2dpApi)
     }
+
+    fun connectedAddress(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): String? =
+        connectedDevices(timeoutMillis).singleOrNull()?.address
 
     override fun close() {
         if (!bound) return
@@ -59,27 +68,6 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
     private fun bindProfile(className: String, connection: ServiceConnection) {
         val intent = Intent().setComponent(ComponentName(SERVICE_PACKAGE, className))
         runCatching { appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE) }
-    }
-
-    private fun queryConnectedAddresses(api: Any): Set<String> {
-        val method = api.javaClass.methods.firstOrNull {
-            it.name == "getConnectedDevices" && it.parameterTypes.isEmpty()
-        } ?: return emptySet()
-        val raw = runCatching { method.invoke(api) }.getOrNull() ?: return emptySet()
-        val devices = when {
-            raw is Collection<*> -> raw.toList()
-            raw.javaClass.isArray ->
-                (0 until ReflectArray.getLength(raw)).map { ReflectArray.get(raw, it) }
-            else -> listOf(raw)
-        }
-        return devices.mapNotNullTo(mutableSetOf()) { device ->
-            device ?: return@mapNotNullTo null
-            runCatching {
-                device.javaClass.methods.firstOrNull {
-                    it.name == "getAddress" && it.parameterTypes.isEmpty()
-                }?.invoke(device)?.toString()?.uppercase()
-            }.getOrNull()
-        }
     }
 
     private inner class ProfileConnection : ServiceConnection {
@@ -124,3 +112,58 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         }
     }
 }
+
+internal fun connectedDevicesFromProfileApis(
+    hfpApi: Any,
+    a2dpApi: Any,
+): List<EcarxConnectedDevice> {
+    val hfpDevices = queryConnectedDevices(hfpApi).associateBy(EcarxConnectedDevice::address)
+    val a2dpDevices = queryConnectedDevices(a2dpApi).associateBy(EcarxConnectedDevice::address)
+    return hfpDevices.keys.intersect(a2dpDevices.keys)
+        .map { address ->
+            val hfpName = hfpDevices.getValue(address).name
+            val a2dpName = a2dpDevices.getValue(address).name
+            EcarxConnectedDevice(
+                address = address,
+                name = hfpName.ifBlank { a2dpName },
+            )
+        }
+        .sortedWith(
+            compareBy<EcarxConnectedDevice> { it.name.lowercase(Locale.US) }
+                .thenBy(EcarxConnectedDevice::address),
+        )
+}
+
+private fun queryConnectedDevices(api: Any): List<EcarxConnectedDevice> {
+    val method = api.javaClass.methods.firstOrNull {
+        it.name == "getConnectedDevices" && it.parameterTypes.isEmpty()
+    } ?: return emptyList()
+    val raw = runCatching { method.invoke(api) }.getOrNull() ?: return emptyList()
+    val devices = when {
+        raw is Collection<*> -> raw.toList()
+        raw.javaClass.isArray ->
+            (0 until ReflectArray.getLength(raw)).map { ReflectArray.get(raw, it) }
+        else -> listOf(raw)
+    }
+    return devices.mapNotNull { device ->
+        device ?: return@mapNotNull null
+        val address = invokeStringMethod(device, "getAddress")
+            ?.trim()
+            ?.uppercase(Locale.US)
+            ?.takeIf { BLUETOOTH_ADDRESS.matches(it) }
+            ?: return@mapNotNull null
+        EcarxConnectedDevice(
+            address = address,
+            name = invokeStringMethod(device, "getName")?.trim().orEmpty(),
+        )
+    }
+}
+
+private fun invokeStringMethod(target: Any, name: String): String? = runCatching {
+    target.javaClass.methods.firstOrNull {
+        it.name == name && it.parameterTypes.isEmpty()
+    }?.invoke(target)?.toString()
+}.getOrNull()
+
+private val BLUETOOTH_ADDRESS =
+    Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")

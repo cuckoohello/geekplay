@@ -89,6 +89,9 @@ class GkPlayWideSettingsLayoutTest {
         )
 
         AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
+        val rememberedDevice =
+            WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Family iPhone")
+        AirPlayPersistence.rememberWirelessCarPlayDevice(activity, rememberedDevice)
         val wirelessLabel = requireNotNull(
             findText(root, activity.getString(R.string.wireless_carplay_title)),
         )
@@ -114,10 +117,25 @@ class GkPlayWideSettingsLayoutTest {
             R.string.wifi_direct,
             R.string.wifi_direct_mode_description,
             R.string.current_selection,
-            R.string.iphone_bluetooth_auto_description,
+            R.string.available_iphones,
+            R.string.available_iphones_description,
+            R.string.connect_selected_iphone,
+            R.string.select_iphone_to_connect,
+            R.string.remembered_iphones,
+            R.string.remembered_iphones_description,
+            R.string.forget_device,
             R.string.hotspot_ssid,
             R.string.hotspot_password,
             R.string.hotspot_channel,
+        )
+        assertTrue(wirelessDetailText.contains(rememberedDevice.name))
+        assertTrue(
+            wirelessDetailText.contains(
+                activity.getString(
+                    R.string.bluetooth_saved_device_summary,
+                    rememberedDevice.address,
+                ),
+            ),
         )
         assertEquals(
             1,
@@ -155,10 +173,33 @@ class GkPlayWideSettingsLayoutTest {
         assertEquals(View.VISIBLE, networkMode.visibility)
         assertTrue(networkMode.width > 0)
         assertTrue(networkMode.height > 0)
-        assertEquals(0, countPlainButtons(networkMode.parent as View))
+        assertEquals(2, countPlainButtons(networkMode.parent as View))
+        assertFalse(
+            requireNotNull(
+                findText(
+                    refreshedRoot,
+                    activity.getString(R.string.connect_selected_iphone),
+                ),
+            ).isEnabled,
+        )
+
+        requireNotNull(
+            findText(refreshedRoot, activity.getString(R.string.forget_device)),
+        ).performClick()
+        val afterForgetRoot =
+            activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        afterForgetRoot.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        afterForgetRoot.layout(0, 0, width, height)
+        val afterForgetText = mutableListOf<String>()
+        collectText(afterForgetRoot, afterForgetText)
+        assertTrue(afterForgetText.contains(activity.getString(R.string.no_remembered_iphones)))
+        assertFalse(afterForgetText.contains(rememberedDevice.name))
 
         modeOption(
-            refreshedRoot,
+            afterForgetRoot,
             activity.getString(R.string.wifi_direct),
         ).performClick()
         val wifiDirectRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)

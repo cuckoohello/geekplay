@@ -15,8 +15,16 @@ import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** SharedPreferences persistence for the accessory identity and paired controllers. */
+data class WirelessCarPlayDevice(
+    val address: String,
+    val name: String,
+)
+
 object AirPlayPersistence {
     private const val PREFS = "xcertplay_airplay"
     private const val KEY_IDENT_PRIVATE = "identity_private"
@@ -62,6 +70,8 @@ object AirPlayPersistence {
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
+    private const val KEY_WIRELESS_BLUETOOTH_NAME = "wireless_bluetooth_name"
+    private const val KEY_WIRELESS_CARPLAY_DEVICES = "wireless_carplay_devices"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
     private const val KEY_MANUAL_HOTSPOT_BAND = "manual_hotspot_band"
@@ -276,6 +286,70 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_WIRELESS_BLUETOOTH_ADDRESS, address.trim())
             .apply()
+    }
+
+    fun loadWirelessBluetoothName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_BLUETOOTH_NAME, "").orEmpty()
+
+    fun saveWirelessBluetoothName(context: Context, name: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_BLUETOOTH_NAME, name.trim())
+            .apply()
+    }
+
+    fun loadWirelessCarPlayDevices(context: Context): List<WirelessCarPlayDevice> {
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_CARPLAY_DEVICES, null)
+            ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(encoded)
+            buildList {
+                repeat(array.length()) { index ->
+                    val item = array.optJSONObject(index) ?: return@repeat
+                    val address = normalizeBluetoothAddress(item.optString("address"))
+                        ?: return@repeat
+                    add(
+                        WirelessCarPlayDevice(
+                            address = address,
+                            name = item.optString("name").trim(),
+                        ),
+                    )
+                }
+            }.distinctBy(WirelessCarPlayDevice::address)
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun rememberWirelessCarPlayDevice(
+        context: Context,
+        device: WirelessCarPlayDevice,
+    ) {
+        val address = normalizeBluetoothAddress(device.address) ?: return
+        val remembered = WirelessCarPlayDevice(address, device.name.trim())
+        val devices = listOf(remembered) +
+            loadWirelessCarPlayDevices(context).filterNot { it.address == address }
+        saveWirelessCarPlayDevices(context, devices)
+    }
+
+    @Synchronized
+    fun forgetWirelessCarPlayDevice(context: Context, address: String) {
+        val normalized = normalizeBluetoothAddress(address) ?: return
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val devices = loadWirelessCarPlayDevices(context)
+            .filterNot { it.address == normalized }
+        val editor = preferences.edit()
+            .putString(KEY_WIRELESS_CARPLAY_DEVICES, encodeWirelessCarPlayDevices(devices))
+        if (
+            normalizeBluetoothAddress(
+                preferences.getString(KEY_WIRELESS_BLUETOOTH_ADDRESS, "").orEmpty(),
+            ) == normalized
+        ) {
+            editor
+                .remove(KEY_WIRELESS_BLUETOOTH_ADDRESS)
+                .remove(KEY_WIRELESS_BLUETOOTH_NAME)
+        }
+        editor.apply()
     }
 
     fun loadManualHotspotSsid(context: Context): String =
@@ -555,6 +629,36 @@ object AirPlayPersistence {
             .putString("pairing.$identifier", longTermPublicKey.toHex())
             .putStringSet(KEY_PAIRING_IDS, identifiers)
             .apply()
+    }
+
+    private fun saveWirelessCarPlayDevices(
+        context: Context,
+        devices: List<WirelessCarPlayDevice>,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_CARPLAY_DEVICES, encodeWirelessCarPlayDevices(devices))
+            .apply()
+    }
+
+    private fun encodeWirelessCarPlayDevices(
+        devices: List<WirelessCarPlayDevice>,
+    ): String = JSONArray().apply {
+        devices.forEach { device ->
+            put(
+                JSONObject()
+                    .put("address", device.address)
+                    .put("name", device.name),
+            )
+        }
+    }.toString()
+
+    private fun normalizeBluetoothAddress(address: String): String? {
+        val compact = address.trim()
+            .replace(":", "")
+            .replace("-", "")
+            .uppercase(Locale.US)
+        if (!compact.matches(Regex("^[0-9A-F]{12}$"))) return null
+        return compact.chunked(2).joinToString(":")
     }
 
     fun loadLockdownRecord(context: Context): LockdownPairRecord? {

@@ -4,8 +4,10 @@ package com.shilapi.xcertplay
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -42,6 +44,8 @@ import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.NavigationAudioRoute
+import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import java.io.File
 import java.text.SimpleDateFormat
@@ -77,6 +81,10 @@ class GkPlayActivity : ComponentActivity() {
     private var selectedCarPlayRoute = CarPlayRoute.WIRELESS
     private var iphoneLookupState = AutomaticLookupState.IDLE
     private var hotspotLookupState = AutomaticLookupState.IDLE
+    private var connectedIphoneCandidates: List<EcarxConnectedDevice> = emptyList()
+    private var selectedWirelessCandidateAddress: String? = null
+    private var iphoneLookupGeneration = 0
+    private var wirelessBluetoothReceiverRegistered = false
     private var setupError: String? = null
     private var status: TextView? = null
     private var connectButton: Button? = null
@@ -99,6 +107,29 @@ class GkPlayActivity : ComponentActivity() {
             change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
         ) {
             handler.post { stopNavigationAudioTest() }
+        }
+    }
+    private val wirelessBluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (
+                intent.action != EcarxBluetoothConnectionBroadcasts.HEADSET_CONNECTION_STATE_CHANGED &&
+                intent.action != EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED
+            ) {
+                return
+            }
+            scheduleWirelessCandidateRefresh()
+        }
+    }
+    private val refreshWirelessCandidates = Runnable {
+        if (
+            page == "settings" &&
+            settingsCategory == SettingsCategory.CONNECTION &&
+            selectedCarPlayRoute == CarPlayRoute.WIRELESS
+        ) {
+            iphoneLookupGeneration += 1
+            iphoneLookupState = AutomaticLookupState.IDLE
+            connectedIphoneCandidates = emptyList()
+            render()
         }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -193,6 +224,7 @@ class GkPlayActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         showSystemStatusBar()
+        registerWirelessBluetoothReceiver()
         handler.removeCallbacks(tick)
         handler.post(tick)
         if (page == "settings") {
@@ -209,8 +241,10 @@ class GkPlayActivity : ComponentActivity() {
     }
     override fun onPause() {
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(refreshWirelessCandidates)
         stopGpsStatusUpdates()
         stopNavigationAudioTest()
+        unregisterWirelessBluetoothReceiver()
         super.onPause()
     }
 
@@ -1070,6 +1104,7 @@ class GkPlayActivity : ComponentActivity() {
         val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         startWirelessLookupsIfNeeded(hotspotMode)
         wirelessModeSelector(parent, hotspotMode)
+        wirelessCandidatePicker(parent, hotspotMode)
 
         if (hotspotMode == WirelessHotspotMode.MANUAL) {
             automaticLookupStatus(
@@ -1112,26 +1147,236 @@ class GkPlayActivity : ComponentActivity() {
                 },
             )
         }
-        editableSetting(
-            parent,
-            getString(R.string.iphone_bluetooth_address),
-            AirPlayPersistence.loadWirelessBluetoothAddress(this),
-            editable = iphoneLookupState == AutomaticLookupState.FAILED,
-        ) { value ->
-            AirPlayPersistence.saveWirelessBluetoothAddress(this, value)
-        }
+        rememberedWirelessDeviceList(parent)
+    }
+
+    private fun wirelessCandidatePicker(
+        parent: LinearLayout,
+        hotspotMode: WirelessHotspotMode,
+    ) {
+        parent.addView(label(getString(R.string.available_iphones), 15, TEXT, true).apply {
+            setPadding(0, dp(20), 0, dp(4))
+        })
         parent.addView(
-            label(getString(R.string.iphone_bluetooth_auto_description), 13, MUTED).apply {
-                setPadding(0, dp(7), 0, 0)
+            label(getString(R.string.available_iphones_description), 13, MUTED).apply {
+                setPadding(0, 0, 0, dp(8))
             },
         )
-        automaticLookupStatus(
-            parent = parent,
-            state = iphoneLookupState,
-            loadingText = R.string.paired_iphone_detecting,
-            readyText = R.string.paired_iphone_detected,
-            failedText = R.string.paired_iphone_not_found,
+        when (iphoneLookupState) {
+            AutomaticLookupState.IDLE,
+            AutomaticLookupState.LOADING ->
+                parent.addView(label(getString(R.string.paired_iphone_detecting), 13, MUTED))
+            AutomaticLookupState.FAILED ->
+                parent.addView(label(getString(R.string.paired_iphone_lookup_failed), 13, WARNING))
+            AutomaticLookupState.READY -> {
+                if (connectedIphoneCandidates.isEmpty()) {
+                    parent.addView(label(getString(R.string.no_connected_iphones), 13, MUTED))
+                } else {
+                    connectedIphoneCandidates.forEach { device ->
+                        wirelessCandidateRow(parent, device)
+                    }
+                }
+            }
+        }
+
+        val selectedDevice = connectedIphoneCandidates.firstOrNull {
+            it.address == selectedWirelessCandidateAddress
+        }
+        val networkReady = selectedDevice != null &&
+            wirelessConfigurationReady(hotspotMode, selectedDevice.address)
+        val connect = button(getString(R.string.connect_selected_iphone), true) {
+            selectedDevice ?: return@button
+            AirPlayPersistence.saveWirelessBluetoothAddress(this, selectedDevice.address)
+            AirPlayPersistence.saveWirelessBluetoothName(this, selectedDevice.name)
+            AirPlayPersistence.saveWirelessEnabled(this, true)
+            connect()
+        }.apply {
+            isEnabled = networkReady
+            alpha = if (networkReady) 1f else 0.52f
+        }
+        parent.addView(connect, matchButton(12, 58))
+        if (selectedDevice == null) {
+            parent.addView(label(getString(R.string.select_iphone_to_connect), 13, MUTED).apply {
+                setPadding(0, dp(7), 0, 0)
+            })
+        } else if (!networkReady) {
+            val message = if (
+                AirPlayPersistence.loadWiredEnabled(this) &&
+                wiredIphoneAttached()
+            ) {
+                R.string.disconnect_usb_before_wireless
+            } else {
+                R.string.wireless_network_not_ready
+            }
+            parent.addView(label(getString(message), 13, WARNING).apply {
+                setPadding(0, dp(7), 0, 0)
+            })
+        }
+    }
+
+    private fun wirelessConfigurationReady(
+        hotspotMode: WirelessHotspotMode,
+        bluetoothAddress: String,
+    ): Boolean {
+        if (
+            hotspotMode == WirelessHotspotMode.MANUAL &&
+            hotspotLookupState == AutomaticLookupState.LOADING
+        ) {
+            return false
+        }
+        val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
+            hotspotMode = hotspotMode,
+            bluetoothAddress = bluetoothAddress,
+            hotspotSsid = AirPlayPersistence.loadManualHotspotSsid(this),
+            hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this),
+            hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
         )
+        return CarPlayTransportPolicy.select(
+            wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
+            wirelessEnabled = true,
+            wiredIphoneAttached = wiredIphoneAttached(),
+            wirelessConfigured = wirelessConfigured,
+        ) == CarPlayLaunchMode.WIRELESS
+    }
+
+    private fun wiredIphoneAttached(): Boolean =
+        (getSystemService(Context.USB_SERVICE) as? UsbManager)
+            ?.deviceList
+            ?.values
+            ?.any {
+                it.vendorId ==
+                    com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
+            } == true
+
+    private fun wirelessCandidateRow(
+        parent: LinearLayout,
+        device: EcarxConnectedDevice,
+    ) {
+        val selected = selectedWirelessCandidateAddress == device.address
+        val remembered = AirPlayPersistence.loadWirelessCarPlayDevices(this)
+            .any { it.address == device.address }
+        val line = row().apply {
+            isSelected = selected
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(66)
+            setPadding(dp(12), dp(8), dp(14), dp(8))
+            background = rounded(
+                if (selected) SURFACE else BG,
+                if (selected) ACCENT else BORDER,
+                radiusDp = 8,
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                selectedWirelessCandidateAddress = device.address
+                render()
+            }
+        }
+        line.addView(
+            RadioButton(this).apply {
+                isChecked = selected
+                isClickable = false
+                isFocusable = false
+                buttonTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(ACCENT, MUTED),
+                )
+            },
+            LinearLayout.LayoutParams(dp(42), dp(48)),
+        )
+        line.addView(
+            column().apply {
+                addView(
+                    label(
+                        device.name.ifBlank { getString(R.string.unnamed_iphone) },
+                        17,
+                        if (selected) ACCENT else TEXT,
+                        true,
+                    ),
+                )
+                addView(label(device.address, 12, MUTED))
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        if (remembered) {
+            line.addView(label(getString(R.string.remembered_device), 12, ACCENT, true))
+        }
+        parent.addView(
+            line,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8) },
+        )
+    }
+
+    private fun rememberedWirelessDeviceList(parent: LinearLayout) {
+        parent.addView(label(getString(R.string.remembered_iphones), 15, TEXT, true).apply {
+            setPadding(0, dp(22), 0, dp(4))
+        })
+        parent.addView(
+            label(getString(R.string.remembered_iphones_description), 13, MUTED).apply {
+                setPadding(0, 0, 0, dp(8))
+            },
+        )
+        val devices = AirPlayPersistence.loadWirelessCarPlayDevices(this)
+        if (devices.isEmpty()) {
+            parent.addView(label(getString(R.string.no_remembered_iphones), 13, MUTED))
+            return
+        }
+        devices.forEach { device ->
+            val connected = connectedIphoneCandidates.any { it.address == device.address }
+            val line = row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(64)
+                setPadding(dp(14), dp(8), dp(10), dp(8))
+                background = rounded(BG, BORDER, radiusDp = 8)
+            }
+            line.addView(
+                column().apply {
+                    addView(
+                        label(
+                            device.name.ifBlank { getString(R.string.unnamed_iphone) },
+                            17,
+                            TEXT,
+                            true,
+                        ),
+                    )
+                    addView(
+                        label(
+                            getString(
+                                if (connected) {
+                                    R.string.bluetooth_connected_device_summary
+                                } else {
+                                    R.string.bluetooth_saved_device_summary
+                                },
+                                device.address,
+                            ),
+                            12,
+                            if (connected) ACCENT else MUTED,
+                        ),
+                    )
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            line.addView(
+                button(getString(R.string.forget_device), false) {
+                    AirPlayPersistence.forgetWirelessCarPlayDevice(this, device.address)
+                    if (selectedWirelessCandidateAddress == device.address) {
+                        selectedWirelessCandidateAddress = null
+                    }
+                    render()
+                },
+                LinearLayout.LayoutParams(dp(112), dp(48)),
+            )
+            parent.addView(
+                line,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(8) },
+            )
+        }
     }
 
     private fun wirelessModeSelector(
@@ -1360,38 +1605,80 @@ class GkPlayActivity : ComponentActivity() {
     }
 
     private fun startWirelessLookupsIfNeeded(hotspotMode: WirelessHotspotMode) {
-        detectPairedIphone()
+        detectConnectedIphoneCandidates()
         if (hotspotMode == WirelessHotspotMode.MANUAL) {
             detectHeadUnitHotspot()
         }
     }
 
-    private fun detectPairedIphone() {
+    private fun detectConnectedIphoneCandidates() {
         if (iphoneLookupState != AutomaticLookupState.IDLE) return
         iphoneLookupState = AutomaticLookupState.LOADING
+        val generation = ++iphoneLookupGeneration
         Thread(
             {
-                val address = runCatching {
-                    com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup(this).use {
-                        it.connectedAddress()
+                val result = runCatching {
+                    EcarxConnectedIphoneLookup(this).use {
+                        it.connectedDevices()
                     }
-                }.getOrNull()
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (address == null) {
+                    if (generation != iphoneLookupGeneration) return@runOnUiThread
+                    val devices = result.getOrNull()
+                    if (devices == null) {
                         iphoneLookupState = AutomaticLookupState.FAILED
+                        connectedIphoneCandidates = emptyList()
                     } else {
-                        AirPlayPersistence.saveWirelessBluetoothAddress(this, address)
                         iphoneLookupState = AutomaticLookupState.READY
+                        connectedIphoneCandidates = devices
+                        if (devices.none { it.address == selectedWirelessCandidateAddress }) {
+                            selectedWirelessCandidateAddress = null
+                        }
                     }
                     render()
                 }
             },
-            "gkplay-iphone-detect",
+            "gkplay-iphone-candidates",
         ).apply {
             isDaemon = true
             start()
         }
+    }
+
+    private fun registerWirelessBluetoothReceiver() {
+        if (wirelessBluetoothReceiverRegistered) return
+        wirelessBluetoothReceiverRegistered = runCatching {
+            val filter = EcarxBluetoothConnectionBroadcasts.intentFilter()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(
+                    wirelessBluetoothReceiver,
+                    filter,
+                    Manifest.permission.BLUETOOTH,
+                    handler,
+                    Context.RECEIVER_EXPORTED,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(
+                    wirelessBluetoothReceiver,
+                    filter,
+                    Manifest.permission.BLUETOOTH,
+                    handler,
+                )
+            }
+        }.isSuccess
+    }
+
+    private fun unregisterWirelessBluetoothReceiver() {
+        if (!wirelessBluetoothReceiverRegistered) return
+        runCatching { unregisterReceiver(wirelessBluetoothReceiver) }
+        wirelessBluetoothReceiverRegistered = false
+    }
+
+    private fun scheduleWirelessCandidateRefresh() {
+        handler.removeCallbacks(refreshWirelessCandidates)
+        handler.postDelayed(refreshWirelessCandidates, BLUETOOTH_PROFILE_SETTLE_MILLIS)
     }
 
     private fun detectHeadUnitHotspot() {
@@ -1975,12 +2262,6 @@ class GkPlayActivity : ComponentActivity() {
     }
 
     private fun currentLaunchMode(): CarPlayLaunchMode {
-        val wiredIphoneAttached = (getSystemService(Context.USB_SERVICE) as? UsbManager)
-            ?.deviceList
-            ?.values
-            ?.any { device ->
-                device.vendorId == com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
-            } == true
         val wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
             hotspotMode = wirelessHotspotMode,
@@ -1992,7 +2273,7 @@ class GkPlayActivity : ComponentActivity() {
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this),
-            wiredIphoneAttached = wiredIphoneAttached,
+            wiredIphoneAttached = wiredIphoneAttached(),
             wirelessConfigured = wirelessConfigured,
         )
     }
@@ -2252,6 +2533,7 @@ class GkPlayActivity : ComponentActivity() {
         private const val NAVIGATION_TEST_SECOND_NOTE_HZ = 659
         private const val NAVIGATION_TEST_AMPLITUDE = Short.MAX_VALUE * 0.22
         private const val MILLIS_PER_SECOND = 1_000
+        private const val BLUETOOTH_PROFILE_SETTLE_MILLIS = 250L
         private const val WIDE_SETTINGS_MIN_WIDTH_PX = 1_400
         private const val STATE_SETTINGS_CATEGORY = "settings_category"
         private const val STATE_CARPLAY_ROUTE = "carplay_route"

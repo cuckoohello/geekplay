@@ -257,6 +257,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var awaitingLocationPermission = false
     private var vpnReady = false
     private var darkMode = false
+    private var activeLaunchMode: CarPlayLaunchMode? = null
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
     private var lastSteeringKeyCode = KeyEvent.KEYCODE_UNKNOWN
@@ -997,6 +998,10 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     activeAirPlaySession = session
                     CarPlayBackgroundSession.active = true
+                    WirelessCarPlayDeviceRegistry.recordSuccessfulSession(
+                        this@CarPlayHostActivity,
+                        activeLaunchMode,
+                    )
                     mediaButtonSession?.isActive = true
                     reconnectAttempts = 0
                     syncAirPlayDarkMode()
@@ -1073,7 +1078,15 @@ class CarPlayHostActivity : ComponentActivity() {
         displayDiagnosticAttempt = DisplayDiagnosticSnapshot.currentAttempt(this)
         controller = snapshot.controller
         sink = snapshot.sink
-        CarPlayBackgroundSession.store(snapshot.controller, snapshot.sink, snapshot.width, snapshot.height, this) { completion ->
+        activeLaunchMode = snapshot.launchMode
+        CarPlayBackgroundSession.store(
+            snapshot.controller,
+            snapshot.sink,
+            snapshot.width,
+            snapshot.height,
+            snapshot.launchMode,
+            this,
+        ) { completion ->
             runOnUiThread {
                 shutdown(false, "GkPlay disconnect", completion)
                 finish()
@@ -1138,6 +1151,7 @@ class CarPlayHostActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRELESS -> Unit
         }
         val config = createRuntimeConfig(launchMode)
+        activeLaunchMode = launchMode
         val airPlayConfig = createAirPlayConfig(size)
         val locationProvider: Iap2LocationProvider? =
             if (config.locationReportingEnabled) {
@@ -1198,7 +1212,14 @@ class CarPlayHostActivity : ComponentActivity() {
             locationProvider = locationProvider,
         )
         controller = next
-        CarPlayBackgroundSession.store(next, renderer, size.width, size.height, this) { completion ->
+        CarPlayBackgroundSession.store(
+            next,
+            renderer,
+            size.width,
+            size.height,
+            launchMode,
+            this,
+        ) { completion ->
             runOnUiThread {
                 shutdown(terminateProcess = false, reason = "GkPlay disconnect", completion = completion)
                 finish()
@@ -1503,6 +1524,7 @@ class CarPlayHostActivity : ComponentActivity() {
         CarPlayBackgroundSession.clear(oldController)
         controller = null
         sink = null
+        activeLaunchMode = null
         Log.i(TAG, "shutdown reason=$reason terminateProcess=$terminateProcess")
         teardownExecutor.execute {
             oldController?.close()
@@ -2158,28 +2180,39 @@ internal object CarPlayBackgroundSession {
         val sink: AndroidMediaSink,
         val width: Int,
         val height: Int,
+        val launchMode: CarPlayLaunchMode,
     )
 
     private var controller: CarPlayController? = null
     private var sink: AndroidMediaSink? = null
     private var width = 0
     private var height = 0
+    private var launchMode = CarPlayLaunchMode.DISABLED
 
     @Synchronized
     fun snapshot(): Snapshot? {
         val currentController = controller ?: return null
         val currentSink = sink ?: return null
-        return Snapshot(currentController, currentSink, width, height)
+        return Snapshot(currentController, currentSink, width, height, launchMode)
     }
 
     @Synchronized
-    fun store(controller: CarPlayController, sink: AndroidMediaSink, width: Int, height: Int, owner: Any, stop: (() -> Unit) -> Unit) {
+    fun store(
+        controller: CarPlayController,
+        sink: AndroidMediaSink,
+        width: Int,
+        height: Int,
+        launchMode: CarPlayLaunchMode,
+        owner: Any,
+        stop: (() -> Unit) -> Unit,
+    ) {
         this.stopAction = stop
         this.owner = owner
         this.controller = controller
         this.sink = sink
         this.width = width
         this.height = height
+        this.launchMode = launchMode
     }
 
     @Synchronized
@@ -2192,5 +2225,6 @@ internal object CarPlayBackgroundSession {
         projectionForeground = false
         width = 0
         height = 0
+        launchMode = CarPlayLaunchMode.DISABLED
     }
 }

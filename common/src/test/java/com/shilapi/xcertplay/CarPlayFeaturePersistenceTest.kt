@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +25,9 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_enabled")
             .remove("hud_enabled")
             .remove("steering_wheel_siri_enabled")
+            .remove("wireless_bluetooth_address")
+            .remove("wireless_bluetooth_name")
+            .remove("wireless_carplay_devices")
             .commit()
     }
 
@@ -46,5 +50,64 @@ class CarPlayFeaturePersistenceTest {
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
+    }
+
+    @Test
+    fun rememberedWirelessDevicesAreNormalizedUpdatedAndOrderedByRecentSuccess() {
+        AirPlayPersistence.rememberWirelessCarPlayDevice(
+            context,
+            WirelessCarPlayDevice("aa-bb-cc-dd-ee-01", "First iPhone"),
+        )
+        AirPlayPersistence.rememberWirelessCarPlayDevice(
+            context,
+            WirelessCarPlayDevice("AA:BB:CC:DD:EE:02", "Second iPhone"),
+        )
+        AirPlayPersistence.rememberWirelessCarPlayDevice(
+            context,
+            WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Renamed iPhone"),
+        )
+
+        assertEquals(
+            listOf(
+                WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Renamed iPhone"),
+                WirelessCarPlayDevice("AA:BB:CC:DD:EE:02", "Second iPhone"),
+            ),
+            AirPlayPersistence.loadWirelessCarPlayDevices(context),
+        )
+    }
+
+    @Test
+    fun forgettingWirelessDeviceAlsoClearsItAsTheCurrentTarget() {
+        val device = WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Road iPhone")
+        AirPlayPersistence.rememberWirelessCarPlayDevice(context, device)
+        AirPlayPersistence.saveWirelessBluetoothAddress(context, device.address)
+        AirPlayPersistence.saveWirelessBluetoothName(context, device.name)
+
+        AirPlayPersistence.forgetWirelessCarPlayDevice(context, device.address)
+
+        assertTrue(AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty())
+        assertEquals("", AirPlayPersistence.loadWirelessBluetoothAddress(context))
+        assertEquals("", AirPlayPersistence.loadWirelessBluetoothName(context))
+    }
+
+    @Test
+    fun deviceIsRememberedOnlyAfterASuccessfulWirelessSession() {
+        AirPlayPersistence.saveWirelessBluetoothAddress(context, "AA:BB:CC:DD:EE:01")
+        AirPlayPersistence.saveWirelessBluetoothName(context, "Road iPhone")
+
+        WirelessCarPlayDeviceRegistry.recordSuccessfulSession(
+            context,
+            CarPlayLaunchMode.WIRED,
+        )
+        assertTrue(AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty())
+
+        WirelessCarPlayDeviceRegistry.recordSuccessfulSession(
+            context,
+            CarPlayLaunchMode.WIRELESS,
+        )
+        assertEquals(
+            listOf(WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Road iPhone")),
+            AirPlayPersistence.loadWirelessCarPlayDevices(context),
+        )
     }
 }
