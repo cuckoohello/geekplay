@@ -298,17 +298,22 @@ class GkPlayActivity : ComponentActivity() {
         val identity = column().apply {
             setPadding(dp(28), dp(28), dp(28), dp(28))
             setBackgroundColor(SURFACE)
+            gravity = Gravity.CENTER
             addView(
                 ImageView(this@GkPlayActivity).apply {
                     setImageResource(R.drawable.ic_carplay)
                     contentDescription = getString(R.string.carplay_content_description)
                 },
-                LinearLayout.LayoutParams(dp(64), dp(64)),
+                LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                },
             )
             addView(label(getString(R.string.app_name), 28, TEXT, true).apply {
+                gravity = Gravity.CENTER
                 setPadding(0, dp(14), 0, 0)
             })
             addView(label(getString(R.string.carplay_receiver), 14, MUTED).apply {
+                gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, 0)
             })
         }
