@@ -2,7 +2,9 @@ package com.shilapi.xcertplay.hud
 
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteGuidanceStateTest {
@@ -47,12 +49,122 @@ class RouteGuidanceStateTest {
     }
 
     @Test
-    fun routeEndClearsGuidance() {
-        val state = populatedState()
+    fun routeArrivalStartsBoundedArrivalHold() {
+        var now = 0L
+        val state = populatedState { now }
 
         val change = state.accept(
             RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
             tlvs(tlv(0x01, 2)),
+        )
+
+        assertEquals(RouteGuidanceChange.ARRIVED, change)
+        assertNull(state.current())
+        assertTrue(state.arrivalActive())
+
+        now = 4_999_999_999L
+        assertTrue(state.arrivalActive())
+        now = 5_000_000_000L
+        assertFalse(state.arrivalActive())
+    }
+
+    @Test
+    fun routeNotSetDoesNotClearAnActiveArrivalHold() {
+        var now = 0L
+        val state = populatedState { now }
+        state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+            tlvs(tlv(0x01, 2)),
+        )
+
+        now = 4_000_000_000L
+        assertEquals(
+            RouteGuidanceChange.NONE,
+            state.accept(
+                RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+                tlvs(tlv(0x01, 0)),
+            ),
+        )
+        assertTrue(state.arrivalActive())
+
+        now = 5_000_000_000L
+        assertEquals(
+            RouteGuidanceChange.CLEAR,
+            state.accept(
+                RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+                tlvs(tlv(0x01, 0)),
+            ),
+        )
+        assertFalse(state.arrivalActive())
+    }
+
+    @Test
+    fun repeatedArrivalDoesNotExtendTheHold() {
+        var now = 0L
+        val state = populatedState { now }
+        assertEquals(
+            RouteGuidanceChange.ARRIVED,
+            state.accept(
+                RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+                tlvs(tlv(0x01, 2)),
+            ),
+        )
+
+        now = 4_000_000_000L
+        assertEquals(
+            RouteGuidanceChange.NONE,
+            state.accept(
+                RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+                tlvs(tlv(0x01, 2)),
+            ),
+        )
+        now = 5_000_000_000L
+        assertFalse(state.arrivalActive())
+    }
+
+    @Test
+    fun newRouteCancelsArrivalHold() {
+        var now = 0L
+        val state = populatedState { now }
+        state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+            tlvs(tlv(0x01, 2)),
+        )
+
+        now = 1_000_000_000L
+        state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_MANEUVER_UPDATE,
+            tlvs(tlv(0x01, 0, 2), tlv(0x03, 3), tlv(0x08, 0)),
+        )
+        val change = state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+            tlvs(tlv(0x01, 1), tlv(0x0d, 0, 2)),
+        )
+
+        assertEquals(RouteGuidanceChange.GUIDANCE, change)
+        assertFalse(state.arrivalActive())
+        assertEquals(3, state.current()!!.maneuverType)
+    }
+
+    @Test
+    fun explicitClearCancelsArrivalHold() {
+        val state = populatedState()
+        state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+            tlvs(tlv(0x01, 2)),
+        )
+
+        assertTrue(state.clear())
+        assertFalse(state.arrivalActive())
+    }
+
+    @Test
+    fun routeNotSetClearsActiveGuidance() {
+        val state = populatedState()
+
+        val change = state.accept(
+            RouteGuidanceState.ROUTE_GUIDANCE_UPDATE,
+            tlvs(tlv(0x01, 0)),
         )
 
         assertEquals(RouteGuidanceChange.CLEAR, change)

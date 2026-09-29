@@ -13,6 +13,7 @@ internal data class RouteGuidance(
 internal enum class RouteGuidanceChange {
     NONE,
     GUIDANCE,
+    ARRIVED,
     CLEAR,
 }
 
@@ -30,6 +31,7 @@ internal class RouteGuidanceState(private val nanoTime: () -> Long = System::nan
     private var remainingMeters: Long? = null
     private var emptyListSinceNs: Long? = null
     private var lastRouteUpdateNs: Long? = null
+    private var arrivalStartedNs: Long? = null
 
     fun accept(messageId: Int, payload: ByteArray): RouteGuidanceChange {
         if (!validTlvs(payload)) return RouteGuidanceChange.NONE
@@ -53,8 +55,21 @@ internal class RouteGuidanceState(private val nanoTime: () -> Long = System::nan
         )
     }
 
+    fun arrivalActive(): Boolean {
+        val started = arrivalStartedNs ?: return false
+        if (nanoTime() - started < ARRIVAL_HOLD_NS) return true
+        arrivalStartedNs = null
+        return false
+    }
+
     fun clear(): Boolean {
-        val wasActive = routeActive
+        val wasActive = routeActive || arrivalStartedNs != null
+        resetGuidance()
+        arrivalStartedNs = null
+        return wasActive
+    }
+
+    private fun resetGuidance() {
         routeActive = false
         activeIndex = -1
         distanceMeters = 0
@@ -65,7 +80,6 @@ internal class RouteGuidanceState(private val nanoTime: () -> Long = System::nan
         emptyListSinceNs = null
         lastRouteUpdateNs = null
         maneuvers.clear()
-        return wasActive
     }
 
     private fun activeManeuver(): Maneuver? {
@@ -103,16 +117,34 @@ internal class RouteGuidanceState(private val nanoTime: () -> Long = System::nan
             }
         }
 
-        if (state == ROUTE_NOT_SET || state == ROUTE_ARRIVED) {
-            return if (clear()) RouteGuidanceChange.CLEAR else RouteGuidanceChange.NONE
+        if (state == ROUTE_ARRIVED) {
+            if (arrivalActive()) return RouteGuidanceChange.NONE
+            val wasActive = routeActive
+            resetGuidance()
+            if (!wasActive) return RouteGuidanceChange.NONE
+            arrivalStartedNs = nanoTime()
+            return RouteGuidanceChange.ARRIVED
+        }
+        if (state == ROUTE_NOT_SET) {
+            val arrivalWasPending = arrivalStartedNs != null
+            if (arrivalActive()) return RouteGuidanceChange.NONE
+            return if (clear() || arrivalWasPending) {
+                RouteGuidanceChange.CLEAR
+            } else {
+                RouteGuidanceChange.NONE
+            }
         }
         if (listPresent && firstManeuver == null) {
             if (emptyListSinceNs == null) emptyListSinceNs = nanoTime()
             return RouteGuidanceChange.NONE
         }
         if (firstManeuver != null) emptyListSinceNs = null
-        if (state != null) routeActive = true
+        if (state != null) {
+            arrivalStartedNs = null
+            routeActive = true
+        }
         if (firstManeuver != null) {
+            arrivalStartedNs = null
             activeIndex = firstManeuver!!
             routeActive = true
         }
@@ -185,5 +217,6 @@ internal class RouteGuidanceState(private val nanoTime: () -> Long = System::nan
         private const val TLV_HEADER_BYTES = 4
         private const val STALE_ROUTE_NS = 30_000_000_000L
         private const val EMPTY_LIST_HIDE_NS = 3_000_000_000L
+        private const val ARRIVAL_HOLD_NS = 5_000_000_000L
     }
 }

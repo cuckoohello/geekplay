@@ -33,43 +33,45 @@ internal data class AmapNavigationInfo(
 internal object AmapManeuverIcons {
     fun icon(appleType: Int, drivingSide: Int): Int {
         val leftHandTraffic = drivingSide == 1
-        if (appleType in 28..37) {
+        if (appleType in 28..46) {
             return if (leftHandTraffic) ICON_ENTER_LEFT_ROUNDABOUT else ICON_ENTER_ROUNDABOUT
         }
-        if (appleType in 38..46) return ICON_SERVICE_AREA
         return when (appleType) {
-            1, 20 -> ICON_VEHICLE_SELF
-            2, 21 -> ICON_TURN_LEFT
-            47 -> ICON_RIGHT_REAR
-            48 -> ICON_LEFT_UTURN
-            13, 22, 52 -> ICON_TURN_RIGHT
-            // E01 probe: CarPlay type 49 was a left merge, not a right turn.
-            49 -> ICON_LEFT_FRONT
-            50 -> ICON_RIGHT_FRONT
-            14, 23, 53 -> ICON_LEFT_FRONT
-            4, 18, 19, 26 -> if (leftHandTraffic) ICON_WAYPOINT else ICON_FORWARD
-            6 -> ICON_SERVICE_AREA
-            7 -> ICON_KEEP_DIRECTION
-            3, 5, 8, 9, 11, 51 -> ICON_ENTER_ROUNDABOUT
+            0, 11 -> ICON_VEHICLE_SELF // No turn, start route
+            1, 20 -> ICON_TURN_LEFT // Left turn, left turn at road end
+            2, 21 -> ICON_TURN_RIGHT // Right turn, right turn at road end
+            3 -> ICON_FORWARD // Straight
+            4, 18, 26 -> if (leftHandTraffic) ICON_RIGHT_UTURN else ICON_LEFT_UTURN
+            5, 8, 9, 15, 16, 17, 51 -> ICON_KEEP_DIRECTION // No exact E01 icon
+            6, 19 -> if (leftHandTraffic) ICON_ENTER_LEFT_ROUNDABOUT else ICON_ENTER_ROUNDABOUT
+            7 -> if (leftHandTraffic) ICON_EXIT_LEFT_ROUNDABOUT else ICON_EXIT_ROUNDABOUT
+            10, 12, 24, 25, 27 -> ICON_DESTINATION // State 39 requires separate lifecycle handling
+            13, 22, 49, 52 -> ICON_LEFT_FRONT
+            14, 23, 50, 53 -> ICON_RIGHT_FRONT
+            47 -> ICON_LEFT_REAR // Sharp left
+            48 -> ICON_RIGHT_REAR // Sharp right
             else -> ICON_VEHICLE_SELF
         }
     }
 
     fun roundaboutExit(appleType: Int): Int =
-        if (appleType in 28..37) appleType - 27 else 0
+        if (appleType in 28..46) appleType - 27 else 0
 
     private const val ICON_VEHICLE_SELF = 1
     private const val ICON_TURN_LEFT = 2
     private const val ICON_TURN_RIGHT = 3
     private const val ICON_LEFT_FRONT = 4
     private const val ICON_RIGHT_FRONT = 5
+    private const val ICON_LEFT_REAR = 6
     private const val ICON_RIGHT_REAR = 7
     private const val ICON_LEFT_UTURN = 8
     private const val ICON_FORWARD = 9
-    private const val ICON_WAYPOINT = 10
     private const val ICON_ENTER_ROUNDABOUT = 11
-    private const val ICON_SERVICE_AREA = 13
+    private const val ICON_EXIT_ROUNDABOUT = 12
+    private const val ICON_DESTINATION = 15
     private const val ICON_ENTER_LEFT_ROUNDABOUT = 17
+    private const val ICON_EXIT_LEFT_ROUNDABOUT = 18
+    private const val ICON_RIGHT_UTURN = 19
     private const val ICON_KEEP_DIRECTION = 20
 }
 
@@ -93,6 +95,7 @@ internal class EcarxHudBridge(
 
     private var receiverAvailable = false
     private var showing = false
+    private var arrivalShowing = false
     private var lastSent: AmapNavigationInfo? = null
     private var unavailableLogged = false
 
@@ -121,6 +124,7 @@ internal class EcarxHudBridge(
             val change = route.accept(frame.messageId, frame.payload)
             when (change) {
                 RouteGuidanceChange.GUIDANCE -> publishCurrent()
+                RouteGuidanceChange.ARRIVED -> publishArrival()
                 RouteGuidanceChange.CLEAR -> clearOutput()
                 RouteGuidanceChange.NONE -> Unit
             }
@@ -151,6 +155,10 @@ internal class EcarxHudBridge(
     }
 
     private fun tick() {
+        if (route.arrivalActive()) {
+            if (!arrivalShowing) publishArrival()
+            return
+        }
         if (!receiverAvailable && !resolveReceiverIfAvailable()) return
         if (route.current() == null) {
             clearOutput()
@@ -167,6 +175,7 @@ internal class EcarxHudBridge(
         }
         val info = AmapNavigationInfo.active(guidance)
         if (info == lastSent) return
+        if (arrivalShowing && !clearArrivalForNewRoute()) return
         val firstUpdate = !showing
         val previousIcon = lastSent?.icon
 
@@ -191,14 +200,46 @@ internal class EcarxHudBridge(
         lastSent = info
     }
 
+    private fun publishArrival() {
+        if (arrivalShowing) return
+        if (!receiverAvailable && !resolveReceiverIfAvailable()) return
+        val needsStart = !showing
+        if (needsStart && !sendNavigationState(NAVIGATION_STARTED)) {
+            receiverAvailable = false
+            return
+        }
+        if (!sendNavigationState(NAVIGATION_ARRIVED)) {
+            if (needsStart) sendNavigationState(NAVIGATION_ENDED)
+            receiverAvailable = false
+            return
+        }
+        showing = true
+        arrivalShowing = true
+        lastSent = null
+        log("HUD destination indication started")
+    }
+
+    private fun clearArrivalForNewRoute(): Boolean {
+        if (!sendNavigationState(NAVIGATION_ENDED)) {
+            receiverAvailable = false
+            return false
+        }
+        showing = false
+        arrivalShowing = false
+        lastSent = null
+        return true
+    }
+
     private fun clearOutput() {
         if (!showing) {
             showing = false
+            arrivalShowing = false
             lastSent = null
             return
         }
         val stopped = sendNavigationState(NAVIGATION_ENDED)
         showing = false
+        arrivalShowing = false
         lastSent = null
         if (stopped) log("HUD guidance broadcast cleared")
     }
@@ -327,6 +368,7 @@ internal class EcarxHudBridge(
         private const val GUIDANCE_KEY_TYPE = 10001
         private const val NAVIGATION_STATE_KEY_TYPE = 10019
         private const val NAVIGATION_STARTED = 8
+        private const val NAVIGATION_ARRIVED = 39
         private const val NAVIGATION_ENDED = 9
         private const val STALE_CHECK_MILLIS = 1_000L
     }

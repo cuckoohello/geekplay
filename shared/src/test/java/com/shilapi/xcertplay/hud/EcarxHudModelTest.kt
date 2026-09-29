@@ -5,36 +5,59 @@ import org.junit.Test
 
 class EcarxHudModelTest {
     @Test
-    fun mapsCommonAppleManeuversToAmapIcons() {
-        assertEquals(1, AmapManeuverIcons.icon(1, 0))
-        assertEquals(2, AmapManeuverIcons.icon(2, 0))
-        assertEquals(3, AmapManeuverIcons.icon(13, 0))
-        assertEquals(4, AmapManeuverIcons.icon(14, 0))
-        assertEquals(4, AmapManeuverIcons.icon(49, 0))
-        assertEquals(5, AmapManeuverIcons.icon(50, 0))
-        assertEquals(7, AmapManeuverIcons.icon(47, 0))
-        assertEquals(8, AmapManeuverIcons.icon(48, 0))
-        assertEquals(11, AmapManeuverIcons.icon(3, 0))
+    fun mapsEveryAppleManeuverForRightHandTraffic() {
+        assertMappings(
+            drivingSide = 0,
+            expectedIcons = intArrayOf(
+                1, 2, 3, 9, 8, 20, 11, 12, 20, 20,
+                15, 1, 15, 4, 5, 20, 20, 20, 8, 11,
+                2, 3, 4, 5, 15, 15, 8, 15, 11, 11,
+                11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+                11, 11, 11, 11, 11, 11, 11, 6, 7, 4,
+                5, 20, 4, 5,
+            ),
+        )
     }
 
     @Test
-    fun mapsTrafficSideSensitiveManeuvers() {
-        assertEquals(9, AmapManeuverIcons.icon(4, 0))
-        assertEquals(10, AmapManeuverIcons.icon(4, 1))
+    fun mapsEveryAppleManeuverForLeftHandTraffic() {
+        assertMappings(
+            drivingSide = 1,
+            expectedIcons = intArrayOf(
+                1, 2, 3, 9, 19, 20, 17, 18, 20, 20,
+                15, 1, 15, 4, 5, 20, 20, 20, 19, 17,
+                2, 3, 4, 5, 15, 15, 19, 15, 17, 17,
+                17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
+                17, 17, 17, 17, 17, 17, 17, 6, 7, 4,
+                5, 20, 4, 5,
+            ),
+        )
     }
 
     @Test
-    fun mapsRoundaboutExitUsingDrivingSideAndExitOrdinal() {
-        assertEquals(11, AmapManeuverIcons.icon(28, 0))
-        assertEquals(17, AmapManeuverIcons.icon(37, 1))
-        assertEquals(1, AmapManeuverIcons.roundaboutExit(28))
-        assertEquals(10, AmapManeuverIcons.roundaboutExit(37))
-        assertEquals(0, AmapManeuverIcons.roundaboutExit(38))
+    fun mapsAllNineteenRoundaboutExitOrdinals() {
+        for (appleType in 0..53) {
+            val expectedExit = if (appleType in 28..46) appleType - 27 else 0
+            assertEquals(
+                "appleType=$appleType",
+                expectedExit,
+                AmapManeuverIcons.roundaboutExit(appleType),
+            )
+        }
+    }
+
+    @Test
+    fun doesNotUseWaypointIconWithoutAnAppleWaypointManeuver() {
+        for (drivingSide in 0..1) {
+            val mappedIcons = (0..53).map { AmapManeuverIcons.icon(it, drivingSide) }
+            assertEquals(false, mappedIcons.contains(10))
+        }
     }
 
     @Test
     fun unknownManeuverUsesNeutralIcon() {
         assertEquals(1, AmapManeuverIcons.icon(255, 0))
+        assertEquals(1, AmapManeuverIcons.icon(255, 1))
     }
 
     @Test
@@ -50,11 +73,22 @@ class EcarxHudModelTest {
             ),
         )
 
-        assertEquals(3, model.icon)
+        assertEquals(4, model.icon)
         assertEquals(0, model.roundaboutExit)
         assertEquals("Second Street", model.nextRoad)
         assertEquals(97, model.nextDistanceMeters)
         assertEquals(1_966, model.destinationDistanceMeters)
         assertEquals(458, model.etaSeconds)
+    }
+
+    private fun assertMappings(drivingSide: Int, expectedIcons: IntArray) {
+        assertEquals("fixture must cover Apple types 0..53", 54, expectedIcons.size)
+        expectedIcons.forEachIndexed { appleType, expectedIcon ->
+            assertEquals(
+                "appleType=$appleType drivingSide=$drivingSide",
+                expectedIcon,
+                AmapManeuverIcons.icon(appleType, drivingSide),
+            )
+        }
     }
 }

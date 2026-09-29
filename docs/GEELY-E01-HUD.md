@@ -10,6 +10,7 @@ dependency.
 | --- | --- |
 | DiPlay branch | `feat/android-5.1-wired-carplay` |
 | Baseline commit | `4eef78a4b3c12b08a9b890a25457d65f8449b2a5` |
+| Maneuver mapping correction baseline | `39bfa900f2145983eb33d4d7bfb460874d969802` |
 | Target | Geely E01, Android 5.1 / API 22 |
 | AMap sample | `Auto_9.1.0.600087_release_signed.apk` |
 | AMap SHA-256 | `2418635818cd3e3294cfaa66a1fcb2d94d3a903dee81956e399a960e67f07d9f` |
@@ -51,6 +52,15 @@ The installed E01 firmware contains the usable production path:
 4. The matching AMap sender emits this exact field vocabulary in
    `/tmp/amap-auto-jadx/sources/defpackage/rx.java:31-113`.
 
+The maneuver conversion is based on three independently verified vocabularies:
+
+- Apple's `CPManeuverType` values `0..53` from the installed Xcode SDK
+  `CarPlay.framework/Headers/CPManeuver.h:14-69`.
+- AMap's legacy icon conversion in
+  `/tmp/amap-auto-jadx/sources/com/autonavi/amapauto/jni/protocol/data/GuideInfoProtocolData.java:187-202`.
+- E01's legacy `ICON` to instrument direction conversion in
+  `/tmp/diplay-extraservice-full-jadx/sources/com/neusoft/extraservice/Rpc/AutoNaviRpc.java:790-852`.
+
 The historical `com.ecarx.xui.adaptapi.diminteraction.NaviService` action no longer resolves on
 this E01 firmware. Its installed `ecarx.naviservice.service.NaviService` uses a different action
 and requires `ecarx.oem.permission.OPENAPI_NAVI_PERMISSION`, so DiPlay must not use the old
@@ -63,11 +73,36 @@ iPhone iAP2 0x5201 / 0x5202
   -> RouteGuidanceState
   -> AmapNavigationInfo
   -> explicit Extraservice AutoNaviReceiver
-  -> KEY_TYPE 10019 state 8 / KEY_TYPE 10001 / KEY_TYPE 10019 state 9
+  -> KEY_TYPE 10019 state 8 / KEY_TYPE 10001 / state 39 / state 9
   -> AutoNaviRpc.setHud_E01
   -> RPC 1886 / 1898
   -> instrument cluster / HUD
 ```
+
+## Maneuver mapping
+
+`RHT` means right-hand traffic and `LHT` means left-hand traffic.
+
+| Apple maneuver type | AMap legacy `ICON` | Notes |
+| --- | --- | --- |
+| `0`, `11` | `1` | No turn or route start |
+| `1`, `20` | `2` | Left turn, including left turn at the end of the current road |
+| `2`, `21` | `3` | Right turn, including right turn at the end of the current road |
+| `3` | `9` | Straight |
+| `4`, `18`, `26` | RHT `8`, LHT `19` | Left or right U-turn |
+| `5`, `8`, `9`, `15..17`, `51` | `20` | Lossy generic continue |
+| `6`, `19` | RHT `11`, LHT `17` | Roundabout; type `19` loses its U-turn detail |
+| `7` | RHT `12`, LHT `18` | Exit roundabout |
+| `10`, `12`, `24`, `25`, `27` | `15` | Destination icon; E01 destination indication also requires state `39` |
+| `13`, `22`, `49`, `52` | `4` | Left-front |
+| `14`, `23`, `50`, `53` | `5` | Right-front |
+| `28..46` | RHT `11`, LHT `17` | `ROUNG_ABOUT_NUM = appleType - 27` |
+| `47` | `6` | Sharp left |
+| `48` | `7` | Sharp right |
+
+AMap legacy icon `10` means waypoint reached. Apple `CPManeuverType` has no waypoint-reached
+value, so no Apple maneuver is mapped to icon `10`. E01 renders roundabout exits `1..10`
+precisely; exits `11..19` retain the roundabout direction but degrade to the generic icon.
 
 ## Change matrix
 
@@ -77,7 +112,11 @@ iPhone iAP2 0x5201 / 0x5202
 | `0x5200` body | Empty | Component `42`, current-road and destination-road flags | Selects the declared display component and text fields | Enables `0x5201` / `0x5202` content |
 | Incoming control frames | Discarded | Route frames queued to `RouteGuidanceState` | Existing control loop never consumed navigation | Other message IDs remain untouched |
 | E01 output | Unresolvable historical Binder action | Explicit `Extraservice.AutoNaviReceiver` broadcast | Actual E01 transport and fields are verified | No vendor JAR or signature-verification dependency |
+| Maneuver icon mapping | Apple values treated as approximate AMap icon IDs | Explicit Apple `0..53` to AMap legacy icon table | The vocabularies have different numbering and semantics | Fixes left/right, straight, U-turn, roundabout, sharp-turn, and highway guidance |
+| Roundabout exit ordinal | Only Apple exits `1..10` forwarded | Apple exits `1..19` forwarded | Apple defines nineteen exit values | E01 renders `1..10` exactly and degrades `11..19` safely |
+| AMap waypoint icon `10` | Incorrectly used for an LHT U-turn | Not emitted by maneuver mapping | Apple has no waypoint-reached maneuver type | LHT U-turn now uses AMap right-U-turn icon `19` |
 | Route start/update | Binder start/update | `10019/8`, then `10001` with AMap fields | Receiver requires AMap-compatible lifecycle | HUD shows turn, distance, road, and ETA |
+| Route arrival | iAP2 state `2` collapsed into generic clear | Dedicated `ARRIVED`, then `10019/39` with a five-second hold | E01 enables its destination indication only for state `39` | Arrival remains visible instead of being immediately cleared |
 | Route end / disconnect | Binder stop | `10019/9` | Prevents stale guidance | Clear is best effort and cannot break CarPlay |
 | Non-E01 device | No HUD | Receiver lookup fails closed | Preserve portability | CarPlay continues without HUD output |
 
@@ -86,10 +125,16 @@ iPhone iAP2 0x5201 / 0x5202
 - The bridge never blocks the iAP2 control loop; all parsing and broadcast work uses one worker.
 - The first valid route sends `KEY_TYPE=10019, EXTRA_STATE=8`, then `KEY_TYPE=10001`.
 - Updates carry AMap icon, next-road name, next-turn distance, remaining distance, and remaining time.
+- iAP2 route state `2` sends `KEY_TYPE=10019, EXTRA_STATE=39` once and holds the destination
+  indication for five seconds. Repeated state `2` updates do not extend the hold.
+- Route state `0` cannot clear an active arrival hold. Disconnect and explicit teardown still clear
+  immediately; a new route clears state `39` with state `9` before sending a fresh state `8`.
 - Route end sends `KEY_TYPE=10019, EXTRA_STATE=9`.
 - A route is hidden after a three-second empty maneuver list or 30 seconds without a route update.
 - Receiver resolution or broadcast failures are logged by type only and do not fail CarPlay.
 - Unknown Apple maneuver types use neutral AMap icon `1` instead of inventing an arrow.
+- Destination maneuver icon `15` does not trigger arrival by itself; route state `2` is the
+  authoritative arrival signal.
 
 ## Build verification
 
@@ -137,6 +182,9 @@ shasum -a 256 mobile/build/outputs/apk/debug/mobile-debug.apk
 - [ ] The next-turn distance decreases without implausible jumps.
 - [ ] The displayed next road changes at the same maneuver boundary as CarPlay.
 - [ ] Remaining route distance and time are plausible.
+- [ ] Arrival shows the destination indication for at least five seconds.
+- [ ] Arrival does not flicker off when route state `0` immediately follows route state `2`.
+- [ ] Starting a new route after arrival clears the destination indication before new guidance.
 - [ ] Ending navigation clears the HUD within three seconds.
 - [ ] Disconnecting CarPlay clears the HUD.
 - [ ] Reconnecting starts fresh guidance without retaining the previous road.
