@@ -282,6 +282,7 @@ class GkPlayWideSettingsLayoutTest {
             R.string.app_language,
             R.string.app_permissions,
             R.string.debug_logs,
+            R.string.root_probe_run,
             R.string.about_gkplay,
             R.string.save_diagnostic_report,
             R.string.exit_application,

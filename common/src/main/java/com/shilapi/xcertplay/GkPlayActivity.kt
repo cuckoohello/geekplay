@@ -914,6 +914,7 @@ class GkPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveDebugLogsEnabled(this, enabled)
             }
+            rootProbeControl(it)
         }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
@@ -1768,6 +1769,53 @@ class GkPlayActivity : ComponentActivity() {
     }
 
     private fun divider(): View = View(this).apply { setBackgroundColor(BORDER) }
+
+    private fun rootProbeControl(parent: LinearLayout) {
+        val summary = label(
+            getString(R.string.root_probe_idle_summary),
+            13,
+            MUTED,
+        ).apply { setPadding(0, dp(6), 0, 0) }
+        val trigger = button(getString(R.string.root_probe_run), false) {}
+        trigger.setOnClickListener {
+            trigger.isEnabled = false
+            summary.setTextColor(MUTED)
+            summary.text = getString(R.string.root_probe_running)
+            Thread(
+                {
+                    val result = com.shilapi.xcertplay.system.E01RootProbe.probe()
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val (message, color) = describeRootProbe(result)
+                        summary.text = message
+                        summary.setTextColor(color)
+                        trigger.isEnabled = true
+                    }
+                },
+                "geekplay-root-probe",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+        }
+        parent.addView(trigger, matchButton(12, 56))
+        parent.addView(summary)
+    }
+
+    private fun describeRootProbe(
+        result: com.shilapi.xcertplay.system.E01RootProbe.Result,
+    ): Pair<String, Int> = when (result) {
+        is com.shilapi.xcertplay.system.E01RootProbe.Result.RootAvailable ->
+            getString(R.string.root_probe_available) to ACCENT
+        is com.shilapi.xcertplay.system.E01RootProbe.Result.NotRoot ->
+            getString(R.string.root_probe_not_root, result.uid) to WARNING
+        com.shilapi.xcertplay.system.E01RootProbe.Result.ServiceUnavailable ->
+            getString(R.string.root_probe_service_unavailable) to WARNING
+        is com.shilapi.xcertplay.system.E01RootProbe.Result.TransactionFailed ->
+            getString(R.string.root_probe_transaction_failed, result.kind) to WARNING
+        is com.shilapi.xcertplay.system.E01RootProbe.Result.CommandFailed ->
+            getString(R.string.root_probe_command_failed) to WARNING
+    }
 
     private fun about(content: LinearLayout) {
         content.addView(label(getString(R.string.app_name), 40, TEXT, true))
