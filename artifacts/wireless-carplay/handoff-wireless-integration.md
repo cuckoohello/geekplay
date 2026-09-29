@@ -17,7 +17,7 @@
 | 6d. Wi-Fi P2P persistent group backend + mode toggle | ✅ 完成 | `710cb5e` |
 | **7. AirPlay 媒体流接入 startWireless** | ✅ 完成 | (this round) |
 | **8. CarPlayBonjour 广播 `_carplay._tcp` / `_airplay._tcp`** | ✅ 完成 | (this round) |
-| 9. Wireless 分支重连/分类错误/close 泄漏修复 | 🟡 close 泄漏已修；重连/错误分类待做 | — |
+| 9. Wireless 分支重连/分类错误/close 泄漏修复 | ✅ 完成 (stage-tagged fail + terminal 分派；HostActivity backoff 复用) | — |
 | 10. 验收 `:shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug` | ✅ 全绿 | — |
 | 11. **实车联调** | ❌ **完全未做** | — |
 

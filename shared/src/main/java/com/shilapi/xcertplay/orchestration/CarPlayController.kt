@@ -393,6 +393,7 @@ class CarPlayController(
         phase = Phase.MFI
         onStatus(CarPlayStatus.DiscoveringMfi)
         executor.execute {
+            var wirelessStage = "mfi-load"
             try {
                 val client = LocalMfiAuthenticationClient.load(offlineDirectory) { size ->
                     debugLog("mfi local signature digestBytes=$size")
@@ -401,12 +402,14 @@ class CarPlayController(
                 mfiSession = MfiSession(client, null)
                 onStatus(CarPlayStatus.MfiReady)
 
+                wirelessStage = "spp-connect"
                 onStatus(CarPlayStatus.WaitingForWirelessSpp)
                 val spp = GocSppTransport.connect(bluetoothAddress)
                 val session = Iap2Session.openWireless(spp) { }
                 csm = session
                 onStatus(CarPlayStatus.RunningWirelessControl)
 
+                wirelessStage = "hotspot-start"
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
                         WirelessHotspotMode.MANUAL -> {
@@ -458,6 +461,7 @@ class CarPlayController(
 
                 val service = awaitVpnService()
                     ?: throw IllegalStateException("Wireless CarPlay could not bind to CarPlayVpnService")
+                wirelessStage = "airplay-attach"
                 when (val attach = service.attachWireless(
                     bindAddress = hostAddress,
                     config = airPlayConfig,
@@ -477,6 +481,7 @@ class CarPlayController(
                         )
                 }
 
+                wirelessStage = "bonjour-start"
                 val bonjour = CarPlayBonjour(
                     context = appContext,
                     config = airPlayConfig,
@@ -489,6 +494,7 @@ class CarPlayController(
                 bonjour.start()
                 debugLog("wireless Bonjour advertising _airplay._tcp on $hostAddressText:${airPlayConfig.port}")
 
+                wirelessStage = "iap2-control"
                 val mfi = Iap2MfiAuthenticationClient(client)
                 val result = Iap2WirelessControlClient(session, mfi).run(
                     identification = identification,
@@ -507,9 +513,20 @@ class CarPlayController(
                         debugLog("wireless hotspot onCarPlayConfirmed failed", error)
                     }
                 }
-                onStatus(CarPlayStatus.ControlEnded)
+                onStatus(
+                    when (result.terminal) {
+                        com.shilapi.xcertplay.transport.Iap2WirelessControlTerminal.TIMED_OUT ->
+                            CarPlayStatus.ControlEnded
+                        com.shilapi.xcertplay.transport.Iap2WirelessControlTerminal.CHANNEL_CLOSED ->
+                            CarPlayStatus.Failed(
+                                "Wireless CarPlay control channel closed at stage=${result.stage}",
+                            )
+                    },
+                )
             } catch (error: Throwable) {
-                fail(error)
+                debugLog("wireless bring-up failed at stage=$wirelessStage", error)
+                val message = error.message ?: error.javaClass.simpleName
+                fail(IllegalStateException("wireless $wirelessStage: $message", error))
             } finally {
                 closeBestEffort("wireless Bonjour") { wirelessBonjour?.close() }
                 wirelessBonjour = null
