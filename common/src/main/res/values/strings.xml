@@ -94,9 +94,9 @@
     <string name="icon_text_size_description">Smaller sizes use more processing power. Choose Default if playback slows. Applying a size reconnects CarPlay.</string>
     <string name="navigation_channel">Navigation channel</string>
     <string name="navigation_ducking">Lower music during directions</string>
-    <string name="navigation_ducking_description">Keep navigation focus for the vehicle volume keys; when off, the vehicle may temporarily pause rather than lower other audio.</string>
+    <string name="navigation_ducking_description">When enabled, directions follow the vehicle ducking policy. When disabled, E01 keeps only the navigation focus needed for volume-key routing and disables vehicle mixing reduction.</string>
     <string name="navigation_test_channel">Test selected channel</string>
-    <string name="navigation_test_description">Plays a 5-second test sound using the selected channel while keeping its navigation focus.</string>
+    <string name="navigation_test_description">Plays a 5-second sound on the selected channel using the same volume-key, audio-focus, and mixing policy as a navigation prompt.</string>
     <string name="navigation_test_disconnect">Disconnect CarPlay before testing a navigation channel.</string>
     <string name="navigation_test_audio_unavailable">Audio service is unavailable.</string>
     <string name="navigation_test_focus_denied">Navigation audio focus was not granted for stream %1$d.</string>

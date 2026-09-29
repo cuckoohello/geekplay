@@ -94,9 +94,9 @@
     <string name="icon_text_size_description">较小的控件会增加处理负载。播放卡顿时请选择“默认”。应用大小后 CarPlay 会重新连接。</string>
     <string name="navigation_channel">导航声道</string>
     <string name="navigation_ducking">导航播报时压低音乐</string>
-    <string name="navigation_ducking_description">始终保留导航焦点以让实体音量键控制导航；关闭后车机可能暂时暂停而非降低其他音源。</string>
+    <string name="navigation_ducking_description">开启时按车机策略压低音乐；关闭时 E01 仅保留实体音量键选流所需的导航焦点，并关闭车机混音压低。</string>
     <string name="navigation_test_channel">测试所选声道</string>
-    <string name="navigation_test_description">使用所选声道播放 5 秒测试提示音，并保持该声道的导航焦点。</string>
+    <string name="navigation_test_description">使用所选声道播放 5 秒测试提示音；实体音量键、音频焦点和混音策略与实际导航播报一致。</string>
     <string name="navigation_test_disconnect">测试导航声道前请先断开 CarPlay。</string>
     <string name="navigation_test_audio_unavailable">音频服务不可用。</string>
     <string name="navigation_test_focus_denied">stream %1$d 未获得导航音频焦点。</string>

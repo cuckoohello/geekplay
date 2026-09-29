@@ -23,9 +23,12 @@ No MFi certificate or private-key material is included.
    for device-specific testing.
 6. AudioFlinger and the head-unit audio policy route stream 3 as media and the
    selected navigation stream independently.
-7. `navigation_audio_ducking_enabled` controls whether `CarPlayHostActivity`
-   requests transient ducking AudioFocus for Type 101. It defaults to `false`;
-   hardware volume control uses the selected navigation stream in both modes.
+7. On E01, `navigation_audio_ducking_enabled` is synchronized to the OEM
+   `NAVI_MIX_SWITCH` setting. Type 101 on stream 10 requests
+   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` in both modes so Alfus selects the
+   navigation stream for physical volume keys. With ducking disabled,
+   `NAVI_MIX_SWITCH=0` prevents the OEM `SetHintMessage=1` reduction path.
+   If the setting cannot be verified, DiPlay does not request routing focus.
 
 ## Verified evidence
 
@@ -52,12 +55,12 @@ They are not repository artifacts; the durable findings are recorded here.
 | --- | --- | --- | --- | --- |
 | Type 101 capability | Only labeled `compatibility` and `default` entries | Adds one unqualified type 101 entry and retains labeled entries | Match the observed wired receiver capability shape | Apple Maps can negotiate alternateAudio |
 | API 22 AudioTrack | Non-phone audio used stream 3 | Navigation uses the user-selected stream on every model, defaulting to vendor stream 10; media remains stream 3 | Preserve separate media/navigation mixer channels without overriding explicit settings by model | AudioFlinger receives independent tracks |
-| Volume keys | Activity implicitly controls the system-selected stream | Type 101 start selects the configured navigation stream; stop restores stream 3 | Keep the hardware volume target aligned with active navigation speech | Implemented and unit-tested; physical E01 validation remains |
+| Volume keys | Activity and `forceVolumeControlStream(10)` do not affect E01's PopView hard-key path | Type 101 on stream 10 registers a `MAY_DUCK` focus owner so Alfus reports stream 10; standard force-stream handling remains as fallback | PopView chooses its target from Alfus focus state and directly calls `setStreamVolume` | Implemented and unit-tested; physical E01 validation remains |
 | Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
 | Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
-| Music ducking setting | Type 101 always requested transient ducking focus | `navigation_audio_ducking_enabled` defaults to `false`; the settings-page switch can enable it without changing the selected stream | Let users choose whether directions lower background music | The value is read at each Type 101 start, so the next prompt uses the new value without reconnecting |
+| Music ducking setting | App focus policy and E01 DSP reduction were treated as the same control | On Alfus systems the switch writes `NAVI_MIX_SWITCH`: `0` disables OEM reduction and `1` enables it | Separate volume-key routing from audible media reduction using the head unit's native policy | This is a system-wide E01 navigation-mix setting; write/readback status is logged |
 | Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream and request navigation focus only when music ducking is enabled | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
-| AudioFocus | DiPlay did not request focus for navigation | When enabled, Type 101 requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`; stop, session loss, restart, shutdown, and Activity destruction abandon it | Match the navigation prompt lifecycle used by Android navigation apps | Disabled mode does not request focus; repeated callbacks remain idempotent |
+| AudioFocus | Disabled ducking skipped focus, causing Alfus to default physical keys to media stream 3 | Stream 10 requests `MAY_DUCK` when ducking is enabled or when E01 mix-off was verified; teardown abandons it | Keep Alfus active stream at 10 without enabling E01 DSP reduction | A failed mix-off write safely falls back to no focus |
 
 ## Known limitation
 
@@ -84,8 +87,8 @@ after iOS supplies a separate Type 101 stream.
   selection persists.
 - Leave `Lower music during directions` disabled, play background audio from
   another app, and tap `Test selected channel`.
-- Confirm the background audio remains at its previous level and `dumpsys
-  audio` shows no DiPlay navigation focus owner during the disabled test.
+- Confirm the background audio remains at its previous level and the log shows
+  `oemMix=APPLIED actual=0`, `focusGain=MAY_DUCK`, and `focus=granted`.
 - Enable `Lower music during directions`, repeat the test, and confirm the
   background audio follows the head unit's ducking policy.
 - Start wired CarPlay and keep music playing. Confirm main audio creates
@@ -94,9 +97,11 @@ after iOS supplies a separate Type 101 stream.
 - Confirm Type 101 creates the selected AudioFlinger stream concurrently with
   Type 3.
 - With ducking disabled, confirm the next Type 101 prompt logs
-  `ducking=disabled focus=not requested` and music remains at full volume.
+  `ducking=disabled oemMix=APPLIED actual=0 focusGain=MAY_DUCK focus=granted`,
+  followed by `alfusActiveStream=10`, while music remains at full volume.
 - With ducking enabled, confirm the session log contains
-  `ducking=enabled focus=granted`.
+  `ducking=enabled oemMix=APPLIED actual=1 focus=granted` and that music follows
+  the E01 reduction policy.
 - Press a hardware volume key during the prompt and confirm only the selected
   navigation stream changes.
 - After Type 101 teardown, confirm the volume key changes `STREAM_MUSIC` and
@@ -109,11 +114,12 @@ after iOS supplies a separate Type 101 stream.
 ## Build status and known lint debt
 
 - Targeted audio lifecycle tests pass.
-- All 128 shared/common unit tests pass.
+- All 148 shared/common unit tests pass.
 - The credential-bearing debug APK builds successfully with
   `DIPLAY_AUTH_ASSETS_DIR`.
+- Current debug APK: `geely-0.2.15-e01-alfus-volume-mfi-debug.apk`.
 - Current debug APK SHA-256:
-  `adebe628d74437a7df2a7be6572f118fb2917dc4d7a5d837b037bccafce3e13b`.
+  `45add2dacbdfb1fa5fd063ce44071bf1a2fa3f07b0dc4d58b59d1c724ed8f75f`.
 - Aggregated `:mobile:lintDebug` passes.
 - Standalone library lint remains blocked by existing debt: one
   `MissingPermission` error in
@@ -123,7 +129,7 @@ after iOS supplies a separate Type 101 stream.
 
 ## Rollback
 
-Revert the dedicated music-ducking settings commit to restore unconditional
-`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, then rebuild with the same
-`DIPLAY_AUTH_ASSETS_DIR`. The unused SharedPreferences key is harmless and can
-remain on the device.
+Reinstall `geely-0.2.14-force-nav-volume-mfi-debug.apk` to restore the previous
+behavior. For source rollback, remove `E01NavigationAudioPolicy`, its
+`WRITE_SETTINGS` declaration and its two Activity call sites, then restore the
+single-argument `navigationAudioFocusGain` policy.

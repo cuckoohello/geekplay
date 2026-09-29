@@ -62,6 +62,7 @@ class DiPlayActivity : ComponentActivity() {
     private var gpsStatusSubscription: GpsStatusSubscription? = null
     private var navigationTestTrack: AudioTrack? = null
     private var navigationTestFocus: NavigationAudioFocusController? = null
+    private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
     private var navigationTestVolumeControlStream: Int? = null
     private val stopNavigationTest = Runnable { stopNavigationAudioTest() }
     private val navigationTestFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -104,6 +105,9 @@ class DiPlayActivity : ComponentActivity() {
         setupError = runCatching { DiPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
             getString(R.string.setup_error)
         }
+        e01NavigationAudioPolicy.apply(
+            AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
+        )
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "home"
         render()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -480,6 +484,7 @@ class DiPlayActivity : ComponentActivity() {
             AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
         ) { enabled ->
             AirPlayPersistence.saveNavigationAudioDuckingEnabled(this, enabled)
+            e01NavigationAudioPolicy.apply(enabled)
         }
         parent.addView(button(getString(R.string.navigation_test_channel), false) {
             testNavigationAudio()
@@ -504,32 +509,36 @@ class DiPlayActivity : ComponentActivity() {
             toast(getString(R.string.navigation_test_audio_unavailable))
             return
         }
-        val focus = NavigationAudioFocusController(
-            requestFocus = { stream, focusGain ->
-                audioManager.requestAudioFocus(
-                    navigationTestFocusListener,
-                    stream,
-                    focusGain.platformValue,
-                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            },
-            abandonFocus = {
-                audioManager.abandonAudioFocus(navigationTestFocusListener)
-            },
-        )
-        navigationTestFocus = focus
         val duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-        val focusGain = if (duckingEnabled) {
-            NavigationAudioFocusGain.MAY_DUCK
-        } else {
-            NavigationAudioFocusGain.TRANSIENT
-        }
-        val focusResult = runCatching {
-            focus.update(streamType, focusGain)
-        }.getOrDefault(NavigationAudioFocusResult.REJECTED)
-        if (focusResult == NavigationAudioFocusResult.REJECTED) {
-            navigationTestFocus = null
-            toast(getString(R.string.navigation_test_focus_denied, streamType))
-            return
+        val mixResult = e01NavigationAudioPolicy.apply(duckingEnabled)
+        val focusGain = navigationAudioFocusGain(
+            duckingEnabled = duckingEnabled,
+            allowRoutingFocusWithoutDucking =
+                streamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
+                    mixResult.suppressesDucking,
+        )
+        if (focusGain != null) {
+            val focus = NavigationAudioFocusController(
+                requestFocus = { stream, gain ->
+                    audioManager.requestAudioFocus(
+                        navigationTestFocusListener,
+                        stream,
+                        gain.platformValue,
+                    ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                },
+                abandonFocus = {
+                    audioManager.abandonAudioFocus(navigationTestFocusListener)
+                },
+            )
+            navigationTestFocus = focus
+            val focusResult = runCatching {
+                focus.update(streamType, focusGain)
+            }.getOrDefault(NavigationAudioFocusResult.REJECTED)
+            if (focusResult == NavigationAudioFocusResult.REJECTED) {
+                navigationTestFocus = null
+                toast(getString(R.string.navigation_test_focus_denied, streamType))
+                return
+            }
         }
 
         val samples = navigationTestSamples()

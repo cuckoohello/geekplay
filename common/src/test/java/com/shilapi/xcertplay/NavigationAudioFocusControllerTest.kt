@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NavigationAudioFocusControllerTest {
@@ -41,7 +42,7 @@ class NavigationAudioFocusControllerTest {
 
         assertEquals(
             NavigationAudioFocusResult.REJECTED,
-            controller.update(16, NavigationAudioFocusGain.TRANSIENT),
+            controller.update(16, NavigationAudioFocusGain.MAY_DUCK),
         )
         controller.deactivate()
 
@@ -61,38 +62,36 @@ class NavigationAudioFocusControllerTest {
 
         assertEquals(
             NavigationAudioFocusResult.GRANTED,
-            controller.update(10, NavigationAudioFocusGain.TRANSIENT),
+            controller.update(10, NavigationAudioFocusGain.MAY_DUCK),
         )
         assertEquals(
             NavigationAudioFocusResult.GRANTED,
-            controller.update(10, NavigationAudioFocusGain.MAY_DUCK),
+            controller.update(16, NavigationAudioFocusGain.MAY_DUCK),
         )
 
         assertEquals(
             listOf(
-                "request:10:TRANSIENT",
-                "abandon",
                 "request:10:MAY_DUCK",
+                "abandon",
+                "request:16:MAY_DUCK",
             ),
             events,
         )
     }
 
     @Test
-    fun transientFocusRemainsActiveWhenMusicDuckingIsDisabled() {
-        val requestedFocus = mutableListOf<Pair<Int, NavigationAudioFocusGain>>()
-        val controller = NavigationAudioFocusController(
-            requestFocus = { streamType, focusGain ->
-                requestedFocus.add(streamType to focusGain)
-                true
-            },
-            abandonFocus = {},
-        )
-
+    fun focusPolicyRequestsForDuckingOrSafeE01VolumeRouting() {
+        assertNull(navigationAudioFocusGain(duckingEnabled = false))
         assertEquals(
-            NavigationAudioFocusResult.GRANTED,
-            controller.update(10, NavigationAudioFocusGain.TRANSIENT),
+            NavigationAudioFocusGain.MAY_DUCK,
+            navigationAudioFocusGain(duckingEnabled = true),
         )
-        assertEquals(listOf(10 to NavigationAudioFocusGain.TRANSIENT), requestedFocus)
+        assertEquals(
+            NavigationAudioFocusGain.MAY_DUCK,
+            navigationAudioFocusGain(
+                duckingEnabled = false,
+                allowRoutingFocusWithoutDucking = true,
+            ),
+        )
     }
 }

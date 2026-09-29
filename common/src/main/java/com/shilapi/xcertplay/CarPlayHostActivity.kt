@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -83,6 +84,8 @@ import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.IphoneUsbMatcher
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -90,6 +93,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 /**
  * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
@@ -252,6 +256,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
     private var navigationAudioFocus: NavigationAudioFocusController? = null
+    private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
+    private var navigationVolumeControlForced = false
     private val navigationAudioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
             if (!isDestroyed) appendLog("Navigation audio focus changed: $change")
@@ -382,6 +388,10 @@ class CarPlayHostActivity : ComponentActivity() {
             advancedAudioChannelMappingSupported &&
                 AirPlayPersistence.loadAdvancedAudioChannelMapping(this)
         navigationAudioStreamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        applyE01NavigationMixPolicy(
+            reason = "startup",
+            duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
+        )
         debugLogsEnabled = AirPlayPersistence.loadDebugLogsEnabled(this)
         autoStartOnBoot = AirPlayPersistence.loadAutoStartOnBoot(this)
         manufacturer = AirPlayPersistence.loadManufacturer(this)
@@ -2793,34 +2803,94 @@ class CarPlayHostActivity : ComponentActivity() {
             if (active) {
                 val duckingEnabled =
                     AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-                val focusGain = if (duckingEnabled) {
-                    NavigationAudioFocusGain.MAY_DUCK
+                val mixResult = applyE01NavigationMixPolicy(
+                    reason = "type-101-start",
+                    duckingEnabled = duckingEnabled,
+                )
+                val focusGain = navigationAudioFocusGain(
+                    duckingEnabled = duckingEnabled,
+                    allowRoutingFocusWithoutDucking =
+                        navigationAudioStreamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
+                            mixResult.suppressesDucking,
+                )
+                reportNavigationVolumeDiagnostics(
+                    phase = "before-start",
+                    duckingEnabled = duckingEnabled,
+                    focusGain = focusGain,
+                    focusResult = null,
+                )
+                val focusResult = if (focusGain == null) {
+                    abandonNavigationAudioFocus()
+                    null
                 } else {
-                    NavigationAudioFocusGain.TRANSIENT
+                    runCatching {
+                        navigationAudioFocus?.update(
+                            navigationAudioStreamType,
+                            focusGain,
+                        ) ?: NavigationAudioFocusResult.REJECTED
+                    }.onFailure {
+                        Log.w(TAG, "Navigation audio focus update failed", it)
+                    }.getOrDefault(NavigationAudioFocusResult.REJECTED)
                 }
-                val focusResult = runCatching {
-                    navigationAudioFocus?.update(
-                        navigationAudioStreamType,
-                        focusGain,
-                    ) ?: NavigationAudioFocusResult.REJECTED
-                }.onFailure {
-                    Log.w(TAG, "Navigation audio focus update failed", it)
-                }.getOrDefault(NavigationAudioFocusResult.REJECTED)
                 val focusState = when (focusResult) {
                     NavigationAudioFocusResult.GRANTED -> "granted"
                     NavigationAudioFocusResult.REJECTED -> "not granted"
+                    null -> "not requested"
                 }
                 appendLog(
                     "Navigation audio started stream=$navigationAudioStreamType " +
                         "ducking=${if (duckingEnabled) "enabled" else "disabled"} " +
-                        "focusGain=$focusGain " +
+                        "oemMix=${mixResult.status} actual=${mixResult.actualValue ?: "NA"} " +
+                        "focusGain=${focusGain ?: "NONE"} " +
                         "focus=$focusState",
                 )
-                setVolumeControlStream(navigationAudioStreamType)
+                forceNavigationVolumeControl()
+                mainHandler.postDelayed(
+                    {
+                        reportNavigationVolumeDiagnostics(
+                            phase = "after-start",
+                            duckingEnabled = duckingEnabled,
+                            focusGain = focusGain,
+                            focusResult = focusResult,
+                        )
+                    },
+                    NAVIGATION_DIAGNOSTIC_DELAY_MILLIS,
+                )
             } else {
+                val duckingEnabled =
+                    AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
+                reportNavigationVolumeDiagnostics(
+                    phase = "before-stop",
+                    duckingEnabled = duckingEnabled,
+                    focusGain = null,
+                    focusResult = null,
+                )
                 releaseNavigationAudioFocus()
+                mainHandler.postDelayed(
+                    {
+                        reportNavigationVolumeDiagnostics(
+                            phase = "after-stop",
+                            duckingEnabled = duckingEnabled,
+                            focusGain = null,
+                            focusResult = null,
+                        )
+                    },
+                    NAVIGATION_DIAGNOSTIC_DELAY_MILLIS,
+                )
             }
         }
+    }
+
+    private fun applyE01NavigationMixPolicy(
+        reason: String,
+        duckingEnabled: Boolean,
+    ): E01NavigationMixResult {
+        val result = e01NavigationAudioPolicy.apply(duckingEnabled)
+        appendLog(
+            "E01 navigation mix reason=$reason status=${result.status} " +
+                "requested=${result.requestedValue ?: "NA"} actual=${result.actualValue ?: "NA"}",
+        )
+        return result
     }
 
     @Suppress("DEPRECATION")
@@ -2840,10 +2910,115 @@ class CarPlayHostActivity : ComponentActivity() {
         )
     }
 
-    private fun releaseNavigationAudioFocus() {
+    private fun abandonNavigationAudioFocus() {
         runCatching { navigationAudioFocus?.deactivate() }
             .onFailure { Log.w(TAG, "Navigation audio focus release failed", it) }
+    }
+
+    private fun forceNavigationVolumeControl() {
+        val streamType = navigationAudioStreamType
+        if (!navigationVolumeControlForced && forceSystemVolumeControlStream(streamType)) {
+            navigationVolumeControlForced = true
+            appendLog("System volume control forced to navigation stream=$streamType")
+        }
+        setVolumeControlStream(streamType)
+    }
+
+    private fun releaseNavigationVolumeControl() {
+        if (navigationVolumeControlForced && forceSystemVolumeControlStream(VOLUME_CONTROL_STREAM_RELEASE)) {
+            navigationVolumeControlForced = false
+            appendLog("System volume control released")
+        }
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
+    }
+
+    private fun forceSystemVolumeControlStream(streamType: Int): Boolean {
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        return runCatching {
+            AudioManager::class.java
+                .getMethod("forceVolumeControlStream", Integer.TYPE)
+                .invoke(audioManager, streamType)
+        }.onFailure {
+            Log.w(TAG, "forceVolumeControlStream($streamType) failed", it)
+            appendLog("System volume control update failed stream=$streamType")
+        }.isSuccess
+    }
+
+    // #region debug-point D-F:e01-volume-routing
+    private fun reportNavigationVolumeDiagnostics(
+        phase: String,
+        duckingEnabled: Boolean,
+        focusGain: NavigationAudioFocusGain?,
+        focusResult: NavigationAudioFocusResult?,
+    ) {
+        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        val alfusActiveStream = runCatching {
+            val managerClass = Class.forName(ALFUS_AUDIO_MANAGER_CLASS)
+            val manager = managerClass.newInstance()
+            managerClass.getMethod("getActiveStreamType").invoke(manager) as Int
+        }.getOrDefault(ALFUS_STREAM_UNAVAILABLE)
+        val navigationMix = Settings.System.getInt(
+            contentResolver,
+            E01NavigationAudioPolicy.MIX_SETTING,
+            E01NavigationAudioPolicy.MIX_UNKNOWN,
+        )
+        val mediaVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val navigationVolume = audioManager.getStreamVolume(navigationAudioStreamType)
+        val message =
+            "E01 volume diagnostic phase=$phase ducking=$duckingEnabled " +
+                "focusGain=${focusGain ?: "NONE"} focusResult=${focusResult ?: "NONE"} " +
+                "alfusActiveStream=$alfusActiveStream naviMix=$navigationMix " +
+                "mediaVolume=$mediaVolume navigationStream=$navigationAudioStreamType " +
+                "navigationVolume=$navigationVolume"
+        appendLog(message)
+        val event = JSONObject()
+            .put("sessionId", DEBUG_VOLUME_SESSION_ID)
+            .put("runId", DEBUG_VOLUME_RUN_ID)
+            .put("hypothesisId", "D-F")
+            .put("location", "CarPlayHostActivity.reportNavigationVolumeDiagnostics")
+            .put("msg", "[DEBUG] $message")
+            .put(
+                "data",
+                JSONObject()
+                    .put("phase", phase)
+                    .put("duckingEnabled", duckingEnabled)
+                    .put("focusGain", focusGain?.name ?: "NONE")
+                    .put("focusResult", focusResult?.name ?: "NONE")
+                    .put("alfusActiveStream", alfusActiveStream)
+                    .put("navigationMix", navigationMix)
+                    .put("mediaVolume", mediaVolume)
+                    .put("navigationStream", navigationAudioStreamType)
+                    .put("navigationVolume", navigationVolume),
+            )
+            .put("ts", System.currentTimeMillis())
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        Thread(
+            {
+                runCatching {
+                    val connection =
+                        URL(DEBUG_VOLUME_SERVER_URL).openConnection() as HttpURLConnection
+                    connection.requestMethod = "POST"
+                    connection.connectTimeout = DEBUG_VOLUME_NETWORK_TIMEOUT_MILLIS
+                    connection.readTimeout = DEBUG_VOLUME_NETWORK_TIMEOUT_MILLIS
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    connection.outputStream.use { it.write(event) }
+                    connection.inputStream.close()
+                    connection.disconnect()
+                }
+            },
+            "e01-volume-diagnostic",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+    // #endregion
+
+    private fun releaseNavigationAudioFocus() {
+        releaseNavigationVolumeControl()
+        abandonNavigationAudioFocus()
     }
 
     private fun setStatus(message: String) {
@@ -2964,6 +3139,14 @@ class CarPlayHostActivity : ComponentActivity() {
         const val SCREEN_TYPE_MAIN = 110
         const val SCREEN_TYPE_ALT = 111
         const val AUDIO_STREAM_ALTERNATE = 101
+        const val VOLUME_CONTROL_STREAM_RELEASE = -1
+        const val ALFUS_AUDIO_MANAGER_CLASS = "com.neusoft.aam.AlfusAudioManager"
+        const val ALFUS_STREAM_UNAVAILABLE = -1
+        const val NAVIGATION_DIAGNOSTIC_DELAY_MILLIS = 200L
+        const val DEBUG_VOLUME_SERVER_URL = "http://127.0.0.1:7777/event"
+        const val DEBUG_VOLUME_SESSION_ID = "e01-volume-key-routing"
+        const val DEBUG_VOLUME_RUN_ID = "post-fix"
+        const val DEBUG_VOLUME_NETWORK_TIMEOUT_MILLIS = 250
         const val MEDIA_SESSION_TAG = "DiPlayCarPlay"
         const val LOG_RETENTION_MILLIS = 5 * 60_000L
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
