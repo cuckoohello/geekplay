@@ -128,12 +128,7 @@ class GkPlayActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = BG; window.navigationBarColor = BG
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            hide(WindowInsetsCompat.Type.statusBars())
-        }
+        showSystemStatusBar()
         setupError = runCatching { GkPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
             getString(R.string.setup_error)
         }
@@ -177,7 +172,10 @@ class GkPlayActivity : ComponentActivity() {
     }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); render() }
     override fun onResume() {
-        super.onResume(); handler.removeCallbacks(tick); handler.post(tick)
+        super.onResume()
+        showSystemStatusBar()
+        handler.removeCallbacks(tick)
+        handler.post(tick)
         if (page == "settings") {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
@@ -195,6 +193,17 @@ class GkPlayActivity : ComponentActivity() {
         stopGpsStatusUpdates()
         stopNavigationAudioTest()
         super.onPause()
+    }
+
+    private fun showSystemStatusBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            show(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     private fun render() {
@@ -215,18 +224,6 @@ class GkPlayActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; clipToPadding = false }
         val content = column().apply { setPadding(dp(32), dp(24), dp(32), dp(32)) }
         scroll.addView(content)
-        val header = row().apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_carplay)
-            contentDescription = getString(R.string.carplay_content_description)
-        }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        header.addView(label(getString(R.string.app_name), 26, TEXT, true).apply { setPadding(dp(12), 0, 0, 0) }, LinearLayout.LayoutParams(0, dp(56), 1f))
-        header.addView(button(getString(if (page == "home") R.string.car_home else R.string.back), false) {
-            if (page == "home") startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
-            else { page = "home"; render() }
-        }, LinearLayout.LayoutParams(dp(130), dp(56)))
-        content.addView(header)
-        content.addView(space(24))
         when (page) {
             "about" -> about(content)
             else -> home(content)
@@ -243,25 +240,6 @@ class GkPlayActivity : ComponentActivity() {
             )
             setBackgroundColor(BG)
         }
-        val header = row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(28), dp(8), dp(28), dp(8))
-        }
-        header.addView(
-            label(getString(R.string.connection_and_projection), 26, TEXT, true),
-            LinearLayout.LayoutParams(0, dp(56), 1f),
-        )
-        header.addView(
-            button(getString(R.string.car_home), false) {
-                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
-            },
-            LinearLayout.LayoutParams(dp(150), dp(56)),
-        )
-        root.addView(header)
-        root.addView(
-            divider(),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
-        )
 
         val body = row()
         val identity = column().apply {
@@ -328,6 +306,12 @@ class GkPlayActivity : ComponentActivity() {
             button(getString(R.string.settings), false) {
                 page = "settings"
                 render()
+            },
+            matchButton(12, 60),
+        )
+        actions.addView(
+            button(getString(R.string.car_home), false) {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
             },
             matchButton(12, 60),
         )
@@ -423,6 +407,12 @@ class GkPlayActivity : ComponentActivity() {
         }
         right.addView(button(getString(R.string.settings), false) { page = "settings"; render() }, matchButton())
         right.addView(label(getString(R.string.home_settings_hint), 14, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(24)) })
+        right.addView(
+            button(getString(R.string.car_home), false) {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+            },
+            matchButton(),
+        )
         right.addView(label(getString(R.string.public_preview_version, version()), 12, MUTED).apply { letterSpacing = .08f })
         if (wide) {
             fun columns(first: View, second: View, stretchSecond: Boolean = false) = row().apply {
@@ -455,40 +445,13 @@ class GkPlayActivity : ComponentActivity() {
             )
             setBackgroundColor(BG)
         }
-        val header = row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(8), dp(24), dp(8))
-        }
-        header.addView(
-            label(getString(R.string.settings_title_compact), 26, TEXT, true),
-            LinearLayout.LayoutParams(0, dp(56), 1f),
-        )
-        header.addView(
-            label(
-                "${resources.displayMetrics.widthPixels} × ${resources.displayMetrics.heightPixels}",
-                14,
-                MUTED,
-            ),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)),
-        )
-        header.addView(
-            button(getString(R.string.back), false) {
-                page = "home"
-                render()
-            },
-            LinearLayout.LayoutParams(dp(132), dp(56)).apply { marginStart = dp(20) },
-        )
-        root.addView(header)
-        root.addView(
-            divider(),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
-        )
 
         val body = row()
         val navigation = column().apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(SURFACE)
         }
+        val categoryNavigation = column()
         listOf(
             SettingsCategory.CARPLAY to R.string.settings_category_carplay,
             SettingsCategory.DISPLAY to R.string.settings_category_display,
@@ -496,7 +459,7 @@ class GkPlayActivity : ComponentActivity() {
             SettingsCategory.ADVANCED to R.string.settings_category_advanced,
             SettingsCategory.DIAGNOSTICS to R.string.settings_category_diagnostics,
         ).forEach { (category, title) ->
-            navigation.addView(
+            categoryNavigation.addView(
                 settingsNavigationItem(getString(title), category),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -505,6 +468,24 @@ class GkPlayActivity : ComponentActivity() {
                 ).apply { bottomMargin = dp(4) },
             )
         }
+        navigation.addView(
+            categoryNavigation,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ),
+        )
+        navigation.addView(
+            button(getString(R.string.back), false) {
+                page = "home"
+                render()
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(56),
+            ).apply { topMargin = dp(8) },
+        )
 
         val centerContent = column().apply { setPadding(dp(28), dp(20), dp(28), dp(28)) }
         buildWideSettingsCategory(centerContent)

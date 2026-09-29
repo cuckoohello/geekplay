@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,6 +17,45 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
 class GkPlayWideSettingsLayoutTest {
+    @Test
+    fun rendersWideHomeWithoutAnAppHeader() {
+        val activity = Robolectric.buildActivity(
+            GkPlayActivity::class.java,
+            Intent().putExtra("page", "home"),
+        ).setup().get()
+        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 1920, 720)
+
+        val rootLayout = root as ViewGroup
+        val visibleText = mutableListOf<String>()
+        collectText(root, visibleText)
+        assertEquals(1, rootLayout.childCount)
+        assertEquals(3, (rootLayout.getChildAt(0) as ViewGroup).childCount)
+        assertFalse(visibleText.contains(activity.getString(R.string.connection_and_projection)))
+        assertContains(
+            activity,
+            visibleText,
+            R.string.app_name,
+            R.string.connect_carplay,
+            R.string.settings,
+            R.string.car_home,
+        )
+        assertEquals(
+            0,
+            activity.window.attributes.flags and
+                android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
+        )
+        assertEquals(
+            0,
+            activity.window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN,
+        )
+        activity.finish()
+    }
+
     @Test
     fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
         val activity = Robolectric.buildActivity(
@@ -34,6 +74,7 @@ class GkPlayWideSettingsLayoutTest {
 
         val visibleText = mutableListOf<String>()
         collectText(root, visibleText)
+        assertFalse(visibleText.contains(activity.getString(R.string.settings_title_compact)))
         assertContains(
             activity,
             visibleText,
@@ -47,6 +88,7 @@ class GkPlayWideSettingsLayoutTest {
             R.string.gps_status_description,
             R.string.steering_wheel_controls,
             R.string.steering_wheel_reset,
+            R.string.back,
         )
 
         val wirelessLabel = requireNotNull(
@@ -68,7 +110,8 @@ class GkPlayWideSettingsLayoutTest {
         )
 
         val rootLayout = refreshedRoot as ViewGroup
-        val columns = rootLayout.getChildAt(2) as ViewGroup
+        assertEquals(1, rootLayout.childCount)
+        val columns = rootLayout.getChildAt(0) as ViewGroup
         assertEquals(3, columns.childCount)
         assertTrue(columns.getChildAt(0).width > 0)
         assertTrue(columns.getChildAt(1).width > columns.getChildAt(0).width)
