@@ -8,16 +8,18 @@ internal enum class NavigationAudioFocusResult {
 }
 
 internal enum class NavigationAudioFocusGain(val platformValue: Int) {
+    TRANSIENT(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT),
     MAY_DUCK(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK),
 }
 
 internal fun navigationAudioFocusGain(
     duckingEnabled: Boolean,
     allowRoutingFocusWithoutDucking: Boolean = false,
-): NavigationAudioFocusGain? =
-    NavigationAudioFocusGain.MAY_DUCK.takeIf {
-        duckingEnabled || allowRoutingFocusWithoutDucking
-    }
+): NavigationAudioFocusGain? = when {
+    duckingEnabled -> NavigationAudioFocusGain.TRANSIENT
+    allowRoutingFocusWithoutDucking -> NavigationAudioFocusGain.MAY_DUCK
+    else -> null
+}
 
 internal class NavigationAudioFocusController(
     private val requestFocus: (Int, NavigationAudioFocusGain) -> Boolean,
