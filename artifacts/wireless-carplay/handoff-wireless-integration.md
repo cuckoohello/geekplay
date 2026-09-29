@@ -20,6 +20,20 @@
 | 9. Wireless 分支重连/分类错误/close 泄漏修复 | ✅ 完成 (stage-tagged fail + terminal 分派；HostActivity backoff 复用) | — |
 | 10. 验收 `:shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug` | ✅ 全绿 | — |
 | 11. **实车联调** | ❌ **完全未做** | — |
+| 12. 1920x720 三栏 UI + 有线/无线/HUD/方控 Siri 独立开关 | ✅ 开发机完成 | (this round) |
+
+## 2026-09-29 UI 与连接策略
+
+- 1920x720 设置页使用固定三栏：分类、设置内容、上下文详情；窄屏保留原单列回退。
+- 有线与无线 CarPlay 使用独立持久化开关。两者同时开启时，有 USB iPhone
+  则选择有线，否则选择无线；不会抢占已经活跃的会话。
+- 无线详情页提供“车机固定热点”和“Wi-Fi Direct”选择。Wi-Fi Direct 使用分组建立后
+  返回的真实 SSID 生成 iAP2 Identification，不再错误依赖固定热点 SSID。
+- HUD 归入“显示与仪表”，默认开启；关闭时不创建 `EcarxHudBridge`。
+- 方控 Siri 默认开启；关闭后不拦截 GE13 语音键广播，由原车语音助手继续处理。
+- 连接中和失败状态使用三栏状态面；第一帧视频出现后状态面完全隐藏，CarPlay 保持
+  1920x720 全屏。返回使用标准 `KEYCODE_BACK`，三指下滑继续作为设置入口。
+- 详细设计、变更矩阵、验收与回滚见 `docs/E01-UI-REDESIGN.md`。
 
 ## 车机运行时状态（2026-09-29 用户已操作）
 
@@ -33,7 +47,7 @@
 1. 一次性把 origin/main 的无线 + 有线 CarPlay 代码结构拉过来，仅保留 E01 需要的模块。
 2. **不带过来**：BYD HUD 全套（`hud/Byd*`, `assets/byd-hud-icons/*`）、CH341 I2C（`transport/Ch341*`, `transport/{I2c,LinuxI2c}Transport.kt`, `jni/*i2c*`, `jni/*hotspot*`）、`BluetoothRfcommDuplexStream`、`automotive/` 子模块、`network/{LocalOnlyHotspotManager,LegacyHotspotRadio,LocalOnlyHotspotInterfacePolicy,WifiP2pGroupManager,LocalOnlyHotspotRadioInfo,P2p*,TcpLiveness}.kt`、`mfi/MfiAuthenticationClient.kt`（I2C 硬件）/`MfiRuntime.kt`。
 3. **带过来**：`orchestration/{ManualHotspotConfig,ManualHotspotValidation,WirelessConnectionProof,WirelessHandoff,MfiTargetConfig}`、`network/{ManualHotspotManager,WirelessHotspotManager,HotspotInterfaceBssid,CarHotspotStatus,CarPlayBonjour}`、`mfi/{MfiSelfCheck,LocalMfiAuthenticationClient,Iap2MfiAuthenticationClient,MfiAuthenticator,RemoteMfiAuthenticationClient}`、`transport/{Iap2WirelessControlClient,Iap2WirelessCarPlayEndpoint,Iap2WirelessIdentification}`、`orchestration/CarPlayController` 的 wireless 分支代码、`common/CarPlayHostActivity` 的 wireless UI。
-4. **保留当前 E01 独有**：`GocSppTransport`（当作 wireless backend）、`EcarxHudBridge`（当前有线路径依赖）、`AirPlayIapRelayController`、`UsbDeviceId`、`MfiSession`。
+4. **保留当前 E01 独有**：`GocSppTransport`（当作 wireless backend）、`EcarxHudBridge`、`UsbDeviceId`、`MfiSession`。实验性的 `AirPlayIapRelayController` 已在 `6be1159` 删除。
 5. **E01 适配点**：`CarPlayController.startWireless` 里的 SPP backend 工厂改为直接用 `GocSppTransport.connect(bluetoothAddress)`，不走 `BluetoothRfcommDuplexStream`。
 6. **删除 wirelessprobe 模块**（AA00 探针已完成使命）。
 7. **验收只到开发机**：`./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug lint` 全绿。实车联调等下次上车。
@@ -70,7 +84,8 @@
 
 ## Repository state
 
-- Branch: `feat/e01-wireless-prep` at `b8b6f8d68` (pre-alignment tag: `pre-origin-align-2026-09-29`).
+- Branch: `feat/e01-wireless-prep`; Phase 12 follows `6be1159`
+  (`pre-origin-align-2026-09-29` remains the pre-alignment tag).
 - Reference upstream: `origin/main` = `e6135d3`.
 
 ---

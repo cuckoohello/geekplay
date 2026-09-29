@@ -6,9 +6,9 @@ import android.content.Intent
 import android.util.Log
 
 /**
- * Routes GE13's ordered steering-wheel VR broadcast to Siri only while an active CarPlay
- * projection owns the foreground. Every other state deliberately falls through to the OEM voice
- * assistant receiver.
+ * Routes GE13's ordered steering-wheel VR broadcast to Siri only when the user enabled that
+ * behavior and an active CarPlay projection owns the foreground. Every other state deliberately
+ * falls through to the OEM voice assistant receiver.
  */
 class GeelyVrKeyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -21,6 +21,7 @@ class GeelyVrKeyReceiver : BroadcastReceiver() {
                 ordered = isOrderedBroadcast,
                 projectionForeground = CarPlayBackgroundSession.projectionForeground,
                 sessionActive = CarPlayBackgroundSession.active,
+                siriEnabled = AirPlayPersistence.loadSteeringWheelSiriEnabled(context),
             )
         ) {
             return
@@ -53,6 +54,7 @@ internal object GeelyVrKeyRouting {
         ordered: Boolean,
         projectionForeground: Boolean,
         sessionActive: Boolean,
+        siriEnabled: Boolean,
     ): Boolean =
         action == GeelyVrKeyReceiver.ACTION_RVOICEASSIST &&
             eventType == GeelyVrKeyReceiver.EVENT_TYPE_VOICE_ASSIST &&
@@ -60,5 +62,6 @@ internal object GeelyVrKeyRouting {
                 actionType == GeelyVrKeyReceiver.ACTION_LONG_PRESS) &&
             ordered &&
             projectionForeground &&
-            sessionActive
+            sessionActive &&
+            siriEnabled
 }

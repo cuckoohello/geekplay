@@ -40,8 +40,8 @@ class ManualHotspotManager(
 ) : WirelessHotspotManager {
     private val appContext = context.applicationContext
     private val connectivityManager =
-        appContext.getSystemService(ConnectivityManager::class.java)
-    private val wifiManager = appContext.getSystemService(WifiManager::class.java)
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         ?: throw IllegalStateException("WifiManager is unavailable")
     private val expectedSsid = ssid
     private val passphrase = passphrase
@@ -204,8 +204,7 @@ class ManualHotspotManager(
         } catch (_: SocketException) {
             null
         } ?: return null
-        val primaryInterface = connectivityManager?.activeNetwork
-            ?.let { connectivityManager.getLinkProperties(it)?.interfaceName }
+        val primaryInterface = activeNetworkInterfaceName()
         return Collections.list(interfaces)
             .asSequence()
             .filter { isUsableInterface(it, primaryInterface) }
@@ -222,6 +221,13 @@ class ManualHotspotManager(
                 }
             }
             .maxByOrNull(LocalHotspotInterface::score)
+    }
+
+    @SuppressLint("NewApi")
+    private fun activeNetworkInterfaceName(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val manager = connectivityManager ?: return null
+        return manager.activeNetwork?.let { manager.getLinkProperties(it)?.interfaceName }
     }
 
     private fun isUsableInterface(
@@ -367,8 +373,8 @@ class ManualHotspotManager(
     ): Iap2WirelessSecurity {
         val keyManagement = configuration.allowedKeyManagement ?: return Iap2WirelessSecurity.NONE
         val open = keyManagement.get(WifiConfiguration.KeyMgmt.NONE)
-        val wpa2 = keyManagement.get(WifiConfiguration.KeyMgmt.WPA2_PSK)
-        val sae = keyManagement.get(WifiConfiguration.KeyMgmt.SAE)
+        val wpa2 = keyManagement.get(KEY_MGMT_WPA2_PSK)
+        val sae = keyManagement.get(KEY_MGMT_SAE)
         return when {
             open && !wpa2 && !sae -> Iap2WirelessSecurity.NONE
             wpa2 && sae -> Iap2WirelessSecurity.WPA3_TRANSITION
@@ -432,6 +438,8 @@ class ManualHotspotManager(
 
     private companion object {
         const val TAG = "xcertplay-usb"
+        const val KEY_MGMT_WPA2_PSK = 4
+        const val KEY_MGMT_SAE = 8
         const val NANOS_PER_MILLISECOND = 1_000_000L
         val INTERFACE_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(250)
         val EXCLUDED_INTERFACE_PREFIXES = listOf(

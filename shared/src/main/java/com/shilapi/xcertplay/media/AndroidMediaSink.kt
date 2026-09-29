@@ -475,15 +475,16 @@ private class VideoDecoder(
             "coded=${format.intOrNull(MediaFormat.KEY_WIDTH)}x${format.intOrNull(MediaFormat.KEY_HEIGHT)} " +
             "crop=${format.intOrNull("crop-left")},${format.intOrNull("crop-top")}," +
             "${format.intOrNull("crop-right")},${format.intOrNull("crop-bottom")} " +
-            "stride=${format.intOrNull(MediaFormat.KEY_STRIDE)} slice=${format.intOrNull(MediaFormat.KEY_SLICE_HEIGHT)} " +
+            "stride=${format.intOrNull(MEDIA_FORMAT_KEY_STRIDE)} " +
+            "slice=${format.intOrNull(MEDIA_FORMAT_KEY_SLICE_HEIGHT)} " +
             "color=${format.intOrNull("color-standard")}/${format.intOrNull("color-range")}/${format.intOrNull("color-transfer")}")
         Log.i(
             TAG,
             "video decoder output format " +
                 "size=${format.intOrNull(MediaFormat.KEY_WIDTH)}x" +
                 "${format.intOrNull(MediaFormat.KEY_HEIGHT)} " +
-                "stride=${format.intOrNull(MediaFormat.KEY_STRIDE)} " +
-                "slice=${format.intOrNull(MediaFormat.KEY_SLICE_HEIGHT)} " +
+                "stride=${format.intOrNull(MEDIA_FORMAT_KEY_STRIDE)} " +
+                "slice=${format.intOrNull(MEDIA_FORMAT_KEY_SLICE_HEIGHT)} " +
                 "standard=${format.intOrNull("color-standard")} " +
                 "range=${format.intOrNull("color-range")} " +
                 "transfer=${format.intOrNull("color-transfer")}",
@@ -527,6 +528,9 @@ private fun MediaFormat.intOrNull(key: String): Int? =
             null
         }
     }
+
+private const val MEDIA_FORMAT_KEY_STRIDE = "stride"
+private const val MEDIA_FORMAT_KEY_SLICE_HEIGHT = "slice-height"
 
 /** Decodes AAC-LC/Opus to PCM and plays it, or plays wired LPCM directly. */
 private class AudioRenderer(

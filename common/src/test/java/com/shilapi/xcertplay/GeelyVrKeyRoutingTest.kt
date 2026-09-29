@@ -19,6 +19,7 @@ class GeelyVrKeyRoutingTest {
                     ordered = true,
                     projectionForeground = true,
                     sessionActive = true,
+                    siriEnabled = true,
                 ),
             )
         }
@@ -38,6 +39,7 @@ class GeelyVrKeyRoutingTest {
                     ordered = true,
                     projectionForeground = projectionForeground,
                     sessionActive = sessionActive,
+                    siriEnabled = true,
                 ),
             )
         }
@@ -53,6 +55,7 @@ class GeelyVrKeyRoutingTest {
                 ordered = false,
                 projectionForeground = true,
                 sessionActive = true,
+                siriEnabled = true,
             ),
         )
         assertFalse(
@@ -63,6 +66,22 @@ class GeelyVrKeyRoutingTest {
                 ordered = true,
                 projectionForeground = true,
                 sessionActive = true,
+                siriEnabled = true,
+            ),
+        )
+    }
+
+    @Test
+    fun preservesOemVoiceAssistantWhenSteeringWheelSiriIsDisabled() {
+        assertFalse(
+            GeelyVrKeyRouting.shouldIntercept(
+                action = GeelyVrKeyReceiver.ACTION_RVOICEASSIST,
+                eventType = GeelyVrKeyReceiver.EVENT_TYPE_VOICE_ASSIST,
+                actionType = GeelyVrKeyReceiver.ACTION_SHORT_PRESS,
+                ordered = true,
+                projectionForeground = true,
+                sessionActive = true,
+                siriEnabled = false,
             ),
         )
     }
@@ -83,6 +102,7 @@ class GeelyVrKeyRoutingTest {
                     ordered = true,
                     projectionForeground = true,
                     sessionActive = true,
+                    siriEnabled = true,
                 ),
             )
         }

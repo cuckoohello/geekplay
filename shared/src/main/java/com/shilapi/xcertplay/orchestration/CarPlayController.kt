@@ -34,6 +34,7 @@ import com.shilapi.xcertplay.transport.Iap2WiredCarPlayEndpoint
 import com.shilapi.xcertplay.transport.Iap2WiredControlClient
 import com.shilapi.xcertplay.transport.Iap2WiredControlTerminal
 import com.shilapi.xcertplay.transport.Iap2WirelessControlClient
+import com.shilapi.xcertplay.transport.Iap2WirelessIdentification
 import com.shilapi.xcertplay.transport.IphoneCarPlayConfiguration
 import com.shilapi.xcertplay.transport.IphoneUsbException
 import com.shilapi.xcertplay.transport.IphoneUsbHost
@@ -73,8 +74,8 @@ sealed class CarPlayStatus {
 }
 
 /**
- * Wires the complete wired CarPlay path: local MFi authentication, iPhone USB bring-up, iAP2
- * control, NCM transport setup, and the AirPlay media/input sessions.
+ * Wires the complete CarPlay path: local MFi authentication, wired USB/NCM or wireless SPP/Wi-Fi
+ * bring-up, iAP2 control, and the AirPlay media/input sessions.
  *
  * All blocking USB work runs on one worker executor. Status callbacks are delivered on the
  * main thread. This class is the integration seam only and is not evidence of hardware operation.
@@ -115,7 +116,8 @@ class CarPlayController(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val hudBridge = EcarxHudBridge(appContext) { message -> debugLog(message) }
+    private val hudBridge =
+        if (config.hudEnabled) EcarxHudBridge(appContext) { message -> debugLog(message) } else null
     private val hostId = UUID.randomUUID().toString().uppercase(Locale.US)
     private val systemBuid = UUID.randomUUID().toString().uppercase(Locale.US)
     private val lifecycleLock = Any()
@@ -167,13 +169,13 @@ class CarPlayController(
 
         override fun onSessionEnded(session: AirPlaySession) {
             if (activeSession === session) activeSession = null
-            hudBridge.clear()
+            hudBridge?.clear()
             debugLog("AirPlay session ended peer=${session.host}")
             uiListener?.onSessionEnded(session)
         }
 
         override fun onTransportError(message: String) {
-            hudBridge.clear()
+            hudBridge?.clear()
             debugLog("AirPlay transport error: $message")
             uiListener?.onTransportError(message)
         }
@@ -234,13 +236,13 @@ class CarPlayController(
             if (closed) return
         }
         if (config.transport == CarPlayTransport.WIRELESS) {
-            hudBridge.start()
+            hudBridge?.start()
             startWireless()
             return
         }
         permissionCloseable = iphoneHost.registerPermissionReceiver(::onIphonePermission)
         attachCloseable = iphoneHost.registerAttachReceiver(::onIphoneAttached)
-        hudBridge.start()
+        hudBridge?.start()
         startMfi()
     }
 
@@ -308,7 +310,7 @@ class CarPlayController(
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
         touchExecutor.shutdownNow()
-        hudBridge.close()
+        hudBridge?.close()
         val service = vpnService
         unbindVpn()
         Thread(
@@ -395,9 +397,9 @@ class CarPlayController(
                 val spp = GocSppTransport.connect(bluetoothAddress)
                 val session = Iap2Session.openWireless(spp) { }
                 csm = session
-                onStatus(CarPlayStatus.RunningWirelessControl)
 
                 wirelessStage = "hotspot-start"
+                onStatus(CarPlayStatus.AttachingNetwork)
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
                         WirelessHotspotMode.MANUAL -> {
@@ -435,6 +437,12 @@ class CarPlayController(
                 val hostAddressText = hostAddress.hostAddress
                     ?: throw IllegalStateException("Wireless hotspot host address has no textual form")
                 val hostAddresses = listOf(hostAddressText)
+                val liveIdentification = identification.copy(
+                    wireless = Iap2WirelessIdentification(
+                        bluetoothMac = bluetoothAddress,
+                        ssid = hotspot.ssid,
+                    ),
+                )
                 val endpoint = com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint(
                     ssid = hotspot.ssid,
                     passphrase = hotspot.passphrase,
@@ -483,11 +491,18 @@ class CarPlayController(
                 debugLog("wireless Bonjour advertising _airplay._tcp on $hostAddressText:${airPlayConfig.port}")
 
                 wirelessStage = "iap2-control"
+                onStatus(CarPlayStatus.ConnectingControl)
                 val mfi = Iap2MfiAuthenticationClient(client)
                 val result = Iap2WirelessControlClient(session, mfi).run(
-                    identification = identification,
+                    identification = liveIdentification,
                     endpoint = endpoint,
-                    onProgress = ::debugLog,
+                    onIncoming = { frame -> hudBridge?.onFrame(frame) },
+                    onProgress = { message ->
+                        debugLog(message)
+                        if (message == "iap2 authentication accepted") {
+                            onStatus(CarPlayStatus.RunningWirelessControl)
+                        }
+                    },
                 )
                 debugLog(
                     "wireless control terminal=${result.terminal} stage=${result.stage} " +
@@ -564,7 +579,7 @@ class CarPlayController(
 
     private fun startIphone() {
         availabilityPollGeneration.incrementAndGet()
-        hudBridge.clear()
+        hudBridge?.clear()
         phase = Phase.IPHONE
         reenumerationAttempts = 0
         onStatus(CarPlayStatus.DiscoveringIphone)
@@ -871,7 +886,7 @@ class CarPlayController(
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
                 timeoutMillis = Iap2WiredControlClient.NO_TIMEOUT_MILLIS,
                 locationProvider = locationProvider,
-                onIncoming = hudBridge::onFrame,
+                onIncoming = { frame -> hudBridge?.onFrame(frame) },
                 onProgress = { message -> debugLog("wired $message") },
             )
             onStatus(
@@ -886,7 +901,7 @@ class CarPlayController(
             if (!ncmOwnedLocally) vpnService?.detach()
             fail(error)
         } finally {
-            hudBridge.clear()
+            hudBridge?.clear()
             if (ncmOwnedLocally) ncm.close()
         }
     }

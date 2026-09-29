@@ -1,0 +1,168 @@
+package com.shilapi.xcertplay
+
+import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.shilapi.xcertplay.host.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
+class DiPlayWideSettingsLayoutTest {
+    @Test
+    fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
+        val activity = Robolectric.buildActivity(
+            DiPlayActivity::class.java,
+            Intent().putExtra("page", "settings"),
+        ).setup().get()
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        val root = content.getChildAt(0)
+        val width = 1920
+        val height = 720
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, width, height)
+
+        val visibleText = mutableListOf<String>()
+        collectText(root, visibleText)
+        assertContains(
+            activity,
+            visibleText,
+            R.string.settings_category_carplay,
+            R.string.wired_carplay_title,
+            R.string.wireless_carplay_title,
+            R.string.steering_wheel_siri,
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
+            R.string.location_reporting,
+        )
+
+        val wirelessLabel = requireNotNull(
+            findText(root, activity.getString(R.string.wireless_carplay_title)),
+        )
+        (wirelessLabel.parent.parent as View).performClick()
+        val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        refreshedRoot.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        refreshedRoot.layout(0, 0, width, height)
+        val wirelessDetailText = mutableListOf<String>()
+        collectText(refreshedRoot, wirelessDetailText)
+        assertTrue(
+            wirelessDetailText.any {
+                it.contains(activity.getString(R.string.wireless_network_mode))
+            },
+        )
+
+        val rootLayout = refreshedRoot as ViewGroup
+        val columns = rootLayout.getChildAt(2) as ViewGroup
+        assertEquals(3, columns.childCount)
+        assertTrue(columns.getChildAt(0).width > 0)
+        assertTrue(columns.getChildAt(1).width > columns.getChildAt(0).width)
+        assertTrue(columns.getChildAt(2).width > columns.getChildAt(0).width)
+        val networkMode = requireNotNull(
+            findTextContaining(
+                refreshedRoot,
+                activity.getString(R.string.wireless_network_mode),
+            ),
+        )
+        assertEquals(View.VISIBLE, networkMode.visibility)
+        assertTrue(networkMode.width > 0)
+        assertTrue(networkMode.height > 0)
+
+        val displayText = openCategory(activity, R.string.settings_category_display)
+        assertContains(
+            activity,
+            displayText,
+            R.string.resolution,
+            R.string.frame_rate,
+            R.string.efficient_video,
+            R.string.right_hand_drive,
+            R.string.full_screen,
+            R.string.hud_navigation,
+        )
+        val iconSizePrefix = activity.getString(R.string.icon_text_size_summary, "")
+            .substringBefore("·")
+            .trim()
+        assertTrue(displayText.any { it.contains(iconSizePrefix) })
+        assertContains(
+            activity,
+            openCategory(activity, R.string.settings_category_audio),
+            R.string.navigation_channel,
+            R.string.navigation_ducking,
+            R.string.navigation_test_channel,
+        )
+        assertContains(
+            activity,
+            openCategory(activity, R.string.settings_category_diagnostics),
+            R.string.app_language,
+            R.string.app_permissions,
+            R.string.debug_logs,
+            R.string.about_diplay,
+            R.string.save_diagnostic_report,
+        )
+        activity.finish()
+    }
+
+    private fun openCategory(activity: DiPlayActivity, category: Int): List<String> {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        requireNotNull(findText(root, activity.getString(category))).performClick()
+        val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        refreshedRoot.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+        )
+        refreshedRoot.layout(0, 0, 1920, 720)
+        return mutableListOf<String>().also { collectText(refreshedRoot, it) }
+    }
+
+    private fun assertContains(
+        activity: DiPlayActivity,
+        text: List<String>,
+        vararg resources: Int,
+    ) {
+        resources.forEach { resource ->
+            val expected = activity.getString(resource)
+            assertTrue("Missing setting: $expected", text.any { it.contains(expected) })
+        }
+    }
+
+    private fun collectText(view: View, output: MutableList<String>) {
+        if (view is TextView) output += view.text.toString()
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                collectText(view.getChildAt(index), output)
+            }
+        }
+    }
+
+    private fun findText(view: View, text: String): TextView? {
+        if (view is TextView && view.text.toString() == text) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findText(view.getChildAt(index), text)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findTextContaining(view: View, text: String): TextView? {
+        if (view is TextView && view.text.toString().contains(text)) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findTextContaining(view.getChildAt(index), text)?.let { return it }
+            }
+        }
+        return null
+    }
+}

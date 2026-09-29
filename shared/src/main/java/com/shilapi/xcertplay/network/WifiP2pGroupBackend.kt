@@ -1,11 +1,15 @@
 package com.shilapi.xcertplay.network
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
+import android.os.Build
 import com.shilapi.xcertplay.transport.Iap2WirelessSecurity
 import java.io.IOException
 import java.net.NetworkInterface
@@ -37,8 +41,10 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     private val lock = Any()
     @Volatile private var closed = false
 
+    @SuppressLint("MissingPermission")
     override fun start(timeoutMillis: Long): WirelessHotspotInfo {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        requireRuntimePermission()
         synchronized(lock) {
             check(!closed) { "WifiP2pGroupBackend is closed" }
             channel = p2pManager.initialize(appContext, appContext.mainLooper, null)
@@ -115,7 +121,11 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         val passphrase = group.passphrase.orEmpty().trim().removeSurrounding("\"")
         val interfaceName = group.getInterface()
         val hostAddress = interfaceName?.let { firstIpv4Address(it) }
-        val frequencyMHz = runCatching { group.frequency.takeIf { it > 0 } }.getOrNull()
+        val frequencyMHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { group.frequency.takeIf { it > 0 } }.getOrNull()
+        } else {
+            null
+        }
         val channel = frequencyMHz?.let { wifiFrequencyMhzToChannel(it) } ?: 0
         val security = if (passphrase.isEmpty()) Iap2WirelessSecurity.NONE else Iap2WirelessSecurity.WPA_WPA2
         return WirelessHotspotInfo(
@@ -138,6 +148,16 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             !addr.isLoopbackAddress && addr is java.net.Inet4Address
         }
     }.getOrNull()
+
+    private fun requireRuntimePermission() {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            throw SecurityException("Nearby Wi-Fi devices permission is required")
+        }
+    }
 
     private companion object {
         const val SUCCESS_CODE = -1

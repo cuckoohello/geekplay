@@ -114,8 +114,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private lateinit var airPlayIdentity: AirPlayIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
-    private fun createRuntimeConfig(): CarPlayRuntimeConfig {
-        val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
+    private fun createRuntimeConfig(launchMode: CarPlayLaunchMode): CarPlayRuntimeConfig {
         val wirelessBluetoothAddress = AirPlayPersistence
             .loadWirelessBluetoothAddress(this)
             .trim()
@@ -124,12 +123,11 @@ class CarPlayHostActivity : ComponentActivity() {
             .takeIf { it.isNotBlank() }
         val wirelessPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this)
             .takeIf { it.isNotEmpty() }
-        val wirelessIdentification = if (wirelessEnabled && wirelessBluetoothAddress != null &&
-            wirelessSsid != null
-        ) {
+        val wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        val wirelessIdentification = if (launchMode == CarPlayLaunchMode.WIRELESS) {
             com.shilapi.xcertplay.transport.Iap2WirelessIdentification(
-                bluetoothMac = wirelessBluetoothAddress,
-                ssid = wirelessSsid,
+                bluetoothMac = requireNotNull(wirelessBluetoothAddress),
+                ssid = wirelessSsid ?: PENDING_WIFI_DIRECT_SSID,
             )
         } else {
             null
@@ -150,18 +148,42 @@ class CarPlayHostActivity : ComponentActivity() {
             hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
             hostMac = DiPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
             locationReportingEnabled = locationReportingEnabled,
-            transport = if (wirelessIdentification != null) {
+            transport = if (launchMode == CarPlayLaunchMode.WIRELESS) {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRELESS
             } else {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRED
             },
-            wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this),
+            wirelessHotspotMode = wirelessHotspotMode,
             wirelessBluetoothDeviceAddress = wirelessBluetoothAddress,
             manualHotspotSsid = wirelessSsid,
             manualHotspotPassphrase = wirelessPassphrase,
             manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this),
             manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this),
             manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
+            hudEnabled = AirPlayPersistence.loadHudEnabled(this),
+        )
+    }
+
+    private fun currentLaunchMode(): CarPlayLaunchMode {
+        val wiredIphoneAttached = (getSystemService(Context.USB_SERVICE) as? UsbManager)
+            ?.deviceList
+            ?.values
+            ?.any { device ->
+                device.vendorId == com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
+            } == true
+        val wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
+            hotspotMode = wirelessHotspotMode,
+            bluetoothAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this),
+            hotspotSsid = AirPlayPersistence.loadManualHotspotSsid(this),
+            hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this),
+            hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
+        )
+        return CarPlayTransportPolicy.select(
+            wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
+            wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this),
+            wiredIphoneAttached = wiredIphoneAttached,
+            wirelessConfigured = wirelessConfigured,
         )
     }
 
@@ -240,6 +262,13 @@ class CarPlayHostActivity : ComponentActivity() {
     private var statusView: TextView? = null
     private var statusScrollView: ScrollView? = null
     private var stageStatusView: TextView? = null
+    private var connectionEyebrowView: TextView? = null
+    private var connectionDescriptionView: TextView? = null
+    private var connectionModeView: TextView? = null
+    private var connectionRecoveryView: TextView? = null
+    private var connectionRetryButton: Button? = null
+    private var connectionStepViews: List<TextView> = emptyList()
+    private var connectionStepIndex = 0
     private var resolutionValueView: TextView? = null
     private var resolutionPreviewView: TextView? = null
     private var iconPreviewView: ImageView? = null
@@ -403,14 +432,22 @@ class CarPlayHostActivity : ComponentActivity() {
             },
         )
 
-        appendLog("Host started; MFI target=local software; transport=wired")
+        appendLog("Host started; MFI target=local software")
         val reusedBackgroundSession = adoptBackgroundSession()
         microphoneAvailable =
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         microphonePermissionResolved = microphoneAvailable
+        val launchMode = currentLaunchMode()
         if (reusedBackgroundSession) {
             updateDebugOverlays()
+        } else if (
+            launchMode == CarPlayLaunchMode.DISABLED ||
+            launchMode == CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED
+        ) {
+            microphonePermissionResolved = true
+            vpnReady = true
+            maybeStartCarPlay()
         } else if (microphonePermissionResolved) {
             requestStartupPrerequisites()
         } else {
@@ -458,7 +495,12 @@ class CarPlayHostActivity : ComponentActivity() {
             requestLocationPermission()
             return
         }
-        requestVpnConsent()
+        if (currentLaunchMode() == CarPlayLaunchMode.WIRED) {
+            requestVpnConsent()
+        } else {
+            vpnReady = true
+            maybeStartCarPlay()
+        }
     }
 
     private fun requestLocationPermission() {
@@ -576,48 +618,251 @@ class CarPlayHostActivity : ComponentActivity() {
         root.addView(gestureLayer, FrameLayout.LayoutParams(-1, -1))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(32), dp(32), dp(32))
             setBackgroundColor(Color.rgb(12, 17, 27))
             isClickable = true
         }
-        panel.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_carplay)
-            contentDescription = getString(R.string.carplay_content_description)
-        }, LinearLayout.LayoutParams(dp(88), dp(88)))
-        panel.addView(TextView(this).apply {
-            text = getString(R.string.app_name); textSize = 34f; setTextColor(Color.rgb(241, 245, 252))
-            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(14))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        })
-        val stage = TextView(this).apply {
-            text = getString(R.string.host_getting_ready); textSize = 22f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(241, 245, 252))
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(28), dp(8), dp(28), dp(8))
         }
-        panel.addView(stage)
-        panel.addView(TextView(this).apply {
+        header.addView(
+            TextView(this).apply {
+                text = getString(R.string.connection_and_projection)
+                textSize = 26f
+                setTextColor(Color.rgb(241, 245, 252))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER_VERTICAL
+            },
+            LinearLayout.LayoutParams(0, dp(56), 1f),
+        )
+        header.addView(
+            TextView(this).apply {
+                text = "1920 × 720"
+                textSize = 14f
+                setTextColor(Color.rgb(168, 182, 202))
+                gravity = Gravity.CENTER_VERTICAL
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(56),
+            ),
+        )
+        panel.addView(header)
+        panel.addView(
+            View(this).apply { setBackgroundColor(Color.rgb(42, 56, 75)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
+        )
+
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val routeColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(Color.rgb(21, 30, 44))
+        }
+        routeColumn.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_carplay)
+                contentDescription = getString(R.string.carplay_content_description)
+            },
+            LinearLayout.LayoutParams(dp(56), dp(56)),
+        )
+        routeColumn.addView(
+            TextView(this).apply {
+                text = getString(R.string.app_name)
+                textSize = 24f
+                setTextColor(Color.rgb(241, 245, 252))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(12), 0, dp(24))
+            },
+        )
+        routeColumn.addView(
+            connectionRouteSummary(
+                getString(R.string.wired_carplay_title),
+                AirPlayPersistence.loadWiredEnabled(this),
+            ),
+        )
+        routeColumn.addView(
+            connectionRouteSummary(
+                getString(R.string.wireless_carplay_title),
+                AirPlayPersistence.loadWirelessEnabled(this),
+            ),
+        )
+
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(40), dp(24), dp(40), dp(24))
+        }
+        val eyebrow = TextView(this).apply {
+            text = getString(R.string.connection_in_progress)
+            textSize = 15f
+            setTextColor(Color.rgb(166, 200, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        center.addView(eyebrow)
+        val stage = TextView(this).apply {
+            text = getString(R.string.host_getting_ready)
+            textSize = 34f
+            setTextColor(Color.rgb(241, 245, 252))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(0, dp(8), 0, 0)
+        }
+        center.addView(stage)
+        val description = TextView(this).apply {
             text = getString(R.string.host_connection_help)
-            textSize = 17f; gravity = Gravity.CENTER; setTextColor(Color.rgb(168, 182, 202))
-            setPadding(0, dp(14), 0, dp(24))
-        })
-        panel.addView(Button(this).apply {
-            text = getString(R.string.back_to_diplay); isAllCaps = false; textSize = 18f
-            setTextColor(Color.rgb(12, 17, 27))
-            background = GradientDrawable().apply { setColor(Color.rgb(166, 200, 255)); cornerRadius = dp(20).toFloat() }
-            setOnClickListener { showDiPlayHome() }
-        }, LinearLayout.LayoutParams(dp(300), dp(64)))
-        panel.addView(TextView(this).apply {
-            text = getString(R.string.host_settings_gesture_hint)
-            textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.rgb(168, 182, 202)); setPadding(0, dp(20), 0, 0)
-        })
+            textSize = 18f
+            setTextColor(Color.rgb(168, 182, 202))
+            setPadding(0, dp(8), 0, dp(30))
+        }
+        center.addView(description)
+        val stepLabels = listOf(
+            getString(R.string.connection_step_device),
+            getString(R.string.connection_step_network),
+            getString(R.string.connection_step_authentication),
+            getString(R.string.connection_step_starting),
+        )
+        val steps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val stepViews = stepLabels.mapIndexed { index, label ->
+            TextView(this).apply {
+                text = "${if (index == 0) "●" else "○"}  $label"
+                textSize = 15f
+                setTextColor(
+                    if (index == 0) Color.rgb(166, 200, 255) else Color.rgb(168, 182, 202),
+                )
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                steps.addView(
+                    this,
+                    LinearLayout.LayoutParams(0, dp(52), 1f),
+                )
+            }
+        }
+        center.addView(steps)
+
+        val detail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundColor(Color.rgb(21, 30, 44))
+        }
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.current_connection)
+                textSize = 18f
+                setTextColor(Color.rgb(241, 245, 252))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = currentLaunchMode().displayName()
+                textSize = 24f
+                setTextColor(Color.rgb(241, 245, 252))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(16), 0, dp(4))
+            }.also { connectionModeView = it },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.connection_automatic_recovery)
+                textSize = 14f
+                setTextColor(Color.rgb(168, 182, 202))
+                setPadding(0, 0, 0, dp(24))
+            }.also { connectionRecoveryView = it },
+        )
+        detail.addView(
+            Button(this).apply {
+                text = getString(R.string.retry_now)
+                isAllCaps = false
+                textSize = 18f
+                setTextColor(Color.rgb(12, 17, 27))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(166, 200, 255))
+                    cornerRadius = dp(8).toFloat()
+                }
+                visibility = View.GONE
+                setOnClickListener { restartCarPlay("Manual retry") }
+            }.also { connectionRetryButton = it },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply {
+                bottomMargin = dp(10)
+            },
+        )
+        detail.addView(
+            Button(this).apply {
+                text = getString(R.string.back_to_diplay)
+                isAllCaps = false
+                textSize = 18f
+                setTextColor(Color.rgb(241, 245, 252))
+                backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
+                setOnClickListener { showDiPlayHome() }
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
+        )
+        detail.addView(
+            Button(this).apply {
+                text = getString(R.string.settings)
+                isAllCaps = false
+                textSize = 17f
+                setTextColor(Color.rgb(241, 245, 252))
+                backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
+                setOnClickListener { showDiPlayHome("settings") }
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
+                topMargin = dp(10)
+            },
+        )
+
+        columns.addView(
+            routeColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.18f),
+        )
+        columns.addView(
+            center,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.52f),
+        )
+        columns.addView(
+            detail,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f),
+        )
+        panel.addView(
+            columns,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
         root.addView(panel, FrameLayout.LayoutParams(-1, -1))
         videoView = video
         gestureOverlay = gestureLayer
+        connectionEyebrowView = eyebrow
         stageStatusView = stage
+        connectionDescriptionView = description
+        connectionStepViews = stepViews
         connectionPanel = panel
         updateDebugOverlays()
         return root
     }
+
+    private fun connectionRouteSummary(label: String, enabled: Boolean): View =
+        TextView(this).apply {
+            text = "$label  ·  " + getString(
+                if (enabled) R.string.common_enabled else R.string.common_disabled,
+            )
+            textSize = 15f
+            setTextColor(
+                if (enabled) Color.rgb(241, 245, 252) else Color.rgb(168, 182, 202),
+            )
+            setPadding(0, dp(10), 0, dp(10))
+        }
+
+    private fun CarPlayLaunchMode.displayName(): String = getString(
+        when (this) {
+            CarPlayLaunchMode.DISABLED -> R.string.carplay_disabled_short
+            CarPlayLaunchMode.WIRED -> R.string.wired_carplay_title
+            CarPlayLaunchMode.WIRELESS -> R.string.wireless_carplay_title
+            CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED ->
+                R.string.wireless_setup_required_short
+        },
+    )
 
     private fun buildSettingsMenu(): View {
         val overlay = FrameLayout(this).apply {
@@ -2495,7 +2740,7 @@ class CarPlayHostActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     activeScreenStreamTypes.clear()
-                    setConnectionStage("CarPlay session ended; reconnecting")
+                    setConnectionStatus(CarPlayStatus.Failed("AirPlay session ended"))
                     appendLog("AirPlay session ended; reconnecting from scratch")
                     reconnectAfterLoss("AirPlay session ended")
                 }
@@ -2511,7 +2756,7 @@ class CarPlayHostActivity : ComponentActivity() {
                         return@runOnUiThread
                     }
                     activeScreenStreamTypes.clear()
-                    setConnectionStage("Transport error; reconnecting")
+                    setConnectionStatus(CarPlayStatus.Failed(message))
                     appendLog("CarPlay transport error: $message; reconnecting from scratch")
                     reconnectAfterLoss("CarPlay transport error: $message")
                 }
@@ -2539,7 +2784,7 @@ class CarPlayHostActivity : ComponentActivity() {
     ): (CarPlayStatus) -> Unit = { status ->
         if (!menuOpen && controllerGeneration == restartGeneration) {
             val description = status.describe()
-            setConnectionStage(description)
+            setConnectionStatus(status)
             if (status is CarPlayStatus.Failed) reconnectAfterLoss(description)
         }
     }
@@ -2598,7 +2843,26 @@ class CarPlayHostActivity : ComponentActivity() {
         if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) return
         if (shuttingDown.get() || menuOpen || handshakeResetInProgress || controller != null) return
         val controllerGeneration = restartGeneration
-        val config = createRuntimeConfig()
+        val launchMode = currentLaunchMode()
+        when (launchMode) {
+            CarPlayLaunchMode.DISABLED -> {
+                showConnectionUnavailable(
+                    getString(R.string.carplay_disabled_short),
+                    getString(R.string.stage_carplay_disabled),
+                )
+                return
+            }
+            CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED -> {
+                showConnectionUnavailable(
+                    getString(R.string.wireless_setup_required_short),
+                    getString(R.string.stage_wireless_setup_required),
+                )
+                return
+            }
+            CarPlayLaunchMode.WIRED,
+            CarPlayLaunchMode.WIRELESS -> Unit
+        }
+        val config = createRuntimeConfig(launchMode)
         val airPlayConfig = createAirPlayConfig(size)
         val locationProvider: Iap2LocationProvider? =
             if (config.locationReportingEnabled) {
@@ -2616,6 +2880,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 "decoder=${if (airPlayConfig.hevc && hevcSoftwareDecoderEnabled) "software" else "hardware"} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"} " +
+                "transport=${config.transport.name.lowercase(Locale.US)} " +
+                "hud=${if (config.hudEnabled) "enabled" else "disabled"} " +
                 "mfi=local-software",
         )
         Log.i(
@@ -2627,6 +2893,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 "softwareHevc=${airPlayConfig.hevc && hevcSoftwareDecoderEnabled} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${config.locationReportingEnabled} " +
+                "transport=${config.transport.name.lowercase(Locale.US)} " +
+                "hud=${config.hudEnabled} " +
                 "mfi=local-software",
         )
         val renderer = createMediaSink(
@@ -3344,9 +3612,179 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun setConnectionStage(message: String) {
         latestStage = message
+        val requiresAttention =
+            message.contains("failed", true) ||
+                message.contains("error", true) ||
+                message.contains("denied", true)
+        connectionEyebrowView?.text = getString(
+            if (requiresAttention) {
+                R.string.connection_needs_attention
+            } else {
+                R.string.connection_in_progress
+            },
+        )
+        connectionEyebrowView?.setTextColor(
+            if (requiresAttention) {
+                Color.rgb(232, 70, 58)
+            } else {
+                Color.rgb(166, 200, 255)
+            },
+        )
         stageStatusView?.text = friendlyStage(message)
+        connectionDescriptionView?.text = getString(
+            if (requiresAttention) {
+                R.string.connection_help_failed
+            } else if (currentLaunchMode() == CarPlayLaunchMode.WIRELESS) {
+                R.string.connection_help_wireless
+            } else {
+                R.string.connection_help_wired
+            },
+        )
+        connectionRetryButton?.visibility =
+            if (requiresAttention) View.VISIBLE else View.GONE
+        updateConnectionSteps(failed = requiresAttention)
         updateDebugOverlays()
     }
+
+    private fun setConnectionStatus(status: CarPlayStatus) {
+        latestStage = status.describe()
+        if (status !is CarPlayStatus.Failed) {
+            connectionStepIndex = status.connectionStepIndex()
+        }
+        connectionEyebrowView?.text = getString(
+            if (status is CarPlayStatus.Failed) {
+                R.string.connection_needs_attention
+            } else {
+                R.string.connection_in_progress
+            },
+        )
+        connectionEyebrowView?.setTextColor(
+            if (status is CarPlayStatus.Failed) {
+                Color.rgb(232, 70, 58)
+            } else {
+                Color.rgb(166, 200, 255)
+            },
+        )
+        stageStatusView?.text = status.productTitle()
+        connectionDescriptionView?.text = status.productDescription()
+        connectionRecoveryView?.text = getString(
+            if (status is CarPlayStatus.Failed) {
+                R.string.connection_retry_scheduled
+            } else {
+                R.string.connection_automatic_recovery
+            },
+        )
+        connectionRetryButton?.visibility =
+            if (status is CarPlayStatus.Failed) View.VISIBLE else View.GONE
+        connectionModeView?.text = currentLaunchMode().displayName()
+        updateConnectionSteps(failed = status is CarPlayStatus.Failed)
+        updateDebugOverlays()
+    }
+
+    private fun showConnectionUnavailable(title: String, description: String) {
+        latestStage = title
+        connectionEyebrowView?.text = getString(R.string.connection_needs_attention)
+        connectionEyebrowView?.setTextColor(Color.rgb(255, 196, 128))
+        stageStatusView?.text = title
+        connectionDescriptionView?.text = description
+        connectionRecoveryView?.text = getString(R.string.connection_open_settings)
+        connectionRetryButton?.visibility = View.GONE
+        connectionModeView?.text = currentLaunchMode().displayName()
+        updateConnectionSteps(failed = false, enabled = false)
+        updateDebugOverlays()
+    }
+
+    private fun updateConnectionSteps(
+        failed: Boolean,
+        enabled: Boolean = true,
+    ) {
+        connectionStepViews.forEachIndexed { index, view ->
+            val prefix = when {
+                !enabled -> "○"
+                failed && index == connectionStepIndex -> "!"
+                index < connectionStepIndex -> "✓"
+                index == connectionStepIndex -> "●"
+                else -> "○"
+            }
+            val label = getString(
+                when (index) {
+                    0 -> R.string.connection_step_device
+                    1 -> R.string.connection_step_network
+                    2 -> R.string.connection_step_authentication
+                    else -> R.string.connection_step_starting
+                },
+            )
+            view.text = "$prefix  $label"
+            view.setTextColor(
+                when {
+                    failed && index == connectionStepIndex -> Color.rgb(232, 70, 58)
+                    index <= connectionStepIndex && enabled -> Color.rgb(166, 200, 255)
+                    else -> Color.rgb(168, 182, 202)
+                },
+            )
+        }
+    }
+
+    private fun CarPlayStatus.connectionStepIndex(): Int = when (this) {
+        CarPlayStatus.DiscoveringMfi,
+        CarPlayStatus.MfiReady,
+        CarPlayStatus.DiscoveringIphone,
+        CarPlayStatus.WaitingForIphone,
+        CarPlayStatus.RequestingIphonePermission,
+        CarPlayStatus.WaitingForWirelessSpp,
+        CarPlayStatus.WaitingForReenumeration,
+        CarPlayStatus.SelectingConfiguration -> 0
+        CarPlayStatus.OpeningDataPaths,
+        CarPlayStatus.AttachingNetwork -> 1
+        CarPlayStatus.Pairing,
+        CarPlayStatus.ConnectingControl -> 2
+        CarPlayStatus.RunningControl,
+        CarPlayStatus.RunningWirelessControl,
+        CarPlayStatus.ControlEnded -> 3
+        is CarPlayStatus.Failed -> connectionStepIndex
+    }
+
+    private fun CarPlayStatus.productTitle(): String = getString(
+        when (this) {
+            CarPlayStatus.DiscoveringIphone,
+            CarPlayStatus.WaitingForIphone -> R.string.stage_connect_usb
+            CarPlayStatus.RequestingIphonePermission -> R.string.stage_connection_permission
+            CarPlayStatus.WaitingForWirelessSpp -> R.string.stage_connecting_wireless_device
+            CarPlayStatus.DiscoveringMfi,
+            CarPlayStatus.MfiReady -> R.string.host_getting_ready
+            CarPlayStatus.WaitingForReenumeration,
+            CarPlayStatus.SelectingConfiguration -> R.string.stage_connect_usb
+            CarPlayStatus.Pairing,
+            CarPlayStatus.ConnectingControl -> R.string.stage_authenticating_iphone
+            CarPlayStatus.OpeningDataPaths,
+            CarPlayStatus.AttachingNetwork -> R.string.stage_preparing_carplay_network
+            CarPlayStatus.RunningControl,
+            CarPlayStatus.RunningWirelessControl -> R.string.stage_opening_carplay
+            CarPlayStatus.ControlEnded -> R.string.stage_connection_interrupted
+            is CarPlayStatus.Failed -> R.string.stage_connection_interrupted
+        },
+    )
+
+    private fun CarPlayStatus.productDescription(): String = getString(
+        when (this) {
+            CarPlayStatus.DiscoveringIphone,
+            CarPlayStatus.WaitingForIphone -> R.string.connection_help_wired
+            CarPlayStatus.WaitingForWirelessSpp -> R.string.connection_help_wireless
+            CarPlayStatus.RequestingIphonePermission -> R.string.connection_help_permission
+            CarPlayStatus.DiscoveringMfi,
+            CarPlayStatus.MfiReady -> R.string.connection_help_preparing
+            CarPlayStatus.WaitingForReenumeration,
+            CarPlayStatus.SelectingConfiguration -> R.string.connection_help_wired
+            CarPlayStatus.Pairing,
+            CarPlayStatus.ConnectingControl -> R.string.connection_help_authentication
+            CarPlayStatus.OpeningDataPaths,
+            CarPlayStatus.AttachingNetwork -> R.string.connection_help_network
+            CarPlayStatus.RunningControl,
+            CarPlayStatus.RunningWirelessControl -> R.string.connection_help_starting
+            CarPlayStatus.ControlEnded,
+            is CarPlayStatus.Failed -> R.string.connection_help_failed
+        },
+    )
 
     private fun updateDebugOverlays() {
         statusScrollView?.visibility = View.GONE
@@ -3471,6 +3909,7 @@ class CarPlayHostActivity : ComponentActivity() {
         const val AUDIO_CAPTURE_MARKER = "audio-capture.enabled"
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
+        const val PENDING_WIFI_DIRECT_SSID = "DIRECT-DiPlay"
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
         const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.15f
