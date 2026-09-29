@@ -39,7 +39,12 @@ internal class GnssStatusMonitorApi24(
     }
 
     fun start() {
-        check(locationManager.registerGnssStatusCallback(callback, callbackHandler)) {
+        val registered = try {
+            locationManager.registerGnssStatusCallback(callback, callbackHandler)
+        } catch (error: SecurityException) {
+            throw IllegalStateException("Fine location permission is required for GNSS status", error)
+        }
+        check(registered) {
             "GNSS satellite status listener was rejected"
         }
     }

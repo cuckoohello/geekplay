@@ -8,7 +8,7 @@ dependency.
 
 | Item | Value |
 | --- | --- |
-| DiPlay branch | `feat/android-5.1-wired-carplay` |
+| GkPlay branch | `feat/android-5.1-wired-carplay` |
 | Baseline commit | `4eef78a4b3c12b08a9b890a25457d65f8449b2a5` |
 | Maneuver mapping correction baseline | `39bfa900f2145983eb33d4d7bfb460874d969802` |
 | Target | Geely E01, Android 5.1 / API 22 |
@@ -34,7 +34,7 @@ The prior E01 probe captured AMap's real navigation output:
   `KEY_TYPE=10001`, then `KEY_TYPE=10019, EXTRA_STATE=9` to the explicit Extraservice receiver.
   The vehicle-side observation confirmed that the HUD displayed and cleared.
 
-Road names in that historical probe log are sensitive runtime data. DiPlay's new HUD logs never
+Road names in that historical probe log are sensitive runtime data. GkPlay's new HUD logs never
 include road names.
 
 ### Firmware evidence
@@ -63,7 +63,7 @@ The maneuver conversion is based on three independently verified vocabularies:
 
 The historical `com.ecarx.xui.adaptapi.diminteraction.NaviService` action no longer resolves on
 this E01 firmware. Its installed `ecarx.naviservice.service.NaviService` uses a different action
-and requires `ecarx.oem.permission.OPENAPI_NAVI_PERMISSION`, so DiPlay must not use the old
+and requires `ecarx.oem.permission.OPENAPI_NAVI_PERMISSION`, so GkPlay must not use the old
 Binder transport.
 
 ## Data flow
@@ -141,7 +141,7 @@ precisely; exits `11..19` retain the roundabout direction but degrade to the gen
 ```sh
 ANDROID_HOME="$HOME/Library/Android/sdk" \
 ANDROID_SDK_ROOT="$HOME/Library/Android/sdk" \
-DIPLAY_AUTH_ASSETS_DIR="$PWD/.private/auth-assets" \
+GKPLAY_AUTH_ASSETS_DIR="$PWD/.private/auth-assets" \
 ./gradlew \
   :shared:testDebugUnitTest \
   :common:testDebugUnitTest \
@@ -170,14 +170,14 @@ shasum -a 256 mobile/build/outputs/apk/debug/mobile-debug.apk
 
 ### Main path
 
-1. Clear logcat and start DiPlay.
+1. Clear logcat and start GkPlay.
 2. Connect the iPhone and wait for `STEP iap2/wired`.
 3. Start a route in Apple Maps.
 4. Drive or simulate straight, left, right, U-turn, and roundabout guidance where practical.
 5. End navigation, disconnect the iPhone, and reconnect once.
 
-- [ ] DiPlay logs `HUD broadcast receiver available`.
-- [ ] DiPlay logs `HUD guidance broadcast started`.
+- [ ] GkPlay logs `HUD broadcast receiver available`.
+- [ ] GkPlay logs `HUD guidance broadcast started`.
 - [ ] The HUD arrow matches each tested maneuver.
 - [ ] The next-turn distance decreases without implausible jumps.
 - [ ] The displayed next road changes at the same maneuver boundary as CarPlay.
@@ -188,7 +188,7 @@ shasum -a 256 mobile/build/outputs/apk/debug/mobile-debug.apk
 - [ ] Ending navigation clears the HUD within three seconds.
 - [ ] Disconnecting CarPlay clears the HUD.
 - [ ] Reconnecting starts fresh guidance without retaining the previous road.
-- [ ] DiPlay logs contain no road names.
+- [ ] GkPlay logs contain no road names.
 - [ ] Music, navigation audio, touch, video, and media keys still work.
 
 ### Failure isolation
@@ -208,7 +208,7 @@ git revert <hud-commit>
 Vehicle rollback:
 
 ```sh
-adb shell am force-stop com.shilapi.xcertplay
+adb shell am force-stop com.shihab.gkplay
 adb install -r <previous-mobile-debug.apk>
 ```
 

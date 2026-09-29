@@ -57,12 +57,12 @@ logcat -v time | grep -iE 'xcertplay-vr|VoiceAssist|ECARX_KEY|XKMngReceiver|requ
 
 Check these cases with a real steering-wheel press:
 
-1. DiPlay not running: small Ka opens.
-2. DiPlay open but CarPlay host backgrounded: small Ka opens.
+1. GkPlay not running: small Ka opens.
+2. GkPlay open but CarPlay host backgrounded: small Ka opens.
 3. CarPlay projection foreground and connected: iPhone Siri opens, small Ka
    stays silent, and logcat contains `VR key intercepted`.
 4. CarPlay host foreground but iPhone disconnected: small Ka opens.
-5. After stopping DiPlay or disconnecting the phone: small Ka opens.
+5. After stopping GkPlay or disconnecting the phone: small Ka opens.
 
 `am broadcast` is useful only to confirm receiver registration; it is not a
 substitute for a real ordered steering-wheel broadcast.

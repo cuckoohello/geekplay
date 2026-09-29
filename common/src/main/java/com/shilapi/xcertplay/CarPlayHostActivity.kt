@@ -116,19 +116,19 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         return CarPlayRuntimeConfig(
             identification = Iap2IdentificationConfig(
-                name = "DiPlay",
+                name = "GkPlay",
                 modelIdentifier = normalizedModel(),
                 manufacturer = normalizedManufacturer(),
-                serialNumber = "DIPLAY-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
+                serialNumber = "GKPLAY-" + GkPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
                 firmwareVersion = "0.1.0",
                 hardwareVersion = "1.0",
                 carPlayUsbInterfaceNumber = 3,
                 locationInformationEnabled = locationReportingEnabled,
                 wireless = wirelessIdentification,
             ),
-            label = "DiPlay",
-            hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
-            hostMac = DiPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
+            label = "GkPlay",
+            hostName = "gkplay-" + GkPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
+            hostMac = GkPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
             locationReportingEnabled = locationReportingEnabled,
             transport = if (launchMode == CarPlayLaunchMode.WIRELESS) {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRELESS
@@ -334,14 +334,18 @@ class CarPlayHostActivity : ComponentActivity() {
         super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         handleSteeringWheelKeyEvent(event, source = "activity") ||
-            super.dispatchKeyEvent(event)
+            super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleSteeringWheelKeyEvent(event, source = "activity") ||
+            super.onKeyUp(keyCode, event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (runCatching { DiPlayBootstrap.ensure(this) }.isFailure) {
-            startActivity(Intent(this, DiPlayActivity::class.java))
+        if (runCatching { GkPlayBootstrap.ensure(this) }.isFailure) {
+            startActivity(Intent(this, GkPlayActivity::class.java))
             finish(); return
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -360,7 +364,7 @@ class CarPlayHostActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = showDiPlayHome()
+                override fun handleOnBackPressed() = showGkPlayHome()
             },
         )
 
@@ -721,12 +725,12 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         detail.addView(
             Button(this).apply {
-                text = getString(R.string.back_to_diplay)
+                text = getString(R.string.back_to_gkplay)
                 isAllCaps = false
                 textSize = 18f
                 setTextColor(Color.rgb(241, 245, 252))
                 backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
-                setOnClickListener { showDiPlayHome() }
+                setOnClickListener { showGkPlayHome() }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
         )
@@ -737,7 +741,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 textSize = 17f
                 setTextColor(Color.rgb(241, 245, 252))
                 backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
-                setOnClickListener { showDiPlayHome("settings") }
+                setOnClickListener { showGkPlayHome("settings") }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
                 topMargin = dp(10)
@@ -886,9 +890,9 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog(support.details)
         appendLog(effectiveSummary)
         return AirPlayConfig(
-            deviceName = "DiPlay",
-            deviceId = DiPlayBootstrap.deviceId(airPlayIdentity),
-            btMac = DiPlayBootstrap.deviceId(airPlayIdentity),
+            deviceName = "GkPlay",
+            deviceId = GkPlayBootstrap.deviceId(airPlayIdentity),
+            btMac = GkPlayBootstrap.deviceId(airPlayIdentity),
             sourceVersion = "950.7.1",
             main = display,
             rightHandDrive = rightHandDrive,
@@ -1071,7 +1075,7 @@ class CarPlayHostActivity : ComponentActivity() {
         sink = snapshot.sink
         CarPlayBackgroundSession.store(snapshot.controller, snapshot.sink, snapshot.width, snapshot.height, this) { completion ->
             runOnUiThread {
-                shutdown(false, "DiPlay disconnect", completion)
+                shutdown(false, "GkPlay disconnect", completion)
                 finish()
             }
         }
@@ -1196,12 +1200,12 @@ class CarPlayHostActivity : ComponentActivity() {
         controller = next
         CarPlayBackgroundSession.store(next, renderer, size.width, size.height, this) { completion ->
             runOnUiThread {
-                shutdown(terminateProcess = false, reason = "DiPlay disconnect", completion = completion)
+                shutdown(terminateProcess = false, reason = "GkPlay disconnect", completion = completion)
                 finish()
             }
         }
         try {
-            val serviceIntent = Intent(this, DiPlaySessionService::class.java)
+            val serviceIntent = Intent(this, GkPlaySessionService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
             } else {
@@ -1211,7 +1215,7 @@ class CarPlayHostActivity : ComponentActivity() {
         } catch (error: RuntimeException) {
             appendLog("Connection could not start: ${error.javaClass.simpleName}")
             shutdown(false, "foreground service could not start")
-            setConnectionStage("Could not start CarPlay. Return to DiPlay and check app permissions.")
+            setConnectionStage("Could not start CarPlay. Return to GkPlay and check app permissions.")
         }
     }
 
@@ -1445,9 +1449,9 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
-    private fun showDiPlayHome(page: String = "home") {
+    private fun showGkPlayHome(page: String = "home") {
         controller?.sendTouch(emptyList())
-        startActivity(Intent(this, DiPlayActivity::class.java)
+        startActivity(Intent(this, GkPlayActivity::class.java)
             .putExtra("page", page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
@@ -1457,7 +1461,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onReceive(context: Context, intent: Intent) {
                 val device = intent.usbDevice() ?: return
                 if (!IphoneUsbDetachRouting.shouldReturnHome(intent.action, device.vendorId)) return
-                returnToDiPlayAfterIphoneDetach()
+                returnToGkPlayAfterIphoneDetach()
             }
         }
         val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
@@ -1469,11 +1473,11 @@ class CarPlayHostActivity : ComponentActivity() {
         iphoneDetachReceiver = receiver
     }
 
-    private fun returnToDiPlayAfterIphoneDetach() {
+    private fun returnToGkPlayAfterIphoneDetach() {
         if (shuttingDown.get()) return
-        appendLog("iPhone USB detached; returning to DiPlay")
+        appendLog("iPhone USB detached; returning to GkPlay")
         activeScreenStreamTypes.clear()
-        showDiPlayHome()
+        showGkPlayHome()
         CarPlayBackgroundSession.stop()
         finish()
     }
@@ -1486,7 +1490,7 @@ class CarPlayHostActivity : ComponentActivity() {
             getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
 
-    private fun openSettingsMenu() = showDiPlayHome("settings")
+    private fun openSettingsMenu() = showGkPlayHome("settings")
 
     private fun shutdown(terminateProcess: Boolean, reason: String, completion: () -> Unit = {}) {
         if (!shuttingDown.compareAndSet(false, true)) { completion(); return }
@@ -1509,7 +1513,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 applicationContext.stopService(Intent(applicationContext, CarPlayVpnService::class.java))
             }
             Log.i(TAG, "shutdown complete clean=$clean")
-            applicationContext.stopService(Intent(applicationContext, DiPlaySessionService::class.java))
+            applicationContext.stopService(Intent(applicationContext, GkPlaySessionService::class.java))
             teardownExecutor.shutdown()
             mainHandler.post { completion() }
             if (terminateProcess) Process.killProcess(Process.myPid())
@@ -2036,11 +2040,11 @@ class CarPlayHostActivity : ComponentActivity() {
         "${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(nowMillis))}  $message"
 
     private fun initializeSessionLog() {
-        val logFile = File(File(filesDir, "logs"), "diplay.log")
+        val logFile = File(File(filesDir, "logs"), "gkplay.log")
         val activeLog = SessionLogFile(logFile)
         runCatching {
             activeLog.reset(
-                "DiPlay log started " +
+                "GkPlay log started " +
                     "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())} " +
                     "pid=${Process.myPid()} path=${logFile.absolutePath}",
             )
@@ -2101,14 +2105,14 @@ class CarPlayHostActivity : ComponentActivity() {
         const val DEBUG_VOLUME_SESSION_ID = "e01-volume-key-routing"
         const val DEBUG_VOLUME_RUN_ID = "post-fix"
         const val DEBUG_VOLUME_NETWORK_TIMEOUT_MILLIS = 250
-        const val MEDIA_SESSION_TAG = "DiPlayCarPlay"
+        const val MEDIA_SESSION_TAG = "GkPlayCarPlay"
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val RECONNECT_DELAY_MILLIS = 2_000L
         const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
         const val AUDIO_CAPTURE_MARKER = "audio-capture.enabled"
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
-        const val PENDING_WIFI_DIRECT_SSID = "DIRECT-DiPlay"
+        const val PENDING_WIFI_DIRECT_SSID = "DIRECT-GkPlay"
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
         const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.15f

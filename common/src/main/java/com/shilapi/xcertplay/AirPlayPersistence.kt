@@ -70,8 +70,8 @@ object AirPlayPersistence {
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
 
-    const val DEFAULT_MANUFACTURER = "DiPlay"
-    const val DEFAULT_MODEL = "DiPlay"
+    const val DEFAULT_MANUFACTURER = "GkPlay"
+    const val DEFAULT_MODEL = "GkPlay"
     const val DEFAULT_OEM_LABEL = ""
 
     fun loadDisplayScaleTenths(context: Context): Int {

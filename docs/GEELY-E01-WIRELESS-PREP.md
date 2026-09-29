@@ -17,7 +17,7 @@ verified on the vehicle:
    wireless Identification, Wi-Fi configuration, and AirPlay handoff control messages.
 6. The AirPlay type-130 receiver decrypts the iAP DataStream and can expose an owned
    `BlockingDuplexByteStream` to a future, explicitly registered tunnel relay.
-7. `AirPlayIapRelayController` can be enabled from the DiPlay settings UI to register that relay,
+7. `AirPlayIapRelayController` can be enabled from the GkPlay settings UI to register that relay,
    open `Iap2Session.openTunnel()`, and monitor the negotiated link without sending control data.
 
 The relay setting defaults to disabled. Without explicit opt-in, an iPhone-proposed type-130 stream
@@ -82,7 +82,7 @@ Relay setting:
 
 | Field | Path | Normal value | Vehicle test value | Verification |
 |---|---|---|---|---|
-| AirPlay iAP relay | DiPlay > Settings > Wireless preparation | Off | On only for the controlled type-130 test | Next connection logs `AirPlay iAP relay registered in transport-only mode` |
+| AirPlay iAP relay | GkPlay > Settings > Wireless preparation | Off | On only for the controlled type-130 test | Next connection logs `AirPlay iAP relay registered in transport-only mode` |
 | Preference key | `xcertplay_airplay/airplay_iap_relay_enabled` | `false` | `true` | Diagnostic report shows `AirPlay iAP relay: enabled (transport only)` |
 
 Before the future wireless integration test, a human must configure the E01 system hotspot and

@@ -43,7 +43,7 @@ group SSID is inserted into iAP2 Identification after group creation.
 - `steering_wheel_siri_enabled`, default `true`: controls whether the ordered GE13 voice-key
   broadcast is intercepted. When disabled, the broadcast is left for the OEM voice assistant.
 - Standard `KEYCODE_BACK` returns from `CarPlayHostActivity` through `OnBackPressedDispatcher`.
-- Three-finger swipe down remains the touch fallback for opening DiPlay Settings.
+- Three-finger swipe down remains the touch fallback for opening GkPlay Settings.
 
 ## Connection states
 
@@ -58,7 +58,7 @@ group SSID is inserted into iAP2 Identification after group creation.
 - `CarPlayTransportPolicyTest`: all enablement combinations and wired priority.
 - `CarPlayFeaturePersistenceTest`: defaults and independent persistence.
 - `GeelyVrKeyRoutingTest`: disabled Siri routing falls through to the OEM receiver.
-- `DiPlayWideSettingsLayoutTest`: renders at 1920x720, verifies three columns and all visible
+- `GkPlayWideSettingsLayoutTest`: renders at 1920x720, verifies three columns and all visible
   settings categories, including every setting migrated from the removed Host settings page.
 - Build gate:
   `./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:assembleDebug`

@@ -49,7 +49,7 @@ import java.util.Locale
 import kotlin.math.sin
 
 /** DiAuto's visual language, with a connection flow for an independent CarPlay receiver. */
-class DiPlayActivity : ComponentActivity() {
+class GkPlayActivity : ComponentActivity() {
     private enum class SettingsCategory {
         CARPLAY,
         DISPLAY,
@@ -134,7 +134,7 @@ class DiPlayActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             hide(WindowInsetsCompat.Type.statusBars())
         }
-        setupError = runCatching { DiPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
+        setupError = runCatching { GkPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
             getString(R.string.setup_error)
         }
         e01NavigationAudioPolicy.apply(
@@ -185,7 +185,7 @@ class DiPlayActivity : ComponentActivity() {
         if (initialLaunch) {
             initialLaunch = false
             if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
-                DiPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null) {
+                GkPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null) {
                 handler.post { connect() }
             }
         }
@@ -268,7 +268,7 @@ class DiPlayActivity : ComponentActivity() {
             setPadding(dp(28), dp(28), dp(28), dp(28))
             setBackgroundColor(SURFACE)
             addView(
-                ImageView(this@DiPlayActivity).apply {
+                ImageView(this@GkPlayActivity).apply {
                     setImageResource(R.drawable.ic_carplay)
                     contentDescription = getString(R.string.carplay_content_description)
                 },
@@ -622,9 +622,9 @@ class DiPlayActivity : ComponentActivity() {
                 it,
                 getString(R.string.connect_when_open),
                 getString(R.string.connect_when_open_description),
-                DiPlayPreferences.autoConnect(this),
+                GkPlayPreferences.autoConnect(this),
             ) { enabled ->
-                DiPlayPreferences.saveAutoConnect(this, enabled)
+                GkPlayPreferences.saveAutoConnect(this, enabled)
             }
             toggle(
                 it,
@@ -872,7 +872,7 @@ class DiPlayActivity : ComponentActivity() {
         }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
-                button(getString(R.string.about_diplay), false) {
+                button(getString(R.string.about_gkplay), false) {
                     page = "about"
                     render()
                 },
@@ -1047,7 +1047,7 @@ class DiPlayActivity : ComponentActivity() {
             addView(
                 button(getString(R.string.common_save), true) {
                     val rect = editor.currentRectForSource() ?: return@button
-                    AirPlayPersistence.saveSafeAreaRect(this@DiPlayActivity, width, height, rect)
+                    AirPlayPersistence.saveSafeAreaRect(this@GkPlayActivity, width, height, rect)
                     safeAreaEditorActive = false
                     render()
                 },
@@ -1310,7 +1310,7 @@ class DiPlayActivity : ComponentActivity() {
                     }
                 }
             },
-            "diplay-iphone-detect",
+            "gkplay-iphone-detect",
         ).apply {
             isDaemon = true
             start()
@@ -1335,7 +1335,7 @@ class DiPlayActivity : ComponentActivity() {
                     }
                 }
             },
-            "diplay-hotspot-detect",
+            "gkplay-hotspot-detect",
         ).apply {
             isDaemon = true
             start()
@@ -1416,7 +1416,7 @@ class DiPlayActivity : ComponentActivity() {
         line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
         val reportingSwitch = Switch(this).apply {
             contentDescription = getString(R.string.report_location_content_description)
-            isChecked = AirPlayPersistence.loadLocationReportingEnabled(this@DiPlayActivity)
+            isChecked = AirPlayPersistence.loadLocationReportingEnabled(this@GkPlayActivity)
             minHeight = dp(56)
             buttonTintList = ColorStateList.valueOf(ACCENT)
             setOnCheckedChangeListener { _, enabled ->
@@ -1794,7 +1794,7 @@ class DiPlayActivity : ComponentActivity() {
                         track.write(samples, 0, samples.size)
                     }
                 },
-                "diplay-navigation-test-audio",
+                "gkplay-navigation-test-audio",
             ).apply {
                 isDaemon = true
                 start()
@@ -1937,7 +1937,7 @@ class DiPlayActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRED,
             CarPlayLaunchMode.WIRELESS -> Unit
         }
-        val preferences = getSharedPreferences("diplay", MODE_PRIVATE)
+        val preferences = getSharedPreferences("gkplay", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !preferences.getBoolean("notification_asked", false)) {
             preferences.edit().putBoolean("notification_asked", true).apply()
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1953,7 +1953,7 @@ class DiPlayActivity : ComponentActivity() {
 
     private fun refreshSessionNotification() {
         if (!CarPlayBackgroundSession.hasSession()) return
-        val service = Intent(this, DiPlaySessionService::class.java)
+        val service = Intent(this, GkPlaySessionService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(service)
         } else {
@@ -1989,7 +1989,7 @@ class DiPlayActivity : ComponentActivity() {
         }
         connectButton?.isEnabled = setupError == null
     }
-    private fun reportFileName() = "DiPlay-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())}.txt"
+    private fun reportFileName() = "GkPlay-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())}.txt"
 
     private fun chooseReportDestination() {
         // Some head units omit or disable DocumentsUI. Launch itself can throw, before
@@ -2010,7 +2010,7 @@ class DiPlayActivity : ComponentActivity() {
         Thread({
             val result = runCatching {
                 val report = buildString {
-                    appendLine("DiPlay ${version()} · private beta diagnostic report")
+                    appendLine("GkPlay ${version()} · private beta diagnostic report")
                     appendLine("Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
                     appendLine("Head unit: ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine(
@@ -2056,7 +2056,7 @@ class DiPlayActivity : ComponentActivity() {
                 exportButton?.apply { isEnabled = true; text = getString(R.string.save_diagnostic_report) }
                 if (result.isSuccess) {
                     AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_saved)
-                        .setMessage(if (uri == null) "Downloads/DiPlay/$fileName" else getString(R.string.diagnostic_report_saved_selected))
+                        .setMessage(if (uri == null) "Downloads/GkPlay/$fileName" else getString(R.string.diagnostic_report_saved_selected))
                         .setPositiveButton(R.string.common_done, null).show()
                 } else {
                     AlertDialog.Builder(this).setTitle(R.string.diagnostic_report_failed)
@@ -2065,7 +2065,7 @@ class DiPlayActivity : ComponentActivity() {
                         .setNegativeButton(R.string.common_close, null).show()
                 }
             }
-        }, "diplay-export").start()
+        }, "gkplay-export").start()
     }
     private fun permissionHelp(title: String, body: String) {
         AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(R.string.common_app_settings) { _, _ ->

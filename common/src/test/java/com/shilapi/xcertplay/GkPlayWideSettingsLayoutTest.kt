@@ -15,11 +15,11 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
-class DiPlayWideSettingsLayoutTest {
+class GkPlayWideSettingsLayoutTest {
     @Test
     fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
         val activity = Robolectric.buildActivity(
-            DiPlayActivity::class.java,
+            GkPlayActivity::class.java,
             Intent().putExtra("page", "settings"),
         ).setup().get()
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
@@ -129,13 +129,13 @@ class DiPlayWideSettingsLayoutTest {
             R.string.app_language,
             R.string.app_permissions,
             R.string.debug_logs,
-            R.string.about_diplay,
+            R.string.about_gkplay,
             R.string.save_diagnostic_report,
         )
         activity.finish()
     }
 
-    private fun openCategory(activity: DiPlayActivity, category: Int): List<String> {
+    private fun openCategory(activity: GkPlayActivity, category: Int): List<String> {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         requireNotNull(findText(root, activity.getString(category))).performClick()
         val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
@@ -148,7 +148,7 @@ class DiPlayWideSettingsLayoutTest {
     }
 
     private fun assertContains(
-        activity: DiPlayActivity,
+        activity: GkPlayActivity,
         text: List<String>,
         vararg resources: Int,
     ) {

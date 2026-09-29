@@ -63,8 +63,8 @@ class AppLanguageTest {
     private fun assertSettingsContains(language: AppLanguage, vararg expected: String) {
         AirPlayPersistence.saveAppLanguage(context, language)
         val controller = Robolectric.buildActivity(
-            DiPlayActivity::class.java,
-            Intent(context, DiPlayActivity::class.java).putExtra("page", "settings"),
+            GkPlayActivity::class.java,
+            Intent(context, GkPlayActivity::class.java).putExtra("page", "settings"),
         ).setup()
         val activity = controller.get()
         val content = activity.findViewById<ViewGroup>(android.R.id.content)

@@ -7,7 +7,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Installs the private beta's experimental identity. It has no remote fallback. */
-internal object DiPlayBootstrap {
+internal object GkPlayBootstrap {
     @Volatile private var ready = false
 
     @Synchronized fun ensure(context: Context) {
@@ -46,8 +46,8 @@ internal object DiPlayBootstrap {
     }
 }
 
-internal object DiPlayPreferences {
-    private fun prefs(context: Context) = context.getSharedPreferences("diplay", Context.MODE_PRIVATE)
+internal object GkPlayPreferences {
+    private fun prefs(context: Context) = context.getSharedPreferences("gkplay", Context.MODE_PRIVATE)
     fun autoConnect(context: Context) = prefs(context).getBoolean("auto_connect", false)
     fun saveAutoConnect(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("auto_connect", value).apply()

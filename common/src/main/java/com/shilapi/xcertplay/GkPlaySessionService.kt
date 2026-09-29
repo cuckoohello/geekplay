@@ -14,7 +14,7 @@ import android.os.IBinder
 import com.shilapi.xcertplay.host.R
 
 /** Keeps an explicitly started connection alive when another car app is in the foreground. */
-class DiPlaySessionService : Service() {
+class GkPlaySessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -44,7 +44,7 @@ class DiPlaySessionService : Service() {
         val stop = PendingIntent.getService(
             this,
             1,
-            Intent(this, DiPlaySessionService::class.java).setAction(ACTION_STOP),
+            Intent(this, GkPlaySessionService::class.java).setAction(ACTION_STOP),
             pendingIntentFlags,
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -53,13 +53,13 @@ class DiPlaySessionService : Service() {
             Notification.Builder(this)
         }
         val notification = builder
-            .setSmallIcon(R.drawable.ic_diplay_notification)
+            .setSmallIcon(R.drawable.ic_gkplay_notification)
             .setContentTitle(localizedContext.getString(R.string.app_name))
             .setContentText(localizedContext.getString(R.string.notification_connection_running))
             .setContentIntent(open).setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
-                    R.drawable.ic_diplay_notification,
+                    R.drawable.ic_gkplay_notification,
                     localizedContext.getString(R.string.disconnect),
                     stop,
                 ).build(),
@@ -79,7 +79,7 @@ class DiPlaySessionService : Service() {
         stopSelf()
     }
     companion object {
-        const val ACTION_STOP = "com.shihab.diplay.DISCONNECT"
-        private const val CHANNEL = "diplay_connection"
+        const val ACTION_STOP = "com.shihab.gkplay.DISCONNECT"
+        private const val CHANNEL = "gkplay_connection"
     }
 }

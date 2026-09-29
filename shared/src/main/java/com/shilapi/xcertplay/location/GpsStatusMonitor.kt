@@ -517,10 +517,15 @@ private class LegacyGpsStatusMonitor(
 ) : AutoCloseable {
     private val listener = GpsStatus.Listener { event ->
         val satelliteCounts = if (event == GpsStatus.GPS_EVENT_SATELLITE_STATUS) {
-            locationManager.getGpsStatus(null)?.satellites?.let { satellites ->
+            val satellites = try {
+                locationManager.getGpsStatus(null)?.satellites
+            } catch (_: SecurityException) {
+                null
+            }
+            satellites?.let {
                 var visible = 0
                 var usedInFix = 0
-                for (satellite in satellites) {
+                for (satellite in it) {
                     visible++
                     if (satellite.usedInFix()) usedInFix++
                 }
@@ -539,7 +544,12 @@ private class LegacyGpsStatusMonitor(
     }
 
     fun start() {
-        check(locationManager.addGpsStatusListener(listener)) {
+        val registered = try {
+            locationManager.addGpsStatusListener(listener)
+        } catch (error: SecurityException) {
+            throw IllegalStateException("Fine location permission is required for GPS status", error)
+        }
+        check(registered) {
             "GPS satellite status listener was rejected"
         }
     }

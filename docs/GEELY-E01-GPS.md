@@ -7,7 +7,7 @@ system property, TCC value, vendor package, location-provider setting, or firmwa
 
 | Item | Value |
 | --- | --- |
-| Repository | `/Users/bytedance/Projects/DiPlay` |
+| Repository | `/Users/bytedance/Projects/WirelessDiPlay` |
 | Branch | `feat/android-5.1-wired-carplay` |
 | Baseline commit | `94b2dfd215630a4d66b25b1f86cd0468b74ac674` |
 | Target | Geely E01 / GE13, Android 5.1 / API 22 |
@@ -73,7 +73,7 @@ A raw NMEA pair is usable only when:
 - GGA and RMC report the same UTC second;
 - callbacks are no more than two seconds apart and both are no older than three seconds.
 
-If a recent GGA/RMC input is invalid, DiPlay sends no generated NMEA until that raw input has been
+If a recent GGA/RMC input is invalid, GkPlay sends no generated NMEA until that raw input has been
 absent for three seconds. This prevents an older Android `Location` from overriding an explicit
 receiver no-fix state.
 
@@ -105,7 +105,7 @@ The unit-test matrix must cover:
 adb devices
 adb shell getprop ro.product.model
 adb shell getprop ro.product.name
-adb shell dumpsys package com.shihab.diplay | rg ACCESS_FINE_LOCATION
+adb shell dumpsys package com.shihab.gkplay | rg ACCESS_FINE_LOCATION
 adb shell settings get secure location_providers_allowed
 ```
 
@@ -121,15 +121,15 @@ adb shell settings get secure location_providers_allowed
 adb logcat -c
 adb logcat -v threadtime \
   CarPlayLocation:I GpsStatusMonitor:I '*:S' \
-  > diplay-gps-validation.log
+  > gkplay-gps-validation.log
 ```
 
-1. Park outdoors with a clear sky view and start DiPlay.
+1. Park outdoors with a clear sky view and start GkPlay.
 2. Wait for the GPS status to change from searching to fixed.
 3. Connect the iPhone and start Apple Maps navigation.
 4. Keep the session active for at least 60 seconds.
 5. Move the vehicle far enough to distinguish live GPS from a cached address.
-6. Temporarily obstruct or disable GPS, then restore it, without changing DiPlay settings.
+6. Temporarily obstruct or disable GPS, then restore it, without changing GkPlay settings.
 
 - [ ] A live GPS callback changes the UI to fixed despite any GPS/Android wall-clock offset.
 - [ ] Displayed coordinates are plausible and never `0.000000, 0.000000`.
@@ -152,7 +152,7 @@ git revert <gps-fix-commit>
 Vehicle rollback:
 
 ```sh
-adb shell am force-stop com.shihab.diplay
+adb shell am force-stop com.shihab.gkplay
 adb install -r <previous-mobile-debug.apk>
 ```
 
