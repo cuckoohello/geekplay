@@ -947,8 +947,8 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun rasterizeGeelyWordmark(): Bitmap {
         val drawable = androidx.core.content.ContextCompat
-            .getDrawable(this, R.drawable.ic_geely_wordmark)
-            ?: throw IllegalStateException("Packaged Geely wordmark icon could not be decoded")
+            .getDrawable(this, R.drawable.ic_carplay_default_emblem)
+            ?: throw IllegalStateException("Packaged default CarPlay emblem could not be decoded")
         val size = CARPLAY_DEFAULT_ICON_SIZE_PIXELS
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)

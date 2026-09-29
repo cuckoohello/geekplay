@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+
+    <!-- Background matches CarPlay no-video color so the emblem sits flush with the host. -->
+    <path
+        android:fillColor="#0F1112"
+        android:pathData="M0,0h192v192h-192z" />
+
+    <!-- Outer ring. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M96,20a76,76 0 1,0 0.1,0zM96,32a64,64 0 1,1 -0.1,0z" />
+
+    <!-- Inner ring. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M96,48a48,48 0 1,0 0.1,0zM96,58a38,38 0 1,1 -0.1,0z" />
+
+    <!-- Chevron-style monogram inside the inner ring, drawn as two mirrored triangles. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M96,70l24,52h-16l-4,-10h-8l-4,10h-16z" />
+    <path
+        android:fillColor="#0F1112"
+        android:pathData="M92,102h8l-4,-10z" />
+</vector>
