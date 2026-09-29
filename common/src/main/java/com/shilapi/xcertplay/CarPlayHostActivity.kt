@@ -116,7 +116,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         return CarPlayRuntimeConfig(
             identification = Iap2IdentificationConfig(
-                name = "GkPlay",
+                name = CARPLAY_DEFAULT_DEVICE_NAME,
                 modelIdentifier = normalizedModel(),
                 manufacturer = normalizedManufacturer(),
                 serialNumber = "GKPLAY-" + GkPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
@@ -126,7 +126,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 locationInformationEnabled = locationReportingEnabled,
                 wireless = wirelessIdentification,
             ),
-            label = "GkPlay",
+            label = CARPLAY_DEFAULT_DEVICE_NAME,
             hostName = "gkplay-" + GkPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
             hostMac = GkPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
             locationReportingEnabled = locationReportingEnabled,
@@ -891,7 +891,7 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog(support.details)
         appendLog(effectiveSummary)
         return AirPlayConfig(
-            deviceName = "GkPlay",
+            deviceName = CARPLAY_DEFAULT_DEVICE_NAME,
             deviceId = GkPlayBootstrap.deviceId(airPlayIdentity),
             btMac = GkPlayBootstrap.deviceId(airPlayIdentity),
             sourceVersion = "950.7.1",
@@ -932,8 +932,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun defaultAirPlayIconBytes(): ByteArray {
-        val icon = BitmapFactory.decodeResource(resources, R.drawable.ic_carplay)
-            ?: throw IllegalStateException("Packaged AirPlay icon could not be decoded")
+        val icon = rasterizeGeelyWordmark()
         return try {
             ByteArrayOutputStream().use { output ->
                 check(icon.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -944,6 +943,19 @@ class CarPlayHostActivity : ComponentActivity() {
         } finally {
             icon.recycle()
         }
+    }
+
+    private fun rasterizeGeelyWordmark(): Bitmap {
+        val drawable = androidx.core.content.ContextCompat
+            .getDrawable(this, R.drawable.ic_geely_wordmark)
+            ?: throw IllegalStateException("Packaged Geely wordmark icon could not be decoded")
+        val size = CARPLAY_DEFAULT_ICON_SIZE_PIXELS
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(NO_VIDEO_BACKGROUND)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun resolvePhysicalSize(size: DisplaySize): AirPlayPhysicalSizeMm =
@@ -2138,6 +2150,8 @@ class CarPlayHostActivity : ComponentActivity() {
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
         const val PENDING_WIFI_DIRECT_SSID = "DIRECT-GkPlay"
+        const val CARPLAY_DEFAULT_DEVICE_NAME = "GEELY"
+        const val CARPLAY_DEFAULT_ICON_SIZE_PIXELS = 192
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
         const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.15f
