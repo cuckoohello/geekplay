@@ -22,7 +22,10 @@ import com.shilapi.xcertplay.hud.EcarxHudBridge
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
+import com.shilapi.xcertplay.network.CarPlayBonjour
 import com.shilapi.xcertplay.network.CarPlayVpnService
+import com.shilapi.xcertplay.network.WirelessHotspotManager
+import com.shilapi.xcertplay.network.diagnosticSummary
 import com.shilapi.xcertplay.transport.GocSppTransport
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.Iap2UsbMuxHost
@@ -134,6 +137,8 @@ class CarPlayController(
     @Volatile private var activeSession: AirPlaySession? = null
     @Volatile private var vpnService: CarPlayVpnService? = null
     @Volatile private var vpnBound = false
+    @Volatile private var wirelessHotspot: WirelessHotspotManager? = null
+    @Volatile private var wirelessBonjour: CarPlayBonjour? = null
 
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
@@ -321,11 +326,15 @@ class CarPlayController(
             {
                 try {
                     closeBestEffort("AirPlay iAP relay") { iapRelayController?.close() }
+                    closeBestEffort("wireless Bonjour") { wirelessBonjour?.close() }
+                    wirelessBonjour = null
                     closeBestEffort("CSM") { csm?.close() }
                     csm = null
                     closeBestEffort("USBMUX") { mux?.close() }
                     mux = null
                     closeBestEffort("VPN/NCM") { service?.detach() }
+                    closeBestEffort("wireless hotspot") { wirelessHotspot?.close() }
+                    wirelessHotspot = null
                     closeBestEffort("MFi") { mfiSession?.close() }
                     mfiSession = null
                     closeBestEffort("location provider") { locationProvider?.close() }
@@ -429,8 +438,12 @@ class CarPlayController(
                             )
                     }
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
-                val hostAddresses = listOfNotNull(hotspot.hostAddress?.hostAddress)
-                    .ifEmpty { throw IllegalStateException("Manual hotspot did not report a host address") }
+                wirelessHotspot = hotspotManager
+                val hostAddress = hotspot.hostAddress
+                    ?: throw IllegalStateException("Wireless hotspot did not report a host address")
+                val hostAddressText = hostAddress.hostAddress
+                    ?: throw IllegalStateException("Wireless hotspot host address has no textual form")
+                val hostAddresses = listOf(hostAddressText)
                 val endpoint = com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint(
                     ssid = hotspot.ssid,
                     passphrase = hotspot.passphrase,
@@ -442,16 +455,67 @@ class CarPlayController(
                     publicKey = identity.publicKeyHex,
                     sourceVersion = airPlayConfig.sourceVersion,
                 )
+
+                val service = awaitVpnService()
+                    ?: throw IllegalStateException("Wireless CarPlay could not bind to CarPlayVpnService")
+                when (val attach = service.attachWireless(
+                    bindAddress = hostAddress,
+                    config = airPlayConfig,
+                    identity = identity,
+                    pairings = pairings,
+                    mfi = client,
+                    listener = sessionListener,
+                    media = media,
+                )) {
+                    CarPlayVpnService.AttachResult.Started ->
+                        debugLog("wireless AirPlay listener attached bind=$hostAddressText port=${airPlayConfig.port}")
+                    CarPlayVpnService.AttachResult.AlreadyStarted ->
+                        debugLog("wireless AirPlay listener already attached bind=$hostAddressText")
+                    is CarPlayVpnService.AttachResult.Failed ->
+                        throw IllegalStateException(
+                            "Wireless AirPlay listener attach failed: ${attach.message}",
+                        )
+                }
+
+                val bonjour = CarPlayBonjour(
+                    context = appContext,
+                    config = airPlayConfig,
+                    identity = identity,
+                    advertisedHost = hostAddressText,
+                    useInterfaceMdns = true,
+                    onEvent = { event -> debugLog("wireless bonjour ${event.diagnosticSummary()}") },
+                )
+                wirelessBonjour = bonjour
+                bonjour.start()
+                debugLog("wireless Bonjour advertising _airplay._tcp on $hostAddressText:${airPlayConfig.port}")
+
                 val mfi = Iap2MfiAuthenticationClient(client)
                 val result = Iap2WirelessControlClient(session, mfi).run(
                     identification = identification,
                     endpoint = endpoint,
                     onProgress = ::debugLog,
                 )
-                debugLog("wireless control terminal=${result.terminal} stage=${result.stage}")
+                debugLog(
+                    "wireless control terminal=${result.terminal} stage=${result.stage} " +
+                        "carPlayStartSessionsSent=${result.carPlayStartSessionsSent} " +
+                        "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen}",
+                )
+                if (result.wirelessCarPlayAvailableSeen && !closed) {
+                    try {
+                        hotspotManager.onCarPlayConfirmed()
+                    } catch (error: Throwable) {
+                        debugLog("wireless hotspot onCarPlayConfirmed failed", error)
+                    }
+                }
                 onStatus(CarPlayStatus.ControlEnded)
             } catch (error: Throwable) {
                 fail(error)
+            } finally {
+                closeBestEffort("wireless Bonjour") { wirelessBonjour?.close() }
+                wirelessBonjour = null
+                closeBestEffort("wireless AirPlay listener") { vpnService?.detach() }
+                closeBestEffort("wireless hotspot") { wirelessHotspot?.close() }
+                wirelessHotspot = null
             }
         }
     }
