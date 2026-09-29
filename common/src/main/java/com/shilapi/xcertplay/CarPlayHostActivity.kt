@@ -1459,10 +1459,13 @@ class CarPlayHostActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(8) },
         )
+        var ssidField: EditText? = null
+        var passphraseField: EditText? = null
         section.addView(
             settingsInputRow(
                 label = "Hotspot SSID",
                 value = AirPlayPersistence.loadManualHotspotSsid(this@CarPlayHostActivity),
+                onInputCreated = { ssidField = it },
             ) { text ->
                 AirPlayPersistence.saveManualHotspotSsid(this@CarPlayHostActivity, text)
             },
@@ -1476,8 +1479,64 @@ class CarPlayHostActivity : ComponentActivity() {
                 label = "Hotspot passphrase",
                 value = AirPlayPersistence.loadManualHotspotPassphrase(this@CarPlayHostActivity),
                 password = true,
+                onInputCreated = { passphraseField = it },
             ) { text ->
                 AirPlayPersistence.saveManualHotspotPassphrase(this@CarPlayHostActivity, text)
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) },
+        )
+        section.addView(
+            Button(this@CarPlayHostActivity).apply {
+                text = "Auto-detect from head unit hotspot"
+                textSize = 14f
+                isAllCaps = false
+                setOnClickListener {
+                    isEnabled = false
+                    text = "Reading..."
+                    val scanExecutor = Executors.newSingleThreadExecutor()
+                    scanExecutor.execute {
+                        val lookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(
+                            this@CarPlayHostActivity,
+                        )
+                        val running = lookup.isEnabled()
+                        val snapshot = lookup.read()
+                        runOnUiThread {
+                            when {
+                                snapshot != null -> {
+                                    ssidField?.setText(snapshot.ssid)
+                                    passphraseField?.setText(snapshot.passphrase)
+                                    AirPlayPersistence.saveManualHotspotSsid(
+                                        this@CarPlayHostActivity,
+                                        snapshot.ssid,
+                                    )
+                                    AirPlayPersistence.saveManualHotspotPassphrase(
+                                        this@CarPlayHostActivity,
+                                        snapshot.passphrase,
+                                    )
+                                    AirPlayPersistence.saveManualHotspotSecurity(
+                                        this@CarPlayHostActivity,
+                                        snapshot.security,
+                                    )
+                                    val runningLabel = if (running) "running" else "configured, not running"
+                                    text = "Detected: ${snapshot.ssid} ($runningLabel)"
+                                    appendLog(
+                                        "Auto-detected hotspot SSID=${snapshot.ssid} " +
+                                            "security=${snapshot.security} state=$runningLabel",
+                                    )
+                                }
+                                else -> {
+                                    text = "Auto-detect (not available)"
+                                    appendLog("Auto-detect failed; hotspot configuration is unreadable")
+                                }
+                            }
+                            isEnabled = true
+                        }
+                        scanExecutor.shutdown()
+                    }
+                }
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

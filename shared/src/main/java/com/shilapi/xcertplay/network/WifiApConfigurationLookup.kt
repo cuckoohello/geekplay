@@ -1,0 +1,118 @@
+package com.shilapi.xcertplay.network
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
+
+/**
+ * Reads and, when explicitly asked, enables the head unit's SoftAp via the @hide APIs on
+ * [WifiManager]. Both `getWifiApConfiguration()` and `setWifiApEnabled(config, enabled)` are
+ * public methods on the GE13 framework and require normal-protection permissions only:
+ * - `getWifiApConfiguration`  -> ACCESS_WIFI_STATE (verified in wifi-service.odex)
+ * - `setWifiApEnabled`        -> CHANGE_WIFI_STATE + CHANGE_NETWORK_STATE (empty
+ *   `config_mobile_hotspot_provision_app` array in framework-res selects the CHANGE_NETWORK_STATE
+ *   branch of ConnectivityManager.enforceTetherChangePermission).
+ * All calls happen through reflection because compileSdk 37 hides the underlying methods.
+ * Every method returns a safe default (null / false) if the framework does not expose the
+ * expected shape.
+ */
+class WifiApConfigurationLookup(context: Context) {
+    private val wifiManager: WifiManager? =
+        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    data class Snapshot(
+        val ssid: String,
+        val passphrase: String,
+        val security: ManualHotspotSecurity,
+    )
+
+    fun isEnabled(): Boolean {
+        val manager = wifiManager ?: return false
+        return readState(manager) == WIFI_AP_STATE_ENABLED
+    }
+
+    fun read(): Snapshot? {
+        val manager = wifiManager ?: return null
+        val configuration = readWifiApConfiguration(manager) ?: return null
+        val ssid = readStringField(configuration, "SSID")?.trim()?.removeSurrounding("\"")
+            ?.takeIf(String::isNotBlank) ?: return null
+        val passphrase = readStringField(configuration, "preSharedKey")
+            ?.trim()?.removeSurrounding("\"").orEmpty()
+        val security = readSecurity(configuration, passphrase)
+        return Snapshot(ssid = ssid, passphrase = passphrase, security = security)
+    }
+
+    /**
+     * Blocks up to [timeoutMillis] waiting for the SoftAp to reach ENABLED. Requests the state
+     * change via `setWifiApEnabled(currentConfig, true)` when the initial state is not already
+     * ENABLED. Returns true when the state settles to ENABLED, false otherwise.
+     */
+    fun ensureEnabled(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): Boolean {
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val manager = wifiManager ?: return false
+        if (readState(manager) == WIFI_AP_STATE_ENABLED) return true
+        val configuration = readWifiApConfiguration(manager)
+        val requested = invokeSetWifiApEnabled(manager, configuration, true)
+        if (!requested) return false
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (readState(manager) == WIFI_AP_STATE_ENABLED) return true
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+        }
+        return readState(manager) == WIFI_AP_STATE_ENABLED
+    }
+
+    private fun readState(manager: WifiManager): Int = runCatching {
+        val method = manager.javaClass.methods.firstOrNull {
+            it.name == "getWifiApState" && it.parameterTypes.isEmpty()
+        }
+        (method?.invoke(manager) as? Int) ?: WIFI_AP_STATE_FAILED
+    }.getOrDefault(WIFI_AP_STATE_FAILED)
+
+    private fun readWifiApConfiguration(manager: WifiManager): Any? = runCatching {
+        val method = manager.javaClass.methods.firstOrNull {
+            it.name == "getWifiApConfiguration" && it.parameterTypes.isEmpty()
+        } ?: manager.javaClass.declaredMethods.firstOrNull {
+            it.name == "getWifiApConfiguration" && it.parameterTypes.isEmpty()
+        }?.apply { isAccessible = true }
+        method?.invoke(manager)
+    }.getOrNull()
+
+    private fun invokeSetWifiApEnabled(
+        manager: WifiManager,
+        configuration: Any?,
+        enabled: Boolean,
+    ): Boolean = runCatching {
+        val method = manager.javaClass.methods.firstOrNull {
+            it.name == "setWifiApEnabled" &&
+                it.parameterTypes.size == 2 &&
+                it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+        } ?: return@runCatching false
+        method.invoke(manager, configuration, enabled) as? Boolean ?: true
+    }.getOrDefault(false)
+
+    private fun readStringField(configuration: Any, name: String): String? = runCatching {
+        configuration.javaClass.getField(name).get(configuration) as? String
+    }.getOrNull()
+
+    private fun readSecurity(configuration: Any, passphrase: String): ManualHotspotSecurity {
+        val keyManagement = runCatching {
+            configuration.javaClass.getField("allowedKeyManagement").get(configuration)
+                as? java.util.BitSet
+        }.getOrNull()
+        val openOnly = keyManagement != null && keyManagement.get(0) &&
+            !keyManagement.get(1) && !keyManagement.get(4)
+        return when {
+            openOnly && passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
+            passphrase.isEmpty() -> ManualHotspotSecurity.OPEN
+            else -> ManualHotspotSecurity.WPA2
+        }
+    }
+
+    private companion object {
+        const val WIFI_AP_STATE_ENABLED = 13
+        const val WIFI_AP_STATE_FAILED = 14
+        const val DEFAULT_TIMEOUT_MILLIS = 10_000L
+        const val POLL_INTERVAL_MILLIS = 200L
+    }
+}

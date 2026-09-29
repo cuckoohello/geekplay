@@ -403,6 +403,16 @@ class CarPlayController(
                     security = config.manualHotspotSecurity,
                     onDiagnostic = ::debugLog,
                 )
+                val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
+                if (!apLookup.isEnabled()) {
+                    debugLog("wireless hotspot not enabled; requesting setWifiApEnabled=true")
+                    if (!apLookup.ensureEnabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
+                        throw IllegalStateException(
+                            "Wireless CarPlay could not enable the head unit Wi-Fi hotspot",
+                        )
+                    }
+                    debugLog("wireless hotspot reached ENABLED state")
+                }
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
                 val hostAddresses = listOfNotNull(hotspot.hostAddress?.hostAddress)
                     .ifEmpty { throw IllegalStateException("Manual hotspot did not report a host address") }
