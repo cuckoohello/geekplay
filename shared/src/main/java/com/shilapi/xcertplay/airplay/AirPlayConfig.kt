@@ -38,7 +38,7 @@ data class AirPlayConfig(
     val main: AirPlayDisplayConfig,
     val cluster: AirPlayDisplayConfig? = null,
     val rightHandDrive: Boolean = false,
-    val port: Int = 7000,
+    val port: Int = DEFAULT_PORT,
     val entertainmentSampleRate: Int = 48000,
     val hevc: Boolean = false,
     val disableAudioOutput: Boolean = false,
@@ -47,4 +47,8 @@ data class AirPlayConfig(
     val model: String = "xcertplay",
     val oemLabel: String = "xcertplay",
     val icons: List<AirPlayIcon> = emptyList(),
-)
+) {
+    companion object {
+        const val DEFAULT_PORT = 7749
+    }
+}

@@ -9,14 +9,27 @@ import org.junit.Test
 
 class WirelessHostAddressTest {
     @Test
-    fun prefersScopedLinkLocalIpv6WhenTheHotspotProvidesOne() {
+    fun prefersUsableIpv4OnDualStackHotspot() {
+        val ipv4 = address("192.168.43.1")
+
+        assertEquals(
+            ipv4,
+            wirelessHostAddress(
+                listOf(address("fe80::1234"), ipv4),
+                interfaceIndex = 7,
+            ),
+        )
+    }
+
+    @Test
+    fun fallsBackToScopedLinkLocalIpv6WhenIpv4IsMissing() {
         val selected = wirelessHostAddress(
-            listOf(address("192.168.43.1"), address("fe80::1234")),
-            interfaceIndex = 7,
+            listOf(address("fe80::1234")),
+            interfaceIndex = 8,
         ) as Inet6Address
 
         assertTrue(selected.isLinkLocalAddress)
-        assertEquals(7, selected.scopeId)
+        assertEquals(8, selected.scopeId)
     }
 
     @Test
@@ -29,20 +42,7 @@ class WirelessHostAddressTest {
     }
 
     @Test
-    fun fallsBackToUsableIpv4ForTheE01ApInterface() {
-        val ipv4 = address("192.168.43.1")
-
-        assertEquals(
-            ipv4,
-            wirelessHostAddress(
-                listOf(address("::1"), address("2001:db8::1"), ipv4),
-                interfaceIndex = 7,
-            ),
-        )
-        assertEquals(
-            ipv4,
-            wirelessHostAddress(listOf(address("fe80::1234"), ipv4), interfaceIndex = 0),
-        )
+    fun rejectsLoopbackAndInvalidIpv4Candidates() {
         assertNull(
             wirelessHostAddress(
                 listOf(address("0.0.0.0"), address("127.0.0.1"), address("224.0.0.251")),

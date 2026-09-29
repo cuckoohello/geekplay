@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -483,7 +484,7 @@ class CarPlayController(
                     config = airPlayConfig,
                     identity = identity,
                     advertisedHost = hostAddressText,
-                    useInterfaceMdns = true,
+                    useInterfaceMdns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M,
                     onEvent = { event -> debugLog("wireless bonjour ${event.diagnosticSummary()}") },
                 )
                 wirelessBonjour = bonjour
