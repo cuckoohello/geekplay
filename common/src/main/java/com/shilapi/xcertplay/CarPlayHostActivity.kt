@@ -545,7 +545,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun buildContentView(): View {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(12, 17, 27)) }
+        val root = FrameLayout(this).apply { setBackgroundColor(BG) }
         val video = TextureView(this).apply {
             isOpaque = false
             surfaceTextureListener = textureListener
@@ -558,7 +558,7 @@ class CarPlayHostActivity : ComponentActivity() {
         root.addView(gestureLayer, FrameLayout.LayoutParams(-1, -1))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(12, 17, 27))
+            setBackgroundColor(BG)
             isClickable = true
         }
         val columns = LinearLayout(this).apply {
@@ -567,7 +567,7 @@ class CarPlayHostActivity : ComponentActivity() {
         val routeColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.rgb(21, 30, 44))
+            setBackgroundColor(SURFACE)
         }
         val brandGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -584,7 +584,7 @@ class CarPlayHostActivity : ComponentActivity() {
             TextView(this).apply {
                 text = getString(R.string.app_name)
                 textSize = 24f
-                setTextColor(Color.rgb(241, 245, 252))
+                setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(0, dp(12), 0, 0)
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -617,14 +617,14 @@ class CarPlayHostActivity : ComponentActivity() {
         val eyebrow = TextView(this).apply {
             text = getString(R.string.connection_in_progress)
             textSize = 15f
-            setTextColor(Color.rgb(166, 200, 255))
+            setTextColor(ACCENT)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         center.addView(eyebrow)
         val stage = TextView(this).apply {
             text = getString(R.string.host_getting_ready)
             textSize = 34f
-            setTextColor(Color.rgb(241, 245, 252))
+            setTextColor(TEXT)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(0, dp(8), 0, 0)
         }
@@ -632,7 +632,7 @@ class CarPlayHostActivity : ComponentActivity() {
         val description = TextView(this).apply {
             text = getString(R.string.host_connection_help)
             textSize = 18f
-            setTextColor(Color.rgb(168, 182, 202))
+            setTextColor(MUTED)
             setPadding(0, dp(8), 0, dp(30))
         }
         center.addView(description)
@@ -648,7 +648,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 text = "${if (index == 0) "●" else "○"}  $label"
                 textSize = 15f
                 setTextColor(
-                    if (index == 0) Color.rgb(166, 200, 255) else Color.rgb(168, 182, 202),
+                    if (index == 0) ACCENT else MUTED,
                 )
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -663,13 +663,13 @@ class CarPlayHostActivity : ComponentActivity() {
         val detail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(28), dp(24), dp(28), dp(24))
-            setBackgroundColor(Color.rgb(21, 30, 44))
+            setBackgroundColor(SURFACE)
         }
         detail.addView(
             TextView(this).apply {
                 text = getString(R.string.current_connection)
                 textSize = 18f
-                setTextColor(Color.rgb(241, 245, 252))
+                setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             },
         )
@@ -677,7 +677,7 @@ class CarPlayHostActivity : ComponentActivity() {
             TextView(this).apply {
                 text = currentLaunchMode().displayName()
                 textSize = 24f
-                setTextColor(Color.rgb(241, 245, 252))
+                setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(0, dp(16), 0, dp(4))
             }.also { connectionModeView = it },
@@ -686,7 +686,7 @@ class CarPlayHostActivity : ComponentActivity() {
             TextView(this).apply {
                 text = getString(R.string.connection_automatic_recovery)
                 textSize = 14f
-                setTextColor(Color.rgb(168, 182, 202))
+                setTextColor(MUTED)
                 setPadding(0, 0, 0, dp(24))
             }.also { connectionRecoveryView = it },
         )
@@ -695,9 +695,9 @@ class CarPlayHostActivity : ComponentActivity() {
                 text = getString(R.string.retry_now)
                 isAllCaps = false
                 textSize = 18f
-                setTextColor(Color.rgb(12, 17, 27))
+                setTextColor(BG)
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(166, 200, 255))
+                    setColor(ACCENT)
                     cornerRadius = dp(8).toFloat()
                 }
                 visibility = View.GONE
@@ -712,8 +712,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 text = getString(R.string.back_to_geekplay)
                 isAllCaps = false
                 textSize = 18f
-                setTextColor(Color.rgb(241, 245, 252))
-                backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
+                setTextColor(TEXT)
+                backgroundTintList = ColorStateList.valueOf(BORDER)
                 setOnClickListener { showGeekPlayHome() }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
@@ -723,8 +723,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 text = getString(R.string.settings)
                 isAllCaps = false
                 textSize = 17f
-                setTextColor(Color.rgb(241, 245, 252))
-                backgroundTintList = ColorStateList.valueOf(Color.rgb(42, 56, 75))
+                setTextColor(TEXT)
+                backgroundTintList = ColorStateList.valueOf(BORDER)
                 setOnClickListener { showGeekPlayHome("settings") }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
@@ -777,7 +777,7 @@ class CarPlayHostActivity : ComponentActivity() {
             if (enabled) R.string.common_enabled else R.string.common_disabled,
         )
         setTextColor(
-            if (enabled) Color.rgb(241, 245, 252) else Color.rgb(168, 182, 202),
+            if (enabled) TEXT else MUTED,
         )
     }
 
@@ -1904,9 +1904,9 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         connectionEyebrowView?.setTextColor(
             if (requiresAttention) {
-                Color.rgb(232, 70, 58)
+                WARNING
             } else {
-                Color.rgb(166, 200, 255)
+                ACCENT
             },
         )
         stageStatusView?.text = friendlyStage(message)
@@ -1938,9 +1938,9 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         connectionEyebrowView?.setTextColor(
             if (status is CarPlayStatus.Failed) {
-                Color.rgb(232, 70, 58)
+                WARNING
             } else {
-                Color.rgb(166, 200, 255)
+                ACCENT
             },
         )
         stageStatusView?.text = status.productTitle()
@@ -1994,9 +1994,9 @@ class CarPlayHostActivity : ComponentActivity() {
             view.text = "$prefix  $label"
             view.setTextColor(
                 when {
-                    failed && index == connectionStepIndex -> Color.rgb(232, 70, 58)
-                    index <= connectionStepIndex && enabled -> Color.rgb(166, 200, 255)
-                    else -> Color.rgb(168, 182, 202)
+                    failed && index == connectionStepIndex -> WARNING
+                    index <= connectionStepIndex && enabled -> ACCENT
+                    else -> MUTED
                 },
             )
         }
@@ -2172,6 +2172,15 @@ class CarPlayHostActivity : ComponentActivity() {
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
         const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.15f
         val NO_VIDEO_BACKGROUND = Color.rgb(0x16, 0x16, 0x18)
+
+        // Aligned with GeekPlayActivity so the CarPlay host shares the same palette.
+        val BG = Color.rgb(15, 17, 18)
+        val SURFACE = Color.rgb(26, 29, 30)
+        val BORDER = Color.rgb(55, 61, 60)
+        val ACCENT = Color.rgb(92, 214, 146)
+        val TEXT = Color.rgb(239, 242, 240)
+        val MUTED = Color.rgb(168, 176, 172)
+        val WARNING = Color.rgb(232, 70, 58)
     }
 
     private data class DisplaySize(val width: Int, val height: Int)
