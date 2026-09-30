@@ -1942,9 +1942,6 @@ class GeekPlayActivity : ComponentActivity() {
         section(content, getString(R.string.mfi_authentication_title)) { card ->
             card.addView(label(getString(R.string.mfi_authentication_body), 16, MUTED))
         }
-        section(content, getString(R.string.logo_attribution_title)) { card ->
-            card.addView(label(getString(R.string.logo_attribution_body), 16, MUTED))
-        }
         section(content, getString(R.string.author_title)) { card ->
             card.addView(
                 label(getString(R.string.author_body), 16, ACCENT).apply {

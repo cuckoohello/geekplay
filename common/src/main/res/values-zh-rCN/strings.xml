@@ -215,11 +215,9 @@
     <string name="root_probe_service_unavailable">当前车机上未找到 ExtraUtilsService。</string>
     <string name="root_probe_transaction_failed">Root 探测失败：%1$s。</string>
     <string name="root_probe_command_failed">Root 探测完成，但工具服务未返回合法的 id 结果。</string>
-    <string name="open_source_body">GeekPlay 基于 xcertplay，采用 GPL-3.0 许可。本版本随附源代码和许可证声明。\n\nCarPlay 及其图标归 Apple Inc. 所有。GeekPlay 是独立项目。</string>
+    <string name="open_source_body">GeekPlay 基于 xcertplay，采用 GPL-3.0 许可。本版本随附源代码和许可证声明。\n\nCarPlay 及其图标归 Apple Inc. 所有。GeekPlay 是独立项目。\n\n吉利汽车集团有限公司标识（“吉利 Logo”）为吉利汽车集团有限公司所有。GeekPlay 已获吉利汽车集团有限公司授权在本应用中使用吉利 Logo；除本授权外，未获授权的第三方不得复制、修改或商用。</string>
     <string name="mfi_authentication_title">MFi 认证</string>
     <string name="mfi_authentication_body">GeekPlay 基于 DiPlay 获取 MFi 认证信息。</string>
-    <string name="logo_attribution_title">Logo 版权</string>
-    <string name="logo_attribution_body">吉利汽车集团有限公司标识（下称“吉利 Logo”）为吉利汽车集团有限公司所有。GeekPlay 已获吉利汽车集团有限公司授权在本应用中使用吉利 Logo；除本授权外，未获授权的第三方不得复制、修改或商用。</string>
     <string name="author_title">作者</string>
     <string name="author_body">https://github.com/cuckoohello</string>
 
