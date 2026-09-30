@@ -218,6 +218,8 @@
     <string name="open_source_body">GeekPlay is based on xcertplay, licensed under GPL-3.0. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. GeekPlay is an independent project.</string>
     <string name="mfi_authentication_title">MFi authentication</string>
     <string name="mfi_authentication_body">GeekPlay obtains MFi authentication information through DiPlay.</string>
+    <string name="logo_attribution_title">Logo attribution</string>
+    <string name="logo_attribution_body">The Geely Auto Group Co., Ltd. logo (the &quot;Geely Logo&quot;) is owned by Geely Auto Group Co., Ltd. GeekPlay uses the Geely Logo in this application under a license from Geely Auto Group Co., Ltd.; unauthorized third parties may not copy, modify, or use it commercially outside this license.</string>
     <string name="author_title">Author</string>
     <string name="author_body">https://github.com/cuckoohello</string>
 
