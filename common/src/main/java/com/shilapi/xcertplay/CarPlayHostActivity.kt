@@ -1398,27 +1398,11 @@ class CarPlayHostActivity : ComponentActivity() {
                 "Display updated while handshake is reset: " +
                     "${previous.width}x${previous.height} -> ${size.width}x${size.height}",
             )
-        } else if (isInitialLayoutSettling()) {
-            // Android's view tree reports one intermediate texture size before layout settles
-            // (Frame overlays and the first CarPlay frame both trigger a re-measure). Tearing
-            // down MFi/iAP2 for that transient value produces an endless reconnect loop, so
-            // absorb it and keep the active session running.
-            appendLog(
-                "Display updated during initial settling: " +
-                    "${previous.width}x${previous.height} -> ${size.width}x${size.height}",
-            )
         } else {
             restartCarPlay(
                 "Display changed ${previous.width}x${previous.height} -> ${size.width}x${size.height}",
             )
         }
-    }
-
-    private fun isInitialLayoutSettling(): Boolean {
-        if (!CarPlayBackgroundSession.active) return true
-        val startedAt = lastSessionActiveElapsedMs
-        if (startedAt == 0L) return true
-        return SystemClock.elapsedRealtime() - startedAt < INITIAL_LAYOUT_SETTLE_MILLIS
     }
 
     private fun recordDetectedMaximum(size: DisplaySize) {
@@ -2179,7 +2163,6 @@ class CarPlayHostActivity : ComponentActivity() {
         const val RECONNECT_DELAY_MILLIS = 5_000L
         const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
         const val STABLE_SESSION_THRESHOLD_MILLIS = 15_000L
-        const val INITIAL_LAYOUT_SETTLE_MILLIS = 5_000L
         const val AUDIO_CAPTURE_MARKER = "audio-capture.enabled"
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
