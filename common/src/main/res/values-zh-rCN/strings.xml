@@ -50,6 +50,8 @@
     <string name="wired_carplay_description">接入 USB 后自动连接</string>
     <string name="wireless_carplay_title">无线 CarPlay</string>
     <string name="wireless_carplay_description">蓝牙唤醒，通过 Wi-Fi 传输</string>
+    <string name="wireless_requires_gkui">无线 CarPlay 仅限 GKUI 车机使用</string>
+    <string name="wireless_platform_unrecognized">未能确认当前系统为 GKUI，仍可使用有线 CarPlay。</string>
     <string name="wired_priority_policy">两种方式同时开启时，已接入的 USB iPhone 优先；不会中断当前活跃会话。</string>
     <string name="applies_next_connection">将在下次连接时生效。</string>
     <string name="carplay_controls">车机控制</string>

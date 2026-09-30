@@ -13,8 +13,8 @@ import java.util.Locale
 
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
+        if (!EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
 

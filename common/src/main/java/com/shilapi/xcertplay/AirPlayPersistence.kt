@@ -236,12 +236,16 @@ object AirPlayPersistence {
     }
 
     fun loadWirelessEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(context) &&
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_WIRELESS_ENABLED, false)
 
     fun saveWirelessEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_WIRELESS_ENABLED, enabled)
+            .putBoolean(
+                KEY_WIRELESS_ENABLED,
+                enabled && com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(context),
+            )
             .apply()
     }
 

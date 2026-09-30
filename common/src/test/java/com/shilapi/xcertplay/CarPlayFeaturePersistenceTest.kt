@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
@@ -41,6 +42,7 @@ class CarPlayFeaturePersistenceTest {
 
     @Test
     fun featureSwitchesRoundTripIndependently() {
+        ShadowBuild.setProduct("GKUI")
         AirPlayPersistence.saveWiredEnabled(context, false)
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveHudEnabled(context, false)
@@ -50,6 +52,15 @@ class CarPlayFeaturePersistenceTest {
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
+    }
+
+    @Test
+    fun unrecognizedPlatformCannotEnableWirelessEvenWithAnOldSavedPreference() {
+        preferences.edit().putBoolean("wireless_enabled", true).commit()
+        assertFalse(AirPlayPersistence.loadWirelessEnabled(context))
+        assertTrue(AirPlayPersistence.loadWiredEnabled(context))
+        AirPlayPersistence.saveWirelessEnabled(context, true)
+        assertFalse(preferences.getBoolean("wireless_enabled", true))
     }
 
     @Test

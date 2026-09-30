@@ -4,6 +4,7 @@ import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
@@ -15,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
@@ -60,6 +62,7 @@ class GeekPlayWideSettingsLayoutTest {
 
     @Test
     fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
+        ShadowBuild.setProduct("GKUI")
         val activity = Robolectric.buildActivity(
             GeekPlayActivity::class.java,
             Intent().putExtra("page", "settings"),
@@ -288,6 +291,33 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.exit_application,
         )
         activity.finish()
+    }
+
+    @Test
+    fun unrecognizedPlatformShowsTheReasonAndDisablesOnlyWireless() {
+        val controller = Robolectric.buildActivity(
+            GeekPlayActivity::class.java,
+            Intent().putExtra("page", "settings"),
+        ).setup()
+        val activity = controller.get()
+        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        fun switches(view: View): List<Switch> =
+            if (view is Switch) listOf(view)
+            else if (view is ViewGroup) (0 until view.childCount).flatMap { switches(view.getChildAt(it)) }
+            else emptyList()
+        val toggles = switches(root)
+        val wired = toggles.first { it.contentDescription == activity.getString(R.string.wired_carplay_title) }
+        val wireless = toggles.first { it.contentDescription == activity.getString(R.string.wireless_carplay_title) }
+        assertTrue(wired.isEnabled)
+        assertTrue(wired.isChecked)
+        assertFalse(wireless.isEnabled)
+        assertFalse(wireless.isChecked)
+        (requireNotNull(findText(root, activity.getString(R.string.wireless_carplay_title)))
+            .parent.parent as View).performClick()
+        val detail = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        assertTrue(findText(detail, activity.getString(R.string.wireless_platform_unrecognized)) != null)
+        assertTrue(findText(detail, activity.getString(R.string.connect_selected_iphone)) == null)
+        controller.pause().stop().destroy()
     }
 
     private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {

@@ -50,6 +50,8 @@
     <string name="wired_carplay_description">Connect automatically over USB</string>
     <string name="wireless_carplay_title">Wireless CarPlay</string>
     <string name="wireless_carplay_description">Wake over Bluetooth and stream over Wi-Fi</string>
+    <string name="wireless_requires_gkui">Wireless CarPlay is available only on GKUI head units</string>
+    <string name="wireless_platform_unrecognized">This system was not identified as GKUI. Wired CarPlay remains available.</string>
     <string name="wired_priority_policy">When both are enabled, an attached USB iPhone is preferred. An active session is never interrupted.</string>
     <string name="applies_next_connection">Applies to the next connection.</string>
     <string name="carplay_controls">Car controls</string>

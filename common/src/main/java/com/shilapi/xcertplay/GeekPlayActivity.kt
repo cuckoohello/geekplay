@@ -623,8 +623,15 @@ class GeekPlayActivity : ComponentActivity() {
                 parent = it,
                 route = CarPlayRoute.WIRELESS,
                 title = getString(R.string.wireless_carplay_title),
-                description = getString(R.string.wireless_carplay_description),
+                description = getString(
+                    if (com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) {
+                        R.string.wireless_carplay_description
+                    } else {
+                        R.string.wireless_requires_gkui
+                    },
+                ),
                 enabled = AirPlayPersistence.loadWirelessEnabled(this),
+                available = com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this),
             ) { enabled ->
                 AirPlayPersistence.saveWirelessEnabled(this, enabled)
                 toast(getString(R.string.applies_next_connection))
@@ -1107,6 +1114,13 @@ class GeekPlayActivity : ComponentActivity() {
         }
 
         if (includeTitle) wideTitle(parent, getString(R.string.wireless_carplay_title))
+        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) {
+            parent.addView(label(getString(R.string.wireless_requires_gkui), 18, WARNING, true))
+            parent.addView(label(getString(R.string.wireless_platform_unrecognized), 15, MUTED).apply {
+                setPadding(0, dp(10), 0, 0)
+            })
+            return
+        }
         val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         startWirelessLookupsIfNeeded(hotspotMode)
         wirelessModeSelector(parent, hotspotMode)
@@ -1224,6 +1238,7 @@ class GeekPlayActivity : ComponentActivity() {
         hotspotMode: WirelessHotspotMode,
         bluetoothAddress: String,
     ): Boolean {
+        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) return false
         if (
             hotspotMode == WirelessHotspotMode.MANUAL &&
             hotspotLookupState == AutomaticLookupState.LOADING
@@ -1507,6 +1522,7 @@ class GeekPlayActivity : ComponentActivity() {
         title: String,
         description: String,
         enabled: Boolean,
+        available: Boolean = true,
         save: (Boolean) -> Unit,
     ) {
         val selected = selectedCarPlayRoute == route
@@ -1542,6 +1558,8 @@ class GeekPlayActivity : ComponentActivity() {
             Switch(this).apply {
                 contentDescription = title
                 isChecked = enabled
+                isEnabled = available
+                alpha = if (available) 1f else 0.5f
                 minHeight = dp(56)
                 buttonTintList = ColorStateList.valueOf(ACCENT)
                 setOnCheckedChangeListener { _, checked -> save(checked) }
@@ -1653,6 +1671,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun registerWirelessBluetoothReceiver() {
+        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) return
         if (wirelessBluetoothReceiverRegistered) return
         wirelessBluetoothReceiverRegistered = runCatching {
             val filter = EcarxBluetoothConnectionBroadcasts.intentFilter()

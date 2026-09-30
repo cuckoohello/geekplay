@@ -237,6 +237,10 @@ class CarPlayController(
             if (closed) return
         }
         if (config.transport == CarPlayTransport.WIRELESS) {
+            if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(appContext)) {
+                fail(IllegalStateException("Wireless CarPlay is available only on GKUI head units"))
+                return
+            }
             hudBridge?.start()
             startWireless()
             return
