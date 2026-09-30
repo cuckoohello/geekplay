@@ -11,11 +11,21 @@ the mobile wired-CarPlay application; Android Auto and Android Automotive target
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug :mobile:assembleDebug
 ```
 
-The resulting source-only APK contains no accessory identity. Standalone CarPlay requires runtime authentication provisioning. Tests generate synthetic identities at runtime; no test private-key files are tracked.
+When `.private/auth-assets` is absent, the resulting source-only APK contains no accessory
+identity. Standalone CarPlay then requires runtime authentication provisioning. Tests generate
+synthetic identities at runtime; no test private-key files are tracked.
 
-## Local release packaging
+## Local authenticated packaging
 
-Provide an external asset directory using `GEEKPLAY_AUTH_ASSETS_DIR`. The directory must contain exactly the intended runtime files under `offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b`. Neither file belongs in Git. The build permits those two files only when this explicit input is set and rejects unexpected credential containers elsewhere in APK assets.
+Local builds automatically use the ignored `.private/auth-assets` directory when it exists.
+`GEEKPLAY_AUTH_ASSETS_DIR` can override that default. The selected directory must contain exactly
+the intended runtime files under `offline-mfi/identity.pk8` and
+`offline-mfi/certificate.p7b`. Neither file belongs in Git. The build permits those two files only
+from the selected directory and rejects unexpected credential containers elsewhere in APK assets.
+
+Because the identity is bundled in the APK, every recipient can extract it.
+
+## Release signing
 
 Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` locally for your Android signing key. Never commit these values or the keystore. Different signing keys cannot update an existing project-signed installation.
 

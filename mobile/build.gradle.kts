@@ -52,9 +52,12 @@ abstract class VerifyGocPayload : DefaultTask() {
     }
 }
 
-// Optional local-only input. CI and ordinary source builds contain no accessory identity.
+// Explicit input takes precedence; this workspace's ignored local directory is the default.
+val defaultLocalAuthenticationAssets =
+    rootProject.file(".private/auth-assets").canonicalFile
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
+    ?: defaultLocalAuthenticationAssets.takeIf { it.isDirectory }
 
 android {
     namespace = "com.shilapi.xcertplay"
@@ -66,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.2.2-gocsdk"
+        versionCode = 13
+        versionName = "0.2.3-gocsdk"
 
     }
 
