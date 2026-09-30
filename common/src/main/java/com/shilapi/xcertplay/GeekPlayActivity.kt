@@ -2085,19 +2085,56 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun navigationAudioControl(parent: LinearLayout) {
         val streamTypes = NavigationAudioRoute.selectableStreamTypes
-        val selectedStream = AirPlayPersistence.loadNavigationAudioStreamType(this)
-        choice(
-            parent = parent,
-            title = getString(R.string.navigation_channel),
-            options = streamTypes.map { getString(R.string.navigation_stream_option, it) },
-            current = streamTypes.indexOf(selectedStream).coerceAtLeast(0),
-            reconnectOnChange = false,
-        ) { selectedIndex ->
-            AirPlayPersistence.saveNavigationAudioStreamType(
-                this,
-                streamTypes[selectedIndex],
-            )
+        parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
+            setPadding(0, dp(4), 0, dp(8))
+        })
+        val streamButtons = mutableMapOf<Int, TextView>()
+        fun applySelection(streamType: Int) {
+            streamButtons.forEach { (candidate, view) ->
+                val selected = candidate == streamType
+                view.setTextColor(if (selected) BG else TEXT)
+                view.background = rounded(
+                    if (selected) ACCENT else SURFACE,
+                    if (selected) ACCENT else BORDER,
+                )
+            }
         }
+        val perRow = 10
+        streamTypes.chunked(perRow).forEach { rowTypes ->
+            val row = row().apply { setPadding(0, 0, 0, dp(8)) }
+            rowTypes.forEachIndexed { index, streamType ->
+                val cell = TextView(this).apply {
+                    text = streamType.toString()
+                    textSize = 18f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), 0, dp(8), 0)
+                    minHeight = dp(56)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = getString(R.string.navigation_stream_option, streamType)
+                    setOnClickListener {
+                        AirPlayPersistence.saveNavigationAudioStreamType(
+                            this@GeekPlayActivity,
+                            streamType,
+                        )
+                        applySelection(streamType)
+                    }
+                }
+                streamButtons[streamType] = cell
+                val params = LinearLayout.LayoutParams(0, dp(56), 1f)
+                if (index > 0) params.leftMargin = dp(8)
+                row.addView(cell, params)
+            }
+            repeat(perRow - rowTypes.size) {
+                row.addView(
+                    View(this),
+                    LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(8) },
+                )
+            }
+            parent.addView(row)
+        }
+        applySelection(AirPlayPersistence.loadNavigationAudioStreamType(this))
         toggle(
             parent,
             getString(R.string.navigation_ducking),
