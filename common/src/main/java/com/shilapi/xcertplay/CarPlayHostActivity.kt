@@ -2105,9 +2105,8 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun applyFullscreenMode() {
-        val carPlayVisible = activeScreenStreamTypes.isNotEmpty()
-        val hideTop = carPlayVisible && hideTopBar
-        val hideBottom = carPlayVisible && hideBottomBar
+        val hideTop = hideTopBar
+        val hideBottom = hideBottomBar
         WindowCompat.setDecorFitsSystemWindows(window, !(hideTop && hideBottom))
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (hideTop) {
