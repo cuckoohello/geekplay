@@ -63,7 +63,7 @@ android {
         minSdk = 21
         targetSdk = 37
         versionCode = 10
-        versionName = "0.1.0"
+        versionName = "0.2.0-gocsdk"
 
     }
 
