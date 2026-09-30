@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -93,6 +94,7 @@ import org.json.JSONObject
 class CarPlayHostActivity : ComponentActivity() {
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
+    private var lastSessionActiveElapsedMs: Long = 0L
     private lateinit var airPlayIdentity: AirPlayIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
@@ -995,9 +997,10 @@ class CarPlayHostActivity : ComponentActivity() {
                         activeLaunchMode,
                     )
                     mediaButtonSession?.isActive = true
-                    reconnectAttempts = 0
+                    lastSessionActiveElapsedMs = SystemClock.elapsedRealtime()
                     syncAirPlayDarkMode()
                     appendLog("AirPlay session active")
+                    Log.i(TAG, "AirPlay session active generation=$controllerGeneration")
                 }
             }
 
@@ -1014,8 +1017,15 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     activeScreenStreamTypes.clear()
                     setConnectionStatus(CarPlayStatus.Failed("AirPlay session ended"))
-                    appendLog("AirPlay session ended; reconnecting from scratch")
-                    reconnectAfterLoss("AirPlay session ended")
+                    val activeDurationMs = if (lastSessionActiveElapsedMs == 0L) -1L
+                        else SystemClock.elapsedRealtime() - lastSessionActiveElapsedMs
+                    appendLog("AirPlay session ended after ${activeDurationMs}ms; reconnecting from scratch")
+                    Log.w(
+                        TAG,
+                        "AirPlay session ended after ${activeDurationMs}ms; " +
+                            "reconnectAttempts=$reconnectAttempts",
+                    )
+                    reconnectAfterLoss("AirPlay session ended after ${activeDurationMs}ms")
                 }
             }
 
@@ -1031,6 +1041,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     activeScreenStreamTypes.clear()
                     setConnectionStatus(CarPlayStatus.Failed(message))
                     appendLog("CarPlay transport error: $message; reconnecting from scratch")
+                    Log.w(TAG, "CarPlay transport error: $message")
                     reconnectAfterLoss("CarPlay transport error: $message")
                 }
             }
@@ -1412,10 +1423,16 @@ class CarPlayHostActivity : ComponentActivity() {
         if (reconnectScheduled) return
         reconnectScheduled = true
         val generation = restartGeneration
+        val activeDurationMs = if (lastSessionActiveElapsedMs == 0L) 0L
+            else SystemClock.elapsedRealtime() - lastSessionActiveElapsedMs
+        if (activeDurationMs >= STABLE_SESSION_THRESHOLD_MILLIS) {
+            reconnectAttempts = 0
+        }
         val delayMillis =
             (RECONNECT_DELAY_MILLIS * (1L shl reconnectAttempts.coerceAtMost(4))).coerceAtMost(30_000L)
         reconnectAttempts += 1
-        appendLog("$reason; retrying in ${delayMillis}ms")
+        appendLog("$reason; retrying in ${delayMillis}ms (attempt=$reconnectAttempts)")
+        Log.i(TAG, "Reconnect scheduled in ${delayMillis}ms; attempt=$reconnectAttempts; reason=$reason")
         mainHandler.postDelayed(
             {
                 reconnectScheduled = false
@@ -2124,8 +2141,9 @@ class CarPlayHostActivity : ComponentActivity() {
         const val DEBUG_VOLUME_NETWORK_TIMEOUT_MILLIS = 250
         const val MEDIA_SESSION_TAG = "GeekPlayCarPlay"
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
-        const val RECONNECT_DELAY_MILLIS = 2_000L
+        const val RECONNECT_DELAY_MILLIS = 5_000L
         const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
+        const val STABLE_SESSION_THRESHOLD_MILLIS = 15_000L
         const val AUDIO_CAPTURE_MARKER = "audio-capture.enabled"
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
