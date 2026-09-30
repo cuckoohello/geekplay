@@ -2252,34 +2252,71 @@ class GeekPlayActivity : ComponentActivity() {
         }
         val networkReady = selectedDevice != null &&
             wirelessConfigurationReady(hotspotMode, selectedDevice.address)
-        val canStart = snapshot.canStartTemporaryTest &&
-            selectedDevice != null &&
-            networkReady &&
-            !CarPlayBackgroundSession.hasSession() &&
-            !gocFirmwareOperationInProgress
+        val activeTest = snapshot.temporaryActive
+        val blockedMessage = gocTemporaryTestBlockedMessage(
+            snapshot = snapshot,
+            selectedDevice = selectedDevice,
+            networkReady = networkReady,
+        )
+        val canStart = blockedMessage == null && !activeTest
         parent.addView(
-            button(getString(R.string.goc_test_start), true) {
-                selectedDevice?.let(::confirmGocTemporaryTest)
+            button(
+                getString(
+                    if (activeTest) {
+                        R.string.goc_test_view_progress
+                    } else {
+                        R.string.goc_test_start
+                    },
+                ),
+                primary = canStart || activeTest,
+            ) {
+                when {
+                    activeTest -> openGocTemporaryTestProgress()
+                    blockedMessage != null -> showGocTemporaryTestBlocked(blockedMessage)
+                    selectedDevice != null -> confirmGocTemporaryTest(selectedDevice)
+                }
             }.apply {
-                isEnabled = canStart
+                isEnabled = !gocFirmwareOperationInProgress
                 alpha = if (isEnabled) 1f else 0.52f
             },
             matchButton(14, 58),
         )
-        val help = when {
-            CarPlayBackgroundSession.hasSession() -> R.string.goc_disconnect_first
-            snapshot.failure != null ||
-                !snapshot.rootAvailable ||
-                !snapshot.payloadReady -> R.string.goc_management_unavailable
-            selectedDevice == null -> R.string.goc_test_phone_required
-            !networkReady -> R.string.goc_test_network_required
-            else -> null
-        }
-        help?.let {
-            parent.addView(label(getString(it), 13, WARNING).apply {
+        blockedMessage?.let {
+            parent.addView(label(it, 13, WARNING).apply {
                 setPadding(0, dp(7), 0, 0)
             })
         }
+    }
+
+    private fun gocTemporaryTestBlockedMessage(
+        snapshot: E01GocFirmwareSnapshot,
+        selectedDevice: EcarxConnectedDevice?,
+        networkReady: Boolean,
+    ): String? = when {
+        snapshot.temporaryActive -> null
+        CarPlayBackgroundSession.hasSession() -> getString(R.string.goc_disconnect_first)
+        snapshot.failure != null ||
+            !snapshot.rootAvailable ||
+            !snapshot.payloadReady -> getString(R.string.goc_management_unavailable)
+        !snapshot.canStartTemporaryTest -> getString(R.string.goc_test_system_unavailable)
+        selectedDevice == null -> getString(R.string.goc_test_phone_required)
+        !networkReady -> getString(R.string.goc_test_network_required)
+        else -> null
+    }
+
+    private fun showGocTemporaryTestBlocked(message: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.goc_test_unavailable_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.common_done, null)
+            .show()
+    }
+
+    private fun openGocTemporaryTestProgress() {
+        page = PAGE_GOC_OPERATION
+        gocFirmwareOperationKind = GocFirmwareOperationKind.TEMPORARY_TEST
+        restoreGocOperationProgress()
+        render()
     }
 
     private fun refreshGocFirmwareInfo() {

@@ -253,7 +253,10 @@
     <string name="goc_test_not_run">The current system file and candidate have not passed a test.</string>
     <string name="goc_test_passed">Wireless CarPlay reached an active session. The system gocsdk may now be replaced.</string>
     <string name="goc_test_start">Start temporary test</string>
+    <string name="goc_test_view_progress">View temporary test progress</string>
     <string name="goc_test_stop">End test and restore system service</string>
+    <string name="goc_test_unavailable_title">Temporary test cannot start</string>
+    <string name="goc_test_system_unavailable">The current system gocsdk state does not support a temporary test. Export diagnostics for details.</string>
     <string name="goc_test_confirm_title">Start the temporary GOC test?</string>
     <string name="goc_test_confirm_message">Vehicle Bluetooth will be interrupted briefly. Keep the vehicle parked and powered, and confirm the iPhone is connected for calls and media.</string>
     <string name="goc_test_preparing">Stopping the system service and starting the bundled GOC…</string>

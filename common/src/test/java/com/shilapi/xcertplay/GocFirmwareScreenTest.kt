@@ -10,6 +10,8 @@ import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareAction
 import com.shilapi.xcertplay.system.E01GocFirmwareKind
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
@@ -31,6 +33,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -55,7 +58,21 @@ class GocFirmwareScreenTest {
         assertTrue(text.contains(activity.getString(R.string.goc_firmware_title)))
         assertTrue(text.contains(activity.getString(R.string.goc_test_section)))
         assertTrue(text.contains(activity.getString(R.string.available_iphones)))
-        assertTrue(findButton(activity, R.string.goc_test_start).isShown)
+        val startButton = findButton(activity, R.string.goc_test_start)
+        assertTrue(startButton.isShown)
+        assertTrue(startButton.isEnabled)
+        ShadowAlertDialog.reset()
+        startButton.performClick()
+        val blockedDialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertEquals(
+            activity.getString(R.string.goc_test_unavailable_title),
+            shadowOf(blockedDialog).title,
+        )
+        assertEquals(
+            activity.getString(R.string.goc_test_phone_required),
+            shadowOf(blockedDialog).message,
+        )
+        blockedDialog.dismiss()
         assertFalse(findButton(activity, R.string.goc_restore_button).isEnabled)
         assertEquals(null, findButtonOrNull(activity, R.string.goc_install_button))
         listOf(
@@ -69,6 +86,49 @@ class GocFirmwareScreenTest {
         }
         assertNoTruncatedText(activity)
         saveScreenshots(activity, "goc-firmware-home")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun readyTemporaryTestButtonAlwaysShowsConfirmation() {
+        val controller = activity()
+        val activity = controller.get()
+        awaitInspection(activity)
+        val device = EcarxConnectedDevice(
+            address = "AA:BB:CC:DD:EE:01",
+            name = "Test iPhone",
+        )
+        AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.WIFI_P2P)
+        ReflectionHelpers.setField(
+            activity,
+            "iphoneLookupState",
+            privateEnum(activity, "AutomaticLookupState", "READY"),
+        )
+        ReflectionHelpers.setField(activity, "connectedIphoneCandidates", listOf(device))
+        ReflectionHelpers.setField(activity, "selectedWirelessCandidateAddress", device.address)
+        renderSnapshot(
+            activity,
+            snapshot(
+                systemKind = E01GocFirmwareKind.ORIGINAL,
+                backupKind = E01GocFirmwareKind.UNREADABLE,
+                testPassed = false,
+            ),
+        )
+
+        val startButton = findButton(activity, R.string.goc_test_start)
+        assertTrue(startButton.isEnabled)
+        ShadowAlertDialog.reset()
+        startButton.performClick()
+        val confirmation = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertEquals(
+            activity.getString(R.string.goc_test_confirm_title),
+            shadowOf(confirmation).title,
+        )
+        assertEquals(
+            activity.getString(R.string.goc_test_confirm_message),
+            shadowOf(confirmation).message,
+        )
+        confirmation.dismiss()
         controller.pause().stop().destroy()
     }
 
@@ -197,9 +257,16 @@ class GocFirmwareScreenTest {
     }
 
     private fun operationKind(activity: GeekPlayActivity, name: String): Any =
+        privateEnum(activity, "GocFirmwareOperationKind", name)
+
+    private fun privateEnum(
+        activity: GeekPlayActivity,
+        className: String,
+        name: String,
+    ): Any =
         requireNotNull(
             activity.javaClass.declaredClasses
-                .first { it.simpleName == "GocFirmwareOperationKind" }
+                .first { it.simpleName == className }
                 .enumConstants
                 ?.first { (it as Enum<*>).name == name },
         )

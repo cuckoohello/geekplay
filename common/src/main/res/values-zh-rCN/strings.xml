@@ -253,7 +253,10 @@
     <string name="goc_test_not_run">尚未通过当前系统文件与候选版本的测试。</string>
     <string name="goc_test_passed">无线 CarPlay 已进入活跃会话，可以选择替换系统 gocsdk。</string>
     <string name="goc_test_start">开始临时测试</string>
+    <string name="goc_test_view_progress">查看临时测试进度</string>
     <string name="goc_test_stop">结束测试并恢复系统服务</string>
+    <string name="goc_test_unavailable_title">暂时无法开始测试</string>
+    <string name="goc_test_system_unavailable">当前系统 gocsdk 状态不支持临时测试，可导出诊断报告查看详情。</string>
     <string name="goc_test_confirm_title">开始临时 GOC 测试？</string>
     <string name="goc_test_confirm_message">测试期间原车蓝牙会短暂中断。请保持车辆停稳、不要断电，并确认 iPhone 已连接电话和媒体蓝牙。</string>
     <string name="goc_test_preparing">正在停止系统服务并启动 App 内 GOC…</string>
