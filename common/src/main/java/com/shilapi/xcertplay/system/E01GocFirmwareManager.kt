@@ -564,6 +564,7 @@ internal object E01GocFirmwareManager {
         }
     }
 
+    internal fun inspectScriptForTest(): String = inspectScript()
     internal fun temporaryScriptForTest(): String = temporaryScript()
     internal fun firmwareScriptForTest(): String = firmwareScript()
     internal fun firmwareProgressForTest(content: String): E01GocFirmwareProgress =
@@ -906,7 +907,7 @@ internal object E01GocFirmwareManager {
           if [ -f "${'$'}1" ]; then
             output=${'$'}(busybox sha256sum "${'$'}1" 2>/dev/null) || return 0
             set -- ${'$'}output
-            [ "${'$'}#" -gt 0 ] && printf '%s\n' "${'$'}1"
+            [ "${'$'}#" -gt 0 ] && echo "${'$'}1"
           fi
         }
         origin=
@@ -918,18 +919,18 @@ internal object E01GocFirmwareManager {
             break
           fi
         done < /proc/mounts
-        printf 'id=%s\n' "${'$'}(/system/bin/id 2>/dev/null)"
-        printf 'mount_source=%s\n' "${'$'}origin"
-        printf 'mount_options=%s\n' "${'$'}options"
-        printf 'service=%s\n' "${'$'}(/system/bin/getprop init.svc.gocsdk)"
-        printf 'system_sha=%s\n' "${'$'}(hash_file "$SYSTEM_GOC_PATH")"
+        echo "id=${'$'}(/system/bin/id 2>/dev/null)"
+        echo "mount_source=${'$'}origin"
+        echo "mount_options=${'$'}options"
+        echo "service=${'$'}(/system/bin/getprop init.svc.gocsdk)"
+        echo "system_sha=${'$'}(hash_file "$SYSTEM_GOC_PATH")"
         if [ -f "$SYSTEM_BACKUP_PATH" ]; then
-          printf 'backup_exists=yes\n'
+          echo 'backup_exists=yes'
         else
-          printf 'backup_exists=no\n'
+          echo 'backup_exists=no'
         fi
-        printf 'backup_sha=%s\n' "${'$'}(hash_file "$SYSTEM_BACKUP_PATH")"
-        printf 'candidate_sha=%s\n' "${'$'}(hash_file "${'$'}BASE/$GEEKPLAY_FILE")"
+        echo "backup_sha=${'$'}(hash_file "$SYSTEM_BACKUP_PATH")"
+        echo "candidate_sha=${'$'}(hash_file "${'$'}BASE/$GEEKPLAY_FILE")"
     """.trimIndent() + "\n"
 
     private fun temporaryScript(): String = """
@@ -946,19 +947,22 @@ internal object E01GocFirmwareManager {
         FINAL_DETAIL=system-restored
 
         write_state() {
-          printf 'state=%s\ndetail=%s\n' "${'$'}1" "${'$'}2" > "${'$'}STATE"
+          {
+            echo "state=${'$'}1"
+            echo "detail=${'$'}2"
+          } > "${'$'}STATE"
           chmod 644 "${'$'}STATE" 2>/dev/null || true
         }
         hash_file() {
           output=${'$'}(busybox sha256sum "${'$'}1" 2>/dev/null) || return 0
           set -- ${'$'}output
-          [ "${'$'}#" -gt 0 ] && printf '%s\n' "${'$'}1"
+          [ "${'$'}#" -gt 0 ] && echo "${'$'}1"
         }
         pids_for_exe() {
           for proc in /proc/[0-9]*; do
             exe=${'$'}(busybox readlink "${'$'}proc/exe" 2>/dev/null)
             if [ "${'$'}exe" = "${'$'}1" ] || [ "${'$'}exe" = "${'$'}1 (deleted)" ]; then
-              printf '%s\n' "${'$'}{proc##*/}"
+              echo "${'$'}{proc##*/}"
             fi
           done
         }
@@ -1099,21 +1103,25 @@ internal object E01GocFirmwareManager {
           if [ "${'$'}1" != "failed" ]; then
             ACTIVE_STAGE="${'$'}1"
           fi
-          printf 'action=%s\nstage=%s\nlast_stage=%s\ndetail=%s\n' \
-            "${'$'}ACTION" "${'$'}1" "${'$'}ACTIVE_STAGE" "${'$'}2" > "${'$'}STATE.new"
+          {
+            echo "action=${'$'}ACTION"
+            echo "stage=${'$'}1"
+            echo "last_stage=${'$'}ACTIVE_STAGE"
+            echo "detail=${'$'}2"
+          } > "${'$'}STATE.new"
           chmod 644 "${'$'}STATE.new" 2>/dev/null || true
           mv -f "${'$'}STATE.new" "${'$'}STATE"
         }
         fail() {
           FAILED_STAGE="${'$'}ACTIVE_STAGE"
           ERROR="${'$'}1"
-          printf 'error=%s\n' "${'$'}1"
+          echo "error=${'$'}1"
           exit 1
         }
         hash_file() {
           output=${'$'}(busybox sha256sum "${'$'}1" 2>/dev/null) || return 0
           set -- ${'$'}output
-          [ "${'$'}#" -gt 0 ] && printf '%s\n' "${'$'}1"
+          [ "${'$'}#" -gt 0 ] && echo "${'$'}1"
         }
         read_mount() {
           ORIGIN=
@@ -1150,7 +1158,7 @@ internal object E01GocFirmwareManager {
           for proc in /proc/[0-9]*; do
             exe=${'$'}(busybox readlink "${'$'}proc/exe" 2>/dev/null)
             if [ "${'$'}exe" = "${'$'}1" ] || [ "${'$'}exe" = "${'$'}1 (deleted)" ]; then
-              printf '%s\n' "${'$'}{proc##*/}"
+              echo "${'$'}{proc##*/}"
             fi
           done
         }
@@ -1340,10 +1348,10 @@ internal object E01GocFirmwareManager {
           busybox grep -q 'goc_spp' /proc/net/unix 2>/dev/null ||
             fail installed-spp-listener-missing
           write_state completed installed
-          printf 'result=installed\n'
+          echo 'result=installed'
         else
           write_state completed restored
-          printf 'result=restored\n'
+          echo 'result=restored'
         fi
         STARTED=0
         exit 0

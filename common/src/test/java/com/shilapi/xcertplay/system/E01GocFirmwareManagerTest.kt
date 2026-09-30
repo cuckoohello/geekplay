@@ -199,6 +199,7 @@ class E01GocFirmwareManagerTest {
     @Test
     fun generatedScriptsAndBackgroundWrapperHaveValidShellSyntax() {
         val scripts = listOf(
+            E01GocFirmwareManager.inspectScriptForTest(),
             E01GocFirmwareManager.temporaryScriptForTest(),
             E01GocFirmwareManager.firmwareScriptForTest(),
             E01RootBridge.wrap(
@@ -211,6 +212,17 @@ class E01GocFirmwareManagerTest {
             process.outputStream.bufferedWriter().use { it.write(script) }
             val error = process.errorStream.bufferedReader().use { it.readText() }
             assertEquals(error, 0, process.waitFor())
+        }
+    }
+
+    @Test
+    fun generatedGocScriptsDoNotRequirePrintf() {
+        listOf(
+            E01GocFirmwareManager.inspectScriptForTest(),
+            E01GocFirmwareManager.temporaryScriptForTest(),
+            E01GocFirmwareManager.firmwareScriptForTest(),
+        ).forEach { script ->
+            assertFalse(script.contains("printf"))
         }
     }
 
