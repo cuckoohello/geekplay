@@ -94,6 +94,8 @@ import org.json.JSONObject
 class CarPlayHostActivity : ComponentActivity() {
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
+    private var wiredRouteSummaryView: TextView? = null
+    private var wirelessRouteSummaryView: TextView? = null
     private var lastSessionActiveElapsedMs: Long = 0L
     private lateinit var airPlayIdentity: AirPlayIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
@@ -485,6 +487,7 @@ class CarPlayHostActivity : ComponentActivity() {
             requestLocationPermission()
         }
         maybeStartCarPlay()
+        refreshRouteSummaries()
         applyFullscreenMode()
     }
 
@@ -568,7 +571,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         val brandGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.CENTER
         }
         brandGroup.addView(
             ImageView(this).apply {
@@ -595,18 +598,16 @@ class CarPlayHostActivity : ComponentActivity() {
                 1f,
             ).apply { gravity = Gravity.CENTER },
         )
-        routeColumn.addView(
-            connectionRouteSummary(
-                getString(R.string.wired_carplay_title),
-                AirPlayPersistence.loadWiredEnabled(this),
-            ),
+        wiredRouteSummaryView = connectionRouteSummary(
+            getString(R.string.wired_carplay_title),
+            AirPlayPersistence.loadWiredEnabled(this),
         )
-        routeColumn.addView(
-            connectionRouteSummary(
-                getString(R.string.wireless_carplay_title),
-                AirPlayPersistence.loadWirelessEnabled(this),
-            ),
+        wirelessRouteSummaryView = connectionRouteSummary(
+            getString(R.string.wireless_carplay_title),
+            AirPlayPersistence.loadWirelessEnabled(this),
         )
+        routeColumn.addView(wiredRouteSummaryView)
+        routeColumn.addView(wirelessRouteSummaryView)
 
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -759,17 +760,37 @@ class CarPlayHostActivity : ComponentActivity() {
         return root
     }
 
-    private fun connectionRouteSummary(label: String, enabled: Boolean): View =
+    private fun connectionRouteSummary(label: String, enabled: Boolean): TextView =
         TextView(this).apply {
-            text = "$label  ·  " + getString(
-                if (enabled) R.string.common_enabled else R.string.common_disabled,
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             )
+            gravity = Gravity.CENTER_HORIZONTAL
             textSize = 15f
-            setTextColor(
-                if (enabled) Color.rgb(241, 245, 252) else Color.rgb(168, 182, 202),
-            )
             setPadding(0, dp(10), 0, dp(10))
+            applyRouteSummary(label, enabled)
         }
+
+    private fun TextView.applyRouteSummary(label: String, enabled: Boolean) {
+        text = "$label  ·  " + getString(
+            if (enabled) R.string.common_enabled else R.string.common_disabled,
+        )
+        setTextColor(
+            if (enabled) Color.rgb(241, 245, 252) else Color.rgb(168, 182, 202),
+        )
+    }
+
+    private fun refreshRouteSummaries() {
+        wiredRouteSummaryView?.applyRouteSummary(
+            getString(R.string.wired_carplay_title),
+            AirPlayPersistence.loadWiredEnabled(this),
+        )
+        wirelessRouteSummaryView?.applyRouteSummary(
+            getString(R.string.wireless_carplay_title),
+            AirPlayPersistence.loadWirelessEnabled(this),
+        )
+    }
 
     private fun CarPlayLaunchMode.displayName(): String = getString(
         when (this) {
