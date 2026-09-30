@@ -1336,11 +1336,9 @@ class CarPlayHostActivity : ComponentActivity() {
         val queued = when (command) {
             SteeringWheelCommand.PREVIOUS_TRACK,
             SteeringWheelCommand.NEXT_TRACK -> {
-                val mediaIndex = checkNotNull(CarPlayMediaKeyMapper.mediaIndex(command))
+                val mediaIndex = CarPlayMediaKeyMapper.mediaIndex(command)
                 activeController?.sendMedia(mediaIndex) == true
             }
-            SteeringWheelCommand.SIRI ->
-                activeController?.requestSiri() == true
         }
         appendLog(
             "Steering key mapped source=$source keyCode=${event.keyCode} " +

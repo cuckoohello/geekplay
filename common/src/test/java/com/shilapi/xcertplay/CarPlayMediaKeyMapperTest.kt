@@ -29,7 +29,7 @@ class CarPlayMediaKeyMapperTest {
     fun consumesReleaseButDoesNotRepeatTrackCommands() {
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_REWIND))
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_NEXT))
-        assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOICE_ASSIST))
+        assertFalse(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOICE_ASSIST))
         assertFalse(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOLUME_UP))
         assertNull(
             CarPlayMediaKeyMapper.mediaIndex(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_UP, 0),
@@ -40,16 +40,14 @@ class CarPlayMediaKeyMapperTest {
     }
 
     @Test
-    fun mapsVoiceAssistToSiriWithoutMediaIndex() {
-        assertEquals(
-            SteeringWheelCommand.SIRI,
+    fun voiceAssistIsNoLongerHandledByDefault() {
+        assertNull(
             CarPlayMediaKeyMapper.command(
                 KeyEvent.KEYCODE_VOICE_ASSIST,
                 KeyEvent.ACTION_DOWN,
                 0,
             ),
         )
-        assertNull(CarPlayMediaKeyMapper.mediaIndex(SteeringWheelCommand.SIRI))
     }
 
     @Test

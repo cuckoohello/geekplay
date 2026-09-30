@@ -248,14 +248,8 @@
     <string name="steering_wheel_description">将 Android 按键事件映射为 CarPlay 命令；E01 原车语音键广播继续单独兼容。</string>
     <string name="steering_wheel_previous">上一曲</string>
     <string name="steering_wheel_next">下一曲</string>
-    <string name="steering_wheel_command_siri">Siri</string>
     <string name="steering_wheel_mapping_summary">%1$s · %2$s</string>
     <string name="steering_wheel_disabled">未分配</string>
-    <string name="steering_wheel_custom_key">自定义按键码</string>
-    <string name="steering_wheel_custom_key_hint">Android 按键码</string>
-    <string name="steering_wheel_custom_key_error">请输入 %1$d 到 %2$d 之间的按键码。</string>
-    <string name="steering_wheel_key">按键</string>
-    <string name="steering_wheel_key_option">%1$s（%2$d）</string>
     <string name="steering_wheel_reset">恢复方控默认映射</string>
     <string name="steering_wheel_reset_done">已恢复方控默认映射。</string>
     <string name="steering_wheel_learn">按方向盘按键自动识别</string>

@@ -72,7 +72,6 @@ class NavigationAudioPersistenceTest {
         )
         val custom = SteeringWheelKeyMappings.DEFAULT
             .withKeyCodes(SteeringWheelCommand.PREVIOUS_TRACK, listOf(120))
-            .withKeyCodes(SteeringWheelCommand.SIRI, emptyList())
 
         AirPlayPersistence.saveSteeringWheelKeyMappings(context, custom)
 

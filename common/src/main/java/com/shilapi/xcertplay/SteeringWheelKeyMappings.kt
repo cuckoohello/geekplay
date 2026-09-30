@@ -7,7 +7,6 @@ import org.json.JSONObject
 internal enum class SteeringWheelCommand {
     PREVIOUS_TRACK,
     NEXT_TRACK,
-    SIRI,
 }
 
 internal class SteeringWheelKeyMappings private constructor(
@@ -60,7 +59,6 @@ internal class SteeringWheelKeyMappings private constructor(
                 KeyEvent.KEYCODE_MEDIA_REWIND to SteeringWheelCommand.PREVIOUS_TRACK,
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS to SteeringWheelCommand.PREVIOUS_TRACK,
                 KeyEvent.KEYCODE_MEDIA_NEXT to SteeringWheelCommand.NEXT_TRACK,
-                KeyEvent.KEYCODE_VOICE_ASSIST to SteeringWheelCommand.SIRI,
             ),
         )
 
@@ -120,7 +118,9 @@ internal object SteeringWheelKeyMappingsCodec {
         for (index in 0 until encodedBindings.length()) {
             val entry = encodedBindings.getJSONObject(index)
             val keyCode = entry.getInt(KEY_CODE)
-            val command = SteeringWheelCommand.valueOf(entry.getString(KEY_COMMAND))
+            val command = runCatching {
+                SteeringWheelCommand.valueOf(entry.getString(KEY_COMMAND))
+            }.getOrNull() ?: continue
             if (SteeringWheelKeyMappings.isValidKeyCode(keyCode)) {
                 bindings[keyCode] = command
             }

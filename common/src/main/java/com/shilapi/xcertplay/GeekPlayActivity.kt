@@ -2175,7 +2175,7 @@ class GeekPlayActivity : ComponentActivity() {
         }
         SteeringWheelCommand.entries.forEachIndexed { index, command ->
             val control = button("", false) {
-                showSteeringWheelKeySelector(command, mappings) { updated ->
+                showSteeringWheelLearnDialog(command, mappings) { updated ->
                     mappings = updated
                     AirPlayPersistence.saveSteeringWheelKeyMappings(this, updated)
                     refreshControls()
@@ -2199,96 +2199,6 @@ class GeekPlayActivity : ComponentActivity() {
                 setPadding(0, dp(12), 0, 0)
             },
         )
-    }
-
-    private fun showSteeringWheelKeySelector(
-        command: SteeringWheelCommand,
-        mappings: SteeringWheelKeyMappings,
-        onSave: (SteeringWheelKeyMappings) -> Unit,
-    ) {
-        val commonKeyCodes = SteeringWheelKeyMappings.commonKeyCodes
-        val currentKeyCodes = mappings.keyCodesFor(command)
-        val options = buildList {
-            add(getString(R.string.steering_wheel_disabled))
-            addAll(commonKeyCodes.map(::steeringKeyLabel))
-            add(getString(R.string.steering_wheel_custom_key))
-        }
-        val customOptionIndex = options.lastIndex
-        var pendingSelection = when {
-            currentKeyCodes.isEmpty() -> 0
-            currentKeyCodes.size == 1 && currentKeyCodes.single() in commonKeyCodes ->
-                commonKeyCodes.indexOf(currentKeyCodes.single()) + 1
-            else -> -1
-        }
-        AlertDialog.Builder(this)
-            .setTitle(steeringWheelCommandLabel(command))
-            .setSingleChoiceItems(
-                options.toTypedArray(),
-                pendingSelection,
-            ) { _, index ->
-                pendingSelection = index
-            }
-            .setPositiveButton(R.string.common_save) { _, _ ->
-                when (pendingSelection) {
-                    -1 -> Unit
-                    0 -> onSave(mappings.withKeyCodes(command, emptyList()))
-                    customOptionIndex ->
-                        showCustomSteeringWheelKeyDialog(command, mappings, onSave)
-                    else -> onSave(
-                        mappings.withKeyCodes(
-                            command,
-                            listOf(commonKeyCodes[pendingSelection - 1]),
-                        ),
-                    )
-                }
-            }
-            .setNeutralButton(R.string.steering_wheel_learn) { _, _ ->
-                showSteeringWheelLearnDialog(command, mappings, onSave)
-            }
-            .setNegativeButton(R.string.common_cancel, null)
-            .show()
-    }
-
-    private fun showCustomSteeringWheelKeyDialog(
-        command: SteeringWheelCommand,
-        mappings: SteeringWheelKeyMappings,
-        onSave: (SteeringWheelKeyMappings) -> Unit,
-    ) {
-        val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = getString(R.string.steering_wheel_custom_key_hint)
-            setSingleLine(true)
-            mappings.keyCodesFor(command)
-                .singleOrNull()
-                ?.takeIf { it !in SteeringWheelKeyMappings.commonKeyCodes }
-                ?.let { setText(it.toString()) }
-        }
-        val container = FrameLayout(this).apply {
-            setPadding(dp(24), dp(8), dp(24), 0)
-            addView(input, FrameLayout.LayoutParams(-1, dp(64)))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(steeringWheelCommandLabel(command))
-            .setView(container)
-            .setPositiveButton(R.string.common_save, null)
-            .setNegativeButton(R.string.common_cancel, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val keyCode = input.text.toString().toIntOrNull()
-                if (keyCode == null || !SteeringWheelKeyMappings.isValidKeyCode(keyCode)) {
-                    input.error = getString(
-                        R.string.steering_wheel_custom_key_error,
-                        SteeringWheelKeyMappings.MIN_KEY_CODE,
-                        SteeringWheelKeyMappings.MAX_KEY_CODE,
-                    )
-                    return@setOnClickListener
-                }
-                onSave(mappings.withKeyCodes(command, listOf(keyCode)))
-                dialog.dismiss()
-            }
-        }
-        dialog.show()
     }
 
     private fun showSteeringWheelLearnDialog(
@@ -2392,18 +2302,9 @@ class GeekPlayActivity : ComponentActivity() {
             when (command) {
                 SteeringWheelCommand.PREVIOUS_TRACK -> R.string.steering_wheel_previous
                 SteeringWheelCommand.NEXT_TRACK -> R.string.steering_wheel_next
-                SteeringWheelCommand.SIRI -> R.string.steering_wheel_command_siri
             },
         )
 
-    private fun steeringKeyLabel(keyCode: Int): String {
-        val platformName = KeyEvent.keyCodeToString(keyCode)
-            .removePrefix("KEYCODE_")
-            .replace('_', ' ')
-            .takeUnless { it == "UNKNOWN" }
-            ?: getString(R.string.steering_wheel_key)
-        return getString(R.string.steering_wheel_key_option, platformName, keyCode)
-    }
 
     @Suppress("DEPRECATION")
     private fun testNavigationAudio() {
