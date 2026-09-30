@@ -215,7 +215,7 @@
     <string name="root_probe_service_unavailable">The vehicle utility service was not found on this head unit.</string>
     <string name="root_probe_transaction_failed">Root probe failed: %1$s.</string>
     <string name="root_probe_command_failed">Root probe finished, but the utility service did not return a valid id result.</string>
-    <string name="open_source_body">GeekPlay is based on xcertplay, licensed under GPL-3.0. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. GeekPlay is an independent project.\n\nThe Geely Auto Group Co., Ltd. logo (the &quot;Geely Logo&quot;) is owned by Geely Auto Group Co., Ltd. GeekPlay uses the Geely Logo in this application under a license from Geely Auto Group Co., Ltd.; unauthorized third parties may not copy, modify, or use it commercially outside this license.</string>
+    <string name="open_source_body">GeekPlay is based on xcertplay, licensed under GPL-3.0. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. GeekPlay is an independent project.\n\nThe Geely Auto Group Co., Ltd. logo (the &quot;Geely Logo&quot;) is owned by Geely Auto Group Co., Ltd.</string>
     <string name="mfi_authentication_title">MFi authentication</string>
     <string name="mfi_authentication_body">GeekPlay obtains MFi authentication information through DiPlay.</string>
     <string name="author_title">Author</string>
