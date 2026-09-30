@@ -245,10 +245,13 @@ internal object E01GocFirmwareManager {
         val testedSystem = preferences
             .getString(KEY_TEST_SYSTEM_SHA, null)
             ?.normalizedSha()
-        val testPassed = testedCandidate == GEEKPLAY_SHA256 &&
-            testedSystem != null &&
-            testedSystem == systemSha &&
-            pendingSystemSha == null
+        val testPassed = isTemporaryTestPassed(
+            currentSystemSha = systemSha,
+            temporaryState = temporaryProgress.temporaryState,
+            testedCandidateSha = testedCandidate,
+            testedSystemSha = testedSystem,
+            pendingSystemSha = pendingSystemSha,
+        )
         return E01GocFirmwareSnapshot(
             rootAvailable = values["id"]?.contains("uid=0") == true,
             systemMountSource = values["mount_source"]?.takeIf { it.isNotBlank() },
@@ -337,27 +340,43 @@ internal object E01GocFirmwareManager {
         return E01GocOperationResult.Failure("temporary-start-timeout")
     }
 
-    fun recordTemporaryCarPlayStatus(context: Context, status: CarPlayStatus) {
-        val stage = testStageForStatus(status) ?: return
+    fun recordTemporaryCarPlayStatus(context: Context, status: CarPlayStatus): Boolean {
+        val stage = testStageForStatus(status) ?: return false
+        if (temporaryOwnerPid != Process.myPid()) return false
+        val directory = preparedDirectory ?: return false
+        if (
+            readTemporaryStatus(File(directory, TEMPORARY_STATE_FILE)).first !=
+            E01GocTemporaryState.READY
+        ) {
+            return false
+        }
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (
+            preferences.getString(KEY_TEST_CANDIDATE_SHA, null)?.normalizedSha() ==
+                GEEKPLAY_SHA256 &&
+            preferences.getString(KEY_TEST_SYSTEM_SHA, null)?.normalizedSha() != null &&
+            preferences.getString(KEY_PENDING_SYSTEM_SHA, null) == null
+        ) {
+            return false
+        }
         if (stage == E01GocTestStage.FAILED) {
             recordTestFailure(context, (status as CarPlayStatus.Failed).message)
-        } else {
-            recordTestStage(context, stage, statusDiagnostic(status))
+            return false
         }
-    }
-
-    fun markWirelessCarPlayActive(context: Context) {
-        if (temporaryOwnerPid != Process.myPid()) return
-        val paths = runCatching { prepare(context.applicationContext) }.getOrNull() ?: return
-        if (readTemporaryStatus(paths.stateFile).first != E01GocTemporaryState.READY) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val systemSha = prefs.getString(KEY_PENDING_SYSTEM_SHA, null)?.normalizedSha() ?: return
-        prefs.edit()
+        if (stage != E01GocTestStage.SPP_CONNECTED) {
+            recordTestStage(context, stage, statusDiagnostic(status))
+            return false
+        }
+        val systemSha = preferences
+            .getString(KEY_PENDING_SYSTEM_SHA, null)
+            ?.normalizedSha()
+            ?: return false
+        return preferences.edit()
             .putString(KEY_TEST_CANDIDATE_SHA, GEEKPLAY_SHA256)
             .putString(KEY_TEST_SYSTEM_SHA, systemSha)
             .remove(KEY_PENDING_SYSTEM_SHA)
-            .putString(KEY_TEST_STAGE, E01GocTestStage.CARPLAY_ACTIVE.name)
-            .putString(KEY_TEST_DETAIL, "airplay-session-active")
+            .putString(KEY_TEST_STAGE, E01GocTestStage.SPP_CONNECTED.name)
+            .putString(KEY_TEST_DETAIL, "wireless-spp-connected")
             .remove(KEY_TEST_FAILURE)
             .commit()
     }
@@ -388,11 +407,13 @@ internal object E01GocFirmwareManager {
             if (status.first == E01GocTemporaryState.FAILED) {
                 temporaryOwnerPid = null
                 val failure = status.second ?: "temporary-restore-failed"
+                invalidateTestPass(context)
                 recordTestFailure(context, failure)
                 return E01GocOperationResult.Failure(failure)
             }
             Thread.sleep(POLL_INTERVAL_MILLIS)
         }
+        invalidateTestPass(context)
         recordTestFailure(context, "temporary-stop-timeout")
         return E01GocOperationResult.Failure("temporary-stop-timeout")
     }
@@ -515,6 +536,21 @@ internal object E01GocFirmwareManager {
     internal fun isSppUuidFailure(message: String): Boolean =
         message.trim().startsWith("wireless spp-connect:", ignoreCase = true)
 
+    internal fun isTemporaryTestPassed(
+        currentSystemSha: String?,
+        temporaryState: E01GocTemporaryState,
+        testedCandidateSha: String?,
+        testedSystemSha: String?,
+        pendingSystemSha: String?,
+    ): Boolean {
+        val testedSystem = testedSystemSha?.normalizedSha()
+        return testedCandidateSha?.normalizedSha() == GEEKPLAY_SHA256 &&
+            testedSystem != null &&
+            testedSystem == currentSystemSha?.normalizedSha() &&
+            pendingSystemSha == null &&
+            temporaryState == E01GocTemporaryState.RESTORED
+    }
+
     internal fun testStageForStatus(status: CarPlayStatus): E01GocTestStage? = when (status) {
         CarPlayStatus.DiscoveringMfi -> E01GocTestStage.MFI_PREPARING
         CarPlayStatus.MfiReady -> E01GocTestStage.MFI_READY
@@ -536,7 +572,7 @@ internal object E01GocFirmwareManager {
         val failure = preferences.getString(KEY_TEST_FAILURE, null).orEmpty()
         return buildString {
             appendLine("Supervisor: ${supervisor.first.name}; detail=${supervisor.second.orEmpty()}")
-            appendLine("Wireless test: $stage; detail=$detail")
+            appendLine("GOC test: $stage; detail=$detail")
             appendLine("Failure: $failure")
             append(
                 "Firmware operation: ${firmware.action.name}/${firmware.stage.name}; " +
@@ -665,6 +701,14 @@ internal object E01GocFirmwareManager {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_PENDING_SYSTEM_SHA)
             .apply()
+    }
+
+    private fun invalidateTestPass(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_TEST_CANDIDATE_SHA)
+            .remove(KEY_TEST_SYSTEM_SHA)
+            .remove(KEY_PENDING_SYSTEM_SHA)
+            .commit()
     }
 
     private fun recordTestStage(

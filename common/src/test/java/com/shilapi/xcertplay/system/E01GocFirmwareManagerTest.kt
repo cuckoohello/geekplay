@@ -286,6 +286,38 @@ class E01GocFirmwareManagerTest {
         )
     }
 
+    @Test
+    fun temporaryTestPassRequiresSppEvidenceAndCompletedSystemRestore() {
+        val systemSha = "d".repeat(64)
+        val passed = E01GocFirmwareManager.isTemporaryTestPassed(
+            currentSystemSha = systemSha,
+            temporaryState = E01GocTemporaryState.RESTORED,
+            testedCandidateSha = E01GocFirmwareManager.GEEKPLAY_SHA256,
+            testedSystemSha = systemSha,
+            pendingSystemSha = null,
+        )
+
+        assertTrue(passed)
+        assertFalse(
+            E01GocFirmwareManager.isTemporaryTestPassed(
+                currentSystemSha = systemSha,
+                temporaryState = E01GocTemporaryState.READY,
+                testedCandidateSha = E01GocFirmwareManager.GEEKPLAY_SHA256,
+                testedSystemSha = systemSha,
+                pendingSystemSha = null,
+            ),
+        )
+        assertFalse(
+            E01GocFirmwareManager.isTemporaryTestPassed(
+                currentSystemSha = systemSha,
+                temporaryState = E01GocTemporaryState.RESTORED,
+                testedCandidateSha = E01GocFirmwareManager.GEEKPLAY_SHA256,
+                testedSystemSha = systemSha,
+                pendingSystemSha = systemSha,
+            ),
+        )
+    }
+
     private fun snapshot(
         systemKind: E01GocFirmwareKind,
         backupKind: E01GocFirmwareKind,

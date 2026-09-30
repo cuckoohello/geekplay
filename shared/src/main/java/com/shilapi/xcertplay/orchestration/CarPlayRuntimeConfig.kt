@@ -55,6 +55,7 @@ class CarPlayRuntimeConfig(
     val label: String = "xcertplay",
     val hostName: String = "xcertplay",
     val transport: CarPlayTransport = CarPlayTransport.WIRED,
+    val wirelessSppValidationOnly: Boolean = false,
     val wirelessHotspotMode: WirelessHotspotMode = WirelessHotspotMode.MANUAL,
     val manualHotspotSsid: String? = null,
     val manualHotspotPassphrase: String? = null,
@@ -96,6 +97,7 @@ class CarPlayRuntimeConfig(
         }
         if (
             transport == CarPlayTransport.WIRELESS &&
+            !wirelessSppValidationOnly &&
             wirelessHotspotMode == WirelessHotspotMode.MANUAL
         ) {
             val ssid = manualHotspotSsid

@@ -150,6 +150,8 @@ class CarPlayHostActivity : ComponentActivity() {
             } else {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRED
             },
+            wirelessSppValidationOnly =
+                intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false),
             wirelessHotspotMode = wirelessHotspotMode,
             wirelessBluetoothDeviceAddress = wirelessBluetoothAddress,
             manualHotspotSsid = wirelessSsid,
@@ -177,11 +179,7 @@ class CarPlayHostActivity : ComponentActivity() {
             hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
         )
         if (intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)) {
-            return if (wirelessConfigured) {
-                CarPlayLaunchMode.WIRELESS
-            } else {
-                CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED
-            }
+            return CarPlayLaunchMode.WIRELESS
         }
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
@@ -305,6 +303,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var gestureStartX = 0f
     private var gestureStartY = 0f
     private val shuttingDown = AtomicBoolean(false)
+    private val temporarySppValidationCompleting = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val airPlayCommandExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -1051,9 +1050,6 @@ class CarPlayHostActivity : ComponentActivity() {
                     if (activeLaunchMode == CarPlayLaunchMode.WIRELESS) {
                         gocSppFailureDetected = false
                         gocFirmwareButton?.visibility = View.GONE
-                        E01GocFirmwareManager.markWirelessCarPlayActive(
-                            this@CarPlayHostActivity,
-                        )
                     }
                     WirelessCarPlayDeviceRegistry.recordSuccessfulSession(
                         this@CarPlayHostActivity,
@@ -1127,13 +1123,13 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun createStatusReporter(
         controllerGeneration: Int,
-    ): (CarPlayStatus) -> Unit = { status ->
+    ): (CarPlayStatus) -> Unit = statusReporter@{ status ->
         if (controllerGeneration == restartGeneration) {
             val description = status.describe()
             val temporaryTest =
                 intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)
-            if (temporaryTest) {
-                E01GocFirmwareManager.recordTemporaryCarPlayStatus(
+            val temporaryValidationComplete = if (temporaryTest) {
+                val completed = E01GocFirmwareManager.recordTemporaryCarPlayStatus(
                     this@CarPlayHostActivity,
                     status,
                 )
@@ -1143,6 +1139,9 @@ class CarPlayHostActivity : ComponentActivity() {
                             "detail=$description",
                     )
                 }
+                completed
+            } else {
+                false
             }
             gocSppFailureDetected = shouldOfferE01GocFirmwareManagement(status)
             if (gocSppFailureDetected) {
@@ -1150,7 +1149,33 @@ class CarPlayHostActivity : ComponentActivity() {
                 appendLog("GOC SPP/UUID failure: $failure")
             }
             setConnectionStatus(status)
+            if (temporaryValidationComplete) {
+                completeTemporarySppValidation()
+                return@statusReporter
+            }
             if (status is CarPlayStatus.Failed) reconnectAfterLoss(description)
+        }
+    }
+
+    private fun completeTemporarySppValidation() {
+        if (!temporarySppValidationCompleting.compareAndSet(false, true)) return
+        appendLog("GOC SPP/UUID validation passed; closing the test session")
+        shutdown(terminateProcess = false, reason = "GOC SPP/UUID validation passed") {
+            Thread(
+                {
+                    val result = E01GocFirmwareManager.stopTemporaryTest(applicationContext)
+                    Log.i(TAG, "GOC temporary restore result=$result")
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        showGeekPlayHome("goc_operation")
+                        finish()
+                    }
+                },
+                "geekplay-goc-auto-restore",
+            ).apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 

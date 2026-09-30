@@ -2164,7 +2164,6 @@ class GeekPlayActivity : ComponentActivity() {
                     getString(R.string.goc_step_candidate),
                     getString(R.string.goc_step_mfi),
                     getString(R.string.goc_step_spp),
-                    getString(R.string.goc_step_carplay),
                     getString(R.string.goc_step_restore_service),
                 ),
                 currentIndex = temporaryStepIndex(stage, progress?.testDetail),
@@ -2340,22 +2339,22 @@ class GeekPlayActivity : ComponentActivity() {
         E01GocTestStage.SPP_CONNECTING,
         E01GocTestStage.SPP_CONNECTED -> 2
         E01GocTestStage.CARPLAY_STARTING,
-        E01GocTestStage.CARPLAY_ACTIVE -> 3
+        E01GocTestStage.CARPLAY_ACTIVE -> 2
         E01GocTestStage.RESTORING,
-        E01GocTestStage.RESTORED -> 4
+        E01GocTestStage.RESTORED -> 3
         E01GocTestStage.FAILED -> when {
             detail.orEmpty().startsWith("mfi", ignoreCase = true) -> 1
             detail.orEmpty().startsWith("wireless spp", ignoreCase = true) -> 2
-            detail.orEmpty().startsWith("wireless", ignoreCase = true) -> 3
+            detail.orEmpty().startsWith("wireless", ignoreCase = true) -> 2
             else -> 0
         }
     }
 
     private fun temporaryCompletedSteps(stage: E01GocTestStage, testPassed: Boolean): Int =
         when {
-            stage == E01GocTestStage.RESTORED && testPassed -> 5
-            stage == E01GocTestStage.RESTORING -> 4
-            testPassed -> 4
+            stage == E01GocTestStage.RESTORED && testPassed -> 4
+            stage == E01GocTestStage.RESTORING -> 3
+            testPassed -> 3
             stage == E01GocTestStage.CARPLAY_STARTING -> 3
             stage == E01GocTestStage.SPP_CONNECTED -> 3
             stage == E01GocTestStage.SPP_CONNECTING -> 2
@@ -2391,13 +2390,10 @@ class GeekPlayActivity : ComponentActivity() {
         val selectedDevice = connectedIphoneCandidates.firstOrNull {
             it.address == selectedWirelessCandidateAddress
         }
-        val networkReady = selectedDevice != null &&
-            wirelessConfigurationReady(hotspotMode, selectedDevice.address)
         val activeTest = snapshot.temporaryActive
         val blockedMessage = gocTemporaryTestBlockedMessage(
             snapshot = snapshot,
             selectedDevice = selectedDevice,
-            networkReady = networkReady,
         )
         val canStart = blockedMessage == null && !activeTest
         parent.addView(
@@ -2432,7 +2428,6 @@ class GeekPlayActivity : ComponentActivity() {
     private fun gocTemporaryTestBlockedMessage(
         snapshot: E01GocFirmwareSnapshot,
         selectedDevice: EcarxConnectedDevice?,
-        networkReady: Boolean,
     ): String? = when {
         snapshot.temporaryActive -> null
         CarPlayBackgroundSession.hasSession() -> getString(R.string.goc_disconnect_first)
@@ -2441,7 +2436,6 @@ class GeekPlayActivity : ComponentActivity() {
             !snapshot.payloadReady -> getString(R.string.goc_management_unavailable)
         !snapshot.canStartTemporaryTest -> getString(R.string.goc_test_system_unavailable)
         selectedDevice == null -> getString(R.string.goc_test_phone_required)
-        !networkReady -> getString(R.string.goc_test_network_required)
         else -> null
     }
 
@@ -2672,8 +2666,8 @@ class GeekPlayActivity : ComponentActivity() {
             E01GocTestStage.MFI_READY -> R.string.goc_stage_mfi_ready
             E01GocTestStage.SPP_CONNECTING -> R.string.goc_stage_spp_connecting
             E01GocTestStage.SPP_CONNECTED -> R.string.goc_stage_spp_connected
-            E01GocTestStage.CARPLAY_STARTING -> R.string.goc_stage_carplay_starting
-            E01GocTestStage.CARPLAY_ACTIVE -> R.string.goc_stage_carplay_active
+            E01GocTestStage.CARPLAY_STARTING,
+            E01GocTestStage.CARPLAY_ACTIVE -> R.string.goc_stage_spp_connected
             E01GocTestStage.RESTORING -> R.string.goc_stage_restoring
             E01GocTestStage.RESTORED -> R.string.goc_stage_restored
             E01GocTestStage.FAILED -> R.string.goc_stage_failed

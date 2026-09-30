@@ -40,14 +40,17 @@
 
 1. **临时兼容性测试**
    - 选择同时连接车机 HFP 和 A2DP 的 iPhone。
-   - 确认无线网络配置可用，且没有 USB iPhone 或现有 CarPlay 会话。
+   - 不要求热点或无线网络配置，但开始前不能存在其他 CarPlay 会话。
    - App 通过 Root 通道停止 init 管理的系统 `gocsdk`。
    - Root 直接从 App 私有目录启动已校验的 UUID128 v2，不复制到公共临时目录。
-   - 候选进程与 `/dev/socket/goc_spp` listener 同时出现后，强制发起无线 CarPlay。
-   - 管理页分别显示 supervisor 状态和无线连接阶段：
-     候选校验/启动、MFi、SPP/UUID、网络、CarPlay 控制、active、恢复。
+   - 候选进程与 `/dev/socket/goc_spp` listener 同时出现后，加载本地 MFi 身份并连接
+     目标 iPhone 的 GOC SPP/UUID 通道。
+   - 管理页显示四个阶段：候选校验/启动、MFi、SPP/UUID、恢复。
    - 失败时保留精确错误字符串；同一阶段和错误写入私有 session log，并进入诊断报告。
-   - 只有无线 AirPlay 会话进入 active 才记录测试通过。
+   - `GocSppTransport.connect` 与 `Iap2Session.openWireless` 均成功后即记录兼容性通过，
+     不再启动热点、网络、iAP2 control 或 AirPlay。
+   - App 随即关闭测试通道，并等待 supervisor 确认系统 `gocsdk` 已恢复；只有恢复成功后
+     才解锁永久替换。
    - 用户断开、App 进程退出、候选进程退出或 15 分钟超时后，supervisor 恢复系统服务。
 
 2. **替换系统 gocsdk**
@@ -119,11 +122,11 @@
 | --- | --- | --- | --- | --- |
 | App payload | 无 GOC 文件 | 仅携带 UUID128 v2 | 支持未替换车辆临时测试 | APK 增加约 2.8 MiB |
 | 原厂文件 | 依赖开发机备份 | 首次替换前保存到系统分区 | 每车使用自己的原版 | 占用约 2.8 MiB system 空间 |
-| 临时测试 | 人工停止和启动 | Root supervisor 自动接管与恢复 | 避免长期丢失原车蓝牙 | 测试期间蓝牙短暂中断 |
+| 临时测试 | 人工停止和启动 | Root supervisor 自动接管，SPP/UUID 建链后自动恢复 | 验证所需最小链路并避免长期丢失原车蓝牙 | 不启动热点、网络、iAP2 control 或 AirPlay |
 | 无线失败入口 | 无 | 仅 `wireless spp-connect` 失败时显示 | 只在 SPP/UUID 证据成立时引导 | 其他无线错误不受影响 |
 | 测试可观测性 | 仅有连接页通用状态 | 管理页持久显示 supervisor、连接阶段、精确错误 | 便于定位失败节点 | 诊断报告增加 GOC 状态段 |
 | `/system` 挂载 | 人工命令 | 动态源设备 rw/ro 事务 | 兼容 E01 实际挂载命令 | 写入失败会停止并回滚 |
-| 替换门禁 | 无 | 无线 CarPlay active 后解锁 | 使用端到端结果验证 | 必须先完成一次临时测试 |
+| 替换门禁 | 无 | SPP/UUID 建链且系统服务恢复后解锁 | 直接验证候选固件的目标兼容点 | 必须先完成一次临时测试 |
 | 原厂身份 | 固定 SHA 判断 | 首次备份前的当前系统文件即本车原厂 | 适配每车不同固件 | 不再依赖全局原厂 SHA |
 | 恢复门禁 | 人工判断 | 仅接受本车可读的既有备份 | 防止跨车辆写错文件 | 无备份车辆需人工恢复 |
 
@@ -144,13 +147,14 @@
 - [ ] 系统 `gocsdk` 完全退出后才启动候选。
 - [ ] 任意时刻只有一个 GOC 进程树。
 - [ ] `goc_spp` listener 来自候选进程。
-- [ ] 目标 iPhone 完成 UUID128 SPP，Wireless CarPlay 进入 active。
+- [ ] 目标 iPhone 完成 UUID128 SPP，测试不进入热点、网络、iAP2 control 或 AirPlay。
 - [ ] `WaitingForWirelessSpp` 显示“正在建立 SPP/UUID”。
-- [ ] `AttachingNetwork` 显示“SPP/UUID 已成功”。
+- [ ] `AttachingNetwork` 仅作为“SPP/UUID 已成功”的完成信号，随后自动关闭测试通道。
 - [ ] `wireless spp-connect` 失败显示精确错误及 GOC 管理按钮。
 - [ ] 非 `spp-connect` 无线失败不显示 GOC 管理按钮。
 - [ ] 诊断报告同时包含 GOC 阶段、supervisor 状态和错误。
-- [ ] 主动断开、App 退出、候选崩溃和超时均恢复系统服务。
+- [ ] SPP/UUID 成功、主动断开、App 退出、候选崩溃和超时均恢复系统服务。
+- [ ] 只有 supervisor 状态为 `RESTORED` 后，永久替换按钮才可用。
 - [ ] 测试期间 `/system` 挂载状态和文件内容不变。
 
 ### 替换与恢复

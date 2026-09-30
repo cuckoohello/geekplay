@@ -11,7 +11,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.EcarxConnectedDevice
-import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareAction
 import com.shilapi.xcertplay.system.E01GocFirmwareKind
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
@@ -145,7 +144,6 @@ class GocFirmwareScreenTest {
             address = "AA:BB:CC:DD:EE:01",
             name = "Test iPhone",
         )
-        AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.WIFI_P2P)
         ReflectionHelpers.setField(
             activity,
             "iphoneLookupState",
@@ -215,7 +213,11 @@ class GocFirmwareScreenTest {
             ),
         )
 
-        assertTrue(allText(activity).contains(activity.getString(R.string.goc_test_result_passed)))
+        val text = allText(activity)
+        assertTrue(text.contains(activity.getString(R.string.goc_test_result_passed)))
+        assertTrue(text.any { it.contains(activity.getString(R.string.goc_step_spp)) })
+        assertTrue(text.any { it.contains(activity.getString(R.string.goc_step_restore_service)) })
+        assertFalse(text.any { it.contains("Start a Wireless CarPlay session") })
         assertTrue(findButton(activity, R.string.goc_install_button).isEnabled)
         assertEquals(null, findButtonOrNull(activity, R.string.goc_restore_button))
         assertNoTruncatedText(activity)

@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.orchestration
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarPlayRuntimeConfigTest {
@@ -31,6 +32,18 @@ class CarPlayRuntimeConfigTest {
             "manualHotspotSsid is required in manual hotspot mode",
             error.message,
         )
+    }
+
+    @Test
+    fun wirelessSppValidationDoesNotRequireHotspotCredentials() {
+        val config = CarPlayRuntimeConfig(
+            identification = identification(),
+            transport = CarPlayTransport.WIRELESS,
+            wirelessSppValidationOnly = true,
+            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+        )
+
+        assertTrue(config.wirelessSppValidationOnly)
     }
 
     private fun identification() = Iap2IdentificationConfig(

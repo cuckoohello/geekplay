@@ -388,7 +388,7 @@ class CarPlayController(
             ?: return fail(IllegalStateException("Wireless CarPlay requires wirelessBluetoothDeviceAddress"))
         val manualMode = config.wirelessHotspotMode == WirelessHotspotMode.MANUAL
         val ssid = config.manualHotspotSsid
-        if (manualMode && ssid.isNullOrBlank()) {
+        if (!config.wirelessSppValidationOnly && manualMode && ssid.isNullOrBlank()) {
             fail(IllegalStateException("Manual wireless hotspot requires manualHotspotSsid"))
             return
         }
@@ -414,6 +414,10 @@ class CarPlayController(
 
                 wirelessStage = "hotspot-start"
                 onStatus(CarPlayStatus.AttachingNetwork)
+                if (config.wirelessSppValidationOnly) {
+                    debugLog("wireless SPP/UUID validation complete; skipping network bring-up")
+                    return@execute
+                }
                 prepareWirelessRadio(config.wirelessHotspotMode)
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
