@@ -195,7 +195,7 @@ RadioService transactions 12-16/20 ---------------/       |
 
 | 系统 | 路径/字段 | 目标值 | 验证 |
 |---|---|---|---|
-| Android package | `mobile/build/outputs/apk/debug/geekplay-0.2.4-gocsdk-wireless-devices.apk` | 本轮构建 APK | `adb shell dumpsys package com.shilapi.xcertplay` |
+| Android package | `mobile/build/outputs/apk/debug/geekplay-0.2.5-gocsdk-wireless-devices.apk` | 本轮构建 APK | `adb shell dumpsys package com.shihab.geekplay` |
 | Binder | service `RpcService` | transaction 6 可读 | 日志无 `SecurityException`/SELinux denial |
 | Binder | component `com.ecarx.radio.service/.RadioService` | 已运行时可 bind | `radio=true`；未运行时应降级 |
 | iAP2 | A100/A101/A102 | start/update/stop | 控制通道日志逐条对应 |
@@ -220,13 +220,13 @@ RadioService transactions 12-16/20 ---------------/       |
    ./gradlew lint
    ./gradlew :mobile:packageDebug
    git diff --check
-   shasum -a 256 mobile/build/outputs/apk/debug/geekplay-0.2.4-gocsdk-wireless-devices.apk
+   shasum -a 256 mobile/build/outputs/apk/debug/geekplay-0.2.5-gocsdk-wireless-devices.apk
    ```
 
 3. 安装并清空日志：
 
    ```bash
-   adb install -r mobile/build/outputs/apk/debug/geekplay-0.2.4-gocsdk-wireless-devices.apk
+   adb install -r mobile/build/outputs/apk/debug/geekplay-0.2.5-gocsdk-wireless-devices.apk
    adb logcat -c
    adb logcat -v threadtime -s xcertplay-usb
    ```
