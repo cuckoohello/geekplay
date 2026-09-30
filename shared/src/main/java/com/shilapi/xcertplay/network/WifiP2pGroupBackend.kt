@@ -52,25 +52,27 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         }
         val channel = channel!!
 
-        val actionResult = AtomicReference<Int?>(null)
-        val actionLatch = CountDownLatch(1)
-        p2pManager.createGroup(channel, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() {
-                actionResult.set(SUCCESS_CODE)
-                actionLatch.countDown()
-            }
-            override fun onFailure(reason: Int) {
-                actionResult.set(reason)
-                actionLatch.countDown()
-            }
-        })
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        if (!actionLatch.await(remaining(deadline), TimeUnit.MILLISECONDS)) {
-            throw IOException("Wi-Fi P2P createGroup timed out before ActionListener responded")
+        var lastReason: Int? = null
+        var attempt = 0
+        while (attempt < CREATE_GROUP_MAX_ATTEMPTS && remaining(deadline) > 0) {
+            attempt += 1
+            val code = requestCreateGroup(channel, remaining(deadline))
+            if (code == SUCCESS_CODE) {
+                lastReason = null
+                break
+            }
+            lastReason = code
+            if (code != BUSY_REASON) break
+            // BUSY typically means an earlier group/client state is still lingering. Force a
+            // removeGroup and retry; framework rejects concurrent createGroup calls otherwise.
+            awaitRemoveGroup(channel, remaining(deadline))
         }
-        val code = actionResult.get()
-        if (code != SUCCESS_CODE) {
-            throw IOException("Wi-Fi P2P createGroup failed with reason=$code")
+        if (lastReason != null) {
+            throw IOException(
+                "Wi-Fi P2P createGroup failed with ${describeReason(lastReason)}. " +
+                    diagnostics(),
+            )
         }
 
         val groupHolder = AtomicReference<WifiP2pGroup?>(null)
@@ -159,8 +161,80 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun requestCreateGroup(
+        channel: WifiP2pManager.Channel,
+        timeoutMillis: Long,
+    ): Int? {
+        if (timeoutMillis <= 0) return null
+        val result = AtomicReference<Int?>(null)
+        val latch = CountDownLatch(1)
+        p2pManager.createGroup(channel, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() {
+                result.set(SUCCESS_CODE)
+                latch.countDown()
+            }
+            override fun onFailure(reason: Int) {
+                result.set(reason)
+                latch.countDown()
+            }
+        })
+        return if (latch.await(timeoutMillis, TimeUnit.MILLISECONDS)) result.get() else null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun awaitRemoveGroup(
+        channel: WifiP2pManager.Channel,
+        timeoutMillis: Long,
+    ) {
+        if (timeoutMillis <= 0) return
+        val latch = CountDownLatch(1)
+        p2pManager.removeGroup(channel, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { latch.countDown() }
+            override fun onFailure(reason: Int) { latch.countDown() }
+        })
+        latch.await(timeoutMillis.coerceAtMost(REMOVE_GROUP_TIMEOUT_MILLIS), TimeUnit.MILLISECONDS)
+    }
+
+    private fun describeReason(reason: Int): String = when (reason) {
+        BUSY_REASON -> "reason=BUSY(2)"
+        P2P_UNSUPPORTED_REASON -> "reason=P2P_UNSUPPORTED(1)"
+        NO_SERVICE_REQUESTS_REASON -> "reason=NO_SERVICE_REQUESTS(3)"
+        ERROR_REASON -> "reason=ERROR(0)"
+        else -> "reason=$reason"
+    }
+
+    private fun diagnostics(): String {
+        val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
+            as? android.net.wifi.WifiManager
+        val wifiEnabled = runCatching { wifiManager?.isWifiEnabled }.getOrNull()
+        val connectionInfo = runCatching { wifiManager?.connectionInfo }.getOrNull()
+        val stationSsid = connectionInfo?.ssid?.removeSurrounding("\"")
+            ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        val stationConnected = connectionInfo != null &&
+            connectionInfo.networkId != -1 &&
+            !stationSsid.isNullOrBlank()
+        return "wifiEnabled=$wifiEnabled stationConnected=$stationConnected " +
+            "stationBand=${stationBand(connectionInfo)}"
+    }
+
+    private fun stationBand(info: android.net.wifi.WifiInfo?): String {
+        val freq = info?.frequency ?: return "unknown"
+        return when {
+            freq <= 0 -> "unknown"
+            freq >= 5000 -> "5GHz(${freq}MHz)"
+            else -> "2.4GHz(${freq}MHz)"
+        }
+    }
+
     private companion object {
         const val SUCCESS_CODE = -1
+        const val ERROR_REASON = 0
+        const val P2P_UNSUPPORTED_REASON = 1
+        const val BUSY_REASON = 2
+        const val NO_SERVICE_REQUESTS_REASON = 3
+        const val CREATE_GROUP_MAX_ATTEMPTS = 2
+        const val REMOVE_GROUP_TIMEOUT_MILLIS = 3_000L
         fun remaining(deadlineNanos: Long): Long {
             val remaining = deadlineNanos - System.nanoTime()
             if (remaining <= 0) return 0
