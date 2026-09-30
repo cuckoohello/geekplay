@@ -70,7 +70,7 @@ android {
         minSdk = 21
         targetSdk = 37
         versionCode = 18
-        versionName = "0.2.8-gocsdk"
+        versionName = "0.2.8"
 
     }
 
@@ -103,18 +103,19 @@ android {
     }
 }
 
-// Rename APK outputs to geekplay-<versionName>-<featureTag>.apk so debug builds carrying
-// local MFi assets can be identified without opening them.
-val featureTag = "wireless-devices"
+// Update this tag for every published build so APK names identify the delivered change.
+val releaseTag = "fix-printf"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             output.outputFileName.set(
-                "geekplay-${output.versionName.orNull ?: "0.0.0"}-$featureTag.apk"
+                "geekplay-${output.versionName.orNull ?: "0.0.0"}-$releaseTag.apk"
             )
         }
         if (variant.name == "debug") {
-            val apkName = variant.outputs.single().versionName.map { "geekplay-$it-$featureTag.apk" }
+            val apkName = variant.outputs.single().versionName.map {
+                "geekplay-$it-$releaseTag.apk"
+            }
             val mirrorApk = tasks.register<MirrorApk>("mirrorApkToRepositoryRoot") {
                 group = "build"
                 description = "Copy the assembled debug APK to the repository root."
