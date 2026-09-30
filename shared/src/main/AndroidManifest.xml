@@ -1,7 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <queries>
-        <package android:name="com.ecarx.radio.service" />
         <package android:name="ecarx.bluetooth.service" />
     </queries>
 

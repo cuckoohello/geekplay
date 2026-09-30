@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
@@ -89,12 +88,18 @@ class GeekPlayWideSettingsLayoutTest {
             activity,
             visibleText,
             R.string.settings_category_carplay,
+            R.string.settings_category_advanced,
+            R.string.settings_category_display,
+            R.string.settings_category_audio,
+            R.string.settings_category_diagnostics,
             R.string.wired_carplay_title,
             R.string.wireless_carplay_title,
             R.string.connect_when_open,
             R.string.open_after_car_starts,
             R.string.back,
         )
+        assertFalse(visibleText.contains("Vehicle"))
+        saveScreenshot(root, "settings-without-vehicle")
 
         AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
         val rememberedDevice =
@@ -299,62 +304,6 @@ class GeekPlayWideSettingsLayoutTest {
         activity.finish()
     }
 
-    @Test
-    fun rendersVehicleDataAsAnOrderedReadOnlyCategory() {
-        val controller = Robolectric.buildActivity(
-            GeekPlayActivity::class.java,
-            Intent().putExtra("page", "settings"),
-        ).setup()
-        val activity = controller.get()
-        val initialRoot = layout(activity)
-        requireNotNull(
-            findText(initialRoot, activity.getString(R.string.settings_category_vehicle)),
-        ).performClick()
-
-        val vehicleRoot = layout(activity)
-        val visibleText = mutableListOf<String>().also { collectText(vehicleRoot, it) }
-        assertContains(
-            activity,
-            visibleText,
-            R.string.settings_category_vehicle,
-            R.string.vehicle_data_overview,
-            R.string.vehicle_data_active_warnings,
-            R.string.vehicle_data_energy_range,
-            R.string.vehicle_data_battery,
-            R.string.vehicle_data_driving,
-            R.string.vehicle_data_warnings,
-            R.string.vehicle_data_tires,
-            R.string.vehicle_data_body,
-            R.string.vehicle_data_climate,
-            R.string.vehicle_data_air_quality,
-            R.string.vehicle_data_parking,
-            R.string.vehicle_data_media,
-            R.string.vehicle_data_energy_system,
-            R.string.vehicle_data_bms_current,
-            R.string.vehicle_value_unavailable,
-        )
-        assertTrue(
-            visibleText.indexOf(activity.getString(R.string.settings_category_advanced)) <
-                visibleText.indexOf(activity.getString(R.string.settings_category_vehicle)),
-        )
-        assertTrue(
-            visibleText.indexOf(activity.getString(R.string.settings_category_vehicle)) <
-                visibleText.indexOf(activity.getString(R.string.settings_category_display)),
-        )
-        assertTrue(
-            visibleText.indexOf(activity.getString(R.string.vehicle_data_active_warnings)) <
-                visibleText.indexOf(activity.getString(R.string.vehicle_data_energy_range)),
-        )
-        assertNoTruncatedText(vehicleRoot)
-        saveScreenshot(vehicleRoot, "vehicle-data-top")
-
-        val workspace = allViews(vehicleRoot).filterIsInstance<ScrollView>().single()
-        workspace.scrollTo(0, workspace.getChildAt(0).height)
-        saveScreenshot(vehicleRoot, "vehicle-data-bottom")
-
-        controller.pause().stop().destroy()
-    }
-
     private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
         requireNotNull(findText(root, activity.getString(category))).performClick()
@@ -421,33 +370,6 @@ class GeekPlayWideSettingsLayoutTest {
         }
         return null
     }
-
-    private fun assertNoTruncatedText(root: View) {
-        allViews(root).filterIsInstance<TextView>().forEach { view ->
-            assertTrue("Zero text width: ${view.text}", view.width > 0)
-            view.layout?.let { textLayout ->
-                for (line in 0 until textLayout.lineCount) {
-                    assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
-                }
-            }
-        }
-    }
-
-    private fun allViews(view: View): List<View> = buildList {
-        add(view)
-        if (view is ViewGroup) {
-            repeat(view.childCount) { index -> addAll(allViews(view.getChildAt(index))) }
-        }
-    }
-
-    private fun layout(activity: GeekPlayActivity): View =
-        activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).also {
-            it.measure(
-                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-            )
-            it.layout(0, 0, 1920, 720)
-        }
 
     private fun saveScreenshot(root: View, name: String) {
         val bitmap = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888)

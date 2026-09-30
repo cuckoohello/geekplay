@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.2.6-gocsdk"
+        versionCode = 17
+        versionName = "0.2.7-gocsdk"
 
     }
 
