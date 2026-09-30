@@ -2,6 +2,20 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+abstract class MirrorApk : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourceApk: RegularFileProperty
+
+    @get:OutputFile
+    abstract val destinationApk: RegularFileProperty
+
+    @TaskAction
+    fun mirror() {
+        sourceApk.get().asFile.copyTo(destinationApk.get().asFile, overwrite = true)
+    }
+}
+
 // Optional local-only input. CI and ordinary source builds contain no accessory identity.
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
@@ -60,26 +74,23 @@ androidComponents {
                 "geekplay-${output.versionName.orNull ?: "0.0.0"}-$featureTag.apk"
             )
         }
+        if (variant.name == "debug") {
+            val apkName = variant.outputs.single().versionName.map { "geekplay-$it-$featureTag.apk" }
+            val mirrorApk = tasks.register<MirrorApk>("mirrorApkToRepositoryRoot") {
+                group = "build"
+                description = "Copy the assembled debug APK to the repository root."
+                dependsOn("packageDebug")
+                sourceApk.set(
+                    variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK)
+                        .flatMap { directory -> apkName.map { directory.file(it) } },
+                )
+                destinationApk.set(rootProject.layout.projectDirectory.file(apkName))
+            }
+            tasks.matching { it.name == "assembleDebug" }.configureEach {
+                dependsOn(mirrorApk)
+            }
+        }
     }
-}
-
-// Convenience mirror: copy the freshly assembled APK to the repository root so operators
-// picking up the file do not need to remember the intermediate Gradle output path.
-val repositoryRootApkMirrorDir = rootDir
-val mirrorApkToRepositoryRoot by tasks.registering(Copy::class) {
-    group = "build"
-    description = "Copy the assembled APK to the repository root."
-    val apkDir = layout.buildDirectory.dir("outputs/apk/debug")
-    from(apkDir) {
-        include("geekplay-*.apk")
-    }
-    into(repositoryRootApkMirrorDir)
-    duplicatesStrategy = DuplicatesStrategy.INCLUDE
-    dependsOn("packageDebug")
-    mustRunAfter("createDebugApkListingFileRedirect")
-}
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy(mirrorApkToRepositoryRoot)
 }
 
 dependencies {
