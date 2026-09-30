@@ -157,6 +157,56 @@ class E01GocFirmwareManagerTest {
     }
 
     @Test
+    fun installedListenerTimeoutKeepsCandidateAndRebootsInsteadOfRollingBack() {
+        val script = E01GocFirmwareManager.firmwareScriptForTest()
+        val rebootBlock = script.substring(
+            script.indexOf("reboot_after_listener_timeout()"),
+            script.indexOf("install_file()"),
+        )
+
+        assertTrue(script.contains("while [ \"\$attempt\" -lt 20 ]; do"))
+        assertTrue(script.contains("wait_spp_listener || reboot_after_listener_timeout"))
+        assertFalse(script.contains("fail installed-spp-listener-missing"))
+        assertTrue(rebootBlock.contains("write_state completed installed-rebooting"))
+        assertTrue(rebootBlock.contains("REPLACED=0"))
+        assertTrue(rebootBlock.contains("ROLLBACK_SOURCE="))
+        assertTrue(rebootBlock.contains("sync"))
+        assertTrue(rebootBlock.contains("trap - 0 1 2 15"))
+        assertTrue(rebootBlock.contains("/system/bin/reboot"))
+        assertTrue(rebootBlock.contains("/system/bin/setprop sys.powerctl reboot"))
+        assertTrue(
+            rebootBlock.contains(
+                "write_state failed installed-spp-listener-timeout-reboot-failed",
+            ),
+        )
+    }
+
+    @Test
+    fun expectedInstallRebootSurvivesTheRootBridgeDisconnect() {
+        val progress = E01GocFirmwareManager.firmwareProgressForTest(
+            """
+            action=install
+            stage=completed
+            last_stage=completed
+            detail=installed-rebooting
+            """.trimIndent(),
+        )
+
+        assertTrue(
+            E01GocFirmwareManager.isExpectedInstallReboot(
+                E01GocFirmwareAction.INSTALL,
+                progress,
+            ),
+        )
+        assertFalse(
+            E01GocFirmwareManager.isExpectedInstallReboot(
+                E01GocFirmwareAction.RESTORE,
+                progress,
+            ),
+        )
+    }
+
+    @Test
     fun parsesFirmwareProgressAndPreservesTheFailedStep() {
         val progress = E01GocFirmwareManager.firmwareProgressForTest(
             """

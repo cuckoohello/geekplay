@@ -168,6 +168,7 @@ internal object E01GocFirmwareManager {
     private const val KEY_TEST_STAGE = "test_stage"
     private const val KEY_TEST_DETAIL = "test_detail"
     private const val KEY_TEST_FAILURE = "test_failure"
+    private const val INSTALL_REBOOTING_DETAIL = "installed-rebooting"
     private const val TEMPORARY_READY_TIMEOUT_MILLIS = 25_000L
     private const val TEMPORARY_STOP_TIMEOUT_MILLIS = 20_000L
     private const val POLL_INTERVAL_MILLIS = 200L
@@ -606,6 +607,13 @@ internal object E01GocFirmwareManager {
     internal fun firmwareProgressForTest(content: String): E01GocFirmwareProgress =
         parseFirmwareProgress(parseKeyValues(content))
 
+    internal fun isExpectedInstallReboot(
+        action: E01GocFirmwareAction,
+        progress: E01GocFirmwareProgress,
+    ): Boolean = action == E01GocFirmwareAction.INSTALL &&
+        progress.stage == E01GocFirmwareStage.COMPLETED &&
+        progress.detail == INSTALL_REBOOTING_DETAIL
+
     private fun operationResult(result: E01RootBridge.Result): E01GocOperationResult = when (result) {
         is E01RootBridge.Result.Success ->
             E01GocOperationResult.Success(
@@ -619,9 +627,12 @@ internal object E01GocFirmwareManager {
         action: E01GocFirmwareAction,
         bridgeResult: E01RootBridge.Result,
     ): E01GocOperationResult {
+        val progress = readFirmwareProgress(paths.firmwareStateFile)
+        if (isExpectedInstallReboot(action, progress)) {
+            return E01GocOperationResult.Success(INSTALL_REBOOTING_DETAIL)
+        }
         val result = operationResult(bridgeResult)
         if (result is E01GocOperationResult.Failure) {
-            val progress = readFirmwareProgress(paths.firmwareStateFile)
             if (progress.stage != E01GocFirmwareStage.FAILED) {
                 writeFirmwareProgress(
                     paths.firmwareStateFile,
@@ -1240,6 +1251,35 @@ internal object E01GocFirmwareManager {
           done
           return 1
         }
+        has_spp_listener() {
+          busybox grep -q 'goc_spp' /proc/net/unix 2>/dev/null
+        }
+        wait_spp_listener() {
+          attempt=0
+          while [ "${'$'}attempt" -lt 20 ]; do
+            has_spp_listener && return 0
+            attempt=${'$'}((attempt + 1))
+            sleep 1
+          done
+          return 1
+        }
+        reboot_after_listener_timeout() {
+          write_state completed $INSTALL_REBOOTING_DETAIL
+          REPLACED=0
+          STARTED=0
+          STOPPED=0
+          ROLLBACK_SOURCE=
+          rm -f "${'$'}ROLLBACK" "${'$'}ROLLBACK.new"
+          sync
+          trap - 0 1 2 15
+          if [ -x /system/bin/reboot ]; then
+            /system/bin/reboot >/dev/null 2>&1
+          fi
+          /system/bin/setprop sys.powerctl reboot >/dev/null 2>&1
+          sleep 15
+          write_state failed installed-spp-listener-timeout-reboot-failed
+          exit 1
+        }
         install_file() {
           source="${'$'}1"
           expected="${'$'}2"
@@ -1389,8 +1429,7 @@ internal object E01GocFirmwareManager {
         write_state verifying-service gocsdk
         wait_started || fail system-start-not-observed
         if [ "${'$'}ACTION" = "install" ]; then
-          busybox grep -q 'goc_spp' /proc/net/unix 2>/dev/null ||
-            fail installed-spp-listener-missing
+          wait_spp_listener || reboot_after_listener_timeout
           write_state completed installed
           echo 'result=installed'
         else

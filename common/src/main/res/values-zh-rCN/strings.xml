@@ -273,7 +273,7 @@
     <string name="goc_install_locked">完成临时 GOC SPP/UUID 测试后才能替换。</string>
     <string name="goc_install_unavailable">已测试的系统状态发生变化，请重新完成临时测试后再替换。</string>
     <string name="goc_install_confirm_title">确认替换系统 gocsdk？</string>
-    <string name="goc_install_confirm_message">系统分区将按实际源设备重新挂载为可写。本车尚无备份时先保存当前 gocsdk；已有备份永不覆盖。操作期间请勿断电。</string>
+    <string name="goc_install_confirm_message">系统分区将按实际源设备重新挂载为可写。本车尚无备份时先保存当前 gocsdk；已有备份永不覆盖。新 SPP listener 在 20 秒内未出现时，车机会保留新固件并自动重启，不执行回滚。操作期间请勿断电。</string>
     <string name="goc_restore_section">恢复原始 gocsdk</string>
     <string name="goc_restore_description">使用本车首次替换时保存的原厂文件。App 不使用全局原厂 SHA，也不携带通用原厂文件。</string>
     <string name="goc_restore_button">恢复原始 gocsdk</string>

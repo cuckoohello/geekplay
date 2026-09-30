@@ -273,7 +273,7 @@
     <string name="goc_install_locked">Complete the temporary GOC SPP/UUID test before replacing the file.</string>
     <string name="goc_install_unavailable">The tested system state has changed. Run the temporary test again before replacing.</string>
     <string name="goc_install_confirm_title">Replace the system gocsdk?</string>
-    <string name="goc_install_confirm_message">The system partition will be remounted writable using its actual source device. If this vehicle has no backup, its current gocsdk will be saved first. The backup is never overwritten. Do not power off during this operation.</string>
+    <string name="goc_install_confirm_message">The system partition will be remounted writable using its actual source device. If this vehicle has no backup, its current gocsdk will be saved first. The backup is never overwritten. If the new SPP listener does not appear within 20 seconds, the head unit will restart automatically without rolling back. Do not power off during this operation.</string>
     <string name="goc_restore_section">Restore original gocsdk</string>
     <string name="goc_restore_description">Uses the original file saved from this vehicle during its first replacement. The app does not use a global original SHA or bundle a generic original file.</string>
     <string name="goc_restore_button">Restore original gocsdk</string>
