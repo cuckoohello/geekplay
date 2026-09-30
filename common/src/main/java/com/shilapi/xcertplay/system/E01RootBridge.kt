@@ -65,8 +65,10 @@ internal object E01RootBridge {
     }
 
     internal fun wrap(command: String): String {
-        val separator = if (command.trimEnd().endsWith('&')) " " else "; "
-        return "$command${separator}rc=\$?; echo ${RC_MARKER}\$rc"
+        if (command.trimEnd().endsWith('&')) {
+            return "$command rc=\$?; echo ${RC_MARKER}\$rc"
+        }
+        return "{ $command; } 2>&1; rc=\$?; echo ${RC_MARKER}\$rc"
     }
 
     internal fun classify(output: String): Result {

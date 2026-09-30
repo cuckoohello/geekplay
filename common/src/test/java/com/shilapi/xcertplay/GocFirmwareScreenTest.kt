@@ -95,7 +95,8 @@ class GocFirmwareScreenTest {
         val controller = activity()
         val activity = controller.get()
         awaitInspection(activity)
-        val failure = "root-service-unavailable"
+        val failure =
+            "inspect-rc-127: /system/bin/sh: inspect-goc.sh: not found"
         renderSnapshot(
             activity,
             snapshot(

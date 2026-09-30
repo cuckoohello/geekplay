@@ -85,6 +85,36 @@ class E01GocFirmwareManagerTest {
     }
 
     @Test
+    fun commandFailurePreservesRawShellErrorWhenNoStructuredErrorExists() {
+        assertEquals(
+            "inspect-rc-127: /system/bin/sh: inspect-goc.sh: not found",
+            E01GocFirmwareManager.operationFailureForTest(
+                "/system/bin/sh: inspect-goc.sh: not found",
+                "inspect-rc-127",
+            ),
+        )
+        assertEquals(
+            "candidate-hash-mismatch",
+            E01GocFirmwareManager.operationFailureForTest(
+                "stage=validating\nerror=candidate-hash-mismatch\n",
+                "root-command-rc-1",
+            ),
+        )
+        assertEquals(
+            "inspect-rc-127",
+            E01GocFirmwareManager.operationFailureForTest("", "inspect-rc-127"),
+        )
+    }
+
+    @Test
+    fun foregroundRootCommandsCaptureStandardErrorBeforeTheResultMarker() {
+        assertEquals(
+            "{ /system/bin/id; } 2>&1; rc=\$?; echo __GEEKPLAY_ROOT_RC:\$rc",
+            E01RootBridge.wrap("/system/bin/id"),
+        )
+    }
+
+    @Test
     fun firmwareScriptUsesOriginDeviceAndAlwaysDefinesReadOnlyCleanup() {
         val script = E01GocFirmwareManager.firmwareScriptForTest()
         assertTrue(script.contains("done < /proc/mounts"))

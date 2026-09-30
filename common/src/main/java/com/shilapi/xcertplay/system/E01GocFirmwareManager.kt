@@ -219,7 +219,10 @@ internal object E01GocFirmwareManager {
                     payloadReady = true,
                 )
             is E01RootBridge.Result.MalformedReply ->
-                return unavailableSnapshot("root-reply-malformed", payloadReady = true)
+                return unavailableSnapshot(
+                    operationFailure(result.output, "root-reply-malformed"),
+                    payloadReady = true,
+                )
         }
         val values = parseKeyValues(output)
         val systemSha = values["system_sha"]?.normalizedSha()
@@ -643,12 +646,19 @@ internal object E01GocFirmwareManager {
         is E01RootBridge.Result.TransactionFailed -> "root-transaction:${result.kind}"
         is E01RootBridge.Result.CommandFailed ->
             operationFailure(result.output, "root-command-rc-${result.exitCode}")
-        is E01RootBridge.Result.MalformedReply -> "root-reply-malformed"
+        is E01RootBridge.Result.MalformedReply ->
+            operationFailure(result.output, "root-reply-malformed")
         is E01RootBridge.Result.Success -> result.output
     }
 
-    private fun operationFailure(output: String, fallback: String): String =
-        parseKeyValues(output)["error"]?.takeIf { it.isNotBlank() } ?: fallback
+    private fun operationFailure(output: String, fallback: String): String {
+        parseKeyValues(output)["error"]?.takeIf { it.isNotBlank() }?.let { return it }
+        val rawOutput = output.normalizedDetail()
+        return if (rawOutput.isBlank()) fallback else "$fallback: $rawOutput"
+    }
+
+    internal fun operationFailureForTest(output: String, fallback: String): String =
+        operationFailure(output, fallback)
 
     private fun clearPendingTest(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
