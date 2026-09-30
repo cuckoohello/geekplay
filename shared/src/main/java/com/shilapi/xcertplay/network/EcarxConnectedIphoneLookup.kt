@@ -86,7 +86,11 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
             return api
         }
 
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null) {
+                ready.countDown()
+                return
+            }
             val descriptor = runCatching { binder.interfaceDescriptor }.getOrNull()
             val loader = classLoader
             api = if (descriptor != null && loader != null) {
@@ -100,7 +104,7 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
             ready.countDown()
         }
 
-        override fun onServiceDisconnected(name: ComponentName) {
+        override fun onServiceDisconnected(name: ComponentName?) {
             api = null
         }
     }

@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -115,6 +117,19 @@ internal class HeadUnitDiagnostics(private val context: Context) {
             ?.takeIf { it.isNotBlank() }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun bluetoothScanMode(adapter: BluetoothAdapter?): Int? {
+        adapter ?: return null
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        return adapter.scanMode
+    }
+
     fun collect(): HeadUnitInfoSnapshot {
         val platform = GkuiPlatform.read(context)
         val sections = listOf(
@@ -203,7 +218,7 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                     }
                 }),
                 row(R.string.head_info_bt_scan_mode) {
-                    when (adapter.value?.scanMode) {
+                    when (bluetoothScanMode(adapter.value)) {
                         BluetoothAdapter.SCAN_MODE_NONE -> text(R.string.head_info_bt_scan_none)
                         BluetoothAdapter.SCAN_MODE_CONNECTABLE -> text(R.string.head_info_bt_connectable)
                         BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> text(R.string.head_info_bt_discoverable)

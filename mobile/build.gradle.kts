@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -13,6 +15,36 @@ abstract class MirrorApk : DefaultTask() {
     @TaskAction
     fun mirror() {
         sourceApk.get().asFile.copyTo(destinationApk.get().asFile, overwrite = true)
+    }
+}
+
+abstract class VerifyGocPayload : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val payload: RegularFileProperty
+
+    @get:Input
+    abstract val expectedSha256: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val file = payload.get().asFile
+        check(file.isFile) { "Missing E01 GOC payload: ${file.name}" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualSha256 = digest.digest().joinToString("") {
+            "%02x".format(it.toInt() and 0xff)
+        }
+        check(actualSha256 == expectedSha256.get()) {
+            "Unexpected E01 GOC payload hash for ${file.name}: $actualSha256"
+        }
     }
 }
 
@@ -121,4 +153,14 @@ val rejectBundledCredentials by tasks.registering {
         check(unexpected.isEmpty()) { "Unexpected credential files in APK assets" }
     }
 }
-tasks.named("preBuild") { dependsOn(rejectBundledCredentials) }
+
+val verifyGocPayload by tasks.registering(VerifyGocPayload::class) {
+    group = "verification"
+    description = "Verify the exact E01 UUID128 v2 gocsdk payload."
+    payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-uuid128-v2"))
+    expectedSha256.set("e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c")
+}
+tasks.named("preBuild") {
+    dependsOn(rejectBundledCredentials)
+    dependsOn(verifyGocPayload)
+}

@@ -39,7 +39,6 @@ class GeekPlayWideSettingsLayoutTest {
         collectText(root, visibleText)
         assertEquals(1, rootLayout.childCount)
         assertEquals(3, (rootLayout.getChildAt(0) as ViewGroup).childCount)
-        assertFalse(visibleText.contains(activity.getString(R.string.connection_and_projection)))
         assertContains(
             activity,
             visibleText,
@@ -286,6 +285,7 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.app_permissions,
             R.string.debug_logs,
             R.string.root_probe_run,
+            R.string.goc_firmware_title,
             R.string.about_geekplay,
             R.string.save_diagnostic_report,
             R.string.exit_application,

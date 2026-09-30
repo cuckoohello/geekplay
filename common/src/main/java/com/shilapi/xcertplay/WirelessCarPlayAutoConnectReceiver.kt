@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
+import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import java.util.Locale
 
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
@@ -17,6 +18,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         if (!EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
+        if (E01GocFirmwareManager.blocksAutomaticConnection()) return
 
         val pendingResult = goAsync()
         Thread(
@@ -28,6 +30,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
                     val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected)
                         ?: return@Thread
+                    if (E01GocFirmwareManager.blocksAutomaticConnection()) return@Thread
                     if (!canStartWireless(context, device.address)) return@Thread
                     if (!claimAutomaticLaunch()) return@Thread
 

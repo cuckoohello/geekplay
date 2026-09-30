@@ -69,6 +69,7 @@ import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
+import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.IphoneUsbMatcher
@@ -84,6 +85,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
+
+internal const val EXTRA_E01_GOC_TEMPORARY_TEST =
+    "com.shihab.geekplay.extra.E01_GOC_TEMPORARY_TEST"
+
+internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean =
+    status is CarPlayStatus.Failed &&
+        E01GocFirmwareManager.isSppUuidFailure(status.message)
 
 /**
  * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
@@ -165,6 +173,13 @@ class CarPlayHostActivity : ComponentActivity() {
             hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this),
             hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
         )
+        if (intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)) {
+            return if (wirelessConfigured) {
+                CarPlayLaunchMode.WIRELESS
+            } else {
+                CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED
+            }
+        }
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this),
@@ -223,6 +238,8 @@ class CarPlayHostActivity : ComponentActivity() {
     private var connectionModeView: TextView? = null
     private var connectionRecoveryView: TextView? = null
     private var connectionRetryButton: Button? = null
+    private var gocFirmwareButton: Button? = null
+    private var gocSppFailureDetected = false
     private var connectionStepViews: List<TextView> = emptyList()
     private var connectionStepIndex = 0
     private var sink: AndroidMediaSink? = null
@@ -709,6 +726,20 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         detail.addView(
             Button(this).apply {
+                text = getString(R.string.open_goc_firmware_management)
+                isAllCaps = false
+                textSize = 17f
+                setTextColor(TEXT)
+                backgroundTintList = ColorStateList.valueOf(BORDER)
+                visibility = View.GONE
+                setOnClickListener { openGocFirmwareManagement() }
+            }.also { gocFirmwareButton = it },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
+                bottomMargin = dp(10)
+            },
+        )
+        detail.addView(
+            Button(this).apply {
                 text = getString(R.string.back_to_geekplay)
                 isAllCaps = false
                 textSize = 18f
@@ -1013,6 +1044,13 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                     activeAirPlaySession = session
                     CarPlayBackgroundSession.active = true
+                    if (activeLaunchMode == CarPlayLaunchMode.WIRELESS) {
+                        gocSppFailureDetected = false
+                        gocFirmwareButton?.visibility = View.GONE
+                        E01GocFirmwareManager.markWirelessCarPlayActive(
+                            this@CarPlayHostActivity,
+                        )
+                    }
                     WirelessCarPlayDeviceRegistry.recordSuccessfulSession(
                         this@CarPlayHostActivity,
                         activeLaunchMode,
@@ -1088,6 +1126,34 @@ class CarPlayHostActivity : ComponentActivity() {
     ): (CarPlayStatus) -> Unit = { status ->
         if (controllerGeneration == restartGeneration) {
             val description = status.describe()
+            val temporaryTest =
+                intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)
+            if (temporaryTest) {
+                E01GocFirmwareManager.recordTemporaryCarPlayStatus(
+                    this@CarPlayHostActivity,
+                    status,
+                )
+                E01GocFirmwareManager.testStageForStatus(status)?.let { stage ->
+                    appendLog(
+                        "GOC temporary test stage=${stage.name.lowercase(Locale.ROOT)} " +
+                            "detail=$description",
+                    )
+                }
+            }
+            if (shouldOfferE01GocFirmwareManagement(status)) {
+                val failure = (status as CarPlayStatus.Failed).message
+                gocSppFailureDetected = true
+                E01GocFirmwareManager.recordDetectedSppFailure(
+                    this@CarPlayHostActivity,
+                    failure,
+                )
+                appendLog("GOC SPP/UUID failure: $failure")
+            } else if (
+                status == CarPlayStatus.AttachingNetwork ||
+                status == CarPlayStatus.RunningWirelessControl
+            ) {
+                gocSppFailureDetected = false
+            }
             setConnectionStatus(status)
             if (status is CarPlayStatus.Failed) reconnectAfterLoss(description)
         }
@@ -1502,6 +1568,17 @@ class CarPlayHostActivity : ComponentActivity() {
         controller?.sendTouch(emptyList())
         startActivity(Intent(this, GeekPlayActivity::class.java)
             .putExtra("page", page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+    }
+
+    private fun openGocFirmwareManagement() {
+        gocFirmwareButton?.isEnabled = false
+        CarPlayBackgroundSession.stop {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    showGeekPlayHome("goc_firmware")
+                }
+            }
+        }
     }
 
     private fun registerIphoneDetachReceiver() {
@@ -1921,6 +1998,8 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         connectionRetryButton?.visibility =
             if (requiresAttention) View.VISIBLE else View.GONE
+        gocFirmwareButton?.visibility =
+            if (gocSppFailureDetected) View.VISIBLE else View.GONE
         updateConnectionSteps(failed = requiresAttention)
         updateDebugOverlays()
     }
@@ -1954,6 +2033,8 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         connectionRetryButton?.visibility =
             if (status is CarPlayStatus.Failed) View.VISIBLE else View.GONE
+        gocFirmwareButton?.visibility =
+            if (gocSppFailureDetected) View.VISIBLE else View.GONE
         connectionModeView?.text = currentLaunchMode().displayName()
         updateConnectionSteps(failed = status is CarPlayStatus.Failed)
         updateDebugOverlays()
@@ -1966,6 +2047,8 @@ class CarPlayHostActivity : ComponentActivity() {
         connectionDescriptionView?.text = description
         connectionRecoveryView?.text = getString(R.string.connection_open_settings)
         connectionRetryButton?.visibility = View.GONE
+        gocSppFailureDetected = false
+        gocFirmwareButton?.visibility = View.GONE
         connectionModeView?.text = currentLaunchMode().displayName()
         updateConnectionSteps(failed = false, enabled = false)
         updateDebugOverlays()
@@ -2204,8 +2287,13 @@ internal object CarPlayBackgroundSession {
             action = stopAction
             if (action != null) { stopping = true; stopWaiters.add(completion) }
         }
-        if (action == null) { completion(); return }
+        if (action == null) {
+            E01GocFirmwareManager.requestTemporaryStop()
+            completion()
+            return
+        }
         action.invoke {
+            E01GocFirmwareManager.requestTemporaryStop()
             val callbacks = synchronized(this) {
                 stopping = false
                 stopWaiters.toList().also { stopWaiters.clear() }

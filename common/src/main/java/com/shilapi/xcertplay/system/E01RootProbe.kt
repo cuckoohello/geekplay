@@ -1,7 +1,6 @@
 package com.shilapi.xcertplay.system
 
 import android.os.IBinder
-import android.os.Parcel
 
 /**
  * Minimal, read-only probe over the vendor ExtraUtilsService Binder to determine whether the
@@ -14,65 +13,45 @@ import android.os.Parcel
  * See docs/GEELY-E01-APP-ROOT-BRIDGE.zh-CN.md for the underlying analysis.
  */
 object E01RootProbe {
-    private const val SERVICE_NAME = "ExtraUtilsService"
-    private const val DESCRIPTOR = "com.neusoft.alfus.os.IExtraUtilsService"
-    private const val TRANSACTION_GET_MESSAGE = 6
-    private const val EVENT_SHELL = 8
-    private const val ACTION_EXEC = 0
-    private const val RC_MARKER = "__GEEKPLAY_RC:"
+    private const val PROBE_COMMAND = "/system/bin/id"
 
-    // /system/bin/id is present on GE13 and returns uid/gid text on stdout; the trailing rc echo
-    // proves the child terminated so we can distinguish a stalled channel from a rootless one.
-    private const val PROBE_COMMAND =
-        "/system/bin/id; rc=\$?; echo ${RC_MARKER}\$rc"
+    fun probe(): Result = describe(E01RootBridge.execute(PROBE_COMMAND))
 
-    fun probe(binder: IBinder? = findExtraUtilsService()): Result {
-        val service = binder ?: return Result.ServiceUnavailable
-        val output = runCatching { transact(service) }.getOrElse { error ->
-            return Result.TransactionFailed(error.javaClass.simpleName)
+    fun probe(binder: IBinder?): Result =
+        if (binder == null) Result.ServiceUnavailable
+        else describe(E01RootBridge.execute(PROBE_COMMAND, binder))
+
+    private fun describe(commandResult: E01RootBridge.Result): Result =
+        when (commandResult) {
+            is E01RootBridge.Result.Success -> classifyIdOutput(commandResult.output)
+            E01RootBridge.Result.ServiceUnavailable -> Result.ServiceUnavailable
+            is E01RootBridge.Result.TransactionFailed ->
+                Result.TransactionFailed(commandResult.kind)
+            is E01RootBridge.Result.CommandFailed ->
+                Result.CommandFailed("id rc=${commandResult.exitCode}")
+            is E01RootBridge.Result.MalformedReply ->
+                Result.CommandFailed(commandResult.output)
         }
-        return classify(output)
-    }
 
     internal fun classify(output: String): Result {
-        val marker = output.indexOf(RC_MARKER)
-        if (marker < 0) return Result.CommandFailed(output.trim())
-        val body = output.substring(0, marker).trim()
-        val rcText = output.substring(marker + RC_MARKER.length).trim()
-        val rc = rcText.toIntOrNull() ?: return Result.CommandFailed(body)
-        if (rc != 0) return Result.CommandFailed("id rc=$rc")
+        return when (val result = E01RootBridge.classify(output)) {
+            is E01RootBridge.Result.Success -> classifyIdOutput(result.output)
+            is E01RootBridge.Result.CommandFailed -> Result.CommandFailed("id rc=${result.exitCode}")
+            is E01RootBridge.Result.MalformedReply -> Result.CommandFailed(result.output)
+            E01RootBridge.Result.ServiceUnavailable -> Result.ServiceUnavailable
+            is E01RootBridge.Result.TransactionFailed -> Result.TransactionFailed(result.kind)
+        }
+    }
+
+    private fun classifyIdOutput(output: String): Result {
+        val body = output.trim()
         val uid = uidFromIdOutput(body) ?: return Result.CommandFailed(body)
         return if (uid == 0) Result.RootAvailable(body) else Result.NotRoot(uid, body)
     }
 
-    private fun uidFromIdOutput(body: String): Int? {
-        val match = Regex("uid=(\\d+)").find(body) ?: return null
+    private fun uidFromIdOutput(output: String): Int? {
+        val match = Regex("uid=(\\d+)").find(output) ?: return null
         return match.groupValues[1].toIntOrNull()
-    }
-
-    private fun findExtraUtilsService(): IBinder? = runCatching {
-        val serviceManager = Class.forName("android.os.ServiceManager")
-        val method = serviceManager.getMethod("getService", String::class.java)
-        method.invoke(null, SERVICE_NAME) as? IBinder
-    }.getOrNull()
-
-    private fun transact(binder: IBinder): String {
-        val request = Parcel.obtain()
-        val reply = Parcel.obtain()
-        return try {
-            request.writeInterfaceToken(DESCRIPTOR)
-            request.writeInt(EVENT_SHELL)
-            request.writeInt(ACTION_EXEC)
-            request.writeByteArray(PROBE_COMMAND.toByteArray(Charsets.UTF_8))
-            check(binder.transact(TRANSACTION_GET_MESSAGE, request, reply, 0)) {
-                "Binder transaction rejected"
-            }
-            reply.readException()
-            String(reply.createByteArray() ?: byteArrayOf(), Charsets.UTF_8)
-        } finally {
-            reply.recycle()
-            request.recycle()
-        }
     }
 
     sealed class Result {

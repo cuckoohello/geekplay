@@ -38,3 +38,7 @@ release-signing.properties
 *.key
 *.apk
 *.aab
+
+# Local E01 firmware input/output. The reviewed candidate is committed only as an APK asset.
+/gocsdk-original
+/gocsdk-spp-uuid128-v2

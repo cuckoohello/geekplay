@@ -47,6 +47,12 @@ import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.system.E01GocFirmwareKind
+import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
+import com.shilapi.xcertplay.system.E01GocOperationResult
+import com.shilapi.xcertplay.system.E01GocTestStage
+import com.shilapi.xcertplay.system.E01GocTemporaryState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -96,6 +102,11 @@ class GeekPlayActivity : ComponentActivity() {
     private var headUnitInfoSnapshot: HeadUnitInfoSnapshot? = null
     private var headUnitInfoLoading = false
     private var headUnitInfoFailed = false
+    private var gocFirmwareSnapshot: E01GocFirmwareSnapshot? = null
+    private var gocFirmwareLoading = false
+    private var gocFirmwareOperationInProgress = false
+    private var gocFirmwareOperationDetail: String? = null
+    private var gocFirmwareOperationFailed = false
     private var locationReportingSwitch: Switch? = null
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
@@ -125,9 +136,14 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private val refreshWirelessCandidates = Runnable {
         if (
-            page == "settings" &&
-            settingsCategory == SettingsCategory.CONNECTION &&
-            selectedCarPlayRoute == CarPlayRoute.WIRELESS
+            (
+                page == "goc_firmware" ||
+                    (
+                        page == "settings" &&
+                            settingsCategory == SettingsCategory.CONNECTION &&
+                            selectedCarPlayRoute == CarPlayRoute.WIRELESS
+                        )
+                )
         ) {
             iphoneLookupGeneration += 1
             iphoneLookupState = AutomaticLookupState.IDLE
@@ -198,7 +214,7 @@ class GeekPlayActivity : ComponentActivity() {
                 if (safeAreaEditorActive) {
                     safeAreaEditorActive = false
                     render()
-                } else if (page == "head_unit_info") {
+                } else if (page == "head_unit_info" || page == "goc_firmware") {
                     page = "settings"
                     settingsCategory = SettingsCategory.SYSTEM
                     render()
@@ -238,6 +254,10 @@ class GeekPlayActivity : ComponentActivity() {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
         }
+        if (page == "goc_firmware") {
+            gocFirmwareSnapshot = null
+            refreshGocFirmwareInfo()
+        }
         if (initialLaunch) {
             initialLaunch = false
             if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
@@ -271,14 +291,21 @@ class GeekPlayActivity : ComponentActivity() {
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
         locationReportingSwitch = null
         gpsStatusView = null
-        if (page == "settings" || page == "head_unit_info") {
-            if (page == "head_unit_info") settingsCategory = SettingsCategory.SYSTEM
+        if (page == "settings" || page == "head_unit_info" || page == "goc_firmware") {
+            if (page == "head_unit_info" || page == "goc_firmware") {
+                settingsCategory = SettingsCategory.SYSTEM
+            }
             setContentView(buildWideSettingsScreen())
             refreshStatus()
             if (page == "head_unit_info" && headUnitInfoSnapshot == null &&
                 !headUnitInfoLoading && !headUnitInfoFailed
             ) {
                 refreshHeadUnitInfo()
+            }
+            if (page == "goc_firmware" && gocFirmwareSnapshot == null &&
+                !gocFirmwareLoading
+            ) {
+                refreshGocFirmwareInfo()
             }
             return
         }
@@ -549,7 +576,11 @@ class GeekPlayActivity : ComponentActivity() {
         )
         navigation.addView(
             button(getString(R.string.back), false) {
-                page = if (page == "head_unit_info") "settings" else "home"
+                page = if (page == "head_unit_info" || page == "goc_firmware") {
+                    "settings"
+                } else {
+                    "home"
+                }
                 render()
             },
             LinearLayout.LayoutParams(
@@ -559,8 +590,11 @@ class GeekPlayActivity : ComponentActivity() {
         )
 
         val workspaceContent = column().apply { setPadding(dp(40), dp(24), dp(56), dp(32)) }
-        if (page == "head_unit_info") buildHeadUnitInfo(workspaceContent)
-        else buildWideSettingsCategory(workspaceContent)
+        when (page) {
+            "head_unit_info" -> buildHeadUnitInfo(workspaceContent)
+            "goc_firmware" -> buildGocFirmwareManagement(workspaceContent)
+            else -> buildWideSettingsCategory(workspaceContent)
+        }
         val workspace = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -883,6 +917,18 @@ class GeekPlayActivity : ComponentActivity() {
             matchButton(0, 60),
         )
         parent.addView(label(getString(R.string.head_info_description), 14, MUTED).apply {
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        parent.addView(
+            button(getString(R.string.goc_firmware_title), false) {
+                gocFirmwareSnapshot = null
+                gocFirmwareOperationDetail = null
+                page = "goc_firmware"
+                render()
+            },
+            matchButton(4, 60),
+        )
+        parent.addView(label(getString(R.string.goc_firmware_description), 14, MUTED).apply {
             setPadding(0, dp(8), 0, dp(12))
         })
         wideSection(parent, getString(R.string.identity_and_appearance)) {
@@ -1801,6 +1847,482 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
+    private fun buildGocFirmwareManagement(parent: LinearLayout) {
+        val heading = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(
+            label(getString(R.string.goc_firmware_title), 28, TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        heading.addView(
+            button(getString(R.string.goc_status_refresh), false) {
+                gocFirmwareSnapshot = null
+                refreshGocFirmwareInfo()
+            }.apply {
+                isEnabled = !gocFirmwareLoading && !gocFirmwareOperationInProgress
+            },
+            LinearLayout.LayoutParams(dp(190), dp(56)),
+        )
+        parent.addView(heading)
+        parent.addView(label(getString(R.string.goc_firmware_description), 15, MUTED).apply {
+            setPadding(0, dp(10), 0, dp(14))
+        })
+
+        val snapshot = gocFirmwareSnapshot
+        if (snapshot == null) {
+            parent.addView(
+                label(
+                    getString(R.string.goc_status_loading),
+                    15,
+                    if (gocFirmwareOperationFailed) WARNING else MUTED,
+                ),
+            )
+            return
+        }
+
+        wideSection(parent, getString(R.string.goc_status_section)) { statusRows ->
+            detailValue(
+                statusRows,
+                getString(R.string.goc_root_status),
+                getString(
+                    if (snapshot.rootAvailable) {
+                        R.string.goc_root_available
+                    } else {
+                        R.string.goc_root_unavailable
+                    },
+                ),
+            )
+            detailValue(
+                statusRows,
+                getString(R.string.goc_system_file),
+                buildString {
+                    append(gocFirmwareKindLabel(snapshot.systemKind))
+                    snapshot.systemSha256?.let { append("\n$it") }
+                },
+            )
+            detailValue(
+                statusRows,
+                getString(R.string.goc_system_service),
+                snapshot.serviceState ?: getString(R.string.goc_mount_unknown),
+            )
+            detailValue(
+                statusRows,
+                getString(R.string.goc_system_mount),
+                gocMountLabel(snapshot),
+            )
+            detailValue(
+                statusRows,
+                getString(R.string.goc_backup_status),
+                when (snapshot.backupKind) {
+                    E01GocFirmwareKind.ORIGINAL -> getString(R.string.goc_backup_ready)
+                    E01GocFirmwareKind.UNREADABLE -> getString(R.string.goc_backup_missing)
+                    else -> getString(R.string.goc_backup_invalid)
+                },
+            )
+            detailValue(
+                statusRows,
+                getString(R.string.goc_payload_status),
+                getString(
+                    if (snapshot.payloadReady) {
+                        R.string.goc_payload_ready
+                    } else {
+                        R.string.goc_payload_unavailable
+                    },
+                ),
+            )
+            snapshot.failure?.let {
+                statusRows.addView(label(it, 13, WARNING).apply {
+                    setPadding(0, dp(10), 0, 0)
+                })
+            }
+        }
+
+        wideSection(parent, getString(R.string.goc_test_section)) { test ->
+            test.addView(label(getString(R.string.goc_test_description), 15, MUTED))
+            detailValue(
+                test,
+                getString(R.string.goc_supervisor_status),
+                buildString {
+                    append(gocTemporaryStateLabel(snapshot.temporaryState))
+                    snapshot.temporaryDetail?.let { append("\n$it") }
+                },
+            )
+            detailValue(
+                test,
+                getString(R.string.goc_wireless_test_status),
+                buildString {
+                    append(gocTestStageLabel(snapshot.testStage))
+                    snapshot.testDetail?.let { append("\n$it") }
+                },
+            )
+            snapshot.testFailure?.let { failure ->
+                test.addView(
+                    label(
+                        getString(R.string.goc_test_error, failure),
+                        13,
+                        WARNING,
+                        true,
+                    ).apply { setPadding(0, dp(10), 0, 0) },
+                )
+            }
+            if (snapshot.temporaryActive) {
+                test.addView(
+                    button(getString(R.string.goc_test_stop), false) {
+                        stopGocTemporaryTest()
+                    }.apply {
+                        isEnabled = !gocFirmwareOperationInProgress
+                        alpha = if (isEnabled) 1f else 0.52f
+                    },
+                    matchButton(14, 58),
+                )
+            } else {
+                buildGocTestIphonePicker(test, snapshot)
+            }
+            test.addView(
+                label(
+                    getString(
+                        if (snapshot.testPassed) {
+                            R.string.goc_test_passed
+                        } else {
+                            R.string.goc_test_not_run
+                        },
+                    ),
+                    14,
+                    if (snapshot.testPassed) ACCENT else MUTED,
+                    snapshot.testPassed,
+                ).apply { setPadding(0, dp(10), 0, 0) },
+            )
+        }
+
+        wideSection(parent, getString(R.string.goc_install_section)) { install ->
+            install.addView(label(getString(R.string.goc_install_description), 15, MUTED))
+            val installed = snapshot.systemKind == E01GocFirmwareKind.GEEKPLAY
+            val canInstallNow = snapshot.canInstall && !CarPlayBackgroundSession.hasSession()
+            install.addView(
+                button(
+                    getString(
+                        if (installed) {
+                            R.string.goc_install_installed
+                        } else {
+                            R.string.goc_install_button
+                        },
+                    ),
+                    primary = canInstallNow,
+                ) {
+                    confirmGocInstall()
+                }.apply {
+                    isEnabled = canInstallNow && !gocFirmwareOperationInProgress
+                    alpha = if (isEnabled) 1f else 0.52f
+                },
+                matchButton(12, 58),
+            )
+            if (!installed && !canInstallNow) {
+                val message = if (CarPlayBackgroundSession.hasSession()) {
+                    R.string.goc_disconnect_first
+                } else {
+                    R.string.goc_install_locked
+                }
+                install.addView(label(getString(message), 13, MUTED).apply {
+                    setPadding(0, dp(7), 0, 0)
+                })
+            }
+        }
+
+        wideSection(parent, getString(R.string.goc_restore_section)) { restore ->
+            restore.addView(label(getString(R.string.goc_restore_description), 15, MUTED))
+            val canRestoreNow = snapshot.canRestore && !CarPlayBackgroundSession.hasSession()
+            restore.addView(
+                button(getString(R.string.goc_restore_button), false) {
+                    confirmGocRestore()
+                }.apply {
+                    isEnabled = canRestoreNow && !gocFirmwareOperationInProgress
+                    alpha = if (isEnabled) 1f else 0.52f
+                },
+                matchButton(12, 58),
+            )
+            if (!canRestoreNow) {
+                val message = if (CarPlayBackgroundSession.hasSession()) {
+                    R.string.goc_disconnect_first
+                } else {
+                    R.string.goc_restore_unavailable
+                }
+                restore.addView(label(getString(message), 13, MUTED).apply {
+                    setPadding(0, dp(7), 0, 0)
+                })
+            }
+        }
+
+        if (gocFirmwareOperationInProgress) {
+            parent.addView(label(getString(R.string.goc_operation_running), 15, WARNING, true))
+        }
+        gocFirmwareOperationDetail?.let {
+            parent.addView(
+                label(it, 14, if (gocFirmwareOperationFailed) WARNING else ACCENT).apply {
+                    setPadding(0, dp(6), 0, dp(12))
+                },
+            )
+        }
+    }
+
+    private fun buildGocTestIphonePicker(
+        parent: LinearLayout,
+        snapshot: E01GocFirmwareSnapshot,
+    ) {
+        val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        startWirelessLookupsIfNeeded(hotspotMode)
+        parent.addView(label(getString(R.string.available_iphones), 15, TEXT, true).apply {
+            setPadding(0, dp(18), 0, dp(6))
+        })
+        when (iphoneLookupState) {
+            AutomaticLookupState.IDLE,
+            AutomaticLookupState.LOADING ->
+                parent.addView(label(getString(R.string.paired_iphone_detecting), 13, MUTED))
+            AutomaticLookupState.FAILED ->
+                parent.addView(label(getString(R.string.paired_iphone_lookup_failed), 13, WARNING))
+            AutomaticLookupState.READY -> {
+                if (connectedIphoneCandidates.isEmpty()) {
+                    parent.addView(label(getString(R.string.no_connected_iphones), 13, MUTED))
+                } else {
+                    connectedIphoneCandidates.forEach { wirelessCandidateRow(parent, it) }
+                }
+            }
+        }
+        val selectedDevice = connectedIphoneCandidates.firstOrNull {
+            it.address == selectedWirelessCandidateAddress
+        }
+        val networkReady = selectedDevice != null &&
+            wirelessConfigurationReady(hotspotMode, selectedDevice.address)
+        val canStart = snapshot.canStartTemporaryTest &&
+            selectedDevice != null &&
+            networkReady &&
+            !CarPlayBackgroundSession.hasSession() &&
+            !gocFirmwareOperationInProgress
+        parent.addView(
+            button(getString(R.string.goc_test_start), true) {
+                selectedDevice?.let(::confirmGocTemporaryTest)
+            }.apply {
+                isEnabled = canStart
+                alpha = if (isEnabled) 1f else 0.52f
+            },
+            matchButton(14, 58),
+        )
+        val help = when {
+            CarPlayBackgroundSession.hasSession() -> R.string.goc_disconnect_first
+            selectedDevice == null -> R.string.goc_test_phone_required
+            !networkReady -> R.string.goc_test_network_required
+            else -> null
+        }
+        help?.let {
+            parent.addView(label(getString(it), 13, WARNING).apply {
+                setPadding(0, dp(7), 0, 0)
+            })
+        }
+    }
+
+    private fun refreshGocFirmwareInfo() {
+        if (gocFirmwareLoading || gocFirmwareOperationInProgress) return
+        gocFirmwareLoading = true
+        render()
+        Thread(
+            {
+                val snapshot = E01GocFirmwareManager.inspect(applicationContext)
+                runOnUiThread {
+                    gocFirmwareLoading = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    gocFirmwareSnapshot = snapshot
+                    if (page == "goc_firmware") render()
+                }
+            },
+            "geekplay-goc-inspect",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun confirmGocTemporaryTest(device: EcarxConnectedDevice) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.goc_test_confirm_title)
+            .setMessage(R.string.goc_test_confirm_message)
+            .setPositiveButton(R.string.goc_test_start) { _, _ ->
+                gocFirmwareOperationInProgress = true
+                gocFirmwareOperationFailed = false
+                gocFirmwareOperationDetail = getString(R.string.goc_test_preparing)
+                render()
+                Thread(
+                    {
+                        val result = E01GocFirmwareManager.startTemporaryTest(applicationContext)
+                        val snapshot = E01GocFirmwareManager.inspect(applicationContext)
+                        runOnUiThread {
+                            gocFirmwareOperationInProgress = false
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            gocFirmwareSnapshot = snapshot
+                            when (result) {
+                                is E01GocOperationResult.Success -> {
+                                    gocFirmwareOperationFailed = false
+                                    gocFirmwareOperationDetail = null
+                                    AirPlayPersistence.saveWirelessBluetoothAddress(
+                                        this,
+                                        device.address,
+                                    )
+                                    AirPlayPersistence.saveWirelessBluetoothName(this, device.name)
+                                    selectedCarPlayRoute = CarPlayRoute.WIRELESS
+                                    render()
+                                    startActivity(
+                                        Intent(this, CarPlayHostActivity::class.java)
+                                            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                                            .putExtra(EXTRA_E01_GOC_TEMPORARY_TEST, true),
+                                    )
+                                }
+                                is E01GocOperationResult.Failure -> {
+                                    gocFirmwareOperationFailed = true
+                                    gocFirmwareOperationDetail = getString(
+                                        R.string.goc_operation_failed,
+                                        result.detail,
+                                    )
+                                    render()
+                                }
+                            }
+                        }
+                    },
+                    "geekplay-goc-temporary-start",
+                ).apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun stopGocTemporaryTest() {
+        val stop = {
+            runGocFirmwareOperation("geekplay-goc-temporary-stop") {
+                E01GocFirmwareManager.stopTemporaryTest(applicationContext)
+            }
+        }
+        if (CarPlayBackgroundSession.hasSession()) {
+            CarPlayBackgroundSession.stop { runOnUiThread { stop() } }
+        } else {
+            stop()
+        }
+    }
+
+    private fun confirmGocInstall() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.goc_install_confirm_title)
+            .setMessage(R.string.goc_install_confirm_message)
+            .setPositiveButton(R.string.goc_install_button) { _, _ ->
+                runGocFirmwareOperation("geekplay-goc-install") {
+                    E01GocFirmwareManager.install(applicationContext)
+                }
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun confirmGocRestore() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.goc_restore_confirm_title)
+            .setMessage(R.string.goc_restore_confirm_message)
+            .setPositiveButton(R.string.goc_restore_button) { _, _ ->
+                runGocFirmwareOperation("geekplay-goc-restore") {
+                    E01GocFirmwareManager.restore(applicationContext)
+                }
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun runGocFirmwareOperation(
+        threadName: String,
+        operation: () -> E01GocOperationResult,
+    ) {
+        if (gocFirmwareOperationInProgress) return
+        gocFirmwareOperationInProgress = true
+        gocFirmwareOperationFailed = false
+        gocFirmwareOperationDetail = null
+        render()
+        Thread(
+            {
+                val result = operation()
+                val snapshot = E01GocFirmwareManager.inspect(applicationContext)
+                runOnUiThread {
+                    gocFirmwareOperationInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    gocFirmwareSnapshot = snapshot
+                    when (result) {
+                        is E01GocOperationResult.Success -> {
+                            gocFirmwareOperationFailed = false
+                            gocFirmwareOperationDetail = getString(
+                                R.string.goc_operation_success,
+                                result.detail,
+                            )
+                        }
+                        is E01GocOperationResult.Failure -> {
+                            gocFirmwareOperationFailed = true
+                            gocFirmwareOperationDetail = getString(
+                                R.string.goc_operation_failed,
+                                result.detail,
+                            )
+                        }
+                    }
+                    if (page == "goc_firmware") render()
+                }
+            },
+            threadName,
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun gocFirmwareKindLabel(kind: E01GocFirmwareKind): String = getString(
+        when (kind) {
+            E01GocFirmwareKind.ORIGINAL -> R.string.goc_system_original
+            E01GocFirmwareKind.GEEKPLAY -> R.string.goc_system_geekplay
+            E01GocFirmwareKind.REPLACED -> R.string.goc_system_replaced
+            E01GocFirmwareKind.UNKNOWN -> R.string.goc_system_unknown
+            E01GocFirmwareKind.UNREADABLE -> R.string.goc_system_unreadable
+        },
+    )
+
+    private fun gocTemporaryStateLabel(state: E01GocTemporaryState): String = getString(
+        when (state) {
+            E01GocTemporaryState.IDLE -> R.string.goc_test_not_run
+            E01GocTemporaryState.STARTING -> R.string.goc_temporary_starting
+            E01GocTemporaryState.READY -> R.string.goc_temporary_ready
+            E01GocTemporaryState.RESTORING -> R.string.goc_temporary_restoring
+            E01GocTemporaryState.RESTORED -> R.string.goc_temporary_restored
+            E01GocTemporaryState.FAILED -> R.string.goc_temporary_failed
+        },
+    )
+
+    private fun gocTestStageLabel(stage: E01GocTestStage): String = getString(
+        when (stage) {
+            E01GocTestStage.NOT_STARTED -> R.string.goc_stage_not_started
+            E01GocTestStage.SUPERVISOR_STARTING -> R.string.goc_stage_supervisor_starting
+            E01GocTestStage.CANDIDATE_READY -> R.string.goc_stage_candidate_ready
+            E01GocTestStage.MFI_PREPARING -> R.string.goc_stage_mfi_preparing
+            E01GocTestStage.MFI_READY -> R.string.goc_stage_mfi_ready
+            E01GocTestStage.SPP_CONNECTING -> R.string.goc_stage_spp_connecting
+            E01GocTestStage.SPP_CONNECTED -> R.string.goc_stage_spp_connected
+            E01GocTestStage.CARPLAY_STARTING -> R.string.goc_stage_carplay_starting
+            E01GocTestStage.CARPLAY_ACTIVE -> R.string.goc_stage_carplay_active
+            E01GocTestStage.RESTORING -> R.string.goc_stage_restoring
+            E01GocTestStage.RESTORED -> R.string.goc_stage_restored
+            E01GocTestStage.FAILED -> R.string.goc_stage_failed
+        },
+    )
+
+    private fun gocMountLabel(snapshot: E01GocFirmwareSnapshot): String {
+        val source = snapshot.systemMountSource ?: return getString(R.string.goc_mount_unknown)
+        return when (snapshot.systemMountReadOnly) {
+            true -> getString(R.string.goc_mount_read_only, source)
+            false -> getString(R.string.goc_mount_read_write, source)
+            null -> source
+        }
+    }
+
     private fun buildHeadUnitInfo(parent: LinearLayout) {
         val heading = row().apply { gravity = Gravity.CENTER_VERTICAL }
         heading.addView(
@@ -2607,6 +3129,9 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine()
                     appendLine("--- Last display negotiation (timestamps distinguish it from current settings) ---")
                     appendLine(DisplayDiagnosticSnapshot.report(appContext))
+                    appendLine()
+                    appendLine("--- E01 GOC temporary test ---")
+                    appendLine(E01GocFirmwareManager.diagnosticReport(appContext))
                     appendLine()
                     for (name in SessionLogFile.REPORT_NAMES) {
                         val file = File(appContext.filesDir, "logs/$name")

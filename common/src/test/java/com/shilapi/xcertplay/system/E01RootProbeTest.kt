@@ -8,7 +8,7 @@ class E01RootProbeTest {
     @Test
     fun rootAvailableWhenIdReportsUidZero() {
         val result = E01RootProbe.classify(
-            "uid=0(root) gid=0(root) context=u:r:kernel:s0\n__GEEKPLAY_RC:0",
+            "uid=0(root) gid=0(root) context=u:r:kernel:s0\n__GEEKPLAY_ROOT_RC:0",
         )
         assertTrue("Expected root, got $result", result is E01RootProbe.Result.RootAvailable)
     }
@@ -16,7 +16,7 @@ class E01RootProbeTest {
     @Test
     fun regularUidIsSurfacedAsNotRoot() {
         val result = E01RootProbe.classify(
-            "uid=10123(u0_a123) gid=10123 context=u:r:untrusted_app:s0\n__GEEKPLAY_RC:0",
+            "uid=10123(u0_a123) gid=10123 context=u:r:untrusted_app:s0\n__GEEKPLAY_ROOT_RC:0",
         )
         assertTrue(result is E01RootProbe.Result.NotRoot)
         assertEquals(10123, (result as E01RootProbe.Result.NotRoot).uid)
@@ -31,7 +31,7 @@ class E01RootProbeTest {
     @Test
     fun nonZeroRcBecomesCommandFailed() {
         val result = E01RootProbe.classify(
-            "id: not found\n__GEEKPLAY_RC:127",
+            "id: not found\n__GEEKPLAY_ROOT_RC:127",
         )
         assertTrue(result is E01RootProbe.Result.CommandFailed)
     }
