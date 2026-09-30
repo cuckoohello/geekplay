@@ -556,39 +556,6 @@ class CarPlayHostActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(12, 17, 27))
             isClickable = true
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(28), dp(8), dp(28), dp(8))
-        }
-        header.addView(
-            TextView(this).apply {
-                text = getString(R.string.connection_and_projection)
-                textSize = 26f
-                setTextColor(Color.rgb(241, 245, 252))
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                gravity = Gravity.CENTER_VERTICAL
-            },
-            LinearLayout.LayoutParams(0, dp(56), 1f),
-        )
-        header.addView(
-            TextView(this).apply {
-                text = "1920 × 720"
-                textSize = 14f
-                setTextColor(Color.rgb(168, 182, 202))
-                gravity = Gravity.CENTER_VERTICAL
-            },
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(56),
-            ),
-        )
-        panel.addView(header)
-        panel.addView(
-            View(this).apply { setBackgroundColor(Color.rgb(42, 56, 75)) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
-        )
-
         val columns = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -597,21 +564,34 @@ class CarPlayHostActivity : ComponentActivity() {
             setPadding(dp(24), dp(24), dp(24), dp(24))
             setBackgroundColor(Color.rgb(21, 30, 44))
         }
-        routeColumn.addView(
+        val brandGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        brandGroup.addView(
             ImageView(this).apply {
                 setImageResource(R.drawable.ic_carplay)
                 contentDescription = getString(R.string.carplay_content_description)
             },
             LinearLayout.LayoutParams(dp(56), dp(56)),
         )
-        routeColumn.addView(
+        brandGroup.addView(
             TextView(this).apply {
                 text = getString(R.string.app_name)
                 textSize = 24f
                 setTextColor(Color.rgb(241, 245, 252))
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setPadding(0, dp(12), 0, dp(24))
+                setPadding(0, dp(12), 0, 0)
+                gravity = Gravity.CENTER_HORIZONTAL
             },
+        )
+        routeColumn.addView(
+            brandGroup,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ).apply { gravity = Gravity.CENTER },
         )
         routeColumn.addView(
             connectionRouteSummary(
