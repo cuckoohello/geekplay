@@ -582,7 +582,7 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         brandGroup.addView(
             TextView(this).apply {
-                text = getString(R.string.app_name)
+                text = CARPLAY_DEFAULT_DEVICE_NAME
                 textSize = 24f
                 setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
