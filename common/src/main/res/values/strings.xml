@@ -254,6 +254,11 @@
     <string name="steering_wheel_key_option">%1$s (%2$d)</string>
     <string name="steering_wheel_reset">Reset steering-wheel mappings</string>
     <string name="steering_wheel_reset_done">Steering-wheel mappings reset.</string>
+    <string name="steering_wheel_learn">Learn from a button press</string>
+    <string name="steering_wheel_learn_prompt">Press the steering-wheel button for %1$s within %2$d s.</string>
+    <string name="steering_wheel_learn_ignored">%1$s is used by the head unit and cannot be assigned.</string>
+    <string name="steering_wheel_learn_timeout">No button detected. This model may deliver events as a broadcast; use manual selection instead.</string>
+    <string name="steering_wheel_learn_captured">Captured %1$s (%2$d) for %3$s.</string>
 
     <string name="save_location_downloads_failed">This head unit could not open a save location. Please try saving to Downloads again.</string>
     <string name="save_location_picker_unavailable">This head unit has no available file picker to save the report.</string>
@@ -266,7 +271,6 @@
     <string name="host_getting_ready">Getting CarPlay ready…</string>
     <string name="stage_carplay_disabled">CarPlay is turned off. Enable wired or wireless CarPlay in Settings.</string>
     <string name="stage_wireless_setup_required">Wireless CarPlay needs a paired iPhone and hotspot configuration.</string>
-    <string name="connection_and_projection">Connection &amp; projection</string>
     <string name="connection_in_progress">Connecting</string>
     <string name="connection_needs_attention">Connection needs attention</string>
     <string name="connection_step_device">Device</string>

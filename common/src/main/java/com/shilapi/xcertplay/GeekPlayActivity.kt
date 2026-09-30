@@ -2231,6 +2231,9 @@ class GeekPlayActivity : ComponentActivity() {
                     )
                 }
             }
+            .setNeutralButton(R.string.steering_wheel_learn) { _, _ ->
+                showSteeringWheelLearnDialog(command, mappings, onSave)
+            }
             .setNegativeButton(R.string.common_cancel, null)
             .show()
     }
@@ -2273,6 +2276,85 @@ class GeekPlayActivity : ComponentActivity() {
                 onSave(mappings.withKeyCodes(command, listOf(keyCode)))
                 dialog.dismiss()
             }
+        }
+        dialog.show()
+    }
+
+    private fun showSteeringWheelLearnDialog(
+        command: SteeringWheelCommand,
+        mappings: SteeringWheelKeyMappings,
+        onSave: (SteeringWheelKeyMappings) -> Unit,
+    ) {
+        val timeoutSeconds = STEERING_WHEEL_LEARN_TIMEOUT_SECONDS
+        val prompt = TextView(this).apply {
+            textSize = 18f
+            setPadding(dp(24), dp(16), dp(24), dp(24))
+            isFocusableInTouchMode = true
+            isFocusable = true
+        }
+        fun updatePrompt(secondsLeft: Int) {
+            prompt.text = getString(
+                R.string.steering_wheel_learn_prompt,
+                steeringWheelCommandLabel(command),
+                secondsLeft,
+            )
+        }
+        updatePrompt(timeoutSeconds)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.steering_wheel_learn)
+            .setView(prompt)
+            .setNegativeButton(R.string.common_cancel, null)
+            .create()
+        val remainingSeconds = intArrayOf(timeoutSeconds)
+        val tick = object : Runnable {
+            override fun run() {
+                remainingSeconds[0] -= 1
+                if (remainingSeconds[0] <= 0) {
+                    if (dialog.isShowing) {
+                        toast(getString(R.string.steering_wheel_learn_timeout))
+                        dialog.dismiss()
+                    }
+                } else {
+                    updatePrompt(remainingSeconds[0])
+                    handler.postDelayed(this, 1_000)
+                }
+            }
+        }
+        prompt.setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) {
+                return@setOnKeyListener false
+            }
+            if (keyCode in STEERING_WHEEL_LEARN_IGNORED_KEYS ||
+                keyCode == KeyEvent.KEYCODE_UNKNOWN
+            ) {
+                toast(
+                    getString(
+                        R.string.steering_wheel_learn_ignored,
+                        KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_"),
+                    ),
+                )
+                return@setOnKeyListener true
+            }
+            if (!SteeringWheelKeyMappings.isValidKeyCode(keyCode)) {
+                return@setOnKeyListener false
+            }
+            handler.removeCallbacks(tick)
+            onSave(mappings.withKeyCodes(command, listOf(keyCode)))
+            toast(
+                getString(
+                    R.string.steering_wheel_learn_captured,
+                    KeyEvent.keyCodeToString(keyCode).removePrefix("KEYCODE_"),
+                    keyCode,
+                    steeringWheelCommandLabel(command),
+                ),
+            )
+            dialog.dismiss()
+            true
+        }
+        dialog.setOnDismissListener { handler.removeCallbacks(tick) }
+        dialog.setOnShowListener {
+            prompt.requestFocus()
+            handler.postDelayed(tick, 1_000)
         }
         dialog.show()
     }
@@ -2746,6 +2828,16 @@ class GeekPlayActivity : ComponentActivity() {
         private const val BLUETOOTH_PROFILE_SETTLE_MILLIS = 250L
         private const val WIDE_SETTINGS_MIN_WIDTH_PX = 1_400
         private const val STATE_SETTINGS_CATEGORY = "settings_category"
+        private const val STEERING_WHEEL_LEARN_TIMEOUT_SECONDS = 8
+        private val STEERING_WHEEL_LEARN_IGNORED_KEYS = setOf(
+            KeyEvent.KEYCODE_HOME,
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_POWER,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+        )
         private const val STATE_CARPLAY_ROUTE = "carplay_route"
     }
 }

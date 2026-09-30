@@ -254,6 +254,11 @@
     <string name="steering_wheel_key_option">%1$s（%2$d）</string>
     <string name="steering_wheel_reset">恢复方控默认映射</string>
     <string name="steering_wheel_reset_done">已恢复方控默认映射。</string>
+    <string name="steering_wheel_learn">按方向盘按键自动识别</string>
+    <string name="steering_wheel_learn_prompt">请在 %2$d 秒内按下用于「%1$s」的方向盘按键。</string>
+    <string name="steering_wheel_learn_ignored">%1$s 被车机占用，无法分配给方控。</string>
+    <string name="steering_wheel_learn_timeout">未检测到按键。此车机可能以广播形式发送该键，请改用手动选择。</string>
+    <string name="steering_wheel_learn_captured">已捕获 %1$s（%2$d），用于「%3$s」。</string>
 
     <string name="save_location_downloads_failed">车机无法打开保存位置，请重试保存到“下载”。</string>
     <string name="save_location_picker_unavailable">车机没有可用于保存报告的文件选择器。</string>
@@ -266,7 +271,6 @@
     <string name="host_getting_ready">正在准备 CarPlay…</string>
     <string name="stage_carplay_disabled">CarPlay 已关闭。请在设置中开启有线或无线 CarPlay。</string>
     <string name="stage_wireless_setup_required">无线 CarPlay 需要已配对的 iPhone 和热点配置。</string>
-    <string name="connection_and_projection">连接与投屏</string>
     <string name="connection_in_progress">正在连接</string>
     <string name="connection_needs_attention">连接需要处理</string>
     <string name="connection_step_device">发现设备</string>
