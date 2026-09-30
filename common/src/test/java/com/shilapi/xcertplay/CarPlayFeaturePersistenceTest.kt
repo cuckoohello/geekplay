@@ -55,15 +55,6 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun unrecognizedPlatformCannotEnableWirelessEvenWithAnOldSavedPreference() {
-        preferences.edit().putBoolean("wireless_enabled", true).commit()
-        assertFalse(AirPlayPersistence.loadWirelessEnabled(context))
-        assertTrue(AirPlayPersistence.loadWiredEnabled(context))
-        AirPlayPersistence.saveWirelessEnabled(context, true)
-        assertFalse(preferences.getBoolean("wireless_enabled", true))
-    }
-
-    @Test
     fun rememberedWirelessDevicesAreNormalizedUpdatedAndOrderedByRecentSuccess() {
         AirPlayPersistence.rememberWirelessCarPlayDevice(
             context,

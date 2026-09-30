@@ -43,5 +43,5 @@ object GkuiPlatform {
         }.getOrDefault(false),
     )
 
-    fun allowsWireless(context: Context): Boolean = read(context).isGkui
+    fun allowsWireless(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = true
 }
