@@ -45,6 +45,7 @@ import com.shilapi.xcertplay.transport.LockdownPairingClient
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import com.shilapi.xcertplay.transport.NcmFunctionDiscovery
 import com.shilapi.xcertplay.transport.NcmUsbBridge
+import com.shilapi.xcertplay.vehicle.E01CarDataProvider
 import java.io.Closeable
 import java.util.Locale
 import java.util.UUID
@@ -104,6 +105,7 @@ class CarPlayController(
     private enum class Phase { IDLE, MFI, IPHONE, REENUMERATION, DATAPATHS, CONTROL }
 
     private val appContext = context.applicationContext
+    private val vehicleDataProvider = E01CarDataProvider(appContext, ::debugLog)
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val iphoneHost = IphoneUsbHost(
         appContext,
@@ -236,6 +238,7 @@ class CarPlayController(
         synchronized(this) {
             if (closed) return
         }
+        vehicleDataProvider.start()
         if (config.transport == CarPlayTransport.WIRELESS) {
             if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(appContext)) {
                 fail(IllegalStateException("Wireless CarPlay is available only on GKUI head units"))
@@ -333,6 +336,7 @@ class CarPlayController(
                     closeBestEffort("MFi") { mfiSession?.close() }
                     mfiSession = null
                     closeBestEffort("location provider") { locationProvider?.close() }
+                    closeBestEffort("E01 car data provider") { vehicleDataProvider.close() }
                 } finally {
                     executor.shutdownNow()
                     try {
@@ -502,6 +506,7 @@ class CarPlayController(
                 val result = Iap2WirelessControlClient(session, mfi).run(
                     identification = liveIdentification,
                     endpoint = endpoint,
+                    vehicleStatusProvider = vehicleDataProvider,
                     onIncoming = { frame -> hudBridge?.onFrame(frame) },
                     onProgress = { message ->
                         debugLog(message)
@@ -892,6 +897,7 @@ class CarPlayController(
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
                 timeoutMillis = Iap2WiredControlClient.NO_TIMEOUT_MILLIS,
                 locationProvider = locationProvider,
+                vehicleStatusProvider = vehicleDataProvider,
                 onIncoming = { frame -> hudBridge?.onFrame(frame) },
                 onProgress = { message -> debugLog("wired $message") },
             )

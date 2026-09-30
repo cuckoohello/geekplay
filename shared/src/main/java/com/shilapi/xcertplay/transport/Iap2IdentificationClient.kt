@@ -5,6 +5,7 @@ import com.shilapi.xcertplay.iap2.catalog.Iap2Endpoints
 import com.shilapi.xcertplay.iap2.message.Iap2Messages
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
+import com.shilapi.xcertplay.transport.Iap2VehicleStatus.electricVehicleComponents
 import java.io.IOException
 import kotlin.math.min
 
@@ -50,6 +51,10 @@ data class Iap2IdentificationConfig(
     val wireless: Iap2WirelessIdentification? = null,
     /** Advertises and enables iAP2 LocationInformation from the accessory to the phone. */
     val locationInformationEnabled: Boolean = false,
+    /** Declares the verified subset of electric-vehicle status supplied by the head unit. */
+    val vehicleStatusEnabled: Boolean = false,
+    val chargingConnectors: EvChargingConnectors = EvChargingConnectors.GB_T,
+    val vehicleStatusCapabilities: VehicleStatusCapabilities = VehicleStatusCapabilities.FULL,
 ) {
     constructor(
         name: String,
@@ -158,15 +163,22 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         /** Builds the smallest honest LIVI-compatible wired or wireless IdentificationInformation. */
         fun identificationInformation(config: Iap2IdentificationConfig): Iap2Frame {
             val wireless = config.wireless
-            val sentMessages = if (config.locationInformationEnabled) {
+            var sentMessages = if (config.locationInformationEnabled) {
                 MESSAGES_SENT_BY_ACCESSORY + LOCATION_INFORMATION
             } else {
                 MESSAGES_SENT_BY_ACCESSORY
             }
-            val receivedMessages = if (config.locationInformationEnabled) {
+            var receivedMessages = if (config.locationInformationEnabled) {
                 MESSAGES_RECEIVED_FROM_PHONE + START_LOCATION_INFORMATION + STOP_LOCATION_INFORMATION
             } else {
                 MESSAGES_RECEIVED_FROM_PHONE
+            }
+            if (config.vehicleStatusEnabled) {
+                sentMessages += Iap2VehicleStatus.VEHICLE_STATUS_UPDATE
+                receivedMessages += intArrayOf(
+                    Iap2VehicleStatus.START_VEHICLE_STATUS_UPDATES,
+                    Iap2VehicleStatus.STOP_VEHICLE_STATUS_UPDATES,
+                )
             }
             return Iap2Messages.build(Iap2Endpoints.IDENTIFICATION_INFORMATION) {
                 string(0, config.name)
@@ -226,6 +238,13 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         void(4)
                         void(5)
                     }
+                }
+                if (config.vehicleStatusEnabled) {
+                    electricVehicleComponents(
+                        name = config.manufacturer,
+                        connectors = config.chargingConnectors,
+                        capabilities = config.vehicleStatusCapabilities,
+                    )
                 }
                 if (config.locationInformationEnabled) {
                     group(22) {

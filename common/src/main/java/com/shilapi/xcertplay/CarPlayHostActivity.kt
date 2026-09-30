@@ -70,6 +70,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.IphoneUsbMatcher
@@ -136,6 +137,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 hardwareVersion = "1.0",
                 carPlayUsbInterfaceNumber = 3,
                 locationInformationEnabled = locationReportingEnabled,
+                vehicleStatusEnabled = true,
+                chargingConnectors = EvChargingConnectors.GB_T,
                 wireless = wirelessIdentification,
             ),
             label = CARPLAY_DEFAULT_DEVICE_NAME,
