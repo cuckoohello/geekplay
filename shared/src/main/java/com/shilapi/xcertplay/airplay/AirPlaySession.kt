@@ -331,7 +331,9 @@ class AirPlaySession(
                     TAG,
                     "airplay /info features=${info["features"]} " +
                         "audioFormats=${(info["audioFormats"] as? List<*>)?.size ?: 0} " +
-                        "audioLatencies=${(info["audioLatencies"] as? List<*>)?.size ?: 0}",
+                        "audioLatencies=${(info["audioLatencies"] as? List<*>)?.size ?: 0} " +
+                        "oemIconLabel=${info["oemIconLabel"]} " +
+                        "oemIcons=${(info["oemIcons"] as? List<*>)?.size ?: 0}",
                 )
                 debugLog("airplay /info displays=${info["displays"]}")
                 RtspMessage.Response(

@@ -82,7 +82,7 @@ object AirPlayPersistence {
 
     const val DEFAULT_MANUFACTURER = "GEELY"
     const val DEFAULT_MODEL = "GEELY"
-    const val DEFAULT_OEM_LABEL = ""
+    const val DEFAULT_OEM_LABEL = "GEELY"
 
     fun loadDisplayScaleTenths(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -439,7 +439,9 @@ object AirPlayPersistence {
     fun loadOemLabel(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_OEM_LABEL, DEFAULT_OEM_LABEL)
-            .orEmpty()
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?: DEFAULT_OEM_LABEL
 
     fun saveOemLabel(context: Context, oemLabel: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

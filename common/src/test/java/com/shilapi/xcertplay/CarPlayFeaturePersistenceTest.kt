@@ -29,6 +29,7 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_bluetooth_address")
             .remove("wireless_bluetooth_name")
             .remove("wireless_carplay_devices")
+            .remove("oem_label")
             .commit()
     }
 
@@ -52,6 +53,17 @@ class CarPlayFeaturePersistenceTest {
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
+    }
+
+    @Test
+    fun oemLabelDefaultsToGeelyAndMigratesSavedBlankValues() {
+        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
+
+        AirPlayPersistence.saveOemLabel(context, "  ")
+        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
+
+        AirPlayPersistence.saveOemLabel(context, "Custom Brand")
+        assertEquals("Custom Brand", AirPlayPersistence.loadOemLabel(context))
     }
 
     @Test
