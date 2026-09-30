@@ -76,6 +76,7 @@ class GocFirmwareScreenTest {
         assertFalse(findButton(activity, R.string.goc_restore_button).isEnabled)
         assertEquals(null, findButtonOrNull(activity, R.string.goc_install_button))
         listOf(
+            R.string.goc_unavailable_diagnostics,
             R.string.goc_status_section,
             R.string.goc_root_status,
             R.string.goc_system_file,
@@ -86,6 +87,51 @@ class GocFirmwareScreenTest {
         }
         assertNoTruncatedText(activity)
         saveScreenshots(activity, "goc-firmware-home")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun unavailableManagementShowsExactErrorAndDiagnosticsOnPage() {
+        val controller = activity()
+        val activity = controller.get()
+        awaitInspection(activity)
+        val failure = "root-service-unavailable"
+        renderSnapshot(
+            activity,
+            snapshot(
+                systemKind = E01GocFirmwareKind.UNREADABLE,
+                backupKind = E01GocFirmwareKind.UNREADABLE,
+                testPassed = false,
+                rootAvailable = false,
+                payloadReady = true,
+                failure = failure,
+            ),
+        )
+
+        val text = allText(activity)
+        listOf(
+            activity.getString(R.string.goc_unavailable_diagnostics),
+            activity.getString(R.string.goc_operation_failure_reason),
+            failure,
+            activity.getString(R.string.goc_root_status),
+            activity.getString(R.string.goc_root_unavailable),
+            activity.getString(R.string.goc_system_file),
+            activity.getString(R.string.goc_system_unreadable),
+            activity.getString(R.string.goc_system_mount),
+            activity.getString(R.string.goc_mount_unknown),
+            activity.getString(R.string.goc_system_service),
+            activity.getString(R.string.goc_backup_status),
+            activity.getString(R.string.goc_backup_missing),
+            activity.getString(R.string.goc_payload_status),
+            activity.getString(R.string.goc_payload_ready),
+            activity.getString(R.string.goc_supervisor_status),
+            activity.getString(R.string.goc_wireless_test_status),
+        ).forEach { expected ->
+            assertTrue("Missing direct diagnostic: $expected", text.contains(expected))
+        }
+        assertTrue(text.contains(activity.getString(R.string.goc_management_unavailable)))
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-firmware-unavailable")
         controller.pause().stop().destroy()
     }
 
@@ -299,11 +345,18 @@ class GocFirmwareScreenTest {
         testStage: E01GocTestStage = E01GocTestStage.NOT_STARTED,
         testDetail: String? = null,
         testFailure: String? = null,
+        rootAvailable: Boolean = true,
+        payloadReady: Boolean = true,
+        failure: String? = null,
     ) = E01GocFirmwareSnapshot(
-        rootAvailable = true,
-        systemMountSource = "/dev/block/platform/mtk-msdc.0/by-name/system",
-        systemMountReadOnly = true,
-        serviceState = "running",
+        rootAvailable = rootAvailable,
+        systemMountSource = if (rootAvailable) {
+            "/dev/block/platform/mtk-msdc.0/by-name/system"
+        } else {
+            null
+        },
+        systemMountReadOnly = if (rootAvailable) true else null,
+        serviceState = if (rootAvailable) "running" else null,
         systemSha256 = when (systemKind) {
             E01GocFirmwareKind.ORIGINAL -> "d".repeat(64)
             E01GocFirmwareKind.GEEKPLAY -> E01GocFirmwareManager.GEEKPLAY_SHA256
@@ -321,13 +374,14 @@ class GocFirmwareScreenTest {
             E01GocFirmwareKind.UNREADABLE -> null
         },
         backupKind = backupKind,
-        payloadReady = true,
+        payloadReady = payloadReady,
         temporaryState = E01GocTemporaryState.IDLE,
         temporaryDetail = null,
         testStage = testStage,
         testDetail = testDetail,
         testFailure = testFailure,
         testPassed = testPassed,
+        failure = failure,
     )
 
     private fun assertNoTruncatedText(activity: GeekPlayActivity) {

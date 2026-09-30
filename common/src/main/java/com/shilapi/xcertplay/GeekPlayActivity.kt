@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -47,14 +48,17 @@ import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
-import com.shilapi.xcertplay.system.E01GocFirmwareProgress
+import com.shilapi.xcertplay.system.E01GocFirmwareKind
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocFirmwareProgress
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
 import com.shilapi.xcertplay.system.E01GocFirmwareStage
 import com.shilapi.xcertplay.system.E01GocOperationResult
 import com.shilapi.xcertplay.system.E01GocTestStage
 import com.shilapi.xcertplay.system.E01GocTemporaryProgress
 import com.shilapi.xcertplay.system.E01GocTemporaryState
+import com.shilapi.xcertplay.vehicle.E01CarDataMonitor
+import com.shilapi.xcertplay.vehicle.E01CarDataSubscription
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,6 +70,7 @@ class GeekPlayActivity : ComponentActivity() {
     private enum class SettingsCategory {
         CONNECTION,
         DRIVING,
+        VEHICLE,
         DISPLAY,
         AUDIO,
         SYSTEM,
@@ -121,6 +126,8 @@ class GeekPlayActivity : ComponentActivity() {
     private var locationReportingSwitch: Switch? = null
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
+    private var vehicleDataSubscription: E01CarDataSubscription? = null
+    private val vehicleDataValueViews = mutableListOf<TextView>()
     private var navigationTestTrack: AudioTrack? = null
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
@@ -308,6 +315,9 @@ class GeekPlayActivity : ComponentActivity() {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
         }
+        if (page == "settings" && settingsCategory == SettingsCategory.VEHICLE) {
+            startVehicleDataUpdates()
+        }
         if (isGocPage()) {
             restoreGocOperationProgress()
             gocFirmwareSnapshot = null
@@ -325,6 +335,7 @@ class GeekPlayActivity : ComponentActivity() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(refreshWirelessCandidates)
         stopGpsStatusUpdates()
+        stopVehicleDataUpdates()
         stopNavigationAudioTest()
         unregisterWirelessBluetoothReceiver()
         super.onPause()
@@ -343,9 +354,13 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun render() {
         stopGpsStatusUpdates()
+        if (page != "settings" || settingsCategory != SettingsCategory.VEHICLE) {
+            stopVehicleDataUpdates()
+        }
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
         locationReportingSwitch = null
         gpsStatusView = null
+        vehicleDataValueViews.clear()
         if (page == "settings" || page == "head_unit_info" || isGocPage()) {
             if (page == "head_unit_info" || isGocPage()) {
                 settingsCategory = SettingsCategory.SYSTEM
@@ -608,6 +623,7 @@ class GeekPlayActivity : ComponentActivity() {
         listOf(
             SettingsCategory.CONNECTION to R.string.settings_category_carplay,
             SettingsCategory.DRIVING to R.string.settings_category_advanced,
+            SettingsCategory.VEHICLE to R.string.settings_category_vehicle,
             SettingsCategory.DISPLAY to R.string.settings_category_display,
             SettingsCategory.AUDIO to R.string.settings_category_audio,
             SettingsCategory.SYSTEM to R.string.settings_category_diagnostics,
@@ -711,6 +727,7 @@ class GeekPlayActivity : ComponentActivity() {
         when (settingsCategory) {
             SettingsCategory.CONNECTION -> buildWideConnectionSettings(parent)
             SettingsCategory.DRIVING -> buildWideDrivingSettings(parent)
+            SettingsCategory.VEHICLE -> buildWideVehicleSettings(parent)
             SettingsCategory.DISPLAY -> buildWideDisplaySettings(parent)
             SettingsCategory.AUDIO -> buildWideAudioSettings(parent)
             SettingsCategory.SYSTEM -> buildWideSystemSettings(parent)
@@ -820,6 +837,109 @@ class GeekPlayActivity : ComponentActivity() {
         wideSection(parent, getString(R.string.steering_wheel_controls)) {
             steeringWheelControls(it)
         }
+    }
+
+    private fun buildWideVehicleSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.settings_category_vehicle))
+        startVehicleDataUpdates()
+        E01VehicleDataPresenter.present(
+            context = this,
+            snapshot = E01CarDataMonitor.latestData(),
+            sourceActive = vehicleDataSubscription != null,
+        ).sections.forEach { section ->
+            wideSection(parent, getString(section.title)) { content ->
+                vehicleMetricGrid(content, section.metrics)
+            }
+        }
+        refreshVehicleData()
+    }
+
+    private fun vehicleMetricGrid(
+        parent: LinearLayout,
+        metrics: List<E01VehicleDataMetric>,
+    ) {
+        val metricRows = metrics.chunked(VEHICLE_DATA_GRID_COLUMNS)
+        metricRows.forEachIndexed { rowIndex, rowMetrics ->
+            val line = row().apply {
+                gravity = Gravity.TOP
+                minimumHeight = dp(74)
+            }
+            repeat(VEHICLE_DATA_GRID_COLUMNS) { columnIndex ->
+                val metric = rowMetrics.getOrNull(columnIndex)
+                val cell = column().apply {
+                    setPadding(
+                        if (columnIndex == 0) 0 else dp(18),
+                        dp(10),
+                        if (columnIndex == 0) dp(18) else 0,
+                        dp(12),
+                    )
+                }
+                if (metric != null) {
+                    cell.addView(label(getString(metric.label), 13, MUTED, true))
+                    val valueView = label(metric.value.text, 17, vehicleToneColor(metric.value.tone), true)
+                        .apply {
+                            setPadding(0, dp(5), 0, 0)
+                        }
+                    cell.addView(valueView)
+                    vehicleDataValueViews += valueView
+                }
+                line.addView(
+                    cell,
+                    LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+            }
+            parent.addView(line)
+            if (rowIndex != metricRows.lastIndex) {
+                parent.addView(
+                    divider(),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
+                )
+            }
+        }
+    }
+
+    private fun startVehicleDataUpdates() {
+        if (vehicleDataSubscription == null) {
+            vehicleDataSubscription = E01CarDataMonitor.acquire(applicationContext)
+        }
+        refreshVehicleData()
+    }
+
+    private fun stopVehicleDataUpdates() {
+        vehicleDataSubscription?.close()
+        vehicleDataSubscription = null
+    }
+
+    private fun refreshVehicleData() {
+        if (
+            page != "settings" ||
+            settingsCategory != SettingsCategory.VEHICLE ||
+            vehicleDataValueViews.isEmpty()
+        ) {
+            return
+        }
+        val metrics = E01VehicleDataPresenter.present(
+            context = this,
+            snapshot = E01CarDataMonitor.latestData(),
+            nowElapsedRealtimeMillis = SystemClock.elapsedRealtime(),
+            sourceActive = vehicleDataSubscription != null,
+        ).sections.flatMap(E01VehicleDataSection::metrics)
+        if (metrics.size != vehicleDataValueViews.size) return
+        metrics.zip(vehicleDataValueViews).forEach { (metric, view) ->
+            view.text = metric.value.text
+            view.setTextColor(vehicleToneColor(metric.value.tone))
+        }
+    }
+
+    private fun vehicleToneColor(tone: E01VehicleDataTone): Int = when (tone) {
+        E01VehicleDataTone.NORMAL -> TEXT
+        E01VehicleDataTone.GOOD -> ACCENT
+        E01VehicleDataTone.WARNING -> WARNING
+        E01VehicleDataTone.MUTED -> MUTED
     }
 
     private fun buildWideDisplaySettings(parent: LinearLayout) {
@@ -1927,6 +2047,10 @@ class GeekPlayActivity : ComponentActivity() {
             return
         }
 
+        if (gocUnavailableDiagnosticsRequired(snapshot)) {
+            buildGocUnavailableDiagnostics(parent, snapshot)
+        }
+
         wideSection(parent, getString(R.string.goc_test_section)) { test ->
             test.addView(label(getString(R.string.goc_test_description), 15, MUTED))
             buildGocTestIphonePicker(test, snapshot)
@@ -1958,6 +2082,141 @@ class GeekPlayActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun gocUnavailableDiagnosticsRequired(
+        snapshot: E01GocFirmwareSnapshot,
+    ): Boolean = !snapshot.temporaryActive && (
+        snapshot.failure != null ||
+            !snapshot.rootAvailable ||
+            !snapshot.payloadReady ||
+            !snapshot.canStartTemporaryTest
+        )
+
+    private fun buildGocUnavailableDiagnostics(
+        parent: LinearLayout,
+        snapshot: E01GocFirmwareSnapshot,
+    ) {
+        wideSection(parent, getString(R.string.goc_unavailable_diagnostics)) { diagnostics ->
+            snapshot.failure?.let { failure ->
+                detailValue(
+                    diagnostics,
+                    getString(R.string.goc_operation_failure_reason),
+                    failure,
+                )
+            }
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_root_status),
+                getString(
+                    if (snapshot.rootAvailable) {
+                        R.string.goc_root_available
+                    } else {
+                        R.string.goc_root_unavailable
+                    },
+                ),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_system_file),
+                gocFirmwareIdentity(snapshot.systemKind, snapshot.systemSha256),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_system_mount),
+                gocMountStatus(snapshot),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_system_service),
+                snapshot.serviceState ?: getString(R.string.goc_status_unknown),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_backup_status),
+                if (snapshot.backupExists) {
+                    gocFirmwareIdentity(snapshot.backupKind, snapshot.backupSha256)
+                } else {
+                    getString(R.string.goc_backup_missing)
+                },
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_payload_status),
+                getString(
+                    if (snapshot.payloadReady) {
+                        R.string.goc_payload_ready
+                    } else {
+                        R.string.goc_payload_unavailable
+                    },
+                ),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_supervisor_status),
+                gocStatusWithDetail(
+                    gocTemporaryStateLabel(snapshot.temporaryState),
+                    snapshot.temporaryDetail,
+                ),
+            )
+            detailValue(
+                diagnostics,
+                getString(R.string.goc_wireless_test_status),
+                gocStatusWithDetail(
+                    gocTestStageLabel(snapshot.testStage),
+                    snapshot.testDetail,
+                ),
+            )
+            snapshot.testFailure?.let { failure ->
+                detailValue(
+                    diagnostics,
+                    getString(R.string.goc_test_failure_reason),
+                    failure,
+                )
+            }
+        }
+    }
+
+    private fun gocFirmwareIdentity(
+        kind: E01GocFirmwareKind,
+        sha256: String?,
+    ): String {
+        val kindLabel = getString(
+            when (kind) {
+                E01GocFirmwareKind.ORIGINAL -> R.string.goc_system_original
+                E01GocFirmwareKind.GEEKPLAY -> R.string.goc_system_geekplay
+                E01GocFirmwareKind.REPLACED -> R.string.goc_system_replaced
+                E01GocFirmwareKind.UNKNOWN -> R.string.goc_system_unknown
+                E01GocFirmwareKind.UNREADABLE -> R.string.goc_system_unreadable
+            },
+        )
+        return sha256?.let { getString(R.string.goc_identity_with_sha, kindLabel, it) }
+            ?: kindLabel
+    }
+
+    private fun gocMountStatus(snapshot: E01GocFirmwareSnapshot): String {
+        val source = snapshot.systemMountSource ?: return getString(R.string.goc_mount_unknown)
+        return when (snapshot.systemMountReadOnly) {
+            true -> getString(R.string.goc_mount_read_only, source)
+            false -> getString(R.string.goc_mount_read_write, source)
+            null -> source
+        }
+    }
+
+    private fun gocTemporaryStateLabel(state: E01GocTemporaryState): String = getString(
+        when (state) {
+            E01GocTemporaryState.IDLE -> R.string.goc_stage_not_started
+            E01GocTemporaryState.STARTING -> R.string.goc_temporary_starting
+            E01GocTemporaryState.READY -> R.string.goc_temporary_ready
+            E01GocTemporaryState.RESTORING -> R.string.goc_temporary_restoring
+            E01GocTemporaryState.RESTORED -> R.string.goc_temporary_restored
+            E01GocTemporaryState.FAILED -> R.string.goc_temporary_failed
+        },
+    )
+
+    private fun gocStatusWithDetail(status: String, detail: String?): String =
+        detail?.takeIf { it.isNotBlank() }
+            ?.let { getString(R.string.choice_summary, status, it) }
+            ?: status
 
     private fun buildGocFirmwareOperationStatus(parent: LinearLayout) {
         when (gocFirmwareOperationKind ?: GocFirmwareOperationKind.TEMPORARY_TEST) {
@@ -3381,6 +3640,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun refreshStatus() {
         refreshGocOperationProgress()
+        refreshVehicleData()
         val running = CarPlayBackgroundSession.hasSession()
         val launchMode = currentLaunchMode()
         status?.text = when {
@@ -3593,6 +3853,7 @@ class GeekPlayActivity : ComponentActivity() {
         private const val NAVIGATION_TEST_AMPLITUDE = Short.MAX_VALUE * 0.22
         private const val MILLIS_PER_SECOND = 1_000
         private const val BLUETOOTH_PROFILE_SETTLE_MILLIS = 250L
+        private const val VEHICLE_DATA_GRID_COLUMNS = 2
         private const val WIDE_SETTINGS_MIN_WIDTH_PX = 1_400
         private const val STATE_SETTINGS_CATEGORY = "settings_category"
         private const val STATE_GOC_OPERATION_KIND = "goc_operation_kind"
