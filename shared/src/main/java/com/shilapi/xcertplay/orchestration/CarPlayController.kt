@@ -405,6 +405,7 @@ class CarPlayController(
 
                 wirelessStage = "hotspot-start"
                 onStatus(CarPlayStatus.AttachingNetwork)
+                prepareWirelessRadio(config.wirelessHotspotMode)
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
                         WirelessHotspotMode.MANUAL -> {
@@ -995,6 +996,45 @@ class CarPlayController(
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun prepareWirelessRadio(mode: WirelessHotspotMode) {
+        val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
+            as? android.net.wifi.WifiManager ?: return
+        when (mode) {
+            WirelessHotspotMode.MANUAL -> {
+                if (!wifiManager.isWifiEnabled) return
+                debugLog("wireless MANUAL mode: disabling Wi-Fi STA before enabling SoftAp")
+                val requested = runCatching { wifiManager.setWifiEnabled(false) }.getOrDefault(false)
+                if (!requested) {
+                    throw IllegalStateException(
+                        "Wireless CarPlay requires Wi-Fi to be off; automatic switch was refused",
+                    )
+                }
+                val deadline = System.nanoTime() +
+                    WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS * 1_000_000L
+                while (wifiManager.isWifiEnabled && System.nanoTime() < deadline) {
+                    Thread.sleep(WIFI_STATE_POLL_MILLIS)
+                }
+                if (wifiManager.isWifiEnabled) {
+                    throw IllegalStateException(
+                        "Wireless CarPlay could not disable Wi-Fi STA before enabling the SoftAp",
+                    )
+                }
+            }
+            WirelessHotspotMode.WIFI_P2P -> {
+                val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
+                if (!apLookup.isEnabled()) return
+                debugLog("wireless WIFI_P2P mode: disabling SoftAp before creating P2P group")
+                if (!apLookup.ensureDisabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
+                    throw IllegalStateException(
+                        "Wireless CarPlay could not disable the head unit SoftAp before P2P group creation",
+                    )
+                }
+            }
+            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> Unit
+        }
+    }
+
     private fun bindVpn() {
         if (vpnBound) return
         vpnBound = true
@@ -1127,5 +1167,6 @@ class CarPlayController(
         private const val MAXIMUM_REENUMERATION_ATTEMPTS = 2
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
         private const val WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS = 15_000L
+        private const val WIFI_STATE_POLL_MILLIS = 200L
     }
 }

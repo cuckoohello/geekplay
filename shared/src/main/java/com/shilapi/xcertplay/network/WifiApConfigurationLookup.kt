@@ -60,6 +60,26 @@ class WifiApConfigurationLookup(context: Context) {
         return readState(manager) == WIFI_AP_STATE_ENABLED
     }
 
+    /**
+     * Blocks up to [timeoutMillis] waiting for the SoftAp to reach DISABLED. Requests the state
+     * change via `setWifiApEnabled(currentConfig, false)` when the initial state is not already
+     * DISABLED. Returns true when the state settles to DISABLED, false otherwise.
+     */
+    fun ensureDisabled(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): Boolean {
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val manager = wifiManager ?: return true
+        if (readState(manager) == WIFI_AP_STATE_DISABLED) return true
+        val configuration = readWifiApConfiguration(manager)
+        val requested = invokeSetWifiApEnabled(manager, configuration, false)
+        if (!requested) return false
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            if (readState(manager) == WIFI_AP_STATE_DISABLED) return true
+            Thread.sleep(POLL_INTERVAL_MILLIS)
+        }
+        return readState(manager) == WIFI_AP_STATE_DISABLED
+    }
+
     private fun readState(manager: WifiManager): Int = runCatching {
         val method = manager.javaClass.methods.firstOrNull {
             it.name == "getWifiApState" && it.parameterTypes.isEmpty()
@@ -90,6 +110,7 @@ class WifiApConfigurationLookup(context: Context) {
     }.getOrDefault(false)
 
     private companion object {
+        const val WIFI_AP_STATE_DISABLED = 11
         const val WIFI_AP_STATE_ENABLED = 13
         const val WIFI_AP_STATE_FAILED = 14
         const val DEFAULT_TIMEOUT_MILLIS = 10_000L
