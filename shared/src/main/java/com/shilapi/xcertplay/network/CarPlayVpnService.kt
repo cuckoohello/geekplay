@@ -55,6 +55,7 @@ class CarPlayVpnService : VpnService() {
     private var serverSocket: ServerSocket? = null
     private var bridge: Ipv6NcmBridge? = null
     private var tun: ParcelFileDescriptor? = null
+    @Volatile private var everAttachedWired = false
     private var attachGeneration = 0
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -76,6 +77,7 @@ class CarPlayVpnService : VpnService() {
             releaseLocked()
         }
         active.set(true)
+        everAttachedWired = true
         val generation = ++attachGeneration
         return try {
             val address = InetAddress.getByName(linkLocal)
@@ -128,6 +130,14 @@ class CarPlayVpnService : VpnService() {
         listener: AirPlaySessionListener,
         media: AirPlayMediaHandler,
     ): AttachResult {
+        if (everAttachedWired) {
+            Log.w(TAG, "refusing wireless attach on Service that previously owned a wired TUN")
+            releaseLocked()
+            stopSelf()
+            return AttachResult.Failed(
+                "CarPlay VPN service still holds a wired TUN; retry after the service restarts",
+            )
+        }
         if (active.get()) {
             Log.i(TAG, "replacing stale local Wi-Fi AirPlay attachment")
             releaseLocked()
@@ -149,7 +159,15 @@ class CarPlayVpnService : VpnService() {
     /** Releases the active AirPlay listener and VPN/NCM transport resources. */
     @Synchronized
     fun detach() {
+        val hadTun = tun != null || everAttachedWired
         releaseLocked()
+        if (hadTun) {
+            // Closing the TUN ParcelFileDescriptor alone does not revoke the VpnService interface;
+            // the kernel keeps tun0 and its fe80::2 address until the Service itself stops. Force
+            // stopSelf so the next attach path starts from a clean network state.
+            Log.i(TAG, "stopping VpnService to revoke wired TUN interface")
+            stopSelf()
+        }
     }
 
     fun isAttached(): Boolean = active.get() && attachment != null
