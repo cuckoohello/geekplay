@@ -45,6 +45,8 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     override fun start(timeoutMillis: Long): WirelessHotspotInfo {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         requireRuntimePermission()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        ensureWifiEnabled(remaining(deadline))
         synchronized(lock) {
             check(!closed) { "WifiP2pGroupBackend is closed" }
             channel = p2pManager.initialize(appContext, appContext.mainLooper, null)
@@ -52,7 +54,6 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         }
         val channel = channel!!
 
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         var lastReason: Int? = null
         var attempt = 0
         while (attempt < CREATE_GROUP_MAX_ATTEMPTS && remaining(deadline) > 0) {
@@ -161,6 +162,32 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun ensureWifiEnabled(timeoutMillis: Long) {
+        val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
+            as? android.net.wifi.WifiManager
+            ?: throw IOException("Wi-Fi service is unavailable")
+        if (wifiManager.isWifiEnabled) return
+        // setWifiEnabled is a no-op on Android Q+ for regular apps, but GE13 (Android 5.1) still
+        // honors it with only CHANGE_WIFI_STATE (normal-protection). The framework needs Wi-Fi
+        // driver up before wpa_supplicant can advertise p2p0; without this every createGroup
+        // returns BUSY.
+        val requested = runCatching { wifiManager.setWifiEnabled(true) }.getOrDefault(false)
+        if (!requested) {
+            throw IOException(
+                "Wi-Fi is disabled and could not be enabled automatically. " +
+                    "Please turn on Wi-Fi to start wireless CarPlay.",
+            )
+        }
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (!wifiManager.isWifiEnabled && remaining(deadline) > 0) {
+            Thread.sleep(WIFI_ENABLE_POLL_MILLIS)
+        }
+        if (!wifiManager.isWifiEnabled) {
+            throw IOException("Wi-Fi did not reach the enabled state within ${timeoutMillis}ms")
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun requestCreateGroup(
         channel: WifiP2pManager.Channel,
@@ -235,6 +262,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         const val NO_SERVICE_REQUESTS_REASON = 3
         const val CREATE_GROUP_MAX_ATTEMPTS = 2
         const val REMOVE_GROUP_TIMEOUT_MILLIS = 3_000L
+        const val WIFI_ENABLE_POLL_MILLIS = 200L
         fun remaining(deadlineNanos: Long): Long {
             val remaining = deadlineNanos - System.nanoTime()
             if (remaining <= 0) return 0
