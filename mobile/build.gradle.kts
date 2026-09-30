@@ -14,7 +14,11 @@ abstract class MirrorApk : DefaultTask() {
 
     @TaskAction
     fun mirror() {
-        sourceApk.get().asFile.copyTo(destinationApk.get().asFile, overwrite = true)
+        val destination = destinationApk.get().asFile
+        check(!destination.exists()) {
+            "Repository APK already exists: ${destination.name}. Increment versionName/versionCode."
+        }
+        sourceApk.get().asFile.copyTo(destination, overwrite = false)
     }
 }
 
@@ -62,8 +66,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.2.0-gocsdk"
+        versionCode = 12
+        versionName = "0.2.2-gocsdk"
 
     }
 
