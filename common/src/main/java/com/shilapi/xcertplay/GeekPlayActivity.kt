@@ -93,6 +93,9 @@ class GeekPlayActivity : ComponentActivity() {
     private var initialLaunch = true
     private var exportInProgress = false
     private var exportButton: Button? = null
+    private var headUnitInfoSnapshot: HeadUnitInfoSnapshot? = null
+    private var headUnitInfoLoading = false
+    private var headUnitInfoFailed = false
     private var locationReportingSwitch: Switch? = null
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
@@ -195,6 +198,10 @@ class GeekPlayActivity : ComponentActivity() {
                 if (safeAreaEditorActive) {
                     safeAreaEditorActive = false
                     render()
+                } else if (page == "head_unit_info") {
+                    page = "settings"
+                    settingsCategory = SettingsCategory.SYSTEM
+                    render()
                 } else if (page != "home") { page = "home"; render() }
                 else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
             }
@@ -264,9 +271,15 @@ class GeekPlayActivity : ComponentActivity() {
         status = null; connectButton = null; disconnectButton = null; lastRunning = null
         locationReportingSwitch = null
         gpsStatusView = null
-        if (page == "settings") {
+        if (page == "settings" || page == "head_unit_info") {
+            if (page == "head_unit_info") settingsCategory = SettingsCategory.SYSTEM
             setContentView(buildWideSettingsScreen())
             refreshStatus()
+            if (page == "head_unit_info" && headUnitInfoSnapshot == null &&
+                !headUnitInfoLoading && !headUnitInfoFailed
+            ) {
+                refreshHeadUnitInfo()
+            }
             return
         }
         if (page == "home" && resources.displayMetrics.widthPixels >= WIDE_SETTINGS_MIN_WIDTH_PX) {
@@ -536,7 +549,7 @@ class GeekPlayActivity : ComponentActivity() {
         )
         navigation.addView(
             button(getString(R.string.back), false) {
-                page = "home"
+                page = if (page == "head_unit_info") "settings" else "home"
                 render()
             },
             LinearLayout.LayoutParams(
@@ -546,7 +559,8 @@ class GeekPlayActivity : ComponentActivity() {
         )
 
         val workspaceContent = column().apply { setPadding(dp(40), dp(24), dp(56), dp(32)) }
-        buildWideSettingsCategory(workspaceContent)
+        if (page == "head_unit_info") buildHeadUnitInfo(workspaceContent)
+        else buildWideSettingsCategory(workspaceContent)
         val workspace = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -589,8 +603,9 @@ class GeekPlayActivity : ComponentActivity() {
         isClickable = true
         isFocusable = true
         setOnClickListener {
-            if (settingsCategory != category) {
+            if (settingsCategory != category || page != "settings") {
                 settingsCategory = category
+                page = "settings"
                 render()
             }
         }
@@ -858,6 +873,18 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideSystemSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_diagnostics))
+        parent.addView(
+            button(getString(R.string.head_info_title), false) {
+                headUnitInfoSnapshot = null
+                headUnitInfoFailed = false
+                page = "head_unit_info"
+                render()
+            },
+            matchButton(0, 60),
+        )
+        parent.addView(label(getString(R.string.head_info_description), 14, MUTED).apply {
+            setPadding(0, dp(8), 0, dp(12))
+        })
         wideSection(parent, getString(R.string.identity_and_appearance)) {
             editableSetting(
                 it,
@@ -1774,6 +1801,73 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
+    private fun buildHeadUnitInfo(parent: LinearLayout) {
+        val heading = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        heading.addView(
+            label(getString(R.string.head_info_title), 28, TEXT, true),
+            LinearLayout.LayoutParams(0, -2, 1f),
+        )
+        heading.addView(
+            button(getString(R.string.head_info_refresh), false) { refreshHeadUnitInfo() }
+                .apply { isEnabled = !headUnitInfoLoading },
+            LinearLayout.LayoutParams(dp(160), dp(56)),
+        )
+        parent.addView(heading)
+        parent.addView(label(getString(R.string.head_info_limits), 15, MUTED).apply {
+            setPadding(0, dp(12), 0, dp(12))
+        })
+        val snapshot = headUnitInfoSnapshot
+        parent.addView(label(
+            when {
+                headUnitInfoLoading -> getString(R.string.head_info_loading)
+                headUnitInfoFailed -> getString(R.string.head_info_read_failed)
+                snapshot != null -> getString(R.string.head_info_collected_at, snapshot.collectedAt)
+                else -> getString(R.string.head_info_loading)
+            },
+            14,
+            if (headUnitInfoFailed) WARNING else MUTED,
+        ))
+        snapshot?.sections?.forEach { section ->
+            wideSection(parent, getString(section.title)) { rows ->
+                section.rows.forEach { observation ->
+                    val line = row().apply {
+                        gravity = Gravity.TOP
+                        setPadding(0, dp(12), 0, dp(12))
+                    }
+                    line.addView(
+                        label(getString(observation.label), 15, MUTED).apply {
+                            setPadding(0, 0, dp(24), 0)
+                        },
+                        LinearLayout.LayoutParams(0, -2, .32f),
+                    )
+                    line.addView(
+                        label(observation.value, 17, TEXT),
+                        LinearLayout.LayoutParams(0, -2, .68f),
+                    )
+                    rows.addView(line)
+                }
+            }
+        }
+    }
+
+    private fun refreshHeadUnitInfo() {
+        if (headUnitInfoLoading) return
+        headUnitInfoLoading = true
+        headUnitInfoFailed = false
+        render()
+        val diagnosticContext = AirPlayPersistence.loadAppLanguage(this).wrap(applicationContext)
+        Thread({
+            val result = runCatching { HeadUnitDiagnostics(diagnosticContext).collect() }
+            runOnUiThread {
+                headUnitInfoLoading = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                headUnitInfoFailed = result.isFailure
+                headUnitInfoSnapshot = result.getOrNull()
+                if (page == "head_unit_info") render()
+            }
+        }, "geekplay-head-unit-info").apply { isDaemon = true; start() }
+    }
+
     private fun detailValue(parent: LinearLayout, title: String, value: String) {
         val line = column().apply {
             setPadding(0, dp(12), 0, dp(12))
@@ -2448,6 +2542,7 @@ class GeekPlayActivity : ComponentActivity() {
         exportInProgress = true
         exportButton?.apply { isEnabled = false; text = getString(R.string.saving_report) }
         val appContext = applicationContext
+        val diagnosticContext = AirPlayPersistence.loadAppLanguage(this).wrap(appContext)
         val fileName = reportFileName()
         Thread({
             val result = runCatching {
@@ -2475,6 +2570,9 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine("Navigation audio stream: ${AirPlayPersistence.loadNavigationAudioStreamType(appContext)}")
                     appendLine("Session: ${if (CarPlayBackgroundSession.active) "active" else if (CarPlayBackgroundSession.hasSession()) "connecting" else "stopped"}")
                     appendLine("Head-unit board: ${Build.BOARD}; hardware: ${Build.HARDWARE}; build: ${Build.DISPLAY}")
+                    appendLine()
+                    appendLine("--- Read-only head-unit capabilities ---")
+                    appendLine(HeadUnitDiagnostics(diagnosticContext).collect().report(diagnosticContext))
                     appendLine()
                     appendLine("--- Last display negotiation (timestamps distinguish it from current settings) ---")
                     appendLine(DisplayDiagnosticSnapshot.report(appContext))

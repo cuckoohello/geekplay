@@ -50,13 +50,13 @@ Baseline: `0f38491`, branch `feat/e01-wireless-on-7b3667c`.
 - [x] Old `wireless_enabled=true`, manual UI, auto-connect and direct controller startup
       cannot start wireless on an unrecognized platform.
 - [x] Wired selection remains available on non-GKUI systems.
-- [ ] Head-unit page opens from System, returns correctly, refreshes without blocking UI.
-- [ ] Android/API, device/build, USB, Bluetooth mode/evidence, Wi-Fi 5 GHz/P2P/hotspot,
+- [x] Head-unit page opens from System, returns correctly, refreshes without blocking UI.
+- [x] Android/API, device/build, USB, Bluetooth mode/evidence, Wi-Fi 5 GHz/P2P/hotspot,
       screen and connection-verification limits are shown.
-- [ ] Missing permission/service/API produces an explicit unavailable/unknown result.
-- [ ] Export includes the diagnostic snapshot without credentials or phone identifiers.
-- [ ] Both language resources and 1920×720 rendering are checked.
-- [ ] Tests, lint, local MFi APK and root-directory copy are verified.
+- [x] Missing permission/service/API produces an explicit unavailable/unknown result.
+- [x] Export includes the diagnostic snapshot without credentials or phone identifiers.
+- [x] Both language resources and 1920×720 rendering are checked.
+- [x] Tests, lint, local MFi APK and root-directory copy are verified.
 
 ## Rollback
 
@@ -75,3 +75,57 @@ The combined lint/assemble command exposed the previous mirror task declaring th
 repository as its output. Separate fix `8f455fc` declares one APK output and a dependency on
 its package task. Root and Gradle output APKs match; packaged MFi bytes match the two
 explicitly selected local files. Credentials remain ignored by Git.
+
+## Information-page fields and sources
+
+All rows below are new observations; they do not persist settings or mutate the head unit.
+The collector is `common/src/main/java/com/shilapi/xcertplay/HeadUnitDiagnostics.kt`.
+`GeekPlayActivity` renders its snapshot and collects a fresh snapshot on report export.
+
+| Fields | Before | After / source | Reason and interpretation |
+| --- | --- | --- | --- |
+| Platform | No unified view | `GkuiPlatform` evidence and wireless eligibility | Eligibility is separate from proven connectivity |
+| Android / firmware | Basic export header | `Build.VERSION`, manufacturer, brand, model, device, product, board, hardware, build ID, fingerprint, ABIs | Compare firmware and device families; no serial number |
+| USB | No capability summary | `FEATURE_USB_HOST`, current `UsbManager.deviceList`, VID/PID, interface class/subclass/protocol and permission | Diagnose enumeration and NCM candidates without opening a device |
+| Bluetooth mode | No working-path summary | `init.svc.gocsdk`, `init.svc.mtkbt`, standard adapter state and visibility, `ro.btstack` | Running vendor daemon and enabled standard adapter are reported independently |
+| GOC SPP | No passive evidence | `stat(/dev/socket/goc_spp)` type/mode/UID/GID; exact listening stream entry in `/proc/net/unix` | Missing, unreadable and observed are distinct; never connects |
+| Wi-Fi | No capability summary | Wi-Fi state, `is5GHzBandSupported`, `FEATURE_WIFI_DIRECT`, reflected `getWifiApState`, saved hotspot band/channel | Negative API response says “support not reported”; 5 GHz station capability is not hotspot validation |
+| Display | Separate display diagnostics | Current application pixel dimensions and density | Identifies the UI environment; negotiated CarPlay resolution remains in the existing report |
+
+System properties and hidden hotspot APIs can be inaccessible on newer Android releases.
+Unreadable fields display unknown; exception **types**, never exception messages, are shown.
+The existing hotspot lookup returns unknown when legacy configuration is unavailable.
+The new snapshot does not include SSID, passphrase, USB serial/name, Bluetooth addresses or
+phone names. It cannot verify HFP/A2DP, SPP, iAP2, NCM or CarPlay end to end.
+
+## Final validation — 2026-09-30
+
+- Feature 1: `823986b` (`feat: restrict wireless CarPlay to identified GKUI head units`).
+- Feature 2: `feat: add read-only head-unit capability diagnostics`.
+- Full command in Procedure step 4 passed: **246 tests** (shared 160, common 86),
+  zero failures/errors/skips; mobile lint has zero errors and three warnings in unchanged
+  trust-manager dependency/manifest code.
+- New feature-2 tests: eight collector tests plus three screen/export tests. Cases include
+  active vendor/standard/both/unknown Bluetooth paths; exact SPP listener parsing;
+  permission-denied/missing services; positive/negative 5 GHz reports; credential/phone
+  identifier exclusion; API 23/28 behavior; asynchronous refresh, Back/sidebar navigation,
+  both languages and actual diagnostic export integration.
+- 64 information-page resource keys match across English and Simplified Chinese.
+- Native Robolectric rendering at **1920×720** was visually inspected for both languages:
+  `common/build/reports/head-unit-info-{zh,en}-{top,bluetooth,wifi,build}.png`.
+  These are simulated head-unit observations, not vehicle screenshots.
+- Final APK: `geekplay-0.1.0-wireless-devices.apk`, **7,580,286 bytes**. Root and
+  `mobile/build/outputs/apk/debug/` copies match byte for byte.
+  SHA-256: `5ccbd347f1bed5c0de13dfc2b37da9448467dc6357509a78390e1911991ae635`.
+- Both packaged local MFi files were compared byte for byte with the explicitly selected
+  local assets; no credential content was printed or added to Git.
+- Coverage measurement skipped: no configured CI threshold or requested coverage target.
+- No ADB device was attached. Actual E01 readings and wired/wireless CarPlay operation
+  still require a physical test window.
+
+### Lessons from verification
+
+Use the application-context Wi-Fi manager in Robolectric fixtures, matching production:
+locale-wrapped contexts can own a different shadow service. Preserve false and unknown as
+distinct results, and describe negative vendor API reports without asserting absent hardware.
+Gradle's APK mirror must own only its output file, never the repository directory.
