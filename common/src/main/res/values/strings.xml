@@ -215,7 +215,11 @@
     <string name="root_probe_service_unavailable">The vehicle utility service was not found on this head unit.</string>
     <string name="root_probe_transaction_failed">Root probe failed: %1$s.</string>
     <string name="root_probe_command_failed">Root probe finished, but the utility service did not return a valid id result.</string>
-    <string name="open_source_body">GeekPlay is based on xcertplay, licensed under GPL-3.0. GeekPlay’s interface follows DiAuto’s design, licensed under AGPL-3.0.\n\nIncludes AndroidX and Bouncy Castle. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. GeekPlay is an independent project.</string>
+    <string name="open_source_body">GeekPlay is based on xcertplay, licensed under GPL-3.0. Source and license notices accompany this release.\n\nCarPlay and the CarPlay icon belong to Apple Inc. GeekPlay is an independent project.</string>
+    <string name="mfi_authentication_title">MFi authentication</string>
+    <string name="mfi_authentication_body">GeekPlay obtains MFi authentication information through DiPlay.</string>
+    <string name="author_title">Author</string>
+    <string name="author_body">https://github.com/cuckoohello</string>
 
     <string name="icon_text_size_summary">Icon and text size · %1$s</string>
     <string name="icon_text_size_title">CarPlay icon and text size</string>

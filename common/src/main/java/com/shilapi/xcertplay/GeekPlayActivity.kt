@@ -1939,6 +1939,17 @@ class GeekPlayActivity : ComponentActivity() {
         section(content, getString(R.string.about_name_origin_title)) { card ->
             card.addView(label(getString(R.string.about_name_origin_body), 16, MUTED))
         }
+        section(content, getString(R.string.mfi_authentication_title)) { card ->
+            card.addView(label(getString(R.string.mfi_authentication_body), 16, MUTED))
+        }
+        section(content, getString(R.string.author_title)) { card ->
+            card.addView(
+                label(getString(R.string.author_body), 16, ACCENT).apply {
+                    android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                },
+            )
+        }
         section(content, getString(R.string.open_source_title)) { card ->
             card.addView(label(getString(R.string.open_source_body), 16, MUTED))
         }
