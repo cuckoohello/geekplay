@@ -4,6 +4,7 @@
 
 - 实施仓库：`WirelessDiPlay`
 - 实施分支/基线：`feat/e01-wireless-on-7b3667c@f823bfa4b694394ed324a1281717218da0b6205f`
+- 车辆数据提交：`8bdb7e6 feat: collect GE13 vehicle data for CarPlay`
 - 同步参考：`origin/main@11dc9581df5323170e8033efb6f6b318857a5c81`
 - 固件分析仓库：`GE13@8154ac6c494a831edc3e20f7e3438188bffe1104`
 - 静态样本：`SW0GE130809H5180.00157`
@@ -43,6 +44,34 @@ RadioService transactions 12-16/20 ---------------/       |
 - Radio 当前状态每 10 秒读取，台站目录最多每 60 秒读取一次。
 - vehicle、instrument、tires、body、climate、environment、parking、radio、audio、
   energy 各自带单调时钟时间戳；超过 90 秒即从有效快照剔除。
+- CarPlay 控制器和设置页分别向进程级 `E01CarDataMonitor` 申请 lease，共享同一个
+  `E01CarDataProvider`；首个 lease 启动轮询，最后一个 lease 释放后关闭 worker 和
+  Radio 绑定。
+- 设置页仅在“设置 > 车辆”可见且 Activity 处于前台时持有 lease，每秒只刷新已创建
+  的值视图；切换分类或进入后台立即释放，不重建整页。
+
+## 设置页展示矩阵
+
+“车辆”是独立的只读状态域，导航位置固定在“驾驶与控制”之后、“画面”之前。首屏遵循
+“异常优先、核心指标靠前、身份信息最小化”，未知值一律显示“不可用”，不把缺失值渲染
+为 `0`、正常或关闭。
+
+| 顺序 | 分组 | 展示内容 | 设计原因 |
+|---|---|---|---|
+| 1 | 概览 | 数据源、更新时间、可用数据组、当前告警、未关闭部位 | 先判断数据可信度和需要立即处理的异常 |
+| 2 | 能源与续航 | SOC、续航、充电状态/枪、里程、油耗/油量换算值 | 驾驶前最常查看的能源信息 |
+| 3 | 行驶 | 车速、挡位、电源、驾驶模式、位置灯 | 聚合当前行驶状态 |
+| 4 | 告警 | 信号覆盖率、活动告警 | 未知信号不宣称“无告警” |
+| 5 | 轮胎 | 四轮压力、温度、压力告警、快速漏气 | 保留轮位并突出异常 |
+| 6 | 车身 | 四门、尾门、四窗、天窗 | 部分未知不宣称“均已关闭” |
+| 7 | 空调 | HVAC、循环/风量、温度、除霜、座椅和扩展状态 | 只展示，不提供控制入口 |
+| 8 | 座舱空气 | PM2.5、CO2、AQS、净化、外温 raw、香氛 | 未确认换算继续标记 raw |
+| 9 | 泊车 | 工作状态、模式 raw、前后 8 路距离等级 | 明确为 0-7 等级，不伪造厘米 |
+| 10 | 收音机与声音 | 电台、目录、EQ、声场、随速音量、导航混音 | 与驾驶控制设置解耦 |
+| 11 | 新能源系统 | EPT READY、BMS raw/current、阈值、WPC | 未确认方向和单位继续标记 raw |
+
+值颜色仅表达状态：绿色表示已确认正常/实时，黄色表示活动异常，灰色表示不可用；普通
+原始数据使用正文色。颜色不替代文本语义。
 
 ## 固件证据矩阵
 
@@ -155,6 +184,10 @@ RadioService transactions 12-16/20 ---------------/       |
 | Identification | 无车辆组件 | 有有效 SOC/续航时声明 EV + GB/T | 允许 iPhone 发 A100 | 无数据自动取消声明 |
 | A101 | 无 | 仅续航/SOC/充电 | schema 可追溯 | 不包含 Ultra 私有字段 |
 | 生命周期 | 无 | A100 立即上报、30 秒周期、A102 停止 | 对齐订阅流程 | 断开释放 worker/Radio |
+| 数据源所有权 | CarPlayController 独占 provider | `E01CarDataMonitor` 按 lease 共享 | 避免设置页和 CarPlay 重复 Binder 轮询 | 最后使用方离开才关闭 |
+| 设置导航 | 无车辆状态入口 | 新增独立“车辆”分类 | 只读车辆状态不属于控制或诊断 | 位于驾驶与控制之后、画面之前 |
+| 状态展示 | 无 | 11 个稳定分组、双列指标 | 异常优先且覆盖全部 canonical 组 | 1 秒刷新值，不重建布局 |
+| 缺失语义 | 无 | null 显示不可用；部分未知不宣称全正常 | 防止把采集失败误判为车辆状态 | 不伪造 0、单位或正常状态 |
 
 ## 人工操作单
 
@@ -207,7 +240,14 @@ RadioService transactions 12-16/20 ---------------/       |
    iap2 rx=0xa102 stop-vehicle-status
    ```
 
-5. 车辆静止并确保安全后，按下面 checklist 逐项制造状态变化并保存仪表照片、原始
+5. 打开“设置 > 车辆”：
+
+   - 确认分类顺序为“连接、驾驶与控制、车辆、画面、声音、系统”。
+   - 首次进入显示“采集中”，拿到首帧后显示“实时”和更新时间。
+   - 向下滚动，确认 11 个分组均存在，最长文本无省略、重叠或横向滚动。
+   - 切换到其他分类后确认设置页停止持有 lease；CarPlay 活跃时车辆上报不得中断。
+
+6. 车辆静止并确保安全后，按下面 checklist 逐项制造状态变化并保存仪表照片、原始
    Binder 数据和应用日志。不要在行驶中操作测试界面。
 
 ## 全量验收清单
@@ -233,14 +273,23 @@ RadioService transactions 12-16/20 ---------------/       |
 - [ ] group 24 parameter 5 不作为 Ultra 成功依据
 - [ ] 任一数据组超过 90 秒后独立失效，不污染其他数据组
 - [ ] CarPlay 断开后 worker 与 Radio 绑定释放
+- [x] 1920x720 中文设置页顶部/底部截图非空、无重叠、无文本省略
+- [x] “车辆”分类顺序、11 个分组和异常优先顺序有 Robolectric 断言
+- [x] 部分告警/开闭信号未知时，不显示“未检测到告警”或“均已关闭”
+- [ ] 设置页单独进入/退出时首个 lease 启动、最后一个 lease 释放
+- [ ] CarPlay 与设置页同时打开时只有一个 Binder poller，任一方退出不影响另一方
+- [ ] 实车数据从“采集中”切换至“实时”，10 个 canonical 数据组逐项显示
 - [ ] 有线、无线各完成一次完整回归
 
 ## 回滚
 
 本改动没有固件或配置写入。代码回滚时删除新增的 `vehicle/`、
-`Iap2VehicleStatus.kt`、对应测试和本文档，并反向恢复：
+`Iap2VehicleStatus.kt`、`E01VehicleDataPresentation.kt`、对应测试和本文档，并反向恢复：
 
 - `common/.../CarPlayHostActivity.kt`
+- `common/.../GeekPlayActivity.kt`
+- `common/src/main/res/values/strings.xml`
+- `common/src/main/res/values-zh-rCN/strings.xml`
 - `shared/.../CarPlayController.kt`
 - `shared/.../Iap2IdentificationClient.kt`
 - `shared/.../Iap2WiredControlClient.kt`
@@ -257,3 +306,5 @@ RadioService transactions 12-16/20 ---------------/       |
 - 完整 CarPlay Ultra 仍需要官方 MFi/OEM schema、协商流程和多显示合成实现。
 - 本轮纠正了两个易误判点：固件 TPMS getter 的返回 bug，以及 group 24 parameter 5
   并非 Ultra 标记。后续协议结论必须继续绑定代码位置、原始帧或官方 schema。
+- 设置页设计中再次确认：缺失数据不是正常状态。所有摘要都必须先检查覆盖率，再给
+  “无告警”或“均已关闭”结论；该规则已固化为 presenter 单元测试。
