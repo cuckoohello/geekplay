@@ -35,12 +35,14 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
 
     private val hfpConnection = ProfileConnection()
     private val a2dpConnection = ProfileConnection()
+    private val adapterConnection = ProfileConnection()
     private var bound = false
 
     fun ensureBound() {
         if (bound) return
         bindProfile(HFP_CLASS, hfpConnection)
         bindProfile(A2DP_CLASS, a2dpConnection)
+        bindProfile(ADAPTER_CLASS, adapterConnection)
         bound = true
     }
 
@@ -52,7 +54,10 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val hfpApi = hfpConnection.awaitApi(remaining(deadline)) ?: return emptyList()
         val a2dpApi = a2dpConnection.awaitApi(remaining(deadline)) ?: return emptyList()
-        return connectedDevicesFromProfileApis(hfpApi, a2dpApi)
+        val adapterApi = adapterConnection.awaitApi(remaining(deadline))
+        return connectedDevicesFromProfileApis(hfpApi, a2dpApi) { address ->
+            adapterApi?.let { queryBtRemoteDeviceName(it, address) }
+        }
     }
 
     fun connectedAddress(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): String? =
@@ -62,6 +67,7 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         if (!bound) return
         runCatching { appContext.unbindService(hfpConnection) }
         runCatching { appContext.unbindService(a2dpConnection) }
+        runCatching { appContext.unbindService(adapterConnection) }
         bound = false
     }
 
@@ -103,6 +109,7 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         const val SERVICE_PACKAGE = "ecarx.bluetooth.service"
         const val HFP_CLASS = "ecarx.bluetooth.service.hfp.HeadsetService"
         const val A2DP_CLASS = "ecarx.bluetooth.service.a2dp.A2dpService"
+        const val ADAPTER_CLASS = "ecarx.bluetooth.service.btservice.AdapterService"
         const val DEFAULT_TIMEOUT_MILLIS = 3_000L
 
         fun remaining(deadlineNanos: Long): Long {
@@ -116,6 +123,7 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
 internal fun connectedDevicesFromProfileApis(
     hfpApi: Any,
     a2dpApi: Any,
+    resolveRemoteName: (String) -> String? = { null },
 ): List<EcarxConnectedDevice> {
     val hfpDevices = queryConnectedDevices(hfpApi).associateBy(EcarxConnectedDevice::address)
     val a2dpDevices = queryConnectedDevices(a2dpApi).associateBy(EcarxConnectedDevice::address)
@@ -123,15 +131,28 @@ internal fun connectedDevicesFromProfileApis(
         .map { address ->
             val hfpName = hfpDevices.getValue(address).name
             val a2dpName = a2dpDevices.getValue(address).name
-            EcarxConnectedDevice(
-                address = address,
-                name = hfpName.ifBlank { a2dpName },
-            )
+            val profileName = hfpName.ifBlank { a2dpName }
+            val name = profileName.ifBlank {
+                resolveRemoteName(address)?.trim().orEmpty()
+            }
+            EcarxConnectedDevice(address = address, name = name)
         }
         .sortedWith(
             compareBy<EcarxConnectedDevice> { it.name.lowercase(Locale.US) }
                 .thenBy(EcarxConnectedDevice::address),
         )
+}
+
+internal fun queryBtRemoteDeviceName(adapterApi: Any, address: String): String? {
+    val method = adapterApi.javaClass.methods.firstOrNull {
+        it.name == "getBtRemoteDeviceName" &&
+            it.parameterTypes.size == 1 &&
+            it.parameterTypes[0] == String::class.java
+    } ?: return null
+    return runCatching { method.invoke(adapterApi, address) }
+        .getOrNull()
+        ?.toString()
+        ?.takeIf { it.isNotBlank() }
 }
 
 private fun queryConnectedDevices(api: Any): List<EcarxConnectedDevice> {
