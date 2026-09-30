@@ -92,6 +92,8 @@ class E01GocFirmwareManagerTest {
         assertTrue(script.contains("mount -o remount,ro \"\$ORIGIN\" /system"))
         assertTrue(script.contains("system-mount-entry-not-unique"))
         assertTrue(script.contains("trap cleanup 0 1 2 15"))
+        assertTrue(script.contains("> \"\$STATE.new\""))
+        assertTrue(script.contains("mv -f \"\$STATE.new\" \"\$STATE\""))
         assertTrue(script.contains("cp -p \"\$TARGET\" \"\$BACKUP.new\""))
         assertTrue(script.contains("mv \"\$BACKUP.new\" \"\$BACKUP\""))
         assertTrue(script.contains("EXPECTED=\"\$BACKUP_SHA\""))
@@ -100,10 +102,46 @@ class E01GocFirmwareManagerTest {
         assertTrue(script.contains("if [ \"\$STARTED\" -eq 1 ]; then"))
         assertTrue(script.contains("/system/bin/stop gocsdk >/dev/null 2>&1 && wait_stopped"))
         assertTrue(script.contains("rm -f \"\$TARGET.new\" \"\$TARGET.recover\" \"\$BACKUP.new\""))
+        listOf(
+            "write_state validating current-system",
+            "write_state preparing-rollback current-system",
+            "write_state remounting-rw system",
+            "write_state backing-up original-system",
+            "write_state stopping-service gocsdk",
+            "write_state copying-target \"\$ACTION\"",
+            "write_state verifying-target staging",
+            "write_state remounting-ro system",
+            "write_state starting-service gocsdk",
+            "write_state verifying-service gocsdk",
+            "write_state rolling-back \"\$ERROR\"",
+            "write_state completed installed",
+            "write_state completed restored",
+            "write_state failed \"\$ERROR\"",
+        ).forEach { stateWrite ->
+            assertTrue("Missing firmware progress: $stateWrite", script.contains(stateWrite))
+        }
         assertFalse(script.contains("install-source-not-known-original"))
         assertFalse(script.contains("ORIGINAL_SHA"))
         assertFalse(script.contains("gocsdk-original"))
         assertFalse(script.contains("mount -o remount,rw /system"))
+    }
+
+    @Test
+    fun parsesFirmwareProgressAndPreservesTheFailedStep() {
+        val progress = E01GocFirmwareManager.firmwareProgressForTest(
+            """
+            action=install
+            stage=failed
+            last_stage=verifying-target
+            detail=target-final-hash-mismatch
+            """.trimIndent(),
+        )
+
+        assertEquals(E01GocFirmwareAction.INSTALL, progress.action)
+        assertEquals(E01GocFirmwareStage.FAILED, progress.stage)
+        assertEquals(E01GocFirmwareStage.VERIFYING_TARGET, progress.lastActiveStage)
+        assertEquals("target-final-hash-mismatch", progress.detail)
+        assertFalse(progress.inProgress)
     }
 
     @Test
@@ -112,6 +150,16 @@ class E01GocFirmwareManagerTest {
         assertTrue(script.contains("stop gocsdk"))
         assertTrue(script.contains("start gocsdk"))
         assertTrue(script.contains("trap finish 0 1 2 15"))
+        assertTrue(script.contains("/system/bin/id 2>/dev/null"))
+        assertTrue(script.contains("write_state failed root-required"))
+        assertTrue(
+            script.indexOf("write_state failed root-required") <
+                script.indexOf("trap finish 0 1 2 15"),
+        )
+        assertTrue(
+            script.indexOf("trap finish 0 1 2 15") <
+                script.indexOf("write_state starting verifying-candidate"),
+        )
         assertTrue(script.contains("CANDIDATE=\"\$BASE/gocsdk-spp-uuid128-v2\""))
         assertFalse(script.contains("remount"))
         assertFalse(script.contains("cp \"\$CANDIDATE\" \"\$SYSTEM_GOC\""))

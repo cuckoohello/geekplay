@@ -10,10 +10,14 @@ import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.system.E01GocFirmwareAction
 import com.shilapi.xcertplay.system.E01GocFirmwareKind
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocFirmwareProgress
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
+import com.shilapi.xcertplay.system.E01GocFirmwareStage
 import com.shilapi.xcertplay.system.E01GocTestStage
+import com.shilapi.xcertplay.system.E01GocTemporaryProgress
 import com.shilapi.xcertplay.system.E01GocTemporaryState
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -34,7 +38,7 @@ import org.robolectric.util.ReflectionHelpers
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GocFirmwareScreenTest {
     @Test
-    fun originalFirmwareRequiresTemporaryTestAndKeepsRestoreDisabled() {
+    fun managementHomeOnlyShowsPhoneTestAndRestoreActions() {
         val controller = activity()
         val activity = controller.get()
         awaitInspection(activity)
@@ -47,30 +51,32 @@ class GocFirmwareScreenTest {
             ),
         )
 
-        assertVisibleSections(activity)
-        assertFalse(findButton(activity, R.string.goc_install_button).isEnabled)
+        val text = allText(activity)
+        assertTrue(text.contains(activity.getString(R.string.goc_firmware_title)))
+        assertTrue(text.contains(activity.getString(R.string.goc_test_section)))
+        assertTrue(text.contains(activity.getString(R.string.available_iphones)))
+        assertTrue(findButton(activity, R.string.goc_test_start).isShown)
         assertFalse(findButton(activity, R.string.goc_restore_button).isEnabled)
-        assertTrue(allText(activity).contains(activity.getString(R.string.goc_test_not_run)))
-        saveScreenshots(activity, "goc-firmware-original")
+        assertEquals(null, findButtonOrNull(activity, R.string.goc_install_button))
+        listOf(
+            R.string.goc_status_section,
+            R.string.goc_root_status,
+            R.string.goc_system_file,
+            R.string.goc_system_mount,
+            R.string.goc_payload_status,
+        ).forEach {
+            assertFalse("Unexpected technical status: ${activity.getString(it)}", text.contains(activity.getString(it)))
+        }
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-firmware-home")
         controller.pause().stop().destroy()
     }
 
     @Test
-    fun successfulTestUnlocksInstallAndVerifiedBackupUnlocksRestore() {
-        val controller = activity()
+    fun verifiedBackupEnablesRestoreOnManagementHome() {
+        val controller = activity(PAGE_GOC_FIRMWARE)
         val activity = controller.get()
         awaitInspection(activity)
-        renderSnapshot(
-            activity,
-            snapshot(
-                systemKind = E01GocFirmwareKind.ORIGINAL,
-                backupKind = E01GocFirmwareKind.UNREADABLE,
-                testPassed = true,
-            ),
-        )
-        assertTrue(findButton(activity, R.string.goc_install_button).isEnabled)
-        assertTrue(allText(activity).contains(activity.getString(R.string.goc_test_passed)))
-
         renderSnapshot(
             activity,
             snapshot(
@@ -79,15 +85,40 @@ class GocFirmwareScreenTest {
                 testPassed = true,
             ),
         )
-        assertFalse(findButton(activity, R.string.goc_install_installed).isEnabled)
+
         assertTrue(findButton(activity, R.string.goc_restore_button).isEnabled)
-        saveScreenshots(activity, "goc-firmware-installed")
+        assertEquals(null, findButtonOrNull(activity, R.string.goc_install_button))
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-firmware-restore-ready")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun successfulTemporaryTestShowsInstallOnlyOnStatusPage() {
+        val controller = activity(PAGE_GOC_OPERATION)
+        val activity = controller.get()
+        awaitInspection(activity)
+        renderSnapshot(
+            activity,
+            snapshot(
+                systemKind = E01GocFirmwareKind.ORIGINAL,
+                backupKind = E01GocFirmwareKind.UNREADABLE,
+                testPassed = true,
+                testStage = E01GocTestStage.RESTORED,
+            ),
+        )
+
+        assertTrue(allText(activity).contains(activity.getString(R.string.goc_test_result_passed)))
+        assertTrue(findButton(activity, R.string.goc_install_button).isEnabled)
+        assertEquals(null, findButtonOrNull(activity, R.string.goc_restore_button))
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-test-passed")
         controller.pause().stop().destroy()
     }
 
     @Test
     fun failedTemporaryTestShowsStageAndExactSppError() {
-        val controller = activity()
+        val controller = activity(PAGE_GOC_OPERATION)
         val activity = controller.get()
         awaitInspection(activity)
         val failure = "wireless spp-connect: UUID128 channel unavailable"
@@ -104,15 +135,51 @@ class GocFirmwareScreenTest {
         )
 
         val text = allText(activity)
-        assertTrue(text.any { it.contains(activity.getString(R.string.goc_stage_failed)) })
+        assertTrue(text.contains(activity.getString(R.string.goc_test_result_failed)))
         assertTrue(text.any { it.contains(failure) })
-        saveScreenshots(activity, "goc-firmware-spp-failure")
+        assertEquals(null, findButtonOrNull(activity, R.string.goc_install_button))
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-test-spp-failure")
         controller.pause().stop().destroy()
     }
 
-    private fun activity() = Robolectric.buildActivity(
+    @Test
+    fun installStatusShowsTheRealStepAndLocksNavigation() {
+        val controller = activity(PAGE_GOC_OPERATION)
+        val activity = controller.get()
+        awaitInspection(activity)
+        ReflectionHelpers.setField(
+            activity,
+            "gocFirmwareOperationKind",
+            operationKind(activity, "INSTALL"),
+        )
+        ReflectionHelpers.setField(
+            activity,
+            "gocFirmwareProgress",
+            E01GocFirmwareProgress(
+                action = E01GocFirmwareAction.INSTALL,
+                stage = E01GocFirmwareStage.VERIFYING_TARGET,
+                detail = "installed-file",
+                lastActiveStage = E01GocFirmwareStage.VERIFYING_TARGET,
+            ),
+        )
+        ReflectionHelpers.setField(activity, "gocFirmwareOperationInProgress", true)
+        ReflectionHelpers.callInstanceMethod<Void>(activity, "render")
+        layout(activity)
+
+        val text = allText(activity)
+        assertTrue(text.contains(activity.getString(R.string.goc_install_section)))
+        assertTrue(text.contains(activity.getString(R.string.goc_firmware_stage_verifying)))
+        assertTrue(text.any { it.contains(activity.getString(R.string.goc_firmware_step_copy)) })
+        assertFalse(findButton(activity, R.string.back).isEnabled)
+        assertNoTruncatedText(activity)
+        saveScreenshots(activity, "goc-install-verifying")
+        controller.pause().stop().destroy()
+    }
+
+    private fun activity(page: String = PAGE_GOC_FIRMWARE) = Robolectric.buildActivity(
         GeekPlayActivity::class.java,
-        Intent().putExtra("page", "goc_firmware"),
+        Intent().putExtra("page", page),
     ).also {
         ShadowBuild.setProduct("GKUI")
         ShadowBuild.setModel("E01")
@@ -129,11 +196,30 @@ class GocFirmwareScreenTest {
         error("GOC inspection did not complete")
     }
 
+    private fun operationKind(activity: GeekPlayActivity, name: String): Any =
+        requireNotNull(
+            activity.javaClass.declaredClasses
+                .first { it.simpleName == "GocFirmwareOperationKind" }
+                .enumConstants
+                ?.first { (it as Enum<*>).name == name },
+        )
+
     private fun renderSnapshot(
         activity: GeekPlayActivity,
         snapshot: E01GocFirmwareSnapshot,
     ) {
         ReflectionHelpers.setField(activity, "gocFirmwareSnapshot", snapshot)
+        ReflectionHelpers.setField(
+            activity,
+            "gocTemporaryProgress",
+            E01GocTemporaryProgress(
+                temporaryState = snapshot.temporaryState,
+                temporaryDetail = snapshot.temporaryDetail,
+                testStage = snapshot.testStage,
+                testDetail = snapshot.testDetail,
+                testFailure = snapshot.testFailure,
+            ),
+        )
         ReflectionHelpers.setField(activity, "gocFirmwareLoading", false)
         ReflectionHelpers.callInstanceMethod<Void>(activity, "render")
         layout(activity)
@@ -177,15 +263,7 @@ class GocFirmwareScreenTest {
         testPassed = testPassed,
     )
 
-    private fun assertVisibleSections(activity: GeekPlayActivity) {
-        val text = allText(activity)
-        listOf(
-            R.string.goc_firmware_title,
-            R.string.goc_status_section,
-            R.string.goc_test_section,
-            R.string.goc_install_section,
-            R.string.goc_restore_section,
-        ).forEach { assertTrue("Missing ${activity.getString(it)}", text.contains(activity.getString(it))) }
+    private fun assertNoTruncatedText(activity: GeekPlayActivity) {
         allViews(layout(activity)).filterIsInstance<TextView>().forEach { view ->
             assertTrue("Zero text width: ${view.text}", view.width > 0)
             view.layout?.let { textLayout ->
@@ -197,9 +275,14 @@ class GocFirmwareScreenTest {
     }
 
     private fun findButton(activity: GeekPlayActivity, id: Int): Button =
-        allViews(activity.findViewById(android.R.id.content))
+        requireNotNull(findButtonOrNull(activity, id)) {
+            "Missing button: ${activity.getString(id)}"
+        }
+
+    private fun findButtonOrNull(activity: GeekPlayActivity, id: Int): Button? =
+        allViews(activity.findViewById<View>(android.R.id.content))
             .filterIsInstance<Button>()
-            .first { it.text.toString() == activity.getString(id) }
+            .firstOrNull { it.text.toString() == activity.getString(id) }
 
     private fun allText(activity: GeekPlayActivity): List<String> =
         allViews(activity.findViewById(android.R.id.content))
@@ -235,5 +318,10 @@ class GocFirmwareScreenTest {
         requireNotNull(file.parentFile).mkdirs()
         file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         bitmap.recycle()
+    }
+
+    private companion object {
+        const val PAGE_GOC_FIRMWARE = "goc_firmware"
+        const val PAGE_GOC_OPERATION = "goc_operation"
     }
 }

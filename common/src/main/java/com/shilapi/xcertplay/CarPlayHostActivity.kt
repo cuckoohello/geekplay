@@ -676,6 +676,21 @@ class CarPlayHostActivity : ComponentActivity() {
             }
         }
         center.addView(steps)
+        center.addView(
+            Button(this).apply {
+                text = getString(R.string.open_goc_firmware_management)
+                isAllCaps = false
+                textSize = 17f
+                setTextColor(BG)
+                backgroundTintList = ColorStateList.valueOf(ACCENT)
+                visibility = View.GONE
+                setOnClickListener { openGocFirmwareManagement() }
+            }.also { gocFirmwareButton = it },
+            LinearLayout.LayoutParams(dp(360), dp(56)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(18)
+            },
+        )
 
         val detail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -721,20 +736,6 @@ class CarPlayHostActivity : ComponentActivity() {
                 setOnClickListener { restartCarPlay("Manual retry") }
             }.also { connectionRetryButton = it },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply {
-                bottomMargin = dp(10)
-            },
-        )
-        detail.addView(
-            Button(this).apply {
-                text = getString(R.string.open_goc_firmware_management)
-                isAllCaps = false
-                textSize = 17f
-                setTextColor(TEXT)
-                backgroundTintList = ColorStateList.valueOf(BORDER)
-                visibility = View.GONE
-                setOnClickListener { openGocFirmwareManagement() }
-            }.also { gocFirmwareButton = it },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
                 bottomMargin = dp(10)
             },
         )
@@ -1140,19 +1141,10 @@ class CarPlayHostActivity : ComponentActivity() {
                     )
                 }
             }
-            if (shouldOfferE01GocFirmwareManagement(status)) {
+            gocSppFailureDetected = shouldOfferE01GocFirmwareManagement(status)
+            if (gocSppFailureDetected) {
                 val failure = (status as CarPlayStatus.Failed).message
-                gocSppFailureDetected = true
-                E01GocFirmwareManager.recordDetectedSppFailure(
-                    this@CarPlayHostActivity,
-                    failure,
-                )
                 appendLog("GOC SPP/UUID failure: $failure")
-            } else if (
-                status == CarPlayStatus.AttachingNetwork ||
-                status == CarPlayStatus.RunningWirelessControl
-            ) {
-                gocSppFailureDetected = false
             }
             setConnectionStatus(status)
             if (status is CarPlayStatus.Failed) reconnectAfterLoss(description)
@@ -1564,10 +1556,17 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
-    private fun showGeekPlayHome(page: String = "home") {
+    private fun showGeekPlayHome(page: String? = null) {
+        val targetPage = page ?: if (
+            intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)
+        ) {
+            "goc_operation"
+        } else {
+            "home"
+        }
         controller?.sendTouch(emptyList())
         startActivity(Intent(this, GeekPlayActivity::class.java)
-            .putExtra("page", page).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            .putExtra("page", targetPage).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private fun openGocFirmwareManagement() {
@@ -1575,7 +1574,13 @@ class CarPlayHostActivity : ComponentActivity() {
         CarPlayBackgroundSession.stop {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    showGeekPlayHome("goc_firmware")
+                    showGeekPlayHome(
+                        if (intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)) {
+                            "goc_operation"
+                        } else {
+                            "goc_firmware"
+                        },
+                    )
                 }
             }
         }

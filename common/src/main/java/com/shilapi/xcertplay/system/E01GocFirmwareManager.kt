@@ -40,6 +40,51 @@ internal enum class E01GocTestStage {
     FAILED,
 }
 
+internal enum class E01GocFirmwareAction {
+    NONE,
+    INSTALL,
+    RESTORE,
+}
+
+internal enum class E01GocFirmwareStage {
+    IDLE,
+    VALIDATING,
+    PREPARING_ROLLBACK,
+    REMOUNTING_READ_WRITE,
+    BACKING_UP,
+    STOPPING_SERVICE,
+    COPYING_TARGET,
+    VERIFYING_TARGET,
+    REMOUNTING_READ_ONLY,
+    STARTING_SERVICE,
+    VERIFYING_SERVICE,
+    ROLLING_BACK,
+    COMPLETED,
+    FAILED,
+}
+
+internal data class E01GocFirmwareProgress(
+    val action: E01GocFirmwareAction,
+    val stage: E01GocFirmwareStage,
+    val detail: String?,
+    val lastActiveStage: E01GocFirmwareStage? = null,
+) {
+    val inProgress: Boolean
+        get() = stage !in setOf(
+            E01GocFirmwareStage.IDLE,
+            E01GocFirmwareStage.COMPLETED,
+            E01GocFirmwareStage.FAILED,
+        )
+}
+
+internal data class E01GocTemporaryProgress(
+    val temporaryState: E01GocTemporaryState,
+    val temporaryDetail: String?,
+    val testStage: E01GocTestStage,
+    val testDetail: String?,
+    val testFailure: String?,
+)
+
 internal data class E01GocFirmwareSnapshot(
     val rootAvailable: Boolean,
     val systemMountSource: String?,
@@ -115,6 +160,7 @@ internal object E01GocFirmwareManager {
     private const val FIRMWARE_SCRIPT = "firmware-goc.sh"
     private const val TEMPORARY_STATE_FILE = "temporary-state"
     private const val TEMPORARY_STOP_FILE = "temporary-stop"
+    private const val FIRMWARE_STATE_FILE = "firmware-state"
     private const val PREFS = "e01_goc_firmware"
     private const val KEY_TEST_CANDIDATE_SHA = "test_candidate_sha"
     private const val KEY_TEST_SYSTEM_SHA = "test_system_sha"
@@ -145,6 +191,17 @@ internal object E01GocFirmwareManager {
         return true
     }
 
+    fun firmwareProgress(context: Context): E01GocFirmwareProgress =
+        readFirmwareProgress(
+            File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(FIRMWARE_STATE_FILE),
+        )
+
+    fun temporaryProgress(context: Context): E01GocTemporaryProgress =
+        readTemporaryProgress(
+            context,
+            File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(TEMPORARY_STATE_FILE),
+        )
+
     fun inspect(context: Context): E01GocFirmwareSnapshot {
         val paths = runCatching { prepare(context.applicationContext) }.getOrElse { failure ->
             return unavailableSnapshot("payload:${failure.javaClass.simpleName}")
@@ -168,10 +225,10 @@ internal object E01GocFirmwareManager {
         val systemSha = values["system_sha"]?.normalizedSha()
         val backupExists = values["backup_exists"] == "yes"
         val backupSha = values["backup_sha"]?.normalizedSha()
-        val temporary = readTemporaryStatus(paths.stateFile)
+        val temporaryProgress = readTemporaryProgress(context, paths.stateFile)
         if (
-            temporary.first == E01GocTemporaryState.RESTORED ||
-            temporary.first == E01GocTemporaryState.FAILED
+            temporaryProgress.temporaryState == E01GocTemporaryState.RESTORED ||
+            temporaryProgress.temporaryState == E01GocTemporaryState.FAILED
         ) {
             temporaryOwnerPid = null
         }
@@ -185,25 +242,6 @@ internal object E01GocFirmwareManager {
         val testedSystem = preferences
             .getString(KEY_TEST_SYSTEM_SHA, null)
             ?.normalizedSha()
-        val storedTestStage = runCatching {
-            E01GocTestStage.valueOf(
-                preferences.getString(KEY_TEST_STAGE, null) ?: E01GocTestStage.NOT_STARTED.name,
-            )
-        }.getOrDefault(E01GocTestStage.NOT_STARTED)
-        val testStage = when {
-            temporary.first == E01GocTemporaryState.FAILED -> E01GocTestStage.FAILED
-            temporary.first == E01GocTemporaryState.RESTORING -> E01GocTestStage.RESTORING
-            temporary.first == E01GocTemporaryState.RESTORED &&
-                storedTestStage !in setOf(
-                    E01GocTestStage.NOT_STARTED,
-                    E01GocTestStage.FAILED,
-                ) -> E01GocTestStage.RESTORED
-            else -> storedTestStage
-        }
-        val storedTestFailure = preferences.getString(KEY_TEST_FAILURE, null)
-            ?.takeIf { it.isNotBlank() }
-        val testFailure = storedTestFailure
-            ?: temporary.second?.takeIf { temporary.first == E01GocTemporaryState.FAILED }
         val testPassed = testedCandidate == GEEKPLAY_SHA256 &&
             testedSystem != null &&
             testedSystem == systemSha &&
@@ -223,11 +261,11 @@ internal object E01GocFirmwareManager {
                 else -> E01GocFirmwareKind.UNKNOWN
             },
             payloadReady = true,
-            temporaryState = temporary.first,
-            temporaryDetail = temporary.second,
-            testStage = testStage,
-            testDetail = preferences.getString(KEY_TEST_DETAIL, null),
-            testFailure = testFailure,
+            temporaryState = temporaryProgress.temporaryState,
+            temporaryDetail = temporaryProgress.temporaryDetail,
+            testStage = temporaryProgress.testStage,
+            testDetail = temporaryProgress.testDetail,
+            testFailure = temporaryProgress.testFailure,
             testPassed = testPassed,
         )
     }
@@ -305,11 +343,6 @@ internal object E01GocFirmwareManager {
         }
     }
 
-    fun recordDetectedSppFailure(context: Context, detail: String) {
-        if (!isSppUuidFailure(detail)) return
-        recordTestFailure(context, detail)
-    }
-
     fun markWirelessCarPlayActive(context: Context) {
         if (temporaryOwnerPid != Process.myPid()) return
         val paths = runCatching { prepare(context.applicationContext) }.getOrNull() ?: return
@@ -375,15 +408,29 @@ internal object E01GocFirmwareManager {
             val paths = runCatching { prepare(appContext) }.getOrElse {
                 return E01GocOperationResult.Failure("payload:${it.javaClass.simpleName}")
             }
+            writeFirmwareProgress(
+                paths.firmwareStateFile,
+                E01GocFirmwareAction.INSTALL,
+                E01GocFirmwareStage.VALIDATING,
+                "preflight",
+            )
             val before = inspect(appContext)
             if (!before.canInstall) {
-                return E01GocOperationResult.Failure(
+                return firmwareFailure(
+                    paths,
+                    E01GocFirmwareAction.INSTALL,
                     before.failure ?: "install-preflight-rejected",
                 )
             }
             val expectedSystemSha = before.systemSha256
-                ?: return E01GocOperationResult.Failure("current-system-goc-unreadable")
-            return operationResult(
+                ?: return firmwareFailure(
+                    paths,
+                    E01GocFirmwareAction.INSTALL,
+                    "current-system-goc-unreadable",
+                )
+            return finishFirmwareOperation(
+                paths,
+                E01GocFirmwareAction.INSTALL,
                 E01RootBridge.executeScript(
                     paths.firmwareScript,
                     listOf("install", expectedSystemSha),
@@ -408,15 +455,29 @@ internal object E01GocFirmwareManager {
             val paths = runCatching { prepare(appContext) }.getOrElse {
                 return E01GocOperationResult.Failure("payload:${it.javaClass.simpleName}")
             }
+            writeFirmwareProgress(
+                paths.firmwareStateFile,
+                E01GocFirmwareAction.RESTORE,
+                E01GocFirmwareStage.VALIDATING,
+                "preflight",
+            )
             val before = inspect(appContext)
             if (!before.canRestore) {
-                return E01GocOperationResult.Failure(
+                return firmwareFailure(
+                    paths,
+                    E01GocFirmwareAction.RESTORE,
                     before.failure ?: "restore-preflight-rejected",
                 )
             }
             val expectedSystemSha = before.systemSha256
-                ?: return E01GocOperationResult.Failure("current-system-goc-unreadable")
-            val result = operationResult(
+                ?: return firmwareFailure(
+                    paths,
+                    E01GocFirmwareAction.RESTORE,
+                    "current-system-goc-unreadable",
+                )
+            val result = finishFirmwareOperation(
+                paths,
+                E01GocFirmwareAction.RESTORE,
                 E01RootBridge.executeScript(
                     paths.firmwareScript,
                     listOf("restore", expectedSystemSha),
@@ -466,13 +527,19 @@ internal object E01GocFirmwareManager {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val directory = preparedDirectory ?: File(context.noBackupFilesDir, PAYLOAD_DIRECTORY)
         val supervisor = readTemporaryStatus(File(directory, TEMPORARY_STATE_FILE))
+        val firmware = readFirmwareProgress(File(directory, FIRMWARE_STATE_FILE))
         val stage = preferences.getString(KEY_TEST_STAGE, null) ?: E01GocTestStage.NOT_STARTED.name
         val detail = preferences.getString(KEY_TEST_DETAIL, null).orEmpty()
         val failure = preferences.getString(KEY_TEST_FAILURE, null).orEmpty()
         return buildString {
             appendLine("Supervisor: ${supervisor.first.name}; detail=${supervisor.second.orEmpty()}")
             appendLine("Wireless test: $stage; detail=$detail")
-            append("Failure: $failure")
+            appendLine("Failure: $failure")
+            append(
+                "Firmware operation: ${firmware.action.name}/${firmware.stage.name}; " +
+                    "last=${firmware.lastActiveStage?.name.orEmpty()}; " +
+                    "detail=${firmware.detail.orEmpty()}",
+            )
         }
     }
 
@@ -496,6 +563,8 @@ internal object E01GocFirmwareManager {
 
     internal fun temporaryScriptForTest(): String = temporaryScript()
     internal fun firmwareScriptForTest(): String = firmwareScript()
+    internal fun firmwareProgressForTest(content: String): E01GocFirmwareProgress =
+        parseFirmwareProgress(parseKeyValues(content))
 
     private fun operationResult(result: E01RootBridge.Result): E01GocOperationResult = when (result) {
         is E01RootBridge.Result.Success ->
@@ -504,6 +573,70 @@ internal object E01GocFirmwareManager {
             )
         else -> E01GocOperationResult.Failure(rootFailure(result))
     }
+
+    private fun finishFirmwareOperation(
+        paths: PayloadPaths,
+        action: E01GocFirmwareAction,
+        bridgeResult: E01RootBridge.Result,
+    ): E01GocOperationResult {
+        val result = operationResult(bridgeResult)
+        if (result is E01GocOperationResult.Failure) {
+            val progress = readFirmwareProgress(paths.firmwareStateFile)
+            if (progress.stage != E01GocFirmwareStage.FAILED) {
+                writeFirmwareProgress(
+                    paths.firmwareStateFile,
+                    action,
+                    E01GocFirmwareStage.FAILED,
+                    result.detail,
+                    progress.lastActiveStage
+                        ?: progress.stage.takeIf { it.inProgressStage() }
+                        ?: E01GocFirmwareStage.VALIDATING,
+                )
+            }
+        }
+        return result
+    }
+
+    private fun firmwareFailure(
+        paths: PayloadPaths,
+        action: E01GocFirmwareAction,
+        detail: String,
+    ): E01GocOperationResult.Failure {
+        val progress = readFirmwareProgress(paths.firmwareStateFile)
+        writeFirmwareProgress(
+            paths.firmwareStateFile,
+            action,
+            E01GocFirmwareStage.FAILED,
+            detail,
+            progress.lastActiveStage
+                ?: progress.stage.takeIf { it.inProgressStage() }
+                ?: E01GocFirmwareStage.VALIDATING,
+        )
+        return E01GocOperationResult.Failure(detail)
+    }
+
+    private fun writeFirmwareProgress(
+        file: File,
+        action: E01GocFirmwareAction,
+        stage: E01GocFirmwareStage,
+        detail: String,
+        lastActiveStage: E01GocFirmwareStage = stage,
+    ) {
+        file.writeText(
+            "action=${action.name.lowercase(Locale.ROOT)}\n" +
+                "stage=${stage.name.lowercase(Locale.ROOT).replace('_', '-')}\n" +
+                "last_stage=" +
+                "${lastActiveStage.name.lowercase(Locale.ROOT).replace('_', '-')}\n" +
+                "detail=${detail.normalizedDetail()}\n",
+        )
+    }
+
+    private fun E01GocFirmwareStage.inProgressStage(): Boolean =
+        this !in setOf(
+            E01GocFirmwareStage.IDLE,
+            E01GocFirmwareStage.COMPLETED,
+            E01GocFirmwareStage.FAILED,
+        )
 
     private fun rootFailure(result: E01RootBridge.Result): String = when (result) {
         E01RootBridge.Result.ServiceUnavailable -> "root-service-unavailable"
@@ -573,6 +706,84 @@ internal object E01GocFirmwareManager {
         return state to values["detail"]
     }
 
+    private fun readTemporaryProgress(
+        context: Context,
+        stateFile: File,
+    ): E01GocTemporaryProgress {
+        val temporary = readTemporaryStatus(stateFile)
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val storedTestStage = runCatching {
+            E01GocTestStage.valueOf(
+                preferences.getString(KEY_TEST_STAGE, null) ?: E01GocTestStage.NOT_STARTED.name,
+            )
+        }.getOrDefault(E01GocTestStage.NOT_STARTED)
+        val testStage = when {
+            temporary.first == E01GocTemporaryState.FAILED -> E01GocTestStage.FAILED
+            temporary.first == E01GocTemporaryState.RESTORING -> E01GocTestStage.RESTORING
+            temporary.first == E01GocTemporaryState.RESTORED &&
+                storedTestStage !in setOf(
+                    E01GocTestStage.NOT_STARTED,
+                    E01GocTestStage.FAILED,
+                ) -> E01GocTestStage.RESTORED
+            else -> storedTestStage
+        }
+        val storedTestFailure = preferences.getString(KEY_TEST_FAILURE, null)
+            ?.takeIf { it.isNotBlank() }
+        val testFailure = storedTestFailure
+            ?: temporary.second?.takeIf { temporary.first == E01GocTemporaryState.FAILED }
+        return E01GocTemporaryProgress(
+            temporaryState = temporary.first,
+            temporaryDetail = temporary.second,
+            testStage = testStage,
+            testDetail = preferences.getString(KEY_TEST_DETAIL, null),
+            testFailure = testFailure,
+        )
+    }
+
+    private fun readFirmwareProgress(file: File): E01GocFirmwareProgress {
+        if (!file.isFile) {
+            return E01GocFirmwareProgress(
+                E01GocFirmwareAction.NONE,
+                E01GocFirmwareStage.IDLE,
+                null,
+            )
+        }
+        val values = runCatching { parseKeyValues(file.readText()) }.getOrDefault(emptyMap())
+        return parseFirmwareProgress(values)
+    }
+
+    private fun parseFirmwareProgress(values: Map<String, String>): E01GocFirmwareProgress {
+        val action = when (values["action"]) {
+            "install" -> E01GocFirmwareAction.INSTALL
+            "restore" -> E01GocFirmwareAction.RESTORE
+            else -> E01GocFirmwareAction.NONE
+        }
+        val stage = firmwareStage(values["stage"])
+        return E01GocFirmwareProgress(
+            action,
+            stage,
+            values["detail"]?.takeIf { it.isNotBlank() },
+            firmwareStage(values["last_stage"]).takeUnless { it == E01GocFirmwareStage.IDLE },
+        )
+    }
+
+    private fun firmwareStage(value: String?): E01GocFirmwareStage = when (value) {
+        "validating" -> E01GocFirmwareStage.VALIDATING
+        "preparing-rollback" -> E01GocFirmwareStage.PREPARING_ROLLBACK
+        "remounting-rw" -> E01GocFirmwareStage.REMOUNTING_READ_WRITE
+        "backing-up" -> E01GocFirmwareStage.BACKING_UP
+        "stopping-service" -> E01GocFirmwareStage.STOPPING_SERVICE
+        "copying-target" -> E01GocFirmwareStage.COPYING_TARGET
+        "verifying-target" -> E01GocFirmwareStage.VERIFYING_TARGET
+        "remounting-ro" -> E01GocFirmwareStage.REMOUNTING_READ_ONLY
+        "starting-service" -> E01GocFirmwareStage.STARTING_SERVICE
+        "verifying-service" -> E01GocFirmwareStage.VERIFYING_SERVICE
+        "rolling-back" -> E01GocFirmwareStage.ROLLING_BACK
+        "completed" -> E01GocFirmwareStage.COMPLETED
+        "failed" -> E01GocFirmwareStage.FAILED
+        else -> E01GocFirmwareStage.IDLE
+    }
+
     private fun unavailableSnapshot(
         failure: String,
         payloadReady: Boolean = false,
@@ -611,8 +822,21 @@ internal object E01GocFirmwareManager {
         val state = File(directory, TEMPORARY_STATE_FILE)
         if (!state.exists()) state.writeText("state=idle\ndetail=not-started\n")
         val stop = File(directory, TEMPORARY_STOP_FILE)
+        val firmwareState = File(directory, FIRMWARE_STATE_FILE)
+        if (!firmwareState.exists()) {
+            firmwareState.writeText("action=none\nstage=idle\ndetail=not-started\n")
+        }
         preparedDirectory = directory
-        return PayloadPaths(directory, candidate, inspect, temporary, firmware, state, stop)
+        return PayloadPaths(
+            directory,
+            candidate,
+            inspect,
+            temporary,
+            firmware,
+            state,
+            stop,
+            firmwareState,
+        )
     }
 
     private fun installAsset(
@@ -777,11 +1001,15 @@ internal object E01GocFirmwareManager {
           restore_system || rc=1
           exit "${'$'}rc"
         }
-        trap finish 0 1 2 15
 
         case "${'$'}OWNER" in
-          *[!0-9]*|'') FINAL_STATE=failed; FINAL_DETAIL=invalid-owner; exit 1 ;;
+          *[!0-9]*|'') write_state failed invalid-owner; exit 1 ;;
         esac
+        case "${'$'}(/system/bin/id 2>/dev/null)" in
+          uid=0*) ;;
+          *) write_state failed root-required; exit 1 ;;
+        esac
+        trap finish 0 1 2 15
         write_state starting verifying-candidate
         [ "${'$'}(hash_file "${'$'}CANDIDATE")" = "${'$'}EXPECTED" ] ||
           { FINAL_STATE=failed; FINAL_DETAIL=candidate-hash-mismatch; exit 1; }
@@ -844,6 +1072,7 @@ internal object E01GocFirmwareManager {
         BACKUP="$SYSTEM_BACKUP_PATH"
         ROLLBACK="${'$'}BASE/gocsdk-operation-rollback"
         CANDIDATE="${'$'}BASE/$GEEKPLAY_FILE"
+        STATE="${'$'}BASE/$FIRMWARE_STATE_FILE"
         CANDIDATE_SHA="$GEEKPLAY_SHA256"
         ORIGIN=
         OPTIONS=
@@ -852,8 +1081,22 @@ internal object E01GocFirmwareManager {
         STARTED=0
         REPLACED=0
         ROLLBACK_SOURCE=
+        ERROR=operation-failed
+        ACTIVE_STAGE=validating
+        FAILED_STAGE=validating
 
+        write_state() {
+          if [ "${'$'}1" != "failed" ]; then
+            ACTIVE_STAGE="${'$'}1"
+          fi
+          printf 'action=%s\nstage=%s\nlast_stage=%s\ndetail=%s\n' \
+            "${'$'}ACTION" "${'$'}1" "${'$'}ACTIVE_STAGE" "${'$'}2" > "${'$'}STATE.new"
+          chmod 644 "${'$'}STATE.new" 2>/dev/null || true
+          mv -f "${'$'}STATE.new" "${'$'}STATE"
+        }
         fail() {
+          FAILED_STAGE="${'$'}ACTIVE_STAGE"
+          ERROR="${'$'}1"
           printf 'error=%s\n' "${'$'}1"
           exit 1
         }
@@ -938,14 +1181,17 @@ internal object E01GocFirmwareManager {
         install_file() {
           source="${'$'}1"
           expected="${'$'}2"
+          write_state copying-target "${'$'}ACTION"
           cp "${'$'}source" "${'$'}TARGET.new" || fail target-copy-failed
           chown 0:0 "${'$'}TARGET.new" || fail target-chown-failed
           chmod 700 "${'$'}TARGET.new" || fail target-chmod-failed
+          write_state verifying-target staging
           [ "${'$'}(hash_file "${'$'}TARGET.new")" = "${'$'}expected" ] ||
             fail target-staging-hash-mismatch
           mv -f "${'$'}TARGET.new" "${'$'}TARGET" || fail target-move-failed
           REPLACED=1
           sync
+          write_state verifying-target installed-file
           [ "${'$'}(hash_file "${'$'}TARGET")" = "${'$'}expected" ] ||
             fail target-final-hash-mismatch
         }
@@ -954,39 +1200,71 @@ internal object E01GocFirmwareManager {
           trap - 0 1 2 15
           if [ "${'$'}rc" -ne 0 ] && [ "${'$'}REPLACED" -eq 1 ] &&
             [ -n "${'$'}ROLLBACK_SOURCE" ]; then
+            write_state rolling-back "${'$'}ERROR"
             if [ "${'$'}STARTED" -eq 1 ]; then
               if /system/bin/stop gocsdk >/dev/null 2>&1 && wait_stopped; then
                 STARTED=0
                 STOPPED=1
               else
+                ERROR=rollback-system-stop-failed
+                FAILED_STAGE=rolling-back
                 rc=1
               fi
             fi
             if [ "${'$'}STARTED" -eq 0 ]; then
               if [ "${'$'}RW" -ne 1 ]; then
-                mount -o remount,rw "${'$'}ORIGIN" /system >/dev/null 2>&1 && RW=1
+                if mount -o remount,rw "${'$'}ORIGIN" /system >/dev/null 2>&1; then
+                  RW=1
+                else
+                  ERROR=rollback-remount-rw-failed
+                  FAILED_STAGE=rolling-back
+                  rc=1
+                fi
               fi
               if [ "${'$'}RW" -eq 1 ]; then
-                cp "${'$'}ROLLBACK_SOURCE" "${'$'}TARGET.recover" >/dev/null 2>&1 &&
+                if cp "${'$'}ROLLBACK_SOURCE" "${'$'}TARGET.recover" >/dev/null 2>&1 &&
                   chown 0:0 "${'$'}TARGET.recover" >/dev/null 2>&1 &&
                   chmod 700 "${'$'}TARGET.recover" >/dev/null 2>&1 &&
-                  mv -f "${'$'}TARGET.recover" "${'$'}TARGET" >/dev/null 2>&1
-                sync
+                  mv -f "${'$'}TARGET.recover" "${'$'}TARGET" >/dev/null 2>&1; then
+                  sync
+                  if [ "${'$'}(hash_file "${'$'}TARGET")" != "${'$'}CURRENT_SHA" ]; then
+                    ERROR=rollback-final-hash-mismatch
+                    FAILED_STAGE=rolling-back
+                    rc=1
+                  fi
+                else
+                  ERROR=rollback-target-restore-failed
+                  FAILED_STAGE=rolling-back
+                  rc=1
+                fi
               fi
             fi
           fi
           if [ "${'$'}RW" -eq 1 ]; then
             rm -f "${'$'}TARGET.new" "${'$'}TARGET.recover" "${'$'}BACKUP.new"
-            remount_ro || rc=1
+            if ! remount_ro; then
+              ERROR=cleanup-remount-ro-failed
+              FAILED_STAGE=remounting-ro
+              rc=1
+            fi
           fi
           if [ "${'$'}STOPPED" -eq 1 ]; then
-            /system/bin/start gocsdk >/dev/null 2>&1 || true
+            if ! /system/bin/start gocsdk >/dev/null 2>&1 || ! wait_started; then
+              ERROR=cleanup-system-restart-failed
+              FAILED_STAGE=starting-service
+              rc=1
+            fi
           fi
           rm -f "${'$'}ROLLBACK" "${'$'}ROLLBACK.new"
+          if [ "${'$'}rc" -ne 0 ]; then
+            ACTIVE_STAGE="${'$'}FAILED_STAGE"
+            write_state failed "${'$'}ERROR"
+          fi
           exit "${'$'}rc"
         }
         trap cleanup 0 1 2 15
 
+        write_state validating current-system
         CURRENT_SHA=${'$'}(hash_file "${'$'}TARGET")
         [ -n "${'$'}CURRENT_SHA" ] || fail current-system-goc-unreadable
         [ "${'$'}CURRENT_SHA" = "${'$'}EXPECTED_CURRENT_SHA" ] ||
@@ -1017,14 +1295,17 @@ internal object E01GocFirmwareManager {
           *) fail invalid-operation ;;
         esac
 
+        write_state preparing-rollback current-system
         cp -p "${'$'}TARGET" "${'$'}ROLLBACK.new" || fail rollback-copy-failed
         [ "${'$'}(hash_file "${'$'}ROLLBACK.new")" = "${'$'}CURRENT_SHA" ] ||
           fail rollback-copy-hash-mismatch
         mv -f "${'$'}ROLLBACK.new" "${'$'}ROLLBACK" || fail rollback-move-failed
         ROLLBACK_SOURCE="${'$'}ROLLBACK"
+        write_state remounting-rw system
         remount_rw
         if [ "${'$'}ACTION" = "install" ]; then
           if [ "${'$'}BACKUP_EXISTS" -eq 0 ]; then
+            write_state backing-up original-system
             cp -p "${'$'}TARGET" "${'$'}BACKUP.new" || fail backup-copy-failed
             [ "${'$'}(hash_file "${'$'}BACKUP.new")" = "${'$'}CURRENT_SHA" ] ||
               fail backup-copy-hash-mismatch
@@ -1032,20 +1313,26 @@ internal object E01GocFirmwareManager {
             sync
           fi
         fi
+        write_state stopping-service gocsdk
         /system/bin/stop gocsdk || fail system-stop-failed
         STOPPED=1
         wait_stopped || fail system-process-still-running
         install_file "${'$'}SOURCE" "${'$'}EXPECTED"
+        write_state remounting-ro system
         remount_ro || fail remount-ro-failed
+        write_state starting-service gocsdk
         /system/bin/start gocsdk || fail system-start-failed
         STARTED=1
         STOPPED=0
+        write_state verifying-service gocsdk
         wait_started || fail system-start-not-observed
         if [ "${'$'}ACTION" = "install" ]; then
           busybox grep -q 'goc_spp' /proc/net/unix 2>/dev/null ||
             fail installed-spp-listener-missing
+          write_state completed installed
           printf 'result=installed\n'
         else
+          write_state completed restored
           printf 'result=restored\n'
         fi
         STARTED=0
@@ -1060,5 +1347,6 @@ internal object E01GocFirmwareManager {
         val firmwareScript: File,
         val stateFile: File,
         val stopFile: File,
+        val firmwareStateFile: File,
     )
 }
