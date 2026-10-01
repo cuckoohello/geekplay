@@ -44,6 +44,7 @@ class GocRepairScreenTest {
     fun setUp() {
         context = org.robolectric.RuntimeEnvironment.getApplication().applicationContext
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        installGkuiSystemApp(context)
         ShadowBuild.setProduct("GKUI")
         ShadowBuild.setModel("E01")
         ShadowBuild.setDevice("GE13QJ")
@@ -52,6 +53,7 @@ class GocRepairScreenTest {
     @After
     fun tearDown() {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        removeGkuiSystemApp(context)
     }
 
     @Test

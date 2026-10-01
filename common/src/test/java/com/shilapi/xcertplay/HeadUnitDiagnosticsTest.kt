@@ -10,7 +10,9 @@ import android.hardware.usb.UsbManager
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import com.shilapi.xcertplay.host.R
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,6 +30,16 @@ import java.lang.reflect.InvocationTargetException
 @Config(sdk = [28])
 class HeadUnitDiagnosticsTest {
     private val context by lazy { AppLanguage.ENGLISH.wrap(RuntimeEnvironment.getApplication()) }
+
+    @Before
+    fun resetGkuiPlatform() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
+
+    @After
+    fun tearDownGkuiPlatform() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
 
     @Test
     fun preservesNegativeUnknownAndDeniedReadings() {
@@ -137,6 +149,7 @@ class HeadUnitDiagnosticsTest {
     @Test
     fun exportsAllSectionsWithoutHotspotCredentialsOrPhoneIdentifiers() {
         ShadowBuild.setProduct("GKUI")
+        installGkuiSystemApp(RuntimeEnvironment.getApplication())
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val configuration = WifiConfiguration().apply {
             SSID = "private-hotspot-name"

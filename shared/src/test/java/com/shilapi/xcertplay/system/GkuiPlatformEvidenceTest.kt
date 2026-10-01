@@ -1,31 +1,43 @@
 package com.shilapi.xcertplay.system
 
+import android.content.pm.ApplicationInfo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GkuiPlatformEvidenceTest {
-    private val generic = GkuiPlatformEvidence("Phone", "generic", "", "", "", false)
+    @Test
+    fun platformIdentityEqualsSystemEcarxBluetoothEvidence() {
+        assertTrue(GkuiPlatformEvidence(systemEcarxBluetooth = true).isGkui)
+        assertFalse(GkuiPlatformEvidence(systemEcarxBluetooth = false).isGkui)
+    }
 
     @Test
-    fun recognizesExplicitBuildTokens() {
-        listOf(
-            generic.copy(product = "GKUI"),
-            generic.copy(display = "GKUI19_20260930"),
-            generic.copy(fingerprint = "geely/gkui/car:9/release"),
-        ).forEach { assertTrue(it.toString(), it.isGkui) }
-        listOf("NotGKUI", "gkuiish", "GEELY", "alps", "").forEach {
-            assertFalse(it, generic.copy(product = it).isGkui)
+    fun onlySystemAndUpdatedSystemApplicationFlagsQualify() {
+        assertTrue(
+            GkuiPlatform.isSystemApplication(
+                applicationInfo(ApplicationInfo.FLAG_SYSTEM),
+            ),
+        )
+        assertTrue(
+            GkuiPlatform.isSystemApplication(
+                applicationInfo(ApplicationInfo.FLAG_UPDATED_SYSTEM_APP),
+            ),
+        )
+        assertTrue(
+            GkuiPlatform.isSystemApplication(
+                applicationInfo(
+                    ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
+                    enabled = false,
+                ),
+            ),
+        )
+        assertFalse(GkuiPlatform.isSystemApplication(applicationInfo(0)))
+    }
+
+    private fun applicationInfo(flags: Int, enabled: Boolean = true) =
+        ApplicationInfo().apply {
+            this.flags = flags
+            this.enabled = enabled
         }
-    }
-
-    @Test
-    fun legacyE01RequiresTheDocumentedDeviceAndSystemBluetoothService() {
-        val e01 = generic.copy(model = "E01", device = "GE13QJ", systemEcarxBluetooth = true)
-        assertTrue(e01.isGkui)
-        assertFalse(e01.copy(systemEcarxBluetooth = false).isGkui)
-        assertFalse(e01.copy(device = "generic").isGkui)
-        assertFalse(e01.copy(model = "Phone").isGkui)
-        assertFalse(generic.copy(systemEcarxBluetooth = true).isGkui)
-    }
 }

@@ -10,7 +10,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowBuild
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
@@ -21,6 +20,7 @@ class CarPlayFeaturePersistenceTest {
     @Before
     @After
     fun resetPreferences() {
+        removeGkuiSystemApp(context)
         preferences.edit()
             .remove("wired_enabled")
             .remove("wireless_enabled")
@@ -96,7 +96,7 @@ class CarPlayFeaturePersistenceTest {
 
     @Test
     fun featureSwitchesRoundTripIndependently() {
-        ShadowBuild.setProduct("GKUI")
+        installGkuiSystemApp(context)
         AirPlayPersistence.saveWiredEnabled(context, false)
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveHudEnabled(context, false)

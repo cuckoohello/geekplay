@@ -8,13 +8,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,6 +33,16 @@ import java.io.File
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GeekPlayWideSettingsLayoutTest {
+    @Before
+    fun setUpGkuiPlatform() {
+        installGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
+
+    @After
+    fun tearDownGkuiPlatform() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
+
     @Test
     fun legacyHomeIntentOpensMinimalConnectionPageWithoutBluetoothDevice() {
         ShadowBuild.setProduct("GKUI")
@@ -88,6 +101,26 @@ class GeekPlayWideSettingsLayoutTest {
             wiredPrompt.gravity and Gravity.HORIZONTAL_GRAVITY_MASK,
         )
         saveScreenshot(root, "connection-no-bluetooth-iphone")
+        activity.finish()
+    }
+
+    @Test
+    fun buildTokenWithoutSystemEcarxPackageCannotEnableWireless() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        ShadowBuild.setProduct("GKUI")
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        val root = layoutRoot(activity)
+        val text = visibleText(root)
+        val wirelessSwitch = requireNotNull(
+            findSwitch(root, activity.getString(R.string.wireless_carplay_title)),
+        )
+
+        assertTrue(text.contains(activity.getString(R.string.wireless_requires_gkui)))
+        assertFalse(wirelessSwitch.isEnabled)
+        assertFalse(wirelessSwitch.isChecked)
         activity.finish()
     }
 
@@ -339,6 +372,16 @@ class GeekPlayWideSettingsLayoutTest {
         if (view is ViewGroup) {
             repeat(view.childCount) { index ->
                 findText(view.getChildAt(index), text)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findSwitch(view: View, description: String): Switch? {
+        if (view is Switch && view.contentDescription == description) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findSwitch(view.getChildAt(index), description)?.let { return it }
             }
         }
         return null

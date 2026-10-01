@@ -11,7 +11,9 @@ import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -31,6 +33,16 @@ import java.io.File
 @Config(sdk = [28], qualifiers = "w1920dp-h720dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HeadUnitInfoScreenTest {
+    @Before
+    fun setUpGkuiPlatform() {
+        installGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
+
+    @After
+    fun tearDownGkuiPlatform() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+    }
+
     @Test
     fun opensRefreshesAndReturnsFromSystemInBothLanguages() {
         for (language in listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)) {
