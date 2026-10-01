@@ -312,36 +312,55 @@ private class VideoDecoder(
         val codecData = config.codecData
         val mime = if (codec == VideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
         else MediaFormat.MIMETYPE_VIDEO_AVC
-        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_SIZE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                setInteger(MediaFormat.KEY_PRIORITY, 0)
-            }
-        }
+        val codecSpecificData = linkedMapOf<String, ByteArray>()
         if (codec == VideoCodec.H265) {
             val csd = MediaCodecSupport.hevcCodecSpecificData(codecData)
-            if (csd.isNotEmpty()) format.setByteBuffer("csd-0", ByteBuffer.wrap(csd))
+            if (csd.isNotEmpty()) codecSpecificData["csd-0"] = csd
         } else {
             val (sps, pps) = MediaCodecSupport.avcParameterSets(codecData)
-            if (sps.isNotEmpty()) format.setByteBuffer("csd-0", ByteBuffer.wrap(START_CODE + sps))
-            if (pps.isNotEmpty()) format.setByteBuffer("csd-1", ByteBuffer.wrap(START_CODE + pps))
+            if (sps.isNotEmpty()) codecSpecificData["csd-0"] = START_CODE + sps
+            if (pps.isNotEmpty()) codecSpecificData["csd-1"] = START_CODE + pps
         }
-        var candidate: MediaCodec? = null
-        val next = try {
-            createDecoder(mime).also {
-                candidate = it
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                    it.codecInfo.getCapabilitiesForType(mime).isFeatureSupported("low-latency")) {
+        // DiPlay 260a5a0: some vendor AVC decoders reject tuning keys, or the entire format.
+        val attempts = if (codec == VideoCodec.H264) {
+            videoDecoderAttempts(softwareVideoDecoderNames(mime))
+        } else {
+            listOf(VideoDecoderAttempt(null, true))
+        }
+        val next = configureVideoDecoderWithFallback(
+            attempts = attempts,
+            create = { attempt ->
+                attempt.codecName?.let(MediaCodec::createByCodecName) ?: createDecoder(mime)
+            },
+            configureAndStart = { candidate, attempt ->
+                val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+                    if (attempt.tuned) {
+                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_SIZE)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            setInteger(MediaFormat.KEY_PRIORITY, 0)
+                        }
+                    }
+                    codecSpecificData.forEach { (key, bytes) ->
+                        setByteBuffer(key, ByteBuffer.wrap(bytes))
+                    }
+                }
+                if (attempt.tuned && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    candidate.codecInfo.getCapabilitiesForType(mime).isFeatureSupported("low-latency")) {
                     format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
                 }
-                it.configure(format, surface, null, 0)
-                it.start()
-            }
-        } catch (error: Exception) {
-            runCatching { candidate?.release() }
-            Log.e(TAG, "video decoder configure failed mime=$mime size=${width}x$height", error)
-            report("decoder configuration failed mime=$mime size=${width}x$height error=${error.javaClass.simpleName}")
-            null
+                candidate.configure(format, surface, null, 0)
+                candidate.start()
+            },
+            release = MediaCodec::release,
+            onFailure = { attempt, error ->
+                val details = "name=${attempt.codecName ?: "default"} tuned=${attempt.tuned} " +
+                    "mime=$mime size=${width}x$height"
+                Log.w(TAG, "video decoder configure rejected $details", error)
+                report("decoder attempt failed $details error=${error.javaClass.simpleName}")
+            },
+        )
+        if (next == null) {
+            report("decoder configuration failed mime=$mime size=${width}x$height")
         }
         decoder = next
         renderedFrameLogged = false
@@ -353,6 +372,17 @@ private class VideoDecoder(
                 "video decoder configured name=${next.name} mime=$mime size=${width}x$height",
             )
         }
+    }
+
+    private fun softwareVideoDecoderNames(mime: String): List<String> = try {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter {
+            !it.isEncoder && it.supportedTypes.any { type -> type.equals(mime, true) } &&
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) it.isSoftwareOnly
+                else isLegacySoftwareVideoDecoder(it.name)
+        }.map { it.name }
+    } catch (error: Exception) {
+        Log.w(TAG, "software video decoder discovery failed mime=$mime", error)
+        emptyList()
     }
 
     private fun createDecoder(mime: String): MediaCodec {

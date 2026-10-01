@@ -20,8 +20,17 @@
 - 修改资源关闭的并发边界后重新验证，新增 TCP 顺序用例后再次验证，均退出码 0；没有降低断言。
 - 完整 GOC/Android 网络驱动、后台回调时序和长时间保活仍需真车验证。收到真实 AirPlay 结束或已建立的 iAP2 隧道失败时仍报告失败并释放资源。
 
+## Step5：H.264 解码配置回退
+
+- 范围：`AndroidMediaSink.VideoDecoder.configureDecoder`；DiPlay `260a5a0` 的调优格式 → 最小格式 → 软件解码器序列。
+- API 21 适配：API 29 起使用 `isSoftwareOnly`，早期系统仅识别已知平台软件 codec 名称；`KEY_PRIORITY` / `KEY_LOW_LATENCY` 保留 API 版本判断。H.265 继续使用原单次配置路径。
+- 新增用例：每个回退层级成功；创建失败和所有层级失败；配置失败后的释放；释放失败保留原始错误；致命错误立即抛出；旧系统 codec 名称识别和去重。
+- 生成 → 验证：`:shared:testDebugUnitTest --tests '*VideoDecoderFallbackTest' --tests '*MediaCodecSupportTest' --tests '*VideoDecodeQueueTest' --tests '*VideoReferenceChainTest'`，退出码 0。实际执行的三个测试类共 15 个用例通过（引用链用例位于队列测试，仓库没有单独的 `VideoReferenceChainTest` 类）。
+- 增补释放失败场景后重跑，退出码 0，`all-pass`，没有编译或用例失败。
+- 测试验证选择顺序、资源所有权和字节转换；车机厂商 MediaCodec 的实际配置/画面效果仍需真机确认。
+
 ## 尚未执行
 
-- H.264 回退、诊断、音频隔离、缓冲和定位各组验证。
+- 诊断、音频隔离、缓冲和定位各组验证。
 - Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。
