@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,7 +12,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowBuild
@@ -105,7 +107,7 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
-    fun buildTokenWithoutSystemEcarxPackageCannotEnableWireless() {
+    fun nonGkuiSystemWithStandardBluetoothCanEnableWireless() {
         val application = RuntimeEnvironment.getApplication()
         removeGkuiSystemApp(application)
         ShadowBuild.setProduct("GKUI")
@@ -118,9 +120,28 @@ class GeekPlayWideSettingsLayoutTest {
             findSwitch(root, activity.getString(R.string.wireless_carplay_title)),
         )
 
-        assertTrue(text.contains(activity.getString(R.string.wireless_requires_gkui)))
-        assertFalse(wirelessSwitch.isEnabled)
-        assertFalse(wirelessSwitch.isChecked)
+        assertFalse(text.contains(activity.getString(R.string.wireless_bluetooth_unavailable)))
+        assertTrue(wirelessSwitch.isEnabled)
+        assertTrue(wirelessSwitch.isChecked)
+        saveScreenshot(root, "connection-android-rfcomm")
+        activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [31], qualifiers = "w1920dp-h720dp-land")
+    fun standardBluetoothShowsPermissionActionWhenNearbyDevicesIsDenied() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        shadowOf(application).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        val root = layoutRoot(activity)
+        val visibleText = visibleText(root)
+
+        assertTrue(visibleText.contains(activity.getString(R.string.stage_connection_permission)))
+        assertTrue(visibleText.contains(activity.getString(R.string.grant_bluetooth_permission)))
+        saveScreenshot(root, "connection-android-rfcomm-permission")
         activity.finish()
     }
 
@@ -137,7 +158,7 @@ class GeekPlayWideSettingsLayoutTest {
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         setWirelessCandidates(
             activity,
-            listOf(EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Family iPhone")),
+            listOf(WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Family iPhone")),
         )
         val root = layoutRoot(activity)
         val visibleText = visibleText(root)
@@ -174,8 +195,8 @@ class GeekPlayWideSettingsLayoutTest {
         setWirelessCandidates(
             activity,
             listOf(
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone"),
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Driver iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone"),
             ),
         )
         val visibleText = visibleText(layoutRoot(activity))
@@ -299,7 +320,7 @@ class GeekPlayWideSettingsLayoutTest {
 
     private fun setWirelessCandidates(
         activity: GeekPlayActivity,
-        devices: List<EcarxConnectedDevice>,
+        devices: List<WirelessBluetoothDevice>,
     ) {
         val stateClass = Class.forName(
             "${GeekPlayActivity::class.java.name}\$AutomaticLookupState",

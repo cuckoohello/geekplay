@@ -1,3 +1,11 @@
+# Dual Bluetooth backend development validation — 2026-10-02
+
+- Baseline before implementation: 350 JVM/Robolectric tests and debug lint passed.
+- Added pure routing, standard device selection, MAC normalization, RFCOMM timeout/stream and Android permission/state tests.
+- Added 1920×720 standard-RFCOMM and Android 12 permission-state rendering checks.
+- GKUI/GOC and Android RFCOMM now share the existing iAP2, hotspot/Wi-Fi Direct, AirPlay and Type-130 handoff after backend-specific Bluetooth bootstrap.
+- Physical GKUI and standard Android head-unit validation remains required; automated tests do not prove radio interoperability.
+
 # Geely Android 5.1 wired branch — 2026-09-27
 
 - Built the mobile-only APK with `minSdk 21` and `targetSdk 37`.

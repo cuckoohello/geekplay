@@ -109,6 +109,13 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
+    fun wirelessPreferenceIsNotDiscardedOnNonGkuiSystems() {
+        AirPlayPersistence.saveWirelessEnabled(context, true)
+
+        assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
+    }
+
+    @Test
     fun oemLabelDefaultsToGeelyAndMigratesSavedBlankValues() {
         assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
 

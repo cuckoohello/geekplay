@@ -2,12 +2,23 @@
 
 1. Park the car. Download `GeekPlay-0.1.0.apk` from the official GitHub release linked on the website.
 2. Install on the Android head unit using its supported APK installation method. Do not install on the iPhone. GeekPlay uses a new application ID and installs alongside the former DiPlay app; settings, permissions and pairing records are not migrated automatically.
-3. Open GeekPlay. Grant microphone access for Siri/calls and optional Location access for navigation data. Allow notifications for connection controls when requested.
+3. Open GeekPlay. Grant microphone access for Siri/calls and optional Location access for navigation data. Android 12+ standard-Bluetooth head units also require Nearby devices. Allow notifications for connection controls when requested.
 4. Close other phone-projection apps before connecting.
 
 ## USB
 
 Connect the iPhone to a USB **data** port with a data-capable cable and choose **Connect with USB**. Approve USB access, Trust/CarPlay and the local VPN permission if requested. The local VPN carries the USB network link; it is not an internet VPN service. Charge-only ports/cables cannot work.
+
+## Wireless
+
+Pair the iPhone with the head unit first, then enable **Wireless CarPlay** in GeekPlay. GKUI
+systems use the ECARX/GOC phone connection; other Android systems use bonded phone-class devices
+and the iAP2 RFCOMM UUID. GeekPlay selects one backend when the session starts and does not switch
+Bluetooth stacks after a failure.
+
+Select the iPhone and configure either the existing head-unit hotspot or Wi-Fi Direct. On Android
+12+, allow Nearby devices when prompted. A GOC firmware repair action is shown only for typed
+GKUI/GOC SPP or iAP2-link failures; Android RFCOMM failures never modify GOC firmware.
 
 ## Settings
 

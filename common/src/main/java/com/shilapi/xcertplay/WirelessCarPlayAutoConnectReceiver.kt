@@ -1,5 +1,9 @@
 package com.shilapi.xcertplay
 
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -7,15 +11,17 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import android.util.Log
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
-import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import java.util.Locale
 
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!WirelessBluetoothConnectionBroadcasts.isKnownAction(intent.action)) return
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
-        if (!EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)) return
+        if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
         if (E01GocFirmwareManager.repairProgress(context).reconnectPending) return
@@ -26,7 +32,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             {
                 try {
                     val connected = runCatching {
-                        EcarxConnectedIphoneLookup(context).use { it.connectedDevices() }
+                        WirelessBluetoothBackendResolver.resolve(context).use { it.devices() }
                     }.getOrDefault(emptyList())
                     val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
                     val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected)
@@ -102,6 +108,26 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     }
 }
 
+internal object WirelessBluetoothConnectionBroadcasts {
+    fun intentFilter(): IntentFilter = IntentFilter().apply {
+        EcarxBluetoothConnectionBroadcasts.addTo(this)
+        AndroidBluetoothConnectionBroadcasts.addTo(this)
+    }
+
+    fun isConnected(context: Context, intent: Intent): Boolean =
+        when (WirelessBluetoothBackendResolver.type(context)) {
+            WirelessBluetoothBackendType.GOC ->
+                EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)
+            WirelessBluetoothBackendType.ANDROID_RFCOMM ->
+                AndroidBluetoothConnectionBroadcasts.isConnected(intent)
+            WirelessBluetoothBackendType.UNAVAILABLE -> false
+        }
+
+    fun isKnownAction(action: String?): Boolean =
+        EcarxBluetoothConnectionBroadcasts.isKnownAction(action) ||
+            AndroidBluetoothConnectionBroadcasts.isKnownAction(action)
+}
+
 internal object EcarxBluetoothConnectionBroadcasts {
     const val HEADSET_CONNECTION_STATE_CHANGED =
         "ecarx.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED"
@@ -112,8 +138,12 @@ internal object EcarxBluetoothConnectionBroadcasts {
     private const val SERVICE_PACKAGE = "ecarx.bluetooth.service"
 
     fun intentFilter(): IntentFilter = IntentFilter().apply {
-        addAction(HEADSET_CONNECTION_STATE_CHANGED)
-        addAction(A2DP_CONNECTION_STATE_CHANGED)
+        addTo(this)
+    }
+
+    fun addTo(filter: IntentFilter) {
+        filter.addAction(HEADSET_CONNECTION_STATE_CHANGED)
+        filter.addAction(A2DP_CONNECTION_STATE_CHANGED)
     }
 
     fun isConnected(context: Context, intent: Intent): Boolean {
@@ -128,11 +158,52 @@ internal object EcarxBluetoothConnectionBroadcasts {
     }
 
     fun isConnected(action: String?, state: Int): Boolean =
-        (
-            action == HEADSET_CONNECTION_STATE_CHANGED ||
-                action == A2DP_CONNECTION_STATE_CHANGED
-            ) &&
-            state == STATE_CONNECTED
+        isKnownAction(action) && state == STATE_CONNECTED
+
+    fun isKnownAction(action: String?): Boolean =
+        action == HEADSET_CONNECTION_STATE_CHANGED ||
+            action == A2DP_CONNECTION_STATE_CHANGED
+}
+
+internal object AndroidBluetoothConnectionBroadcasts {
+    fun addTo(filter: IntentFilter) {
+        filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+        filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+        filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+    }
+
+    fun isKnownAction(action: String?): Boolean = action in setOf(
+        BluetoothDevice.ACTION_ACL_CONNECTED,
+        BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+        BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+        BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+    )
+
+    fun isConnected(intent: Intent): Boolean = isConnected(
+        action = intent.action,
+        profileState = intent.getIntExtra(
+            BluetoothProfile.EXTRA_STATE,
+            BluetoothProfile.STATE_DISCONNECTED,
+        ),
+        bondState = intent.getIntExtra(
+            BluetoothDevice.EXTRA_BOND_STATE,
+            BluetoothDevice.BOND_NONE,
+        ),
+    )
+
+    fun isConnected(
+        action: String?,
+        profileState: Int,
+        bondState: Int,
+    ): Boolean = when (action) {
+        BluetoothDevice.ACTION_ACL_CONNECTED -> true
+        BluetoothDevice.ACTION_BOND_STATE_CHANGED -> bondState == BluetoothDevice.BOND_BONDED
+        BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+        BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+            profileState == BluetoothProfile.STATE_CONNECTED
+        else -> false
+    }
 }
 
 internal object WirelessCarPlayDeviceRegistry {
@@ -170,9 +241,9 @@ internal object WirelessCarPlayAutoConnectPolicy {
 
     fun select(
         trustedDevices: List<WirelessCarPlayDevice>,
-        connectedDevices: List<EcarxConnectedDevice>,
+        connectedDevices: List<WirelessBluetoothDevice>,
     ): WirelessCarPlayDevice? {
-        val connectedByAddress = connectedDevices.associateBy {
+        val connectedByAddress = connectedDevices.filter(WirelessBluetoothDevice::connected).associateBy {
             it.address.uppercase(Locale.US)
         }
         return trustedDevices.firstNotNullOfOrNull { trusted ->

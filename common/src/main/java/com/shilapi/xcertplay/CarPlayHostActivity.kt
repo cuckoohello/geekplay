@@ -67,6 +67,9 @@ import com.shilapi.xcertplay.media.MediaMetricsMonitor
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.CarPlayVpnService
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
+import com.shilapi.xcertplay.network.WirelessBluetoothFailureKind
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
@@ -90,7 +93,11 @@ import org.json.JSONObject
 
 internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean =
     status is CarPlayStatus.Failed &&
-        E01GocFirmwareManager.isSppUuidFailure(status.message)
+        status.wirelessBackend == WirelessBluetoothBackendType.GOC &&
+        status.wirelessFailure in setOf(
+            WirelessBluetoothFailureKind.TRANSPORT_CONNECT,
+            WirelessBluetoothFailureKind.IAP2_READY,
+        )
 
 /**
  * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
@@ -108,6 +115,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
     private fun createRuntimeConfig(launchMode: CarPlayLaunchMode): CarPlayRuntimeConfig {
+        val isGkui = com.shilapi.xcertplay.system.GkuiPlatform.read(this).isGkui
         val wirelessBluetoothAddress = AirPlayPersistence
             .loadWirelessBluetoothAddress(this)
             .trim()
@@ -134,7 +142,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 firmwareVersion = "0.1.0",
                 hardwareVersion = "1.0",
                 locationInformationEnabled = locationReportingEnabled,
-                vehicleStatusEnabled = true,
+                vehicleStatusEnabled = isGkui,
                 chargingConnectors = EvChargingConnectors.GB_T,
                 wireless = wirelessIdentification,
             ),
@@ -155,7 +163,7 @@ class CarPlayHostActivity : ComponentActivity() {
             manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this),
             manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this),
             manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
-            hudEnabled = AirPlayPersistence.loadHudEnabled(this),
+            hudEnabled = isGkui && AirPlayPersistence.loadHudEnabled(this),
         )
     }
 
@@ -179,7 +187,9 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
-            wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this),
+            wirelessEnabled =
+                AirPlayPersistence.loadWirelessEnabled(this) &&
+                    WirelessBluetoothBackendResolver.isAvailable(this),
             wiredIphoneAttached = wiredIphoneAttached,
             wirelessConfigured = wirelessConfigured,
         )

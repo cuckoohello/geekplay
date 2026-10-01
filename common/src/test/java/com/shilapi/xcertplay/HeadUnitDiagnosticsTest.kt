@@ -198,7 +198,7 @@ class HeadUnitDiagnosticsTest {
             val snapshot = HeadUnitDiagnostics(localized).collect()
             assertEquals("6.0.1 · API 23", snapshot.values()[R.string.head_info_android])
             assertEquals(
-                localized.getString(R.string.head_info_not_gkui),
+                localized.getString(R.string.head_info_android_rfcomm),
                 snapshot.values()[R.string.head_info_wireless_eligibility],
             )
             assertTrue(snapshot.report(localized).contains(localized.getString(R.string.head_info_wifi_limits_value)))

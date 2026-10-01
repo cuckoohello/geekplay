@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay
 
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
@@ -100,7 +100,7 @@ class CarPlayTransportPolicyTest {
 
     @Test
     fun oneConnectedIphoneIsSelectedWithoutShowingAChoice() {
-        val onlyDevice = EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
+        val onlyDevice = WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
 
         assertEquals(
             onlyDevice,
@@ -114,8 +114,8 @@ class CarPlayTransportPolicyTest {
 
     @Test
     fun multipleConnectedIphonesNeedAChoiceUnlessOneWasAlreadySelected() {
-        val driver = EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
-        val passenger = EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone")
+        val driver = WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
+        val passenger = WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone")
         val devices = listOf(driver, passenger)
 
         assertNull(

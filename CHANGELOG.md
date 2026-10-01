@@ -1,3 +1,12 @@
+# 0.2.17 dual Bluetooth backends — 2026-10-02
+
+- Added session-stable wireless Bluetooth routing: GKUI system Bluetooth selects GOC, otherwise a standard Android adapter selects RFCOMM.
+- Added bonded phone discovery, connected-device ordering, the iAP2 RFCOMM UUID, a 15-second connection timeout and a bounded close-aware byte stream.
+- Required iAP2 link readiness before GOC compatibility validation can pass.
+- Added Android 12+ Nearby devices permission handling and standard Bluetooth auto-connect broadcasts.
+- Restricted ECARX HUD, E01 vehicle status and GOC firmware repair to the GKUI/GOC path.
+- Preserved Android 5.1, the existing Wi-Fi/AirPlay/Type-130 handoff and local MFi packaging.
+
 # Geely Android 5.1 wired branch
 
 - Targeted the mobile APK at Geely Android 5.1+ head units (`minSdk 21`).

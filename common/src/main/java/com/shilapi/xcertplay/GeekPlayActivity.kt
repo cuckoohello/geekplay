@@ -45,8 +45,10 @@ import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.NavigationAudioRoute
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
-import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
+import com.shilapi.xcertplay.network.hasBluetoothConnectPermission
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
@@ -79,10 +81,11 @@ class GeekPlayActivity : ComponentActivity() {
     private var settingsCategory = SettingsCategory.CONNECTION
     private var iphoneLookupState = AutomaticLookupState.IDLE
     private var hotspotLookupState = AutomaticLookupState.IDLE
-    private var connectedIphoneCandidates: List<EcarxConnectedDevice> = emptyList()
+    private var connectedIphoneCandidates: List<WirelessBluetoothDevice> = emptyList()
     private var selectedWirelessCandidateAddress: String? = null
     private var iphoneLookupGeneration = 0
     private var wirelessBluetoothReceiverRegistered = false
+    private var connectAfterBluetoothPermission = false
     private var setupError: String? = null
     private var lastConnectionUiFingerprint: String? = null
     private var initialLaunch = true
@@ -115,12 +118,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private val wirelessBluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (
-                intent.action != EcarxBluetoothConnectionBroadcasts.HEADSET_CONNECTION_STATE_CHANGED &&
-                intent.action != EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED
-            ) {
-                return
-            }
+            if (!WirelessBluetoothConnectionBroadcasts.isKnownAction(intent.action)) return
             scheduleWirelessCandidateRefresh()
         }
     }
@@ -138,6 +136,15 @@ class GeekPlayActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         connect()
     }
+    private val bluetoothPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val shouldConnect = connectAfterBluetoothPermission
+            connectAfterBluetoothPermission = false
+            iphoneLookupGeneration += 1
+            iphoneLookupState = AutomaticLookupState.IDLE
+            connectedIphoneCandidates = emptyList()
+            if (granted && shouldConnect) connect() else render()
+        }
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             if (!hasFineLocationPermission()) {
@@ -494,11 +501,15 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun buildWideConnectionSettings(parent: LinearLayout) {
-        val wirelessAvailable = com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)
+        val wirelessBackend = WirelessBluetoothBackendResolver.type(this)
+        val wirelessAvailable = wirelessBackend != WirelessBluetoothBackendType.UNAVAILABLE
+        val wirelessPermissionGranted =
+            wirelessBackend != WirelessBluetoothBackendType.ANDROID_RFCOMM ||
+                hasBluetoothConnectPermission(this)
         val wiredEnabled = AirPlayPersistence.loadWiredEnabled(this)
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
         val wiredAttached = wiredIphoneAttached()
-        if (wirelessAvailable && wirelessEnabled) {
+        if (wirelessAvailable && wirelessPermissionGranted && wirelessEnabled) {
             startWirelessLookupsIfNeeded(AirPlayPersistence.loadWirelessHotspotMode(this))
         }
         val session = CarPlayBackgroundSession.snapshot()
@@ -563,6 +574,9 @@ class GeekPlayActivity : ComponentActivity() {
             available = wirelessAvailable,
         ) { enabled ->
             AirPlayPersistence.saveWirelessEnabled(this, enabled)
+            if (enabled && !wirelessPermissionGranted) {
+                requestBluetoothConnectPermission(connectAfterGrant = false)
+            }
             render()
         }
         if (wirelessAvailable) {
@@ -574,8 +588,9 @@ class GeekPlayActivity : ComponentActivity() {
         }
         val selectedDevice = selectedWirelessCandidate()
         val wirelessStatus = when {
-            !wirelessAvailable -> getString(R.string.wireless_requires_gkui)
+            !wirelessAvailable -> getString(R.string.wireless_bluetooth_unavailable)
             !wirelessEnabled -> getString(R.string.common_disabled)
+            !wirelessPermissionGranted -> getString(R.string.stage_connection_permission)
             wirelessOwnsSession && CarPlayBackgroundSession.active ->
                 getString(R.string.status_carplay_connected)
             wirelessOwnsSession -> getString(R.string.status_connecting_iphone)
@@ -594,6 +609,7 @@ class GeekPlayActivity : ComponentActivity() {
         }
         val wirelessHint = if (
             wirelessAvailable &&
+            wirelessPermissionGranted &&
             wirelessEnabled &&
             !hasSession &&
             selectedDevice == null &&
@@ -618,6 +634,13 @@ class GeekPlayActivity : ComponentActivity() {
         )
         when {
             wirelessOwnsSession -> connectionSessionActions(wireless)
+            wirelessAvailable && wirelessEnabled && !wirelessPermissionGranted ->
+                wireless.addView(
+                    button(getString(R.string.grant_bluetooth_permission), true) {
+                        requestBluetoothConnectPermission(connectAfterGrant = false)
+                    },
+                    matchButton(0, 60),
+                )
             wirelessAvailable && wirelessEnabled && !hasSession &&
                 connectedIphoneCandidates.size > 1 -> {
                 wireless.addView(
@@ -739,7 +762,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun addWirelessConnectAction(
         parent: LinearLayout,
-        device: EcarxConnectedDevice?,
+        device: WirelessBluetoothDevice?,
         topMargin: Int = 0,
     ) {
         if (device == null) return
@@ -761,7 +784,7 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
-    private fun selectedWirelessCandidate(): EcarxConnectedDevice? {
+    private fun selectedWirelessCandidate(): WirelessBluetoothDevice? {
         return CarPlayTransportPolicy.selectWirelessCandidate(
             connectedDevices = connectedIphoneCandidates,
             selectedAddress = selectedWirelessCandidateAddress,
@@ -1368,11 +1391,31 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideWirelessSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.wireless_settings))
-        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) {
-            parent.addView(label(getString(R.string.wireless_requires_gkui), 18, WARNING, true))
-            parent.addView(label(getString(R.string.wireless_platform_unrecognized), 15, MUTED).apply {
+        val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
+        if (bluetoothBackend == WirelessBluetoothBackendType.UNAVAILABLE) {
+            parent.addView(label(getString(R.string.wireless_bluetooth_unavailable), 18, WARNING, true))
+            parent.addView(label(getString(R.string.wireless_bluetooth_unavailable_detail), 15, MUTED).apply {
                 setPadding(0, dp(10), 0, 0)
             })
+            return
+        }
+        parent.addView(
+            label(
+                getString(R.string.wireless_bluetooth_backend, bluetoothBackend.label),
+                14,
+                MUTED,
+            ),
+        )
+        if (
+            bluetoothBackend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+            !hasBluetoothConnectPermission(this)
+        ) {
+            parent.addView(
+                button(getString(R.string.grant_bluetooth_permission), true) {
+                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                },
+                matchButton(16, 60),
+            )
             return
         }
         val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
@@ -1426,7 +1469,14 @@ class GeekPlayActivity : ComponentActivity() {
         hotspotMode: WirelessHotspotMode,
         bluetoothAddress: String,
     ): Boolean {
-        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) return false
+        val backend = WirelessBluetoothBackendResolver.type(this)
+        if (backend == WirelessBluetoothBackendType.UNAVAILABLE) return false
+        if (
+            backend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+            !hasBluetoothConnectPermission(this)
+        ) {
+            return false
+        }
         if (
             hotspotMode == WirelessHotspotMode.MANUAL &&
             hotspotLookupState == AutomaticLookupState.LOADING
@@ -1459,7 +1509,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun wirelessCandidateRow(
         parent: LinearLayout,
-        device: EcarxConnectedDevice,
+        device: WirelessBluetoothDevice,
     ) {
         val selected = selectedWirelessCandidateAddress == device.address
         val remembered = AirPlayPersistence.loadWirelessCarPlayDevices(this)
@@ -1675,15 +1725,22 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun detectConnectedIphoneCandidates() {
+        val backend = WirelessBluetoothBackendResolver.type(this)
+        if (
+            backend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+            !hasBluetoothConnectPermission(this)
+        ) {
+            iphoneLookupState = AutomaticLookupState.IDLE
+            connectedIphoneCandidates = emptyList()
+            return
+        }
         if (iphoneLookupState != AutomaticLookupState.IDLE) return
         iphoneLookupState = AutomaticLookupState.LOADING
         val generation = ++iphoneLookupGeneration
         Thread(
             {
                 val result = runCatching {
-                    EcarxConnectedIphoneLookup(this).use {
-                        it.connectedDevices()
-                    }
+                    WirelessBluetoothBackendResolver.resolve(this).use { it.devices() }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1714,27 +1771,17 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun registerWirelessBluetoothReceiver() {
-        if (!com.shilapi.xcertplay.system.GkuiPlatform.allowsWireless(this)) return
+        if (!WirelessBluetoothBackendResolver.isAvailable(this)) return
         if (wirelessBluetoothReceiverRegistered) return
         wirelessBluetoothReceiverRegistered = runCatching {
-            val filter = EcarxBluetoothConnectionBroadcasts.intentFilter()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(
-                    wirelessBluetoothReceiver,
-                    filter,
-                    Manifest.permission.BLUETOOTH,
-                    handler,
-                    Context.RECEIVER_EXPORTED,
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                registerReceiver(
-                    wirelessBluetoothReceiver,
-                    filter,
-                    Manifest.permission.BLUETOOTH,
-                    handler,
-                )
-            }
+            ContextCompat.registerReceiver(
+                this,
+                wirelessBluetoothReceiver,
+                WirelessBluetoothConnectionBroadcasts.intentFilter(),
+                Manifest.permission.BLUETOOTH,
+                handler,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
         }.isSuccess
     }
 
@@ -2560,7 +2607,9 @@ class GeekPlayActivity : ComponentActivity() {
         )
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
-            wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this),
+            wirelessEnabled =
+                AirPlayPersistence.loadWirelessEnabled(this) &&
+                    WirelessBluetoothBackendResolver.isAvailable(this),
             wiredIphoneAttached = wiredIphoneAttached(),
             wirelessConfigured = wirelessConfigured,
         )
@@ -2568,7 +2617,8 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun connect() {
         if (setupError != null) { toast(setupError!!); return }
-        when (currentLaunchMode()) {
+        val launchMode = currentLaunchMode()
+        when (launchMode) {
             CarPlayLaunchMode.DISABLED -> {
                 toast(getString(R.string.stage_carplay_disabled))
                 return
@@ -2582,6 +2632,15 @@ class GeekPlayActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRED,
             CarPlayLaunchMode.WIRELESS -> Unit
         }
+        if (
+            launchMode == CarPlayLaunchMode.WIRELESS &&
+            WirelessBluetoothBackendResolver.type(this) ==
+            WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+            !hasBluetoothConnectPermission(this)
+        ) {
+            requestBluetoothConnectPermission(connectAfterGrant = true)
+            return
+        }
         val preferences = getSharedPreferences("geekplay", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !preferences.getBoolean("notification_asked", false)) {
             preferences.edit().putBoolean("notification_asked", true).apply()
@@ -2592,6 +2651,16 @@ class GeekPlayActivity : ComponentActivity() {
         if (CarPlayBackgroundSession.hasSession()) CarPlayBackgroundSession.stop { runOnUiThread { open() } }
         else open()
     }
+
+    private fun requestBluetoothConnectPermission(connectAfterGrant: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            if (connectAfterGrant) connect()
+            return
+        }
+        this.connectAfterBluetoothPermission = connectAfterGrant
+        bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+
     private fun openProjection() {
         startActivity(Intent(this, CarPlayHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }

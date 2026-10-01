@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay
 
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 
@@ -45,10 +45,10 @@ internal object CarPlayTransportPolicy {
     }
 
     fun selectWirelessCandidate(
-        connectedDevices: List<EcarxConnectedDevice>,
+        connectedDevices: List<WirelessBluetoothDevice>,
         selectedAddress: String?,
         rememberedAddress: String?,
-    ): EcarxConnectedDevice? =
+    ): WirelessBluetoothDevice? =
         connectedDevices.firstOrNull { it.address.equals(selectedAddress, ignoreCase = true) }
             ?: connectedDevices.firstOrNull {
                 it.address.equals(rememberedAddress, ignoreCase = true)

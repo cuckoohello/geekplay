@@ -18,7 +18,7 @@ class EcarxConnectedIphoneLookupTest {
         )
 
         assertEquals(
-            listOf(EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Alice's iPhone")),
+            listOf(WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Alice's iPhone")),
             candidates,
         )
     }
@@ -38,8 +38,8 @@ class EcarxConnectedIphoneLookupTest {
 
         assertEquals(
             listOf(
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "iPhone"),
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "iPhone"),
             ),
             candidates,
         )

@@ -39,6 +39,10 @@
     <string name="wireless_carplay_title">Wireless CarPlay</string>
     <string name="wireless_requires_gkui">Wireless CarPlay is available only on GKUI head units</string>
     <string name="wireless_platform_unrecognized">This system was not identified as GKUI. Wired CarPlay remains available.</string>
+    <string name="wireless_bluetooth_unavailable">No supported Bluetooth adapter</string>
+    <string name="wireless_bluetooth_unavailable_detail">Wireless CarPlay requires GKUI Bluetooth or a standard Android Bluetooth adapter.</string>
+    <string name="wireless_bluetooth_backend">Bluetooth backend: %1$s</string>
+    <string name="grant_bluetooth_permission">Allow nearby devices</string>
     <string name="connection_in_use">Another connection is in use</string>
     <string name="connect_iphone_to_vehicle_bluetooth">Connect iPhone to the vehicle Bluetooth first</string>
     <string name="bluetooth_connection_required">The iPhone will appear here automatically</string>
@@ -117,7 +121,7 @@
     <string name="full_screen">Full screen</string>
     <string name="full_screen_description">Hide the car’s system bars while CarPlay is open.</string>
     <string name="permissions_and_connection_help">Permissions and connection help</string>
-    <string name="permissions_description">Microphone enables Siri and calls. Location is optional for navigation data. USB mode may ask for a local VPN connection.</string>
+    <string name="permissions_description">Nearby devices enables standard Bluetooth wireless CarPlay. Microphone enables Siri and calls. Location is optional for navigation data. USB mode may ask for a local VPN connection.</string>
     <string name="app_permissions">App permissions</string>
     <string name="about_and_diagnostics">About and diagnostics</string>
     <string name="about_geekplay">About GeekPlay</string>
@@ -134,9 +138,11 @@
     <string name="head_info_platform">Platform &amp; eligibility</string>
     <string name="head_info_android">Android version / API</string>
     <string name="head_info_wireless_eligibility">Wireless CarPlay eligibility</string>
-    <string name="head_info_gkui">GKUI identified · wireless can be enabled</string>
-    <string name="head_info_not_gkui">GKUI not confirmed · wireless disabled</string>
-    <string name="head_info_ecarx">Enabled ECARX system Bluetooth package</string>
+    <string name="head_info_gkui">GOC backend · GKUI system Bluetooth</string>
+    <string name="head_info_not_gkui">GKUI not confirmed</string>
+    <string name="head_info_android_rfcomm">Android RFCOMM backend</string>
+    <string name="head_info_wireless_unavailable">No supported Bluetooth backend</string>
+    <string name="head_info_ecarx">ECARX system Bluetooth package</string>
     <string name="head_info_not_confirmed">Not confirmed (missing, disabled, non-system or not visible)</string>
     <string name="head_info_unknown">Unknown / unavailable</string>
     <string name="head_info_unreadable">Unknown / unreadable (%1$s)</string>

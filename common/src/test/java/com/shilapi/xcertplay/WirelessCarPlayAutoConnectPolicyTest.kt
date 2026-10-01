@@ -1,6 +1,9 @@
 package com.shilapi.xcertplay
 
-import com.shilapi.xcertplay.network.EcarxConnectedDevice
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
+import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,8 +19,8 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 WirelessCarPlayDevice("AA:BB:CC:DD:EE:02", "Older iPhone"),
             ),
             connectedDevices = listOf(
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Older iPhone"),
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Renamed iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Older iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Renamed iPhone"),
             ),
         )
 
@@ -34,7 +37,25 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Trusted iPhone"),
             ),
             connectedDevices = listOf(
-                EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Other iPhone"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Other iPhone"),
+            ),
+        )
+
+        assertNull(selected)
+    }
+
+    @Test
+    fun ignoresTrustedStandardBluetoothDeviceThatIsPairedButNotConnected() {
+        val selected = WirelessCarPlayAutoConnectPolicy.select(
+            trustedDevices = listOf(
+                WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Trusted iPhone"),
+            ),
+            connectedDevices = listOf(
+                WirelessBluetoothDevice(
+                    "AA:BB:CC:DD:EE:01",
+                    "Trusted iPhone",
+                    connected = false,
+                ),
             ),
         )
 
@@ -105,5 +126,30 @@ class WirelessCarPlayAutoConnectPolicyTest {
             ),
         )
         assertFalse(EcarxBluetoothConnectionBroadcasts.isConnected("other.action", 2))
+    }
+
+    @Test
+    fun standardConnectionBroadcastRequiresConnectedOrBondedState() {
+        assertTrue(
+            AndroidBluetoothConnectionBroadcasts.isConnected(
+                action = BluetoothDevice.ACTION_ACL_CONNECTED,
+                profileState = BluetoothProfile.STATE_DISCONNECTED,
+                bondState = BluetoothDevice.BOND_NONE,
+            ),
+        )
+        assertTrue(
+            AndroidBluetoothConnectionBroadcasts.isConnected(
+                action = BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+                profileState = BluetoothProfile.STATE_CONNECTED,
+                bondState = BluetoothDevice.BOND_NONE,
+            ),
+        )
+        assertFalse(
+            AndroidBluetoothConnectionBroadcasts.isConnected(
+                action = BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+                profileState = BluetoothProfile.STATE_DISCONNECTED,
+                bondState = BluetoothDevice.BOND_BONDING,
+            ),
+        )
     }
 }

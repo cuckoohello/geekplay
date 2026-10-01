@@ -2,8 +2,8 @@
 
 Requirements: JDK 25, Android SDK 37 and the included Gradle wrapper.
 
-The generated mobile APK has `minSdk 21` for Android 5.1 head units. This branch builds only
-the mobile wired-CarPlay application; Android Auto and Android Automotive targets are excluded.
+The generated mobile APK has `minSdk 21` for Android 5.1 head units. This branch builds the mobile
+wired/wireless CarPlay application; Android Auto and Android Automotive targets are excluded.
 
 ## Source and CI builds
 

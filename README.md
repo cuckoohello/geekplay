@@ -1,6 +1,6 @@
 # GeekPlay
 
-**Wired and wireless CarPlay for Geely GKUI head units.** Android 5.1+ support, a wide-screen in-car interface, and local software authentication. Independent app: `com.shihab.geekplay`.
+**Wired and wireless CarPlay for Android head units.** Android 5.1+ support, automatic GKUI/GOC or standard Android Bluetooth selection, a wide-screen in-car interface, and local software authentication. Independent app: `com.shihab.geekplay`.
 
 [Download & website](https://shihabal3amri.github.io/DiPlay/) · [Release](https://github.com/shihabal3amri/DiPlay/releases/tag/v0.1.0) · [Report a problem](https://github.com/shihabal3amri/DiPlay/issues/new/choose)
 
@@ -8,10 +8,10 @@
 
 ## 0.1.0 — public preview
 
-Install on the **car**, not the iPhone. No jailbreak, dongle, Mac, account or authentication server is required for use. ADB is not needed during everyday use; your head unit must permit APK installation. This branch supports wired USB and wireless CarPlay on the target GKUI platform.
+Install on the **car**, not the iPhone. No jailbreak, dongle, Mac, account or authentication server is required for use. ADB is not needed during everyday use; your head unit must permit APK installation. This branch supports wired USB and wireless CarPlay on GKUI/GOC and standard Android Bluetooth head units.
 
 - Wired USB CarPlay with local software authentication.
-- Wireless CarPlay through the GKUI Bluetooth SPP and Wi-Fi hotspot paths.
+- Wireless CarPlay through either GKUI/GOC SPP or the Android iAP2 RFCOMM service, followed by the existing Wi-Fi/AirPlay handoff.
 - Automatic Apple USB-device discovery and NCM network setup.
 - Icon/text size, resolution and frame rate; applying a display change reconnects CarPlay.
 - Local diagnostic export. Reports are sent only if you choose to share them.

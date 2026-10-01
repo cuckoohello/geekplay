@@ -11,11 +11,6 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-data class EcarxConnectedDevice(
-    val address: String,
-    val name: String,
-)
-
 /**
  * Read-only lookup for phone-like devices over the E01 ECARX Bluetooth services.
  *
@@ -49,7 +44,7 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
     /** Blocks up to [timeoutMillis] for both HFP and A2DP to report connected phone candidates. */
     fun connectedDevices(
         timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
-    ): List<EcarxConnectedDevice> {
+    ): List<WirelessBluetoothDevice> {
         ensureBound()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val hfpApi = hfpConnection.awaitApi(remaining(deadline)) ?: return emptyList()
@@ -128,9 +123,9 @@ internal fun connectedDevicesFromProfileApis(
     hfpApi: Any,
     a2dpApi: Any,
     resolveRemoteName: (String) -> String? = { null },
-): List<EcarxConnectedDevice> {
-    val hfpDevices = queryConnectedDevices(hfpApi).associateBy(EcarxConnectedDevice::address)
-    val a2dpDevices = queryConnectedDevices(a2dpApi).associateBy(EcarxConnectedDevice::address)
+): List<WirelessBluetoothDevice> {
+    val hfpDevices = queryConnectedDevices(hfpApi).associateBy(WirelessBluetoothDevice::address)
+    val a2dpDevices = queryConnectedDevices(a2dpApi).associateBy(WirelessBluetoothDevice::address)
     return hfpDevices.keys.intersect(a2dpDevices.keys)
         .map { address ->
             val hfpName = hfpDevices.getValue(address).name
@@ -139,11 +134,11 @@ internal fun connectedDevicesFromProfileApis(
             val name = profileName.ifBlank {
                 resolveRemoteName(address)?.trim().orEmpty()
             }
-            EcarxConnectedDevice(address = address, name = name)
+            WirelessBluetoothDevice(address = address, name = name)
         }
         .sortedWith(
-            compareBy<EcarxConnectedDevice> { it.name.lowercase(Locale.US) }
-                .thenBy(EcarxConnectedDevice::address),
+            compareBy<WirelessBluetoothDevice> { it.name.lowercase(Locale.US) }
+                .thenBy(WirelessBluetoothDevice::address),
         )
 }
 
@@ -159,7 +154,7 @@ internal fun queryBtRemoteDeviceName(adapterApi: Any, address: String): String? 
         ?.takeIf { it.isNotBlank() }
 }
 
-private fun queryConnectedDevices(api: Any): List<EcarxConnectedDevice> {
+private fun queryConnectedDevices(api: Any): List<WirelessBluetoothDevice> {
     val method = api.javaClass.methods.firstOrNull {
         it.name == "getConnectedDevices" && it.parameterTypes.isEmpty()
     } ?: return emptyList()
@@ -177,7 +172,7 @@ private fun queryConnectedDevices(api: Any): List<EcarxConnectedDevice> {
             ?.uppercase(Locale.US)
             ?.takeIf { BLUETOOTH_ADDRESS.matches(it) }
             ?: return@mapNotNull null
-        EcarxConnectedDevice(
+        WirelessBluetoothDevice(
             address = address,
             name = invokeStringMethod(device, "getName")?.trim().orEmpty(),
         )

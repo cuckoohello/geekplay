@@ -15,6 +15,8 @@ import android.system.Os
 import android.system.OsConstants
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.WifiApConfigurationLookup
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.system.GkuiPlatform
 import java.io.File
@@ -132,6 +134,7 @@ internal class HeadUnitDiagnostics(private val context: Context) {
 
     fun collect(): HeadUnitInfoSnapshot {
         val platform = GkuiPlatform.read(context)
+        val wirelessBluetoothBackend = WirelessBluetoothBackendResolver.type(context)
         val sections = listOf(
             HeadUnitInfoSection(
                 R.string.head_info_platform,
@@ -140,7 +143,15 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                         "${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}"
                     },
                     row(R.string.head_info_wireless_eligibility) {
-                        text(if (platform.isGkui) R.string.head_info_gkui else R.string.head_info_not_gkui)
+                        text(
+                            when (wirelessBluetoothBackend) {
+                                WirelessBluetoothBackendType.GOC -> R.string.head_info_gkui
+                                WirelessBluetoothBackendType.ANDROID_RFCOMM ->
+                                    R.string.head_info_android_rfcomm
+                                WirelessBluetoothBackendType.UNAVAILABLE ->
+                                    R.string.head_info_wireless_unavailable
+                            },
+                        )
                     },
                     row(R.string.head_info_ecarx) {
                         text(if (platform.systemEcarxBluetooth) R.string.head_info_observed

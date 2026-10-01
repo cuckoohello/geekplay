@@ -39,6 +39,10 @@
     <string name="wireless_carplay_title">无线 CarPlay</string>
     <string name="wireless_requires_gkui">无线 CarPlay 仅限 GKUI 车机使用</string>
     <string name="wireless_platform_unrecognized">未能确认当前系统为 GKUI，仍可使用有线 CarPlay。</string>
+    <string name="wireless_bluetooth_unavailable">未检测到支持的蓝牙适配器</string>
+    <string name="wireless_bluetooth_unavailable_detail">无线 CarPlay 需要 GKUI 蓝牙或 Android 标准蓝牙适配器。</string>
+    <string name="wireless_bluetooth_backend">蓝牙后端：%1$s</string>
+    <string name="grant_bluetooth_permission">允许附近设备权限</string>
     <string name="connection_in_use">另一种连接方式正在使用</string>
     <string name="connect_iphone_to_vehicle_bluetooth">请先将 iPhone 连接到车机蓝牙</string>
     <string name="bluetooth_connection_required">连接后会自动识别 iPhone</string>
@@ -117,7 +121,7 @@
     <string name="full_screen">全屏</string>
     <string name="full_screen_description">打开 CarPlay 时隐藏车机系统栏。</string>
     <string name="permissions_and_connection_help">权限与连接帮助</string>
-    <string name="permissions_description">麦克风用于 Siri 和通话；位置权限用于可选的导航数据；USB 模式可能会请求建立本地 VPN 连接。</string>
+    <string name="permissions_description">附近设备权限用于 Android 标准蓝牙无线 CarPlay；麦克风用于 Siri 和通话；位置权限用于可选的导航数据；USB 模式可能会请求建立本地 VPN 连接。</string>
     <string name="app_permissions">应用权限</string>
     <string name="about_and_diagnostics">关于与诊断</string>
     <string name="about_geekplay">关于 GeekPlay</string>
@@ -134,9 +138,11 @@
     <string name="head_info_platform">平台与启用条件</string>
     <string name="head_info_android">Android 版本 / API</string>
     <string name="head_info_wireless_eligibility">无线 CarPlay 启用条件</string>
-    <string name="head_info_gkui">已识别 GKUI · 允许开启无线</string>
-    <string name="head_info_not_gkui">未确认 GKUI · 无线已禁用</string>
-    <string name="head_info_ecarx">已启用的 ECARX 系统蓝牙包</string>
+    <string name="head_info_gkui">GOC 后端 · GKUI 系统蓝牙</string>
+    <string name="head_info_not_gkui">未确认 GKUI</string>
+    <string name="head_info_android_rfcomm">Android RFCOMM 后端</string>
+    <string name="head_info_wireless_unavailable">无可用蓝牙后端</string>
+    <string name="head_info_ecarx">ECARX 系统蓝牙包</string>
     <string name="head_info_not_confirmed">未确认（缺失、停用、非系统包或不可见）</string>
     <string name="head_info_unknown">未知 / 不可用</string>
     <string name="head_info_unreadable">未知 / 无法读取（%1$s）</string>
