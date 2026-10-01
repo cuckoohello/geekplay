@@ -58,8 +58,14 @@
 - 新增用例：所有 10 档、半档取整、极值夹取、PCM16 大整数不溢出、无效格式、系统容量下限、小/未知/正常容量起播阈值、非媒体/其他 type 不受影响、排空/非排空重缓冲与播放头回绕；持久化键与读写档位一致。Robolectric AudioTrack 集成验证 300ms 主媒体在 200ms PCM 时不播放、补至 300ms 才播放，1000ms 设置不延迟电话/Siri/导航/其他 type。
 - 生成 → 验证：`:shared:testDebugUnitTest --tests '*MainMediaAudioBufferTest' --tests '*AndroidMediaSinkAudioTest' --tests '*MediaMetricsMonitorTest' :common:testDebugUnitTest --tests '*CarPlayFeaturePersistenceTest'`，首轮退出码 0，shared 13 + common 9 = 22 个用例通过，`all-pass`，无修正。
 
+## Step5：定位连续上报
+
+- 范围：DiPlay `82bf357`、`1c72c0b`、`a2527b1`。每次 `WirelessRun` 独享请求状态，蓝牙记录订阅、Wi-Fi 无需再次收到 START 即继续；有线与无线共用上报器，每条链路最多每秒尝试一次，首次请求立即发送。E01 本地 provider、Calendar 时间实现与车辆状态报告保持原样。
+- 补足上游单向 STOP 的边界：任一链路 STOP 都清除共享请求，另一条在下一次 tick 停止，即使 provider 仍缓存旧位置；Wi-Fi 自己收到 START 后同样服从远端 STOP。重复 START 不绕过节流；重新 START 可明确恢复。只记录请求参数 ID，不输出坐标。蓝牙退出不停止另一条仍使用的 provider，仍由 controller 统一关闭。
+- 新增用例：蓝牙请求记录、Wi-Fi 接管/迟到请求、独立会话隔离、双向 STOP、Wi-Fi 自己 START 后的远端 STOP/显式重启、突发 tick/重复 START、精确 999/1000ms 边界、有线节流、空位置/无 provider/启动失败与重试、未知帧和损坏选择参数；真实内存双向 iAP2 验证两个控制客户端顺序接管且第二个无需 START。
+- 生成 → 验证：`:shared:testDebugUnitTest --tests '*Iap2Location*Test' --tests '*Iap2WirelessControlClientTest' --tests '*Iap2WiredControlClientTest' --tests '*Iap2VehicleStatus*Test'`，首轮退出码 0，27 个用例通过，`all-pass`，无修正。上游 USB 复用属于定位组范围，保留 wired 的 deadline 和 finally 释放。
+
 ## 尚未执行
 
-- 定位各组验证。
 - Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。

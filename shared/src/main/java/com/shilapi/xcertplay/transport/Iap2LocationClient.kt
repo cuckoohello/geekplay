@@ -141,10 +141,111 @@ object NmeaLocationEncoder {
     private val UTC = TimeZone.getTimeZone("UTC")
 }
 
+/** One phone's location subscription, shared only by the links of one wireless attempt. */
+class Iap2LocationRequest {
+    @Volatile var components: Set<Int>? = null
+}
+
+/** Location subscription and one-second pacing, independent of USB/Bluetooth/Wi-Fi transport. */
+class Iap2LocationReporter(
+    private val provider: Iap2LocationProvider?,
+    private val onProgress: (String) -> Unit,
+    private val request: Iap2LocationRequest? = null,
+    private val continueRequest: Boolean = false,
+    private val nanoTime: () -> Long = System::nanoTime,
+) {
+    private var active = false
+    private var sentLogged = false
+    private var continued = false
+    private var lastAttemptNanos = 0L
+
+    fun handle(frame: Iap2Frame, send: (Iap2Frame) -> Unit): Boolean = when (frame.messageId) {
+        Iap2LocationMessages.START_LOCATION_INFORMATION -> {
+            val components = Iap2LocationMessages.requestedComponents(frame)
+            onProgress("iap2 rx=0xfffa start-location-information components=$components")
+            request?.components = components
+            continued = true
+            start(send)
+            true
+        }
+        Iap2LocationMessages.STOP_LOCATION_INFORMATION -> {
+            onProgress("iap2 rx=0xfffc stop-location-information")
+            request?.components = null
+            continued = true
+            active = false
+            sentLogged = false
+            provider?.stop()
+            true
+        }
+        else -> false
+    }
+
+    fun tick(send: (Iap2Frame) -> Unit) {
+        // Either link may receive STOP while both loops are alive during handoff.
+        if (active && request != null && request.components == null) {
+            active = false
+            sentLogged = false
+            return
+        }
+        if (continueRequest && !active && !continued) {
+            val components = request?.components
+            if (components != null) {
+                continued = true
+                onProgress("iap2 location request continues from the Bluetooth link components=$components")
+                start(send)
+                return
+            }
+        }
+        if (active && sinceAttemptMillis() >= POLL_INTERVAL_MILLIS) sendLatest(send)
+    }
+
+    fun pollTimeout(remainingMillis: Long): Long = when {
+        active -> min(remainingMillis, (POLL_INTERVAL_MILLIS - sinceAttemptMillis()).coerceAtLeast(1))
+        continueRequest && !continued && provider != null -> min(remainingMillis, POLL_INTERVAL_MILLIS)
+        else -> remainingMillis
+    }
+
+    private fun sinceAttemptMillis() = (nanoTime() - lastAttemptNanos) / 1_000_000
+
+    private fun start(send: (Iap2Frame) -> Unit) {
+        // Repeated START messages must not turn a burst of control traffic into a burst of fixes.
+        if (active) {
+            tick(send)
+            return
+        }
+        active = try {
+            provider?.start() == true
+        } catch (error: Exception) {
+            onProgress("iap2 location provider start failed: ${error.message}")
+            false
+        }
+        sentLogged = false
+        if (active) sendLatest(send) else onProgress("iap2 location provider did not start")
+    }
+
+    private fun sendLatest(send: (Iap2Frame) -> Unit) {
+        lastAttemptNanos = nanoTime()
+        val sentence = provider?.latestNmea()?.takeIf { it.isNotEmpty() } ?: return
+        send(Iap2LocationMessages.locationInformation(sentence))
+        if (!sentLogged) {
+            sentLogged = true
+            onProgress("iap2 tx=0xfffb location-information")
+        }
+    }
+
+    private companion object {
+        const val POLL_INTERVAL_MILLIS = 1_000L
+    }
+}
+
 object Iap2LocationMessages {
     const val START_LOCATION_INFORMATION = 0xfffa
     const val LOCATION_INFORMATION = 0xfffb
     const val STOP_LOCATION_INFORMATION = 0xfffc
+
+    /** Only parameter ids are logged, never the location payload. */
+    fun requestedComponents(frame: Iap2Frame): Set<Int> =
+        runCatching { frame.body().asList().map { it.id }.toSortedSet() }.getOrDefault(emptySet())
 
     fun locationInformation(nmeaSentence: String): Iap2Frame {
         require(nmeaSentence.isNotEmpty()) { "NMEA sentence must not be empty" }

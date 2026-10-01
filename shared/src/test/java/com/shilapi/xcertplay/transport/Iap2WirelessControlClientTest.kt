@@ -68,6 +68,53 @@ class Iap2WirelessControlClientTest {
         }
     }
 
+    @Test(timeout = 10_000)
+    fun aNewControlLinkContinuesTheRecordedLocationRequestWithoutAnotherStart() {
+        val request = Iap2LocationRequest()
+        var providerStopped = false
+        val provider = object : Iap2LocationProvider {
+            override fun start() = true
+            override fun stop() { providerStopped = true }
+            override fun latestNmea() = "\$GPGGA,test"
+        }
+        for (wifi in listOf(false, true)) {
+            val accessory = MemoryStream()
+            val phone = MemoryStream()
+            accessory.peer = phone
+            phone.peer = accessory
+            Iap2Session.openWireless(accessory).use { session ->
+                Iap2Session.openTunnel(phone).use { peer ->
+                    assertTrue(peer.awaitReady(2_000))
+                    peer.send(Iap2Frame(0x1d02, byteArrayOf()))
+                    peer.send(Iap2Frame(0xaa05, byteArrayOf()))
+                    assertThrows(ControlObserved::class.java) {
+                        Iap2WirelessControlClient(session, authentication()).run(
+                            identification(), endpoint(),
+                            locationProvider = provider,
+                            locationRequest = request,
+                            continueLocationRequest = wifi,
+                            onReady = {
+                                if (!wifi) peer.send(
+                                    Iap2Frame(Iap2LocationMessages.START_LOCATION_INFORMATION, byteArrayOf()),
+                                )
+                                peer.send(Iap2Frame(0x1234, byteArrayOf()))
+                            },
+                            onIncoming = { throw ControlObserved() },
+                        )
+                    }
+                    val received = mutableListOf<Iap2Frame>()
+                    do {
+                        val frame = peer.recv(200) ?: break
+                        received += frame
+                    } while (true)
+                    assertEquals(1, received.count { it.messageId == Iap2LocationMessages.LOCATION_INFORMATION })
+                    assertEquals(emptySet<Int>(), request.components)
+                }
+            }
+        }
+        assertFalse("The caller retains provider ownership across handoff", providerStopped)
+    }
+
     private class ControlObserved : RuntimeException()
 
     private class MemoryStream : BlockingDuplexByteStream {

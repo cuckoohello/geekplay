@@ -32,6 +32,7 @@ import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
+import com.shilapi.xcertplay.transport.Iap2LocationRequest
 import com.shilapi.xcertplay.transport.Iap2UsbMuxHost
 import com.shilapi.xcertplay.transport.Iap2UsbSession
 import com.shilapi.xcertplay.transport.Iap2WiredCarPlayEndpoint
@@ -145,6 +146,7 @@ class CarPlayController(
     @Volatile private var vpnBound = false
     private class WirelessRun {
         val proof = WirelessHandoffState()
+        val locationRequest = Iap2LocationRequest()
         val stopped = AtomicBoolean(false)
         val bootstrapReleased = AtomicBoolean(false)
         @Volatile var bootstrapLoopFinished = false
@@ -544,6 +546,7 @@ class CarPlayController(
                     identification = liveIdentification,
                     endpoint = endpoint,
                     locationProvider = if (config.locationReportingEnabled) locationProvider else null,
+                    locationRequest = run.locationRequest,
                     vehicleStatusProvider = vehicleStatusProvider,
                     onIncoming = { frame -> hudBridge?.onFrame(frame) },
                     onProgress = { message ->
@@ -669,6 +672,8 @@ class CarPlayController(
                         identification = identification,
                         endpoint = endpoint,
                         locationProvider = if (config.locationReportingEnabled) locationProvider else null,
+                        locationRequest = run.locationRequest,
+                        continueLocationRequest = true,
                         vehicleStatusProvider = vehicleStatusProvider,
                         onReady = {
                             if (isCurrentWirelessRun(run) && run.proof.tunnelReady(owner)) {
