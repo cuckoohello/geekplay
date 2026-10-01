@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.transport
 
 import com.shilapi.xcertplay.iap2.message.Iap2WirelessMessages
+import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import com.shilapi.xcertplay.iap2.wire.Iap2Parameter
 import com.shilapi.xcertplay.iap2.wire.Iap2ParameterList
@@ -9,9 +10,90 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
+import com.shilapi.xcertplay.mfi.MfiAuthenticator
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class Iap2WirelessControlClientTest {
+    @Test(timeout = 10_000)
+    fun readyControlCanReplyAndForwardAfterTheBringUpDeadline() {
+        val accessory = MemoryStream()
+        val phone = MemoryStream()
+        accessory.peer = phone
+        phone.peer = accessory
+        val session = Iap2Session.openWireless(accessory)
+        val peer = Iap2Session.openTunnel(phone)
+        try {
+            assertTrue(peer.awaitReady(2_000))
+            peer.send(Iap2Frame(0x1d02, byteArrayOf()))
+            peer.send(Iap2Frame(0xaa05, byteArrayOf()))
+            val client = Iap2WirelessControlClient(session, authentication())
+            assertThrows(ControlObserved::class.java) {
+                client.run(
+                    identification(), endpoint(), bringUpTimeoutMillis = 1_000,
+                    onReady = {
+                        Thread.sleep(1_100)
+                        peer.send(Iap2Frame(0x4300, byteArrayOf()))
+                        peer.send(Iap2Frame(0x1234, byteArrayOf()))
+                    },
+                    onIncoming = {
+                        assertEquals(0x1234, it.messageId)
+                        throw ControlObserved()
+                    },
+                )
+            }
+            val replies = mutableListOf<Int>()
+            while (0x4301 !in replies) {
+                replies += requireNotNull(peer.recv(1_000)).messageId
+            }
+            assertTrue(0x4301 in replies)
+        } finally {
+            session.close()
+            peer.close()
+        }
+    }
+
+    @Test(timeout = 5_000)
+    fun anUnresponsivePhoneStillTimesOutDuringBringUp() {
+        val stream = MemoryStream().apply { peer = this }
+        Iap2Session.openWireless(stream).use { session ->
+            assertThrows(IphoneUsbException.TimedOut::class.java) {
+                Iap2WirelessControlClient(session, authentication()).run(
+                    identification(), endpoint(), bringUpTimeoutMillis = 50,
+                )
+            }
+        }
+    }
+
+    private class ControlObserved : RuntimeException()
+
+    private class MemoryStream : BlockingDuplexByteStream {
+        lateinit var peer: MemoryStream
+        private val incoming = LinkedBlockingQueue<ByteArray>()
+        @Volatile private var closed = false
+        override fun send(data: ByteArray) { peer.incoming.offer(data.copyOf()) }
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? =
+            if (closed) byteArrayOf() else incoming.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+        override fun close() {
+            closed = true
+            incoming.offer(byteArrayOf())
+        }
+    }
+
+    private fun authentication() = Iap2MfiAuthenticationClient(object : MfiAuthenticator {
+        override fun protocolMajor() = 3
+        override fun readCertificate(maximumOutputLength: Int) = byteArrayOf(1, 2, 3)
+        override fun signChallenge(challenge: ByteArray) = byteArrayOf(4, 5, 6)
+    })
+
+    private fun identification() = Iap2IdentificationConfig(
+        "test", "test", "test", "test", "1", "1",
+        wireless = Iap2WirelessIdentification("AA:BB:CC:DD:EE:FF", "LIVI"),
+    )
+
     @Test
     fun accessoryWiFiConfigurationMatchesLiviVector() {
         val frame = Iap2WirelessControlClient.accessoryWiFiConfiguration(endpoint())

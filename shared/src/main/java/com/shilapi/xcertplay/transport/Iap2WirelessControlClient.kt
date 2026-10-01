@@ -23,7 +23,7 @@ class Iap2WirelessControlClient(
     fun run(
         identification: Iap2IdentificationConfig,
         endpoint: Iap2WirelessCarPlayEndpoint,
-        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+        bringUpTimeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
         locationProvider: Iap2LocationProvider? = null,
         vehicleStatusProvider: VehicleStatusProvider? = null,
         onReady: () -> Unit = {},
@@ -33,15 +33,14 @@ class Iap2WirelessControlClient(
         require(identification.wireless != null) {
             "Wireless control requires an Iap2IdentificationConfig with wireless transport"
         }
-        require(timeoutMillis == NO_TIMEOUT_MILLIS || timeoutMillis in 1..MAX_TIMEOUT_MILLIS) {
-            "timeoutMillis must be in 1..$MAX_TIMEOUT_MILLIS or NO_TIMEOUT_MILLIS"
+        require(bringUpTimeoutMillis == NO_TIMEOUT_MILLIS || bringUpTimeoutMillis in 1..MAX_TIMEOUT_MILLIS) {
+            "bringUpTimeoutMillis must be in 1..$MAX_TIMEOUT_MILLIS or NO_TIMEOUT_MILLIS"
         }
 
-        val deadlineNanos = if (timeoutMillis == NO_TIMEOUT_MILLIS) {
-            Long.MAX_VALUE
-        } else {
-            deadlineAfter(timeoutMillis)
-        }
+        // An unlimited drive must still have a bounded identification/authentication phase.
+        val deadlineNanos = deadlineAfter(
+            if (bringUpTimeoutMillis == NO_TIMEOUT_MILLIS) DEFAULT_TIMEOUT_MILLIS else bringUpTimeoutMillis,
+        )
         val identified = identification.withVehicleStatusFrom(vehicleStatusProvider)
         if (identified.vehicleStatusEnabled != identification.vehicleStatusEnabled) {
             onProgress("iap2 vehicle status unavailable during identification")
@@ -71,30 +70,18 @@ class Iap2WirelessControlClient(
         var locationActive = false
         var locationSentLogged = false
         val vehicleStatus = Iap2VehicleStatusReporter(vehicleStatusProvider, onProgress)
+        // Only bring-up uses the total deadline. Idle polls never terminate a ready session.
         while (true) {
-                val remaining = remainingMillis(deadlineNanos)
-                if (remaining == 0L) {
-                    return Iap2WirelessControlResult(
-                        Iap2WirelessControlTerminal.TIMED_OUT,
-                        stage,
-                        forwardedFrames,
-                        wifiConfigurationsSent,
-                        carPlayStartSessionsSent,
-                        transportNotificationSeen,
-                        postTransportWiFiConfigurationsSent,
-                        wirelessCarPlayAvailableSeen,
-                    )
-                }
-                if (locationActive && sendLatestLocation(locationProvider, deadlineNanos) && !locationSentLogged) {
+                if (locationActive && sendLatestLocation(locationProvider) && !locationSentLogged) {
                     locationSentLogged = true
                     onProgress("iap2 tx=0xfffb location-information")
                 }
-                vehicleStatus.tick { send(it, deadlineNanos) }
+                vehicleStatus.tick(::sendDuringControl)
                 val pollTimeout = vehicleStatus.pollTimeout(
                     if (locationActive) {
-                        min(remaining, LOCATION_POLL_INTERVAL_MILLIS)
+                        LOCATION_POLL_INTERVAL_MILLIS
                     } else {
-                        remaining
+                        CONTROL_POLL_INTERVAL_MILLIS
                     },
                 )
                 val incoming = session.recv(pollTimeout)
@@ -102,18 +89,6 @@ class Iap2WirelessControlClient(
                     if (session.isClosed) {
                         return Iap2WirelessControlResult(
                             Iap2WirelessControlTerminal.CHANNEL_CLOSED,
-                            stage,
-                            forwardedFrames,
-                            wifiConfigurationsSent,
-                            carPlayStartSessionsSent,
-                            transportNotificationSeen,
-                            postTransportWiFiConfigurationsSent,
-                            wirelessCarPlayAvailableSeen,
-                        )
-                    }
-                    if (remainingMillis(deadlineNanos) == 0L) {
-                        return Iap2WirelessControlResult(
-                            Iap2WirelessControlTerminal.TIMED_OUT,
                             stage,
                             forwardedFrames,
                             wifiConfigurationsSent,
@@ -145,7 +120,7 @@ class Iap2WirelessControlClient(
                                 "iap2 0x5703 ignored: maximum Wi-Fi configuration sends reached",
                             )
                         } else {
-                            send(accessoryWiFiConfiguration(endpoint), deadlineNanos)
+                            sendDuringControl(accessoryWiFiConfiguration(endpoint))
                             stage = later(
                                 stage,
                                 if (postTransport) {
@@ -166,7 +141,7 @@ class Iap2WirelessControlClient(
 
                     CARPLAY_AVAILABILITY -> {
                         onProgress("iap2 rx=0x4300 carplay-availability")
-                        send(carPlayStartSession(endpoint), deadlineNanos)
+                        sendDuringControl(carPlayStartSession(endpoint))
                         stage = later(stage, Iap2WirelessControlStage.CARPLAY_START_SENT)
                         carPlayStartSessionsSent++
                         onProgress("iap2 tx=0x4301 carplay-start-session")
@@ -197,7 +172,7 @@ class Iap2WirelessControlClient(
                                     "maximum Wi-Fi configuration sends reached",
                             )
                         } else {
-                            send(accessoryWiFiConfiguration(endpoint), deadlineNanos)
+                            sendDuringControl(accessoryWiFiConfiguration(endpoint))
                             stage = later(
                                 stage,
                                 Iap2WirelessControlStage.POST_TRANSPORT_WIFI_CONFIG_SENT,
@@ -214,7 +189,7 @@ class Iap2WirelessControlClient(
                         onProgress("iap2 rx=0xfffa start-location-information")
                         locationActive = startLocationUpdates(locationProvider, onProgress)
                         locationSentLogged = false
-                        if (locationActive && sendLatestLocation(locationProvider, deadlineNanos)) {
+                        if (locationActive && sendLatestLocation(locationProvider)) {
                             locationSentLogged = true
                             onProgress("iap2 tx=0xfffb location-information")
                         }
@@ -222,7 +197,7 @@ class Iap2WirelessControlClient(
 
                     Iap2VehicleStatus.START_VEHICLE_STATUS_UPDATES,
                     Iap2VehicleStatus.STOP_VEHICLE_STATUS_UPDATES,
-                    -> vehicleStatus.handle(incoming) { send(it, deadlineNanos) }
+                    -> vehicleStatus.handle(incoming, ::sendDuringControl)
 
                     Iap2LocationMessages.STOP_LOCATION_INFORMATION -> {
                         onProgress("iap2 rx=0xfffc stop-location-information")
@@ -244,14 +219,17 @@ class Iap2WirelessControlClient(
         session.send(frame, requireRemaining(deadlineNanos))
     }
 
+    private fun sendDuringControl(frame: Iap2Frame) {
+        session.send(frame, CONTROL_SEND_TIMEOUT_MILLIS)
+    }
+
     private fun sendLatestLocation(
         provider: Iap2LocationProvider?,
-        deadlineNanos: Long,
     ): Boolean {
         val sentence = provider?.latestNmea() ?: return false
         session.send(
             Iap2LocationMessages.locationInformation(sentence),
-            requireRemaining(deadlineNanos),
+            CONTROL_SEND_TIMEOUT_MILLIS,
         )
         return true
     }
@@ -279,6 +257,8 @@ class Iap2WirelessControlClient(
         private const val WIRELESS_CARPLAY_UPDATE = 0x4e0d
         private const val DEVICE_TRANSPORT_IDENTIFIER_NOTIFICATION = 0x4e0e
         private const val LOCATION_POLL_INTERVAL_MILLIS = 1_000L
+        private const val CONTROL_POLL_INTERVAL_MILLIS = 60_000L
+        private const val CONTROL_SEND_TIMEOUT_MILLIS = 5_000L
         const val NO_TIMEOUT_MILLIS = Long.MAX_VALUE
         private const val DEFAULT_TIMEOUT_MILLIS = 60_000L
         private const val MAX_TIMEOUT_MILLIS = 24 * 60 * 60 * 1_000L
