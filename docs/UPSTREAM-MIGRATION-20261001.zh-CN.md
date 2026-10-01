@@ -36,6 +36,9 @@
 | --- | --- | --- | --- | --- |
 | `media_metrics_enabled` | 无 | Boolean，`false` | 可选投屏 FPS/本机延迟曲线 | 设置 → 诊断开启；返回投屏观察曲线；关闭后移除 |
 | `audio_diagnostics_enabled` | 无 | Boolean，`false` | 可选音频接收/播放统计，不启用录音 | 开启后日志包含 `Receive: audio` / `Audio:` 五秒摘要；关闭后停止新增 |
+| `media_audio_channel` | 无 | Int，`0`；0 自动，1–10 标准 STREAM | 媒体独立输出，越界回到自动 | 设置 → 音频 → 媒体输出及试听；下次连接生效 |
+| `audio_focus_enabled` | 无 | Boolean，`false` | 非导航流共用焦点，电话/Siri/音乐依次优先 | 两路媒体只请求一次；退出最后一路才放弃；下次连接生效 |
+| `navigation_audio_stream_type` | 0–18，默认 10 | 保留 | E01 的 0 是实际 STREAM，不套用上游“0 自动”；API 21 及较新系统都按选定 STREAM 输出 | 保留导航测试音、Alfus 和焦点回归 |
 
 1. 在独立工作区按上表顺序实现，各组只提交关联生产、测试、资源文件。
 2. 对复杂协议时序、生命周期、有限状态和音频隔离编写行为回归；纯文案不用额外测试。

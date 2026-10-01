@@ -52,8 +52,11 @@ class AudioStream(
 
     fun listen(listener: Listener): Pair<Int, Int> {
         val data = bindAnyPort()
-        val control = bindAnyPort()
         dataSocket = data
+        val control = try { bindAnyPort() } catch (error: Exception) {
+            close()
+            throw error
+        }
         controlSocket = control
         dataThread = Thread({ runData(data, listener) }, "airplay-audio-rx").apply {
             isDaemon = true
@@ -148,9 +151,15 @@ class AudioStream(
 
     private fun bindAnyPort(): DatagramSocket {
         val socket = DatagramSocket(null)
-        socket.reuseAddress = true
-        socket.bind(InetSocketAddress(InetAddress.getByName("::"), 0))
-        return socket
+        try {
+            socket.reuseAddress = true
+            socket.receiveBufferSize = 512 * 1024
+            socket.bind(InetSocketAddress(InetAddress.getByName("::"), 0))
+            return socket
+        } catch (error: Exception) {
+            socket.close()
+            throw error
+        }
     }
 
     private fun readU32Be(source: ByteArray, offset: Int): Int =

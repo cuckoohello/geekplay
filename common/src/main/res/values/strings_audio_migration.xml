@@ -1,0 +1,9 @@
+<resources>
+    <string name="media_output_channel">Media output</string>
+    <string name="audio_output_automatic">Automatic</string>
+    <string name="media_output_preview">Preview media output</string>
+    <string name="media_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
+    <string name="shared_audio_focus">Shared audio focus</string>
+    <string name="shared_audio_focus_description">Share one focus request across music, calls and Siri. Navigation keeps its own mixing setting.</string>
+    <string name="audio_output_reconnect">Output and focus changes apply on the next connection. Preview plays a short tone on the selected output.</string>
+</resources>

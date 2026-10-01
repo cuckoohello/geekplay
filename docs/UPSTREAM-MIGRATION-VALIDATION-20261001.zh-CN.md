@@ -39,8 +39,19 @@
 - 生成 → 验证：`:shared:testDebugUnitTest --tests '*StreamReceiveStatsTest' --tests '*MediaMetricsMonitorTest' :common:testDebugUnitTest --tests '*CarPlayFeaturePersistenceTest' --tests '*DiagnosticRedactorTest'` 首轮 19 个用例退出码 0；补充真实 UDP 与整理接收方法后同命令 20 个用例退出码 0，`all-pass`。无编译/用例失败，未调整期望绕过问题。
 - 曲线的真实帧率、厂商时间戳精度和欠载数据需真车确认；UI 截图统一在末轮验收。
 
+## Step5：音频隔离、输出预览与共享焦点
+
+- 范围：DiPlay `e0aa67a`。接收器、反馈、capture、renderer、microphone 按 `session/type/audioType` 独立管理；替换同一用途时同步屏蔽旧 receiver 的迟到回调，session 关闭仅释放自己的资源。活动通知按 type 聚合，避免一个用途停止时误撤销 E01 导航焦点；UDP 接收缓冲增至 512 KiB，capture 文件增加唯一后缀。
+- 输出：媒体 0 自动、1–10 标准 STREAM；导航沿用 E01 0–18 与默认 10，不把导航 0 重新解释为自动。显式导航路由在较新 Android 也使用 legacy AudioTrack；不支持的 ROM 路由回退到 usage。保留 E01 导航测试音、Alfus、方控；汽车映射下 compatibility 属于媒体，default/alert 属于导航，与该上游一致。
+- 焦点：默认关闭，所有非导航输出共用一次请求；API 21 使用兼容的经典 AudioManager 接口，电话 > Siri > 音乐；导航继续独立的 E01 焦点/混音策略。试听自动或选定媒体输出，暂停页面/另开试听会停止并释放 Track 和焦点，投屏连接期间禁止试听。
+- 新增用例：真实加密 UDP 验证多用途/多 type/跨 session 并存、反馈归属、局部 teardown、同用途替换、无效 SETUP 不撤销有效流、电话/Siri 麦克风独立启停；活动通知聚合、共享焦点/优先级/duck/拒绝/异常/关闭，以及输出设置上下界与持久化。
+- 生成 → 验证命令：`:shared:testDebugUnitTest --tests '*CarPlayMediaEngineTest' --tests '*AndroidMediaSinkStateTest' --tests '*AudioFocusCoordinatorTest' --tests '*AudioChannelMappingTest' --tests '*NavigationAudioRouteTest' --tests '*StreamReceiveStatsTest' :common:testDebugUnitTest --tests '*CarPlayFeaturePersistenceTest' --tests '*NavigationAudio*Test' --tests '*E01NavigationAudioPolicyTest'`。
+- 第 1 轮退出 1，`test-infra-error`：3 个新增音频 SETUP 测试命中 JVM stub 的 `Log.i not mocked`。添加仓库既有 Robolectric 4.17 测试依赖；第 2 轮退出 1，`test-infra-error`：该版本不提供 API 21。改用仓库现有 API 29 环境，第 3 轮退出 0，shared 25 + common 24 = 49 个用例通过。未修改行为断言绕过生产问题；原版本没有执行红测，不宣称测试实锤旧缺陷。
+- API 21 尚未运行设备验证；最终 lint 检查 API 可用性，不能把 API 29 的 Robolectric 运行记成 API 21 验收。
+- 试听专项：`:common:testDebugUnitTest --tests '*AudioChannelPreviewTest'` 首轮退出 1，测试替身的旧 `getStreamType()` 返回 -1；改为校验 AudioTrack 最终使用的 usage（媒体 / SYSTEM 提示音），并精确比较本次焦点监听器。第 2 轮退出 0，2 个用例通过：自动/指定输出确实收到 PCM、取消释放 Track/本次焦点、焦点拒绝报错并释放。没有弱化路由和资源断言。该组累计 51 个通过用例。
+
 ## 尚未执行
 
-- 音频隔离、缓冲和定位各组验证。
+- 缓冲和定位各组验证。
 - Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。

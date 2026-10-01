@@ -11,9 +11,153 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], manifest = Config.NONE)
 class CarPlayMediaEngineTest {
+    @Test(timeout = 10_000)
+    fun audioUsesSessionTypeAndPurposeForDeliveryFeedbackAndTeardown() {
+        val first = testSession()
+        val second = testSession()
+        val received = LinkedBlockingQueue<Pair<AudioStreamId, Int>>()
+        val stopped = mutableListOf<AudioStreamId>()
+        val sink = object : MediaSink {
+            override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
+                received.offer(id to sample)
+            }
+            override fun onAudioStopped(id: AudioStreamId) { stopped += id }
+        }
+        val engine = CarPlayMediaEngine(sink)
+        verifyPair(first)
+        verifyPair(second)
+        fun setup(session: AirPlaySession, type: Int, purpose: String, connection: Long): Int =
+            requireNotNull(engine.onAudio(session, type, mapOf(
+                "audioType" to purpose, "streamConnectionID" to connection, "audioFormat" to 0x8000L,
+            )))["dataPort"] as Int
+        try {
+            val music = setup(first, 100, " MeDia ", 1)
+            val guidance = setup(first, 100, "alert", 2)
+            val high = setup(first, 102, "media", 3)
+            val newer = setup(second, 100, "media", 4)
+            assertTrue(stopped.isEmpty())
+            for ((port, purpose, connection) in listOf(
+                Triple(music, "media", 1L), Triple(guidance, "alert", 2L), Triple(high, "media", 3L),
+            )) {
+                sendAudio(first, port, connection, connection.toInt())
+                val actual = received.poll(2, TimeUnit.SECONDS)
+                assertEquals(AudioStreamId(first, if (port == high) 102 else 100, purpose), actual?.first)
+                assertEquals(connection.toInt(), actual?.second)
+            }
+            assertEquals(3, (engine.onFeedback(first)!!["streams"] as List<*>).size)
+            assertEquals(1, (engine.onFeedback(second)!!["streams"] as List<*>).size)
+
+            engine.onTeardown(first, 100)
+            assertEquals(setOf(AudioStreamId(first, 100, "media"), AudioStreamId(first, 100, "alert")),
+                stopped.toSet())
+            assertEquals(1, (engine.onFeedback(first)!!["streams"] as List<*>).size)
+            sendAudio(first, high, 3, 7)
+            assertEquals(7, received.poll(2, TimeUnit.SECONDS)?.second)
+            engine.onSessionClosed(first)
+            engine.onSessionClosed(first)
+            assertEquals(3, stopped.size)
+            assertNull(engine.onFeedback(first))
+            sendAudio(second, newer, 4, 8)
+            assertEquals(AudioStreamId(second, 100, "media") to 8, received.poll(2, TimeUnit.SECONDS))
+            assertEquals(1, (engine.onFeedback(second)!!["streams"] as List<*>).size)
+        } finally {
+            engine.onSessionClosed(first)
+            engine.onSessionClosed(second)
+            first.close()
+            second.close()
+        }
+        assertEquals(4, stopped.size)
+    }
+
+    @Test(timeout = 10_000)
+    fun replacingOneAudioPurposePreservesOtherPurposesAndRejectsInvalidSetup() {
+        val session = testSession()
+        verifyPair(session)
+        val stopped = mutableListOf<AudioStreamId>()
+        val received = LinkedBlockingQueue<Pair<AudioStreamId, Int>>()
+        val engine = CarPlayMediaEngine(object : MediaSink {
+            override fun onAudioStopped(id: AudioStreamId) { stopped += id }
+            override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
+                received.offer(id to sample)
+            }
+        })
+        fun setup(purpose: String?, connection: Long): Int =
+            requireNotNull(engine.onAudio(session, 100, mapOf(
+                "audioType" to purpose, "streamConnectionID" to connection,
+            )))["dataPort"] as Int
+        try {
+            val original = setup("media", 1)
+            val navigation = setup(null, 2)
+            sendAudio(session, original, 1, 10)
+            assertEquals(10, received.poll(2, TimeUnit.SECONDS)?.second)
+            val replacement = setup("MEDIA", 3)
+            assertEquals(listOf(AudioStreamId(session, 100, "media")), stopped)
+            assertNull(engine.onAudio(session, 100, mapOf("audioType" to "media")))
+            sendAudio(session, replacement, 3, 11)
+            assertEquals(AudioStreamId(session, 100, "media") to 11, received.poll(2, TimeUnit.SECONDS))
+            sendAudio(session, navigation, 2, 12)
+            assertEquals(AudioStreamId(session, 100, "default") to 12, received.poll(2, TimeUnit.SECONDS))
+            assertEquals(2, (engine.onFeedback(session)!!["streams"] as List<*>).size)
+        } finally { engine.onSessionClosed(session); session.close() }
+        assertEquals(3, stopped.size)
+    }
+
+    @Test(timeout = 10_000)
+    fun microphoneUplinksFollowEachAudioPurposeAndStopWithTheirSession() {
+        java.net.ServerSocket(0).use { server ->
+            Socket("127.0.0.1", server.localPort).use { phone ->
+                val session = testSession(server.accept())
+                verifyPair(session)
+                val started = LinkedBlockingQueue<Pair<AudioStreamId, MicrophoneConfig>>()
+                val stopped = mutableListOf<AudioStreamId>()
+                val engine = CarPlayMediaEngine(object : MediaSink {
+                    override fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {
+                        started.offer(id to config)
+                    }
+                    override fun onMicrophoneStopped(id: AudioStreamId) { stopped += id }
+                }, microphoneEnabled = true)
+                try {
+                    listOf("telephony", "speechRecognition").forEachIndexed { index, purpose ->
+                        val connection = index + 1L
+                        val reply = engine.onAudio(session, 100, mapOf(
+                            "audioType" to purpose, "streamConnectionID" to connection,
+                            "audioFormat" to 0x10L, "dataPort" to 6000,
+                        ))!!
+                        sendAudio(session, reply["dataPort"] as Int, connection, index)
+                        val actual = started.poll(2, TimeUnit.SECONDS)!!
+                        assertEquals(AudioStreamId(session, 100, purpose.lowercase()), actual.first)
+                        assertEquals(6000, actual.second.port)
+                        assertEquals(16_000, actual.second.sampleRate)
+                    }
+                    assertTrue(stopped.isEmpty())
+                    engine.onSessionClosed(session)
+                    assertEquals(setOf("telephony", "speechrecognition"), stopped.map { it.audioType }.toSet())
+                    engine.onSessionClosed(session)
+                    assertEquals(2, stopped.size)
+                } finally { engine.onSessionClosed(session); session.close() }
+            }
+        }
+    }
+
+    private fun sendAudio(session: AirPlaySession, port: Int, connection: Long, sample: Int) {
+        val key = AirPlayCrypto.hkdfSha512(requireNotNull(session.sharedSecret),
+            "DataStream-Salt$connection".toByteArray(), DATASTREAM_OUTPUT_KEY.toByteArray(), 32)
+        val header = ByteArray(12).also { writeU32Be(it, 4, sample) }
+        val wire = header + AirPlayCrypto.chachaSeal(key, ByteArray(12), byteArrayOf(1, 2),
+            header.copyOfRange(4, 12)) + ByteArray(8)
+        java.net.DatagramSocket().use {
+            it.send(java.net.DatagramPacket(wire, wire.size, InetAddress.getByName("::1"), port))
+        }
+    }
+
     @Test
     fun tunnelRelayStartsAfterSetupReplyAndReceivesSplitChunks() {
         val session = testSession()
@@ -317,8 +461,8 @@ class CarPlayMediaEngineTest {
         target[offset + 3] = value.toByte()
     }
 
-    private fun testSession(): AirPlaySession = AirPlaySession(
-        socket = Socket(),
+    private fun testSession(socket: Socket = Socket()): AirPlaySession = AirPlaySession(
+        socket = socket,
         config = AirPlayConfig(
             deviceName = "test",
             deviceId = "02:00:00:00:00:02",

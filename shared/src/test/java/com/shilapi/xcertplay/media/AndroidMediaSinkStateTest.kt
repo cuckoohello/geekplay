@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay.media
 
+import com.shilapi.xcertplay.airplay.*
+import java.net.Socket
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,20 +26,41 @@ class AndroidMediaSinkStateTest {
         val state = AudioStreamActivityState { type, active ->
             originalEvents.add(type to active)
         }
-        state.setActive(101, true)
-        state.setActive(101, true)
+        val session = session()
+        val first = AudioStreamId(session, 101, "default")
+        val second = AudioStreamId(session, 101, "alert")
+        val newSession = session()
+        val third = AudioStreamId(newSession, 101, "default")
+        state.setActive(first, true)
+        state.setActive(first, true)
+        state.setActive(second, true)
+        state.setActive(third, true)
         assertEquals(listOf(101 to true), originalEvents)
 
         val adoptedEvents = mutableListOf<Pair<Int, Boolean>>()
         state.setListener { type, active -> adoptedEvents.add(type to active) }
         assertEquals(listOf(101 to true), adoptedEvents)
 
-        state.setActive(101, false)
+        state.setActive(first, false)
+        state.setActive(second, false)
+        assertEquals(listOf(101 to true), adoptedEvents)
+        state.setActive(third, false)
         assertEquals(listOf(101 to true, 101 to false), adoptedEvents)
         state.close()
 
         val afterClose = mutableListOf<Pair<Int, Boolean>>()
         state.setListener { type, active -> afterClose.add(type to active) }
         assertTrue(afterClose.isEmpty())
+        session.close()
+        newSession.close()
     }
+
+    private fun session() = AirPlaySession(
+        socket = Socket(),
+        config = AirPlayConfig(deviceName = "test", deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:01", sourceVersion = "1",
+            main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480)),
+        identity = AirPlayIdentity.generate(), pairings = PairingStore(), mfi = null,
+        listener = object : AirPlaySessionListener {}, media = object : AirPlayMediaHandler {},
+    )
 }

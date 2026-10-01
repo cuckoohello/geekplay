@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.Surface
 import com.shilapi.xcertplay.airplay.AudioCodecKind
 import com.shilapi.xcertplay.airplay.AudioFormat
+import com.shilapi.xcertplay.airplay.AudioStreamId
 import com.shilapi.xcertplay.airplay.MediaSink
 import com.shilapi.xcertplay.airplay.MicrophoneConfig
 import com.shilapi.xcertplay.airplay.VideoCodec
@@ -42,10 +43,15 @@ class AndroidMediaSink(
     appContext: Context? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     audioDiagnostic: ((String) -> Unit)? = null,
+    audioFocusEnabled: Boolean = false,
+    mediaAudioChannel: Int = MediaAudioRoute.AUTOMATIC,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
     private val appContext = appContext?.applicationContext ?: appContext
+    private val audioFocus = AudioFocusCoordinator(this.appContext, audioFocusEnabled)
+    private val mediaAudioChannel = MediaAudioRoute.sanitize(mediaAudioChannel)
+    private var closed = false
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
     private val audioStreamState = AudioStreamActivityState(onAudioStreamActiveChanged)
@@ -54,8 +60,8 @@ class AndroidMediaSink(
     @Volatile private var screenStreamActiveChanged = onScreenStreamActiveChanged
     private val surfaces = ConcurrentHashMap<Int, Surface>()
     private val videoDecoders = ConcurrentHashMap<Int, VideoDecoder>()
-    private val audioRenderers = ConcurrentHashMap<Int, AudioRenderer>()
-    private val microphoneUplinks = ConcurrentHashMap<Int, MicrophoneUplink>()
+    private val audioRenderers = ConcurrentHashMap<AudioStreamId, AudioRenderer>()
+    private val microphoneUplinks = ConcurrentHashMap<AudioStreamId, MicrophoneUplink>()
     private val pendingVideoCodec = ConcurrentHashMap<Int, VideoCodec>()
     private val videoRecoveryHandlers = ConcurrentHashMap<Int, () -> Unit>()
     private val videoDiagnosticHandlers = ConcurrentHashMap<Int, (String) -> Unit>()
@@ -139,33 +145,41 @@ class AndroidMediaSink(
         }
     }
 
-    override fun onAudioStarted(type: Int, format: AudioFormat, firstSample: Int) {
-        audioRenderer(type, format).start()
-        audioStreamState.setActive(type, true)
-    }
-
-    override fun onAudioRtp(type: Int, format: AudioFormat, rtp: ByteArray, sample: Int) {
-        audioRenderer(type, format).submit(rtp, sample)
-    }
-
-    override fun onAudioStopped(type: Int) {
-        audioRenderers.remove(type)?.close()
-        audioStreamState.setActive(type, false)
+    @Synchronized
+    override fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {
+        if (closed) return
+        audioRenderer(id, format).start()
+        audioStreamState.setActive(id, true)
     }
 
     @Synchronized
-    override fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {
-        val uplink = microphoneUplinks[type]
-            ?: MicrophoneUplink(appContext, config).also { microphoneUplinks[type] = it }
-        if (!uplink.start()) microphoneUplinks.remove(type, uplink)
+    override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
+        if (!closed) audioRenderers[id]?.submit(rtp, sample)
     }
 
     @Synchronized
-    override fun onMicrophoneStopped(type: Int) {
-        microphoneUplinks.remove(type)?.close()
+    override fun onAudioStopped(id: AudioStreamId) {
+        audioRenderers.remove(id)?.close()
+        audioStreamState.setActive(id, false)
     }
 
+    @Synchronized
+    override fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {
+        if (closed) return
+        val uplink = microphoneUplinks[id]
+            ?: MicrophoneUplink(appContext, config).also { microphoneUplinks[id] = it }
+        if (!uplink.start()) microphoneUplinks.remove(id, uplink)
+    }
+
+    @Synchronized
+    override fun onMicrophoneStopped(id: AudioStreamId) {
+        microphoneUplinks.remove(id)?.close()
+    }
+
+    @Synchronized
     fun close() {
+        closed = true
+        audioFocus.close()
         synchronized(screenStateLock) {
             activeScreenTypes.forEach { screenStreamActiveChanged?.invoke(it, false) }
             activeScreenTypes.clear()
@@ -198,41 +212,45 @@ class AndroidMediaSink(
     }
 
     @Synchronized
-    private fun audioRenderer(type: Int, format: AudioFormat): AudioRenderer {
-        val existing = audioRenderers[type]
+    private fun audioRenderer(id: AudioStreamId, format: AudioFormat): AudioRenderer {
+        val existing = audioRenderers[id]
         if (existing?.format == format) return existing
         existing?.close()
         return AudioRenderer(
             format,
             advancedAudioChannelMapping,
             navigationAudioStreamType,
+            mediaAudioChannel,
+            audioFocus,
             mediaMetricsMonitor,
             report = { audioDiagnostic?.invoke(it) },
-        ).also { audioRenderers[type] = it }
+        ).also { audioRenderers[id] = it }
     }
 }
 
 internal class AudioStreamActivityState(
     private var listener: ((Int, Boolean) -> Unit)? = null,
 ) {
-    private val activeTypes = mutableSetOf<Int>()
+    private val activeStreams = mutableSetOf<AudioStreamId>()
 
     @Synchronized
     fun setListener(next: ((Int, Boolean) -> Unit)?) {
         listener = next
-        activeTypes.forEach { next?.invoke(it, true) }
+        activeStreams.map { it.type }.distinct().forEach { next?.invoke(it, true) }
     }
 
     @Synchronized
-    fun setActive(type: Int, active: Boolean) {
-        val changed = if (active) activeTypes.add(type) else activeTypes.remove(type)
-        if (changed) listener?.invoke(type, active)
+    fun setActive(id: AudioStreamId, active: Boolean) {
+        val before = activeStreams.any { it.type == id.type }
+        if (active) activeStreams.add(id) else activeStreams.remove(id)
+        val after = activeStreams.any { it.type == id.type }
+        if (before != after) listener?.invoke(id.type, after)
     }
 
     @Synchronized
     fun close() {
-        activeTypes.forEach { listener?.invoke(it, false) }
-        activeTypes.clear()
+        activeStreams.map { it.type }.distinct().forEach { listener?.invoke(it, false) }
+        activeStreams.clear()
         listener = null
     }
 }
@@ -590,6 +608,8 @@ private class AudioRenderer(
     val format: AudioFormat,
     private val advancedAudioChannelMapping: Boolean,
     private val navigationAudioStreamType: Int,
+    private val mediaAudioChannel: Int,
+    private val audioFocus: AudioFocusCoordinator,
     @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
     private val report: (String) -> Unit,
 ) : Closeable {
@@ -650,6 +670,11 @@ private class AudioRenderer(
                 AudioCodecKind.LPCM -> Unit
             }
             createTrack()
+            track?.let { output ->
+                audioFocus.acquire(output, mappedSelection().channel, legacyStreamType()) {
+                    output.setVolume(it)
+                }
+            }
             while (running) {
                 queue.poll(AUDIO_POLL_MILLIS, TimeUnit.MILLISECONDS)?.let(::handle)
                 // Codec output can become ready after the final RTP packet in a burst.
@@ -708,35 +733,49 @@ private class AudioRenderer(
         } else {
             maxOf(minBuffer, MIN_START_BUFFER_BYTES)
         }
-        val legacyStream = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            legacyStreamType()
-        } else {
-            null
+        val channel = mappedSelection().channel
+        val explicitStream = when (channel) {
+            AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
+            AudioChannel.NAVIGATION -> navigationAudioStreamType
+            else -> null
         }
-        track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            AudioTrack.Builder()
-                .setAudioAttributes(audioAttributes())
-                .setAudioFormat(
-                    AndroidAudioFormat.Builder()
-                        .setEncoding(encoding)
-                        .setSampleRate(format.sampleRate)
-                        .setChannelMask(channelMask)
-                        .build(),
-                )
-                .setBufferSizeInBytes(bufferBytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        } else {
+        // The AudioAttributes constructor is available on API 21. Explicit E01 navigation
+        // routes must keep using the legacy constructor on newer Android versions as well.
+        fun usageTrack() = AudioTrack(
+            audioAttributes(),
+            AndroidAudioFormat.Builder()
+                .setEncoding(encoding)
+                .setSampleRate(format.sampleRate)
+                .setChannelMask(channelMask)
+                .build(),
+            bufferBytes,
+            AudioTrack.MODE_STREAM,
+            AudioManager.AUDIO_SESSION_ID_GENERATE,
+        )
+        val built = if (explicitStream == null) usageTrack() else try {
             @Suppress("DEPRECATION")
             AudioTrack(
-                checkNotNull(legacyStream),
+                explicitStream,
                 format.sampleRate,
                 channelMask,
                 encoding,
                 bufferBytes,
                 AudioTrack.MODE_STREAM,
-            )
+            ).also {
+                if (it.state != AudioTrack.STATE_INITIALIZED) {
+                    it.release()
+                    error("Legacy stream $explicitStream unavailable")
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "stream=$explicitStream unavailable; falling back to usage routing", error)
+            usageTrack()
         }
+        if (built.state != AudioTrack.STATE_INITIALIZED) {
+            built.release()
+            error("Audio output did not initialize")
+        }
+        track = built
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {
@@ -747,17 +786,21 @@ private class AudioRenderer(
         return byteArrayOf((value ushr 8).toByte(), value.toByte())
     }
 
-    private fun audioAttributes(): AudioAttributes {
+    private fun mappedSelection(): AudioChannelSelection {
         val mode = if (advancedAudioChannelMapping) {
             AudioChannelMappingMode.AUTOMOTIVE_BUS
         } else {
             AudioChannelMappingMode.MOBILE_COMPATIBLE
         }
-        val selection = AudioChannelMapper.map(
+        return AudioChannelMapper.map(
             audioType = format.audioType,
             payloadType = format.payloadType,
             mode = mode,
         )
+    }
+
+    private fun audioAttributes(): AudioAttributes {
+        val selection = mappedSelection()
         val usage = usageFor(selection.channel)
         val contentType = contentTypeFor(selection.contentType)
         return AudioAttributes.Builder()
@@ -768,7 +811,7 @@ private class AudioRenderer(
                 Log.i(
                     TAG,
                     "audio route type=${format.payloadType} audioType=${format.audioType} " +
-                        "mode=$mode channel=${selection.channel} " +
+                        "channel=${selection.channel} " +
                         "usage=$usage contentType=$contentType",
                 )
             }
@@ -786,19 +829,9 @@ private class AudioRenderer(
     }
 
     private fun legacyStreamType(): Int {
-        val mode = if (advancedAudioChannelMapping) {
-            AudioChannelMappingMode.AUTOMOTIVE_BUS
-        } else {
-            AudioChannelMappingMode.MOBILE_COMPATIBLE
-        }
-        return when (
-            AudioChannelMapper.map(
-                audioType = format.audioType,
-                payloadType = format.payloadType,
-                mode = mode,
-            ).channel
-        ) {
-            AudioChannel.MEDIA -> AudioManager.STREAM_MUSIC
+        return when (mappedSelection().channel) {
+            AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
+                ?: AudioManager.STREAM_MUSIC
             AudioChannel.PHONE, AudioChannel.ASSISTANT -> AudioManager.STREAM_VOICE_CALL
             AudioChannel.NAVIGATION ->
                 NavigationAudioRoute.legacyNavigationStreamType(navigationAudioStreamType)
@@ -1040,6 +1073,7 @@ private class AudioRenderer(
         val track = track
         this.track = null
         if (track != null) {
+            audioFocus.release(track)
             try {
                 track.pause()
             } catch (_: Exception) {

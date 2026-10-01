@@ -123,6 +123,7 @@ class GeekPlayActivity : ComponentActivity() {
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
     private var navigationTestTrack: AudioTrack? = null
+    private var mediaChannelPreview: AudioChannelPreview? = null
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
@@ -328,6 +329,7 @@ class GeekPlayActivity : ComponentActivity() {
         handler.removeCallbacks(refreshWirelessCandidates)
         stopGpsStatusUpdates()
         stopNavigationAudioTest()
+        stopMediaAudioPreview()
         unregisterWirelessBluetoothReceiver()
         super.onPause()
     }
@@ -886,6 +888,36 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_audio))
+        wideSection(parent, getString(R.string.media_output_channel)) {
+            val channels = com.shilapi.xcertplay.media.MediaAudioRoute.selectableChannels
+            choice(it, getString(R.string.media_output_channel),
+                channels.map { channel ->
+                    if (channel == 0) getString(R.string.audio_output_automatic) else channel.toString()
+                },
+                channels.indexOf(AirPlayPersistence.loadMediaAudioChannel(this)),
+            ) { index ->
+                AirPlayPersistence.saveMediaAudioChannel(this, channels[index])
+            }
+            it.addView(button(getString(R.string.media_output_preview), false) {
+                stopNavigationAudioTest()
+                stopMediaAudioPreview()
+                if (CarPlayBackgroundSession.hasSession()) {
+                    toast(getString(R.string.navigation_test_disconnect))
+                } else {
+                    mediaChannelPreview = AudioChannelPreview(this) { channel ->
+                        toast(getString(R.string.media_output_unavailable, channel))
+                    }.also { preview ->
+                        preview.play(AirPlayPersistence.loadMediaAudioChannel(this),
+                            AirPlayPersistence.loadAudioFocusEnabled(this))
+                    }
+                }
+            }, matchButton(0, 60))
+            toggle(it, getString(R.string.shared_audio_focus),
+                getString(R.string.shared_audio_focus_description),
+                AirPlayPersistence.loadAudioFocusEnabled(this),
+            ) { enabled -> AirPlayPersistence.saveAudioFocusEnabled(this, enabled) }
+            it.addView(label(getString(R.string.audio_output_reconnect), 14, MUTED))
+        }
         wideSection(parent, getString(R.string.navigation_audio)) {
             navigationAudioControl(it)
         }
@@ -3241,6 +3273,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun testNavigationAudio() {
+        stopMediaAudioPreview()
         stopNavigationAudioTest()
         if (CarPlayBackgroundSession.hasSession()) {
             toast(getString(R.string.navigation_test_disconnect))
@@ -3322,6 +3355,11 @@ class GeekPlayActivity : ComponentActivity() {
             R.string.navigation_test_running,
             streamType,
         ))
+    }
+
+    private fun stopMediaAudioPreview() {
+        mediaChannelPreview?.close()
+        mediaChannelPreview = null
     }
 
     private fun stopNavigationAudioTest() {

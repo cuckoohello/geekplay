@@ -1,0 +1,9 @@
+<resources>
+    <string name="media_output_channel">媒体输出</string>
+    <string name="audio_output_automatic">自动</string>
+    <string name="media_output_preview">试听媒体输出</string>
+    <string name="media_output_unavailable">输出 %1$d 不可用，或音频焦点被拒绝</string>
+    <string name="shared_audio_focus">共享音频焦点</string>
+    <string name="shared_audio_focus_description">音乐、电话和 Siri 共用一个焦点请求；导航沿用单独的混音设置。</string>
+    <string name="audio_output_reconnect">输出与焦点设置在下次连接生效；试听会通过所选输出播放一段短音。</string>
+</resources>

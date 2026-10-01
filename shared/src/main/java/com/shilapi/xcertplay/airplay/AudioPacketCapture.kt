@@ -51,7 +51,7 @@ class AudioPacketCapture(
         } else {
             File(
                 captureDirectory,
-                "audio-${System.currentTimeMillis()}-type-$streamType.xcap",
+                "audio-${System.currentTimeMillis()}-type-$streamType-${java.util.UUID.randomUUID()}.xcap",
             )
         }
         output = if (captureDirectory == null) {

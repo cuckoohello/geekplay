@@ -32,7 +32,28 @@ class CarPlayFeaturePersistenceTest {
             .remove("oem_label")
             .remove("media_metrics_enabled")
             .remove("audio_diagnostics_enabled")
+            .remove("audio_focus_enabled")
+            .remove("media_audio_channel")
             .commit()
+    }
+
+    @Test
+    fun mediaRouteAndFocusDefaultsBoundariesAndPersistenceAreIndependent() {
+        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+        assertFalse(AirPlayPersistence.loadAudioFocusEnabled(context))
+        for (channel in 0..10) {
+            AirPlayPersistence.saveMediaAudioChannel(context, channel)
+            assertEquals(channel, AirPlayPersistence.loadMediaAudioChannel(context))
+        }
+        for (channel in listOf(-1, 11, Int.MAX_VALUE)) {
+            AirPlayPersistence.saveMediaAudioChannel(context, channel)
+            assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+        }
+        preferences.edit().putInt("media_audio_channel", 18).commit()
+        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+        AirPlayPersistence.saveAudioFocusEnabled(context, true)
+        assertTrue(AirPlayPersistence.loadAudioFocusEnabled(context))
+        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
     }
 
     @Test
