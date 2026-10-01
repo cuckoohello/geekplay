@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.2.13"
+        versionCode = 24
+        versionName = "0.2.14"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "usb-interface-auto"
+val releaseTag = "connection-workspace"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
