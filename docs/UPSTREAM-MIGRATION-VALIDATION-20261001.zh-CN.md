@@ -29,8 +29,18 @@
 - 增补释放失败场景后重跑，退出码 0，`all-pass`，没有编译或用例失败。
 - 测试验证选择顺序、资源所有权和字节转换；车机厂商 MediaCodec 的实际配置/画面效果仍需真机确认。
 
+## Step5：接收与播放诊断
+
+- 范围：DiPlay `b946745` 的 RTP 连续性/接收间隔/处理耗时与播放队列时间线，xcertplay `0c583ef` 的 FPS/本机视频延迟曲线和 PCM/硬件时间戳估算，`9b3f53b` 的独立音频诊断开关。
+- E01 适配：保留 API 21 的三参数 `AudioTrack.write` 与旧构造路径；`underrunCount`、路由设备和缓冲帧数按 SDK 检测；厂商时间戳/诊断接口异常不终止音频。播放头按无符号 32 位计数展开。旧/重复 RTP 包不覆盖前进序列对应的时间戳。
+- 诊断默认关闭。新增统计仅输出计数/耗时；移除视频首包原文字节和 event command 原文 trace，iAPSendMessage 仅记录类型、序号、长度。既有显式文件标记控制的音频 capture 不由本开关启用。
+- UI：「设置 → 诊断」新增媒体延迟监视器、音频诊断；监视器每 200ms 刷新，显示 30 秒曲线。视频是 sink 收帧到交给 Surface 的本机耗时，硬件音频是 AudioTrack 时间戳估算，均不是端到端延迟。
+- 新增用例：RTP 回绕/丢包/重复/乱序/无序号、五秒窗口和关闭输出、unsigned 时间戳、日志回调异常隔离；真实 UDP 加密音频收发与关闭摘要；帧率窗口、无效时钟数据、PCM 和可选硬件估算、有限环形历史、开关重置、播放头回绕与写入错误/丢包；设置默认关闭和独立持久化。
+- 生成 → 验证：`:shared:testDebugUnitTest --tests '*StreamReceiveStatsTest' --tests '*MediaMetricsMonitorTest' :common:testDebugUnitTest --tests '*CarPlayFeaturePersistenceTest' --tests '*DiagnosticRedactorTest'` 首轮 19 个用例退出码 0；补充真实 UDP 与整理接收方法后同命令 20 个用例退出码 0，`all-pass`。无编译/用例失败，未调整期望绕过问题。
+- 曲线的真实帧率、厂商时间戳精度和欠载数据需真车确认；UI 截图统一在末轮验收。
+
 ## 尚未执行
 
-- 诊断、音频隔离、缓冲和定位各组验证。
+- 音频隔离、缓冲和定位各组验证。
 - Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。

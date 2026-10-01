@@ -63,6 +63,7 @@ import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
 import com.shilapi.xcertplay.media.AndroidMediaSink
+import com.shilapi.xcertplay.media.MediaMetricsMonitor
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.CarPlayVpnService
@@ -232,6 +233,9 @@ class CarPlayHostActivity : ComponentActivity() {
         }
 
     private var videoView: TextureView? = null
+    private var contentRoot: FrameLayout? = null
+    private var mediaMetricsOverlay: MediaMetricsOverlayView? = null
+    private var mediaMetricsMonitor: MediaMetricsMonitor? = null
     private var gestureOverlay: View? = null
     private var stageStatusView: TextView? = null
     private var connectionEyebrowView: TextView? = null
@@ -508,6 +512,7 @@ class CarPlayHostActivity : ComponentActivity() {
         maybeStartCarPlay()
         refreshRouteSummaries()
         applyFullscreenMode()
+        updateMediaMetricsOverlay()
     }
 
     override fun onPause() {
@@ -541,6 +546,11 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (CarPlayBackgroundSession.isOwner(this)) sink?.setMediaMetricsMonitor(null)
+        mediaMetricsOverlay?.let { contentRoot?.removeView(it) }
+        mediaMetricsOverlay = null
+        mediaMetricsMonitor = null
+        contentRoot = null
         iphoneDetachReceiver?.let { receiver ->
             runCatching { unregisterReceiver(receiver) }
         }
@@ -565,6 +575,10 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun buildContentView(): View {
         val root = FrameLayout(this).apply { setBackgroundColor(BG) }
+        contentRoot = root
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            mediaMetricsOverlay?.layoutParams = mediaMetricsLayout(right - left, bottom - top)
+        }
         val video = TextureView(this).apply {
             isOpaque = false
             surfaceTextureListener = textureListener
@@ -1029,14 +1043,29 @@ class CarPlayHostActivity : ComponentActivity() {
             onAudioStreamStateChanged(controllerGeneration, type, active)
         },
         appContext = applicationContext,
+        mediaMetricsMonitor = mediaMetricsMonitor,
+        audioDiagnostic = createAudioDiagnosticLogger(),
     )
 
-    private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine =
-        CarPlayMediaEngine(
+    private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine {
+        val context = applicationContext
+        return CarPlayMediaEngine(
             sink = sink,
             microphoneEnabled = microphoneAvailable,
             audioCaptureDirectory = audioCaptureDirectory(),
+            audioDiagnosticsEnabled = { AirPlayPersistence.loadAudioDiagnosticsEnabled(context) },
         )
+    }
+
+    private fun createAudioDiagnosticLogger(): (String) -> Unit {
+        val context = applicationContext
+        val log = sessionLog
+        return { message ->
+            if (AirPlayPersistence.loadAudioDiagnosticsEnabled(context)) {
+                DiagnosticRedactor.redact(message)?.let { log?.append(it) }
+            }
+        }
+    }
 
     private fun createSessionListener(controllerGeneration: Int): AirPlaySessionListener =
         object : AirPlaySessionListener {
@@ -1188,6 +1217,8 @@ class CarPlayHostActivity : ComponentActivity() {
         displayDiagnosticAttempt = DisplayDiagnosticSnapshot.currentAttempt(this)
         controller = snapshot.controller
         sink = snapshot.sink
+        snapshot.sink.setMediaMetricsMonitor(mediaMetricsMonitor)
+        snapshot.sink.setAudioDiagnostic(createAudioDiagnosticLogger())
         activeLaunchMode = snapshot.launchMode
         CarPlayBackgroundSession.store(
             snapshot.controller,
@@ -2183,7 +2214,33 @@ class CarPlayHostActivity : ComponentActivity() {
         val carPlayVisible = activeScreenStreamTypes.isNotEmpty()
         connectionPanel?.visibility = if (carPlayVisible) View.GONE else View.VISIBLE
         applyFullscreenMode()
+        updateMediaMetricsOverlay()
     }
+
+    private fun updateMediaMetricsOverlay() {
+        val root = contentRoot ?: return
+        if (!AirPlayPersistence.loadMediaMetricsEnabled(this)) {
+            sink?.setMediaMetricsMonitor(null)
+            mediaMetricsOverlay?.let(root::removeView)
+            mediaMetricsOverlay = null
+            mediaMetricsMonitor = null
+            return
+        }
+        val monitor = mediaMetricsMonitor ?: MediaMetricsMonitor().also { mediaMetricsMonitor = it }
+        sink?.setMediaMetricsMonitor(monitor)
+        val overlay = mediaMetricsOverlay ?: MediaMetricsOverlayView(this, monitor, { fps.toFloat() }).also {
+            mediaMetricsOverlay = it
+            root.addView(it, mediaMetricsLayout(root.width, root.height))
+        }
+        overlay.visibility = if (activeScreenStreamTypes.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun mediaMetricsLayout(width: Int, height: Int): FrameLayout.LayoutParams =
+        FrameLayout.LayoutParams(
+            (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) / 3,
+            (height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) / 3,
+            Gravity.TOP or Gravity.START,
+        )
 
     private fun friendlyStage(message: String): String = when {
         message.contains("Allow precise Location", true) -> getString(R.string.stage_location_permission)

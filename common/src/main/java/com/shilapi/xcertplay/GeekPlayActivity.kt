@@ -1052,6 +1052,18 @@ class GeekPlayActivity : ComponentActivity() {
         wideSection(parent, getString(R.string.diagnostics)) {
             toggle(
                 it,
+                getString(R.string.media_metrics),
+                getString(R.string.media_metrics_description),
+                AirPlayPersistence.loadMediaMetricsEnabled(this),
+            ) { enabled -> AirPlayPersistence.saveMediaMetricsEnabled(this, enabled) }
+            toggle(
+                it,
+                getString(R.string.audio_diagnostics),
+                getString(R.string.audio_diagnostics_description),
+                AirPlayPersistence.loadAudioDiagnosticsEnabled(this),
+            ) { enabled -> AirPlayPersistence.saveAudioDiagnosticsEnabled(this, enabled) }
+            toggle(
+                it,
                 getString(R.string.debug_logs),
                 getString(R.string.debug_logs_description),
                 AirPlayPersistence.loadDebugLogsEnabled(this),

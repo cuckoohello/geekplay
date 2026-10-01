@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecList
@@ -39,7 +40,11 @@ class AndroidMediaSink(
     onScreenStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
     onAudioStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
     appContext: Context? = null,
+    mediaMetricsMonitor: MediaMetricsMonitor? = null,
+    audioDiagnostic: ((String) -> Unit)? = null,
 ) : MediaSink {
+    @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
+    @Volatile private var audioDiagnostic = audioDiagnostic
     private val appContext = appContext?.applicationContext ?: appContext
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
@@ -96,6 +101,17 @@ class AndroidMediaSink(
 
     fun setAudioStreamActiveChangedListener(listener: ((Int, Boolean) -> Unit)?) =
         audioStreamState.setListener(listener)
+
+    @Synchronized
+    fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
+        mediaMetricsMonitor = monitor
+        videoDecoders.values.forEach { it.mediaMetricsMonitor = monitor }
+        audioRenderers.values.forEach { it.mediaMetricsMonitor = monitor }
+    }
+
+    fun setAudioDiagnostic(listener: ((String) -> Unit)?) {
+        audioDiagnostic = listener
+    }
 
     override fun onVideoCodec(type: Int, codec: VideoCodec) {
         pendingVideoCodec[type] = codec
@@ -175,6 +191,7 @@ class AndroidMediaSink(
             videoWidth,
             videoHeight,
             preferSoftwareHevcDecoder,
+            mediaMetricsMonitor,
             requestKeyFrame = { requestVideoRecovery(type) },
             report = { videoDiagnosticHandlers[type]?.invoke(it) },
         ).also { videoDecoders[type] = it }
@@ -189,6 +206,8 @@ class AndroidMediaSink(
             format,
             advancedAudioChannelMapping,
             navigationAudioStreamType,
+            mediaMetricsMonitor,
+            report = { audioDiagnostic?.invoke(it) },
         ).also { audioRenderers[type] = it }
     }
 }
@@ -224,6 +243,7 @@ private class VideoDecoder(
     private val width: Int,
     private val height: Int,
     private val preferSoftwareHevcDecoder: Boolean,
+    @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
     private val requestKeyFrame: () -> Unit,
     private val report: (String) -> Unit,
 ) : Closeable {
@@ -267,7 +287,7 @@ private class VideoDecoder(
                             if (System.nanoTime() - job.receivedNs > MAX_FRAME_AGE_NS) {
                                 queue.discardFrames()
                                 recover("video backlog exceeded 250 ms")
-                            } else feed(job.nalus)
+                            } else feed(job.nalus, job.receivedNs)
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface)
                         is VideoJob.Resync -> recover("video queue overflow")
@@ -426,7 +446,7 @@ private class VideoDecoder(
         lastConfig?.let(::configureDecoder)
     }
 
-    private fun feed(nalus: ByteArray) {
+    private fun feed(nalus: ByteArray, receivedNs: Long) {
         val annexB = MediaCodecSupport.toAnnexB(nalus)
         val config = lastConfig ?: return
         if (outputSurface == null) return
@@ -441,8 +461,7 @@ private class VideoDecoder(
             submittedFrameLogged = true
             Log.i(
                 TAG,
-                "video decoder first input avcc=${nalus.size} annexB=${annexB.size} " +
-                    "head=${annexB.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }}",
+                "video decoder first input avcc=${nalus.size} annexB=${annexB.size}",
             )
         }
         val index = VideoInputPump.acquire(
@@ -454,7 +473,7 @@ private class VideoDecoder(
         input.clear()
         if (annexB.size <= input.remaining()) {
             input.put(annexB)
-            codec.queueInputBuffer(index, 0, annexB.size, System.nanoTime() / 1000, 0)
+            codec.queueInputBuffer(index, 0, annexB.size, receivedNs / 1000, 0)
             referenceChain.onQueued()
         } else {
             recover("video frame exceeded codec input capacity")
@@ -488,6 +507,10 @@ private class VideoDecoder(
                 index >= 0 -> {
                     val render = outputSurface != null
                     codec.releaseOutputBuffer(index, render)
+                    if (render) mediaMetricsMonitor?.recordVideoFrameRendered(
+                        arrivalNs = info.presentationTimeUs * 1_000L,
+                        renderedNs = System.nanoTime(),
+                    )
                     if (render && !renderedFrameLogged) {
                         renderedFrameLogged = true
                         report("first frame rendered")
@@ -567,6 +590,8 @@ private class AudioRenderer(
     val format: AudioFormat,
     private val advancedAudioChannelMapping: Boolean,
     private val navigationAudioStreamType: Int,
+    @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
+    private val report: (String) -> Unit,
 ) : Closeable {
     private data class AudioPacket(val rtp: ByteArray, val sample: Int)
 
@@ -584,6 +609,15 @@ private class AudioRenderer(
     private var firstOpusShortPacketLogged = false
     private var inputQueued = 0
     private var inputDropped = 0
+    private val stats = AudioPlaybackStats()
+    private val frameBytes = if (format.channels >= 2) 4 else 2
+    private var totalBytesWritten = 0L
+    private val playbackHead = PlaybackHeadPosition()
+    private val timestampHead = PlaybackHeadPosition()
+    private val audioTimestamp = AudioTimestamp()
+    private var lastTimestampQueryNs = 0L
+    private var latestOutputLatencyMs: Float? = null
+    private var lastUnderruns = 0
     private val thread = Thread(::run, "carplay-audio").apply { isDaemon = true }
 
     fun start() {
@@ -593,7 +627,9 @@ private class AudioRenderer(
     }
 
     fun submit(rtp: ByteArray, sample: Int) {
-        if (!started || !queue.offer(AudioPacket(rtp, sample))) {
+        val accepted = started && queue.offer(AudioPacket(rtp, sample))
+        stats.received(accepted)
+        if (!accepted) {
             if (started && !droppedPacketsLogged) {
                 droppedPacketsLogged = true
                 Log.w(TAG, "audio queue full; dropping newest packets to bound latency")
@@ -618,12 +654,14 @@ private class AudioRenderer(
                 queue.poll(AUDIO_POLL_MILLIS, TimeUnit.MILLISECONDS)?.let(::handle)
                 // Codec output can become ready after the final RTP packet in a burst.
                 codec?.let(::drainCodec)
+                reportStats()
             }
         } catch (_: InterruptedException) {
             // Worker shut down.
         } catch (error: Exception) {
             if (running) Log.e(TAG, "audio renderer worker failed", error)
         } finally {
+            reportStats(force = true)
             release()
         }
     }
@@ -897,9 +935,24 @@ private class AudioRenderer(
             } else {
                 minOf(length - written, PREBUFFER_WRITE_CHUNK_BYTES)
             }
+            val writeStarted = System.nanoTime()
             val count = track.write(data, offset + written, writeLength)
+            val now = System.nanoTime()
+            stats.written(writeLength, count, now - writeStarted)
             if (count <= 0) break
             written += count
+            totalBytesWritten += count
+            // Timestamp support exists since API 19; some vendor implementations still throw.
+            mediaMetricsMonitor?.let { monitor ->
+                runCatching {
+                    val totalFrames = totalBytesWritten / frameBytes
+                    val head = playbackHead.update(track.playbackHeadPosition.toLong())
+                    monitor.recordAudioBuffer(
+                        totalFrames, head, format.sampleRate, now,
+                        outputLatencyMs(track, totalFrames, now),
+                    )
+                }
+            }
             if (!playbackStarted) {
                 prebufferBytes += count
                 if (prebufferBytes >= startThresholdBytes) {
@@ -908,6 +961,42 @@ private class AudioRenderer(
                     Log.i(TAG, "audio playback started type=${format.payloadType}")
                 }
             }
+        }
+    }
+
+    private fun outputLatencyMs(track: AudioTrack, totalFrames: Long, now: Long): Float? {
+        if (!playbackStarted) return null
+        if (now - lastTimestampQueryNs < 200_000_000L) return latestOutputLatencyMs
+        lastTimestampQueryNs = now
+        latestOutputLatencyMs = try {
+            if (track.getTimestamp(audioTimestamp)) {
+                val position = timestampHead.update(audioTimestamp.framePosition)
+                val elapsed = (now - audioTimestamp.nanoTime).coerceAtLeast(0)
+                val presented = position + (elapsed.toDouble() * format.sampleRate / 1e9).toLong()
+                MediaMetricsMonitor.audioLatencyMs(totalFrames, presented, format.sampleRate)
+            } else null
+        } catch (_: Exception) { null }
+        return latestOutputLatencyMs
+    }
+
+    private fun reportStats(force: Boolean = false) {
+        val summary = stats.summary(force) ?: return
+        // Diagnostics must never abort media playback on a vendor API/reporting failure.
+        runCatching {
+            val current = track
+            val underruns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+                current?.underrunCount ?: 0 else 0
+            val head = current?.let { playbackHead.update(it.playbackHeadPosition.toLong()) }
+            val queued = head?.let { (totalBytesWritten / frameBytes - it).coerceAtLeast(0) }
+            val route = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) current?.routedDevice?.type else null
+            val capacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) current?.bufferSizeInFrames else null
+            report("Audio: type=${format.payloadType} audioType=${format.audioType} codec=${format.codec} " +
+                "queue=${queue.size} underruns=+${underruns - lastUnderruns} " +
+                "routeType=${route ?: -1} trackState=${current?.state ?: -1} " +
+                "playState=${current?.playState ?: -1} trackBufferFrames=${capacity ?: -1} " +
+                "playbackHeadFrames=${head ?: -1} estimatedQueuedFrames=${queued ?: -1} " +
+                "decoderDropped=$inputDropped $summary")
+            lastUnderruns = underruns
         }
     }
 

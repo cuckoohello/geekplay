@@ -19,7 +19,10 @@ enum class VideoCodec { H264, H265 }
  * (avcC/hvcC) or a ChaCha20-Poly1305 sealed VideoFrame. The key is the DataStream output key
  * and the per-frame nonce is an 8-byte little-endian counter.
  */
-class ScreenStream(private val key: ByteArray) : Closeable {
+class ScreenStream(
+    private val key: ByteArray,
+    private val report: (String) -> Unit = {},
+) : Closeable {
     interface Listener {
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
@@ -64,18 +67,23 @@ class ScreenStream(private val key: ByteArray) : Closeable {
 
     private fun run(sock: Socket) {
         var failure: Throwable? = null
+        val stats = StreamReceiveStats("video", report)
         try {
             val input = sock.getInputStream()
             while (!closed.get()) {
+                stats.reading()
                 val header = readFully(input, HEADER_LEN) ?: break
                 val bodySize = readU32Le(header, 0)
                 if (bodySize > MAX_BODY) break
                 val body = readFully(input, bodySize) ?: break
+                stats.received(header.size + body.size)
                 onMessage(header, body)
+                stats.processed()
             }
         } catch (error: Exception) {
             failure = error
         } finally {
+            stats.flush(ended = true)
             if (socket === sock) socket = null
             safeClose(sock)
             if (!closed.get()) listener.onClosed(failure)
@@ -94,8 +102,7 @@ class ScreenStream(private val key: ByteArray) : Closeable {
                 if (firstFrameLogged.compareAndSet(false, true)) {
                     Log.i(
                         TAG,
-                        "video first decrypted frame sealed=${body.size} plain=${payload.size} " +
-                        "head=${payload.hexPrefix(16)}",
+                        "video first decrypted frame sealed=${body.size} plain=${payload.size}",
                     )
                 }
                 listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
@@ -130,9 +137,6 @@ class ScreenStream(private val key: ByteArray) : Closeable {
         const val MAX_BODY = 8 * 1024 * 1024
     }
 }
-
-private fun ByteArray.hexPrefix(length: Int): String =
-    take(length).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 /** Extracts the avcC/hvcC codec-data record from a VideoConfig payload. */
 object ScreenCodec {

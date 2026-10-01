@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_metrics">媒体延迟监视器</string>
+    <string name="media_metrics_description">投屏时显示帧率、本机视频处理耗时与音频缓冲估算。</string>
+    <string name="audio_diagnostics">音频诊断</string>
+    <string name="audio_diagnostics_description">记录丢包、解码队列与播放耗时；此开关不会录制音频内容。</string>
+</resources>

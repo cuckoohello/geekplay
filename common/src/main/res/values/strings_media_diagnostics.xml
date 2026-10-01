@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_metrics">Media latency monitor</string>
+    <string name="media_metrics_description">Show FPS, local video processing time and audio buffer estimates during projection.</string>
+    <string name="audio_diagnostics">Audio diagnostics</string>
+    <string name="audio_diagnostics_description">Log packet gaps, decoding queues and playback timing. Audio content is never recorded by this switch.</string>
+</resources>

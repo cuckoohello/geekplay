@@ -30,7 +30,22 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_bluetooth_name")
             .remove("wireless_carplay_devices")
             .remove("oem_label")
+            .remove("media_metrics_enabled")
+            .remove("audio_diagnostics_enabled")
             .commit()
+    }
+
+    @Test
+    fun mediaDiagnosticsDefaultOffAndPersistIndependently() {
+        assertFalse(AirPlayPersistence.loadMediaMetricsEnabled(context))
+        assertFalse(AirPlayPersistence.loadAudioDiagnosticsEnabled(context))
+        AirPlayPersistence.saveMediaMetricsEnabled(context, true)
+        assertTrue(AirPlayPersistence.loadMediaMetricsEnabled(context))
+        assertFalse(AirPlayPersistence.loadAudioDiagnosticsEnabled(context))
+        AirPlayPersistence.saveAudioDiagnosticsEnabled(context, true)
+        AirPlayPersistence.saveMediaMetricsEnabled(context, false)
+        assertFalse(AirPlayPersistence.loadMediaMetricsEnabled(context))
+        assertTrue(AirPlayPersistence.loadAudioDiagnosticsEnabled(context))
     }
 
     @Test
