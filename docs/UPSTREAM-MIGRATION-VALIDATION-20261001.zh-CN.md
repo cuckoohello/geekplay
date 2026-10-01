@@ -75,6 +75,19 @@
 - `adb devices -l` 无设备；API 21 实机兼容、厂商 AudioTrack/MediaCodec、GOC/热点以及 30 分钟无线稳定性仍待真车。
 - GOC 保持性：`E01GocFirmwareManager.kt` 和 `gocsdk-spp-uuid128-v2` 相对 `66917a9` 无差异；完整任务同时执行 `verifyGocPayload`，SHA-256 门禁通过。
 
-## 尚未执行
+## Step7：合回与发布验证
 
-- Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。
+- bits-unit-test-gen：`utree flush` 退出码 0；本轮有有效新增测试，`FAILED_REASON` 为空。非 Flux/PIPELINE 执行，不生成额外 HTML/defects 文件。
+- 合回：原工作区 `feat/e01-wireless-on-7b3667c` 在 `66917a9` 且 clean；以 `git merge --ff-only feat/e01-upstream-migration-20261001` 合回，未覆盖 staged/unstaged 内容。发布配置提交为 `a8e1212`。
+- APK：`geekplay-0.2.12-upstream-wireless.apk`，8,823,814 bytes，SHA-256 `e852412eafac711aa08872bb25b36a019ca2dd62db0c4139161a0a91ddcc54de`。
+- manifest：包名 `com.shihab.geekplay`，`versionCode=22`，`versionName=0.2.12`，`minSdk=21`，`targetSdk=37`。
+- 签名：`apksigner verify --verbose --print-certs` 退出码 0，v1=true、v2=true，单一 Android Debug signer。
+- 本地鉴权：APK 仅包含 `assets/offline-mfi/identity.pk8` 和 `certificate.p7b` 两个鉴权文件，分别与 `.private/auth-assets/offline-mfi/` 来源逐字节一致；不记录或提交其内容。
+- GOC：APK 内 `assets/e01-goc/gocsdk-spp-uuid128-v2` SHA-256 为 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- 公开树：`python3 scripts/check_public_tree.py` 通过，无凭据容器、私钥块或 APK 被 Git 跟踪。
+
+## 仍待真车
+
+- API 21 E01 上的固定热点与 Wi-Fi Direct 各稳定运行至少 30 分钟。
+- 音乐、导航、Siri、电话、方控、HUD、返回系统页面，以及主动断连后的重连。
+- 厂商 AudioTrack 声道/焦点/欠载表现、H.264 MediaCodec 回退、媒体诊断时间戳精度。
