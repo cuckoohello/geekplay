@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.2.16"
+        versionCode = 27
+        versionName = "0.2.17"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "gkui-system-app"
+val releaseTag = "dual-bluetooth"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

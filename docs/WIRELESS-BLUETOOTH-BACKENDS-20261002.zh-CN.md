@@ -159,11 +159,11 @@ CarPlay 会话固定后端，避免系统状态变化造成链路中途切换。
 ### UI 与产物
 
 - [x] 1920x720 首页、无线设置页、权限拒绝态无重叠或截断。
-- [ ] APK 为 `versionCode 27` / `versionName 0.2.17`，v1/v2 签名有效。
-- [ ] APK 内本地 MFi 两项资产与输入逐字节一致。
-- [ ] APK 内 GOC payload SHA-256 保持
+- [x] APK 为 `versionCode 27` / `versionName 0.2.17`，v1/v2 签名有效。
+- [x] APK 内本地 MFi 两项资产与输入逐字节一致。
+- [x] APK 内 GOC payload SHA-256 保持
   `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
-- [ ] `.private/auth-assets` 未被 Git 跟踪。
+- [x] `.private/auth-assets` 未被 Git 跟踪。
 
 ## 10. 改动前验证记录
 
@@ -173,6 +173,7 @@ CarPlay 会话固定后端，避免系统状态变化造成链路中途切换。
 
 ## 11. 实现后自动化验证记录
 
+- 功能提交：`f41216e feat(wireless): support GOC and Android Bluetooth backends`
 - `./gradlew test lint`：通过。
 - 单元测试：371/371，failure=0，error=0。
 - Lint：
@@ -191,3 +192,20 @@ CarPlay 会话固定后端，避免系统状态变化造成链路中途切换。
 - 静态边界：
   - `CarPlayController` 不再直接引用 `GocSppTransport`。
   - Git 未跟踪 `.private/auth-assets`、`.pk8` 或 `.p7b`。
+
+## 12. APK 产物
+
+- 文件：`geekplay-0.2.17-dual-bluetooth.apk`
+- 大小：8,849,436 bytes
+- SHA-256：`231f1449925e66f6626013d05a3836bf688ccbf9327eab216e49962fd459544f`
+- Manifest：`com.shihab.geekplay`，`versionCode 27`，`versionName 0.2.17`，
+  `minSdk 21`，`targetSdk 37`
+- 权限：`BLUETOOTH`/`BLUETOOTH_ADMIN` 截止 API 30，API 31+ 使用
+  `BLUETOOTH_CONNECT`
+- 签名：v1=true、v2=true、单一 Android Debug signer
+- 本地 MFi：APK 内 `identity.pk8`、`certificate.p7b` 与
+  `.private/auth-assets` 逐字节一致
+- GOC payload SHA-256：
+  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`
+- DEX：iAP2 UUID、Android RFCOMM、GOC typed failure 和 iAP2 ready 超时文案均位于
+  `classes2.dex`
