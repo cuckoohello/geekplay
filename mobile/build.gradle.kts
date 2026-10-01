@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.2.11"
+        versionCode = 22
+        versionName = "0.2.12"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "listener-reboot"
+val releaseTag = "upstream-wireless"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
