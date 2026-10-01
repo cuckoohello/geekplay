@@ -65,7 +65,16 @@
 - 新增用例：蓝牙请求记录、Wi-Fi 接管/迟到请求、独立会话隔离、双向 STOP、Wi-Fi 自己 START 后的远端 STOP/显式重启、突发 tick/重复 START、精确 999/1000ms 边界、有线节流、空位置/无 provider/启动失败与重试、未知帧和损坏选择参数；真实内存双向 iAP2 验证两个控制客户端顺序接管且第二个无需 START。
 - 生成 → 验证：`:shared:testDebugUnitTest --tests '*Iap2Location*Test' --tests '*Iap2WirelessControlClientTest' --tests '*Iap2WiredControlClientTest' --tests '*Iap2VehicleStatus*Test'`，首轮退出码 0，27 个用例通过，`all-pass`，无修正。上游 USB 复用属于定位组范围，保留 wired 的 deadline 和 finally 释放。
 
+## Step6：完整验证与页面检查
+
+- 覆盖率：项目和用户均未设置数值门禁，`EXEC_SOURCE` 为空；依 bits-unit-test-gen 规则将 `CHECK_COV_MODE` 设为 `skip`，不生成伪精确覆盖率数字。
+- 完整命令：`:shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug`，退出码 0。shared 225 项、common 112 项，共 337 项测试全部通过，无失败、错误或跳过。
+- lint 报告：`mobile/build/reports/lint-results-debug.html`，0 error、3 warning。两条来自 Gradle 缓存内测试依赖的 `TrustAllX509TrustManager`，一条是未修改的 `mobile/src/main/AndroidManifest.xml:5` 缺 Android 12 `dataExtractionRules`；均不属于本迁移生产代码。
+- 1920×720 Robolectric Native 页面验证：音频输出/试听/共享焦点、主媒体缓冲、原 E01 导航声道以及媒体延迟/音频诊断控件均存在、可滚动到完整可见区域，截图非空且逐张人工检查无文字截断和控件重叠。
+- 截图：`common/build/reports/migration-audio-output.png`、`migration-audio-buffer.png`、`migration-audio-navigation.png`、`migration-diagnostics.png`。它们是开发机 API 28 UI 渲染，不冒充 API 21 真机截图。
+- `adb devices -l` 无设备；API 21 实机兼容、厂商 AudioTrack/MediaCodec、GOC/热点以及 30 分钟无线稳定性仍待真车。
+- GOC 保持性：`E01GocFirmwareManager.kt` 和 `gocsdk-spp-uuid128-v2` 相对 `66917a9` 无差异；完整任务同时执行 `verifyGocPayload`，SHA-256 门禁通过。
+
 ## 尚未执行
 
-- Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。

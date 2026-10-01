@@ -40,6 +40,8 @@
 | `audio_focus_enabled` | 无 | Boolean，`false` | 非导航流共用焦点，电话/Siri/音乐依次优先 | 两路媒体只请求一次；退出最后一路才放弃；下次连接生效 |
 | `navigation_audio_stream_type` | 0–18，默认 10 | 保留 | E01 的 0 是实际 STREAM，不套用上游“0 自动”；API 21 及较新系统都按选定 STREAM 输出 | 保留导航测试音、Alfus 和焦点回归 |
 | `main_media_audio_buffer_duration_ms` | 无 | Int，100–1000，步进 100，默认 100 | 仅 type 100/102 且 audioType=media 增加预缓冲；另留 200ms 接收余量，受系统最小容量约束 | 设置 → 音频 → 主媒体缓冲；持久化、PCM 容量、短缓冲启动与非主媒体回归；下次连接生效 |
+| `mobile.defaultConfig.versionCode` / `versionName` | 21 / `0.2.11` | 22 / `0.2.12` | 迁移交付必须顺延版本，禁止覆盖既有 APK | `apkanalyzer manifest version-*` 与文件名核对 |
+| `releaseTag` | `listener-reboot` | `upstream-wireless` | 文件名明确标识本次上游迁移用途 | 根目录生成 `geekplay-0.2.12-upstream-wireless.apk` |
 
 1. 在独立工作区按上表顺序实现，各组只提交关联生产、测试、资源文件。
 2. 对复杂协议时序、生命周期、有限状态和音频隔离编写行为回归；纯文案不用额外测试。

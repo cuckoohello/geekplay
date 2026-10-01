@@ -3,9 +3,11 @@ package com.shilapi.xcertplay
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
@@ -271,10 +273,18 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_audio),
+            R.string.media_output_channel,
+            R.string.media_output_preview,
+            R.string.shared_audio_focus,
+            R.string.main_media_audio_buffer,
             R.string.navigation_channel,
             R.string.navigation_ducking,
             R.string.navigation_test_channel,
         )
+        val audioRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        saveScreenshot(audioRoot, "migration-audio-output")
+        captureSetting(activity, R.string.main_media_audio_buffer, "migration-audio-buffer")
+        captureSetting(activity, R.string.navigation_channel, "migration-audio-navigation")
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_advanced),
@@ -294,6 +304,8 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.oem_label,
             R.string.app_language,
             R.string.app_permissions,
+            R.string.media_metrics,
+            R.string.audio_diagnostics,
             R.string.debug_logs,
             R.string.root_probe_run,
             R.string.goc_firmware_title,
@@ -301,7 +313,24 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.save_diagnostic_report,
             R.string.exit_application,
         )
+        captureSetting(activity, R.string.media_metrics, "migration-diagnostics")
         activity.finish()
+    }
+
+    private fun captureSetting(activity: GeekPlayActivity, label: Int, name: String) {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val target = requireNotNull(findText(root, activity.getString(label)))
+        var ancestor = target.parent
+        while (ancestor != null && ancestor !is ScrollView) ancestor = ancestor.parent
+        val scroll = requireNotNull(ancestor as? ScrollView)
+        val position = Rect()
+        target.getDrawingRect(position)
+        scroll.offsetDescendantRectToMyCoords(target, position)
+        scroll.scrollTo(0, scroll.scrollY + position.top - 24)
+        val visible = Rect()
+        assertTrue("Setting is not reachable: ${target.text}", target.getGlobalVisibleRect(visible))
+        assertEquals(target.height, visible.height())
+        saveScreenshot(root, name)
     }
 
     private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {
