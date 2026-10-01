@@ -70,3 +70,15 @@
 
 - 平台证据函数与能力门禁必须共用同一数据源；之前 `read()` 有证据逻辑而 `allowsWireless()` 无条件放行，导致诊断与行为不一致。
 - 测试不得用 Build 字符串代替真实能力证据；GKUI 正例统一安装模拟系统包。
+
+## APK 产物
+
+- 功能提交：`4a04545 fix(platform): detect GKUI from system Bluetooth app`
+- 文件：`geekplay-0.2.16-gkui-system-app.apk`
+- 大小：8,824,651 bytes
+- SHA-256：`16198492dfa2d0716160b4f6a3eda0f92e8abd0d43f494bb08b15838734f81e4`
+- Manifest：`com.shihab.geekplay`，`versionCode 26`，`versionName 0.2.16`，`minSdk 21`
+- APK 签名：v1=true、v2=true、单一 signer
+- 本地 MFi：APK 内两项资产与 `.private/auth-assets` 逐字节一致
+- GOC payload SHA-256：`e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`
+- 私有目录：未被 Git 跟踪
