@@ -1039,7 +1039,10 @@ class CarPlayController(
                 onTrace = ::debugLog,
             )
             this.csm = csm
-            debugLog("wired iAP2 CSM channel opened")
+            debugLog(
+                "wired iAP2 CSM channel opened usbMuxInterface=" +
+                    usbSession.usbMuxInterfaceNumber,
+            )
 
             val ncmHostMac = ncm.hostMac ?: config.hostMac
             debugLog("ncm using hostMac=${ncmHostMac.macString()}")
@@ -1068,6 +1071,7 @@ class CarPlayController(
                 identification = config.identification,
                 endpoint = endpoint,
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
+                usbHostInterfaceNumber = usbSession.usbMuxInterfaceNumber,
                 timeoutMillis = Iap2WiredControlClient.NO_TIMEOUT_MILLIS,
                 locationProvider = locationProvider,
                 vehicleStatusProvider = vehicleStatusProvider,

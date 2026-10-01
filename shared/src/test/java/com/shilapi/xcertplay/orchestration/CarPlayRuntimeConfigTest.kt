@@ -53,6 +53,5 @@ class CarPlayRuntimeConfigTest {
         serialNumber = "test",
         firmwareVersion = "1.0",
         hardwareVersion = "1.0",
-        carPlayUsbInterfaceNumber = 3,
     )
 }

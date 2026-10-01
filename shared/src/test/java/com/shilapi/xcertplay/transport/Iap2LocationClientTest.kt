@@ -80,10 +80,16 @@ class Iap2LocationClientTest {
         val enabled = wiredIdentification(locationInformationEnabled = true)
 
         val baseParameters = parameters(
-            Iap2IdentificationClient.identificationInformation(base).payload,
+            Iap2IdentificationClient.identificationInformation(
+                base,
+                usbHostInterfaceNumber = 5,
+            ).payload,
         )
         val enabledParameters = parameters(
-            Iap2IdentificationClient.identificationInformation(enabled).payload,
+            Iap2IdentificationClient.identificationInformation(
+                enabled,
+                usbHostInterfaceNumber = 5,
+            ).payload,
         )
 
         assertNull(baseParameters.firstOrNull { it.id == 22 })
@@ -109,7 +115,6 @@ class Iap2LocationClientTest {
         serialNumber = "xcertplay",
         firmwareVersion = "1.0.0",
         hardwareVersion = "1.0",
-        carPlayUsbInterfaceNumber = 3,
         locationInformationEnabled = locationInformationEnabled,
     )
 

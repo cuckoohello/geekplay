@@ -136,7 +136,6 @@ class CarPlayHostActivity : ComponentActivity() {
                 serialNumber = "GEEKPLAY-" + GeekPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
                 firmwareVersion = "0.1.0",
                 hardwareVersion = "1.0",
-                carPlayUsbInterfaceNumber = 3,
                 locationInformationEnabled = locationReportingEnabled,
                 vehicleStatusEnabled = true,
                 chargingConnectors = EvChargingConnectors.GB_T,

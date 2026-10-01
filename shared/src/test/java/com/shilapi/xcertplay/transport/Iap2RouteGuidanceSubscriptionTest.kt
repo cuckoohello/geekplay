@@ -16,11 +16,13 @@ class Iap2RouteGuidanceSubscriptionTest {
             serialNumber = "xcertplay",
             firmwareVersion = "1.0.0",
             hardwareVersion = "1.0",
-            carPlayUsbInterfaceNumber = 3,
         )
 
         val parameters = Iap2ParameterList.parse(
-            Iap2IdentificationClient.identificationInformation(config).payload,
+            Iap2IdentificationClient.identificationInformation(
+                config,
+                usbHostInterfaceNumber = 6,
+            ).payload,
         ).asList()
         val component = Iap2ParameterList.parse(parameters.single { it.id == 30 }.payload).asList()
 

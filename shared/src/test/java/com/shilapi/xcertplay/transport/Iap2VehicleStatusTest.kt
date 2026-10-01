@@ -25,6 +25,7 @@ class Iap2VehicleStatusTest {
         val parameters = parameters(
             Iap2IdentificationClient.identificationInformation(
                 enabled.withVehicleStatusFrom { null },
+                usbHostInterfaceNumber = 9,
             ).payload,
         )
         assertNull(parameters.firstOrNull { it.id == 20 })
@@ -39,7 +40,10 @@ class Iap2VehicleStatusTest {
             .copy(vehicleStatusEnabled = true, chargingConnectors = EvChargingConnectors.GB_T)
             .withVehicleStatusFrom { e01Reading }
         val parameters = parameters(
-            Iap2IdentificationClient.identificationInformation(config).payload,
+            Iap2IdentificationClient.identificationInformation(
+                config,
+                usbHostInterfaceNumber = 9,
+            ).payload,
         )
         val vehicle = parameters(parameters.single { it.id == 20 }.payload)
         val status = parameters(parameters.single { it.id == 21 }.payload)
@@ -121,7 +125,6 @@ class Iap2VehicleStatusTest {
         serialNumber = "1",
         firmwareVersion = "1.0",
         hardwareVersion = "1.0",
-        carPlayUsbInterfaceNumber = 3,
     )
 
     private fun parameters(bytes: ByteArray) = Iap2ParameterList.parse(bytes).asList()

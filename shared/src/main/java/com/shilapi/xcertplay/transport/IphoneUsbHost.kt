@@ -259,10 +259,17 @@ class IphoneUsbHost(
                     "out=0x${endpoints.first.address.toString(16)} in=0x${endpoints.second.address.toString(16)}",
             )
             if (!connection.claimInterface(usbMux, true)) {
-                throw IphoneUsbException.DeviceUnavailable("Android could not claim USBMUX interface 1")
+                throw IphoneUsbException.DeviceUnavailable(
+                    "Android could not claim USBMUX interface ${usbMux.id}",
+                )
             }
             claimedInterface = usbMux
-            return Iap2UsbSession(connection, endpoints.first, endpoints.second)
+            return Iap2UsbSession(
+                connection = connection,
+                outEndpoint = endpoints.first,
+                inEndpoint = endpoints.second,
+                usbMuxInterfaceNumber = usbMux.id,
+            )
         } catch (error: Throwable) {
             if (claimedInterface != null) connection.releaseInterface(claimedInterface)
             connection.close()
@@ -329,7 +336,14 @@ class Iap2UsbSession internal constructor(
     private val connection: UsbDeviceConnection,
     private val outEndpoint: UsbEndpoint,
     private val inEndpoint: UsbEndpoint,
+    val usbMuxInterfaceNumber: Int,
 ) : Closeable {
+    init {
+        require(usbMuxInterfaceNumber in 0..0xff) {
+            "usbMuxInterfaceNumber must be in 0..255"
+        }
+    }
+
     private val stateLock = Any()
     private val readLock = Any()
     private val writeLock = Any()

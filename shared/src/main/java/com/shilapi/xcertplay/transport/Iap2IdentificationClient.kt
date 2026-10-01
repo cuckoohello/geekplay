@@ -42,8 +42,6 @@ data class Iap2IdentificationConfig(
     val serialNumber: String,
     val firmwareVersion: String,
     val hardwareVersion: String,
-    /** The iPhone USB interface used by CarPlay, supplied explicitly by the deployment. */
-    val carPlayUsbInterfaceNumber: Int,
     val language: String = "en",
     /** This app's own EA protocol identifier; it deliberately does not claim a CarPlay EA flag. */
     val externalAccessoryProtocol: String = "com.shilapi.xcertplay",
@@ -56,29 +54,6 @@ data class Iap2IdentificationConfig(
     val chargingConnectors: EvChargingConnectors = EvChargingConnectors.GB_T,
     val vehicleStatusCapabilities: VehicleStatusCapabilities = VehicleStatusCapabilities.FULL,
 ) {
-    constructor(
-        name: String,
-        modelIdentifier: String,
-        manufacturer: String,
-        serialNumber: String,
-        firmwareVersion: String,
-        hardwareVersion: String,
-        wireless: Iap2WirelessIdentification,
-        language: String = "en",
-        externalAccessoryProtocol: String = "com.shilapi.xcertplay",
-    ) : this(
-        name = name,
-        modelIdentifier = modelIdentifier,
-        manufacturer = manufacturer,
-        serialNumber = serialNumber,
-        firmwareVersion = firmwareVersion,
-        hardwareVersion = hardwareVersion,
-        carPlayUsbInterfaceNumber = 0,
-        language = language,
-        externalAccessoryProtocol = externalAccessoryProtocol,
-        wireless = wireless,
-    )
-
     init {
         listOf(name, modelIdentifier, manufacturer, serialNumber, firmwareVersion, hardwareVersion).forEach {
             require(it.isNotBlank()) { "Identification identity strings must not be blank" }
@@ -96,9 +71,6 @@ data class Iap2IdentificationConfig(
             externalAccessoryProtocol,
         ).forEach {
             require('\u0000' !in it) { "NUL-terminated identification strings must not contain U+0000" }
-        }
-        require(carPlayUsbInterfaceNumber in 0..0xff) {
-            "carPlayUsbInterfaceNumber must be in 0..255"
         }
     }
 }
@@ -126,7 +98,11 @@ sealed class Iap2IdentificationException(message: String) : IOException(message)
 class Iap2IdentificationClient(private val session: Iap2Session) {
     /** Waits for link negotiation, then completes the 1D00/1D01/1D02 exchange. */
     @Throws(IphoneUsbException::class, Iap2IdentificationException::class)
-    fun identify(config: Iap2IdentificationConfig, timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS) {
+    fun identify(
+        config: Iap2IdentificationConfig,
+        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+        usbHostInterfaceNumber: Int? = null,
+    ) {
         require(timeoutMillis in 1..MAXIMUM_TIMEOUT_MILLIS) {
             "timeoutMillis must be in 1..$MAXIMUM_TIMEOUT_MILLIS"
         }
@@ -139,7 +115,10 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             val frame = session.recv(remainingMillis(deadlineNanos))
                 ?: throw IphoneUsbException.TimedOut("Timed out waiting for iAP2 identification")
             when (frame.messageId) {
-                START_IDENTIFICATION -> session.send(identificationInformation(config), remainingMillis(deadlineNanos))
+                START_IDENTIFICATION -> session.send(
+                    identificationInformation(config, usbHostInterfaceNumber),
+                    remainingMillis(deadlineNanos),
+                )
                 IDENTIFICATION_ACCEPTED -> return
                 IDENTIFICATION_REJECTED -> {
                     val rejected = Iap2BodyReader.of(frame).list().mapTo(LinkedHashSet()) { it.id }
@@ -161,8 +140,20 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         private const val NANOS_PER_MILLISECOND = 1_000_000L
 
         /** Builds the smallest honest LIVI-compatible wired or wireless IdentificationInformation. */
-        fun identificationInformation(config: Iap2IdentificationConfig): Iap2Frame {
+        fun identificationInformation(
+            config: Iap2IdentificationConfig,
+            usbHostInterfaceNumber: Int? = null,
+        ): Iap2Frame {
             val wireless = config.wireless
+            val wiredUsbInterfaceNumber = if (wireless == null) {
+                requireNotNull(usbHostInterfaceNumber) {
+                    "Wired identification requires the discovered USBMUX interface number"
+                }.also {
+                    require(it in 0..0xff) { "usbHostInterfaceNumber must be in 0..255" }
+                }
+            } else {
+                null
+            }
             var sentMessages = if (config.locationInformationEnabled) {
                 MESSAGES_SENT_BY_ACCESSORY + LOCATION_INFORMATION
             } else {
@@ -218,7 +209,7 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         u16(0, 0)
                         string(1, "USBHostTransport")
                         void(2)
-                        u8(3, config.carPlayUsbInterfaceNumber)
+                        u8(3, requireNotNull(wiredUsbInterfaceNumber))
                         void(4)
                     }
                 } else {

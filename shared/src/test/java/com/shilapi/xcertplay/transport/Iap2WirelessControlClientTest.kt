@@ -224,10 +224,12 @@ class Iap2WirelessControlClientTest {
             serialNumber = "1",
             firmwareVersion = "1.0",
             hardwareVersion = "1.0",
-            carPlayUsbInterfaceNumber = 4,
         )
         val parameters = parameters(
-            Iap2IdentificationClient.identificationInformation(config).payload,
+            Iap2IdentificationClient.identificationInformation(
+                config,
+                usbHostInterfaceNumber = 4,
+            ).payload,
         )
 
         assertTrue(0x4301 in u16Values(parameters.single { it.id == 6 }.payload))
