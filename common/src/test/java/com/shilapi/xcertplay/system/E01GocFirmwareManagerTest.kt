@@ -230,6 +230,11 @@ class E01GocFirmwareManagerTest {
         assertTrue(script.contains("stop gocsdk"))
         assertTrue(script.contains("start gocsdk"))
         assertTrue(script.contains("trap finish 0 1 2 15"))
+        assertTrue(script.contains("HANDOFF_FILE=\"\$BASE/temporary-handoff\""))
+        assertTrue(script.contains("INSTALL_CLAIM=\"\$BASE/temporary-install-claim\""))
+        assertTrue(script.contains("write_state handoff-ready awaiting-install-claim"))
+        assertTrue(script.contains("write_state handed-off candidate-stopped"))
+        assertTrue(script.contains("if [ \"\$HANDOFF\" -eq 1 ]; then"))
         assertTrue(script.contains("/system/bin/id 2>/dev/null"))
         assertTrue(script.contains("write_state failed root-required"))
         assertTrue(
@@ -244,6 +249,27 @@ class E01GocFirmwareManagerTest {
         assertFalse(script.contains("remount"))
         assertFalse(script.contains("cp \"\$CANDIDATE\" \"\$SYSTEM_GOC\""))
         assertFalse(script.contains("mv "))
+    }
+
+    @Test
+    fun handoffInstallerClaimsOnlyAfterRollbackProtectionIsActive() {
+        val script = E01GocFirmwareManager.firmwareScriptForTest()
+
+        assertTrue(script.contains("MODE=\${3:-standard}"))
+        assertTrue(script.contains("trap cleanup 0 1 2 15"))
+        assertTrue(script.contains("if [ \"\$MODE\" = \"handoff\" ]; then"))
+        assertTrue(script.contains("STOPPED=1\n  echo install > \"\$INSTALL_CLAIM\""))
+        assertTrue(script.contains("wait_candidate_stopped || fail handoff-candidate-still-running"))
+        assertTrue(
+            script.indexOf("trap cleanup 0 1 2 15") <
+                script.indexOf("echo install > \"\$INSTALL_CLAIM\""),
+        )
+        assertTrue(
+            script.indexOf("STOPPED=1\n  echo install > \"\$INSTALL_CLAIM\"") <
+                script.indexOf("install_file \"\$SOURCE\" \"\$EXPECTED\""),
+        )
+        assertTrue(script.contains("if [ \"\$STOPPED\" -eq 1 ]; then"))
+        assertTrue(script.contains("/system/bin/start gocsdk >/dev/null 2>&1"))
     }
 
     @Test
@@ -267,12 +293,51 @@ class E01GocFirmwareManagerTest {
 
     @Test
     fun generatedGocScriptsDoNotRequirePrintf() {
-        listOf(
+        val scripts = listOf(
             E01GocFirmwareManager.inspectScriptForTest(),
             E01GocFirmwareManager.temporaryScriptForTest(),
             E01GocFirmwareManager.firmwareScriptForTest(),
-        ).forEach { script ->
-            assertFalse(script.contains("printf"))
+        )
+        val forbiddenCommands = listOf(
+            "printf",
+            "cat",
+            "sed",
+            "awk",
+            "touch",
+            "head",
+            "tail",
+            "cut",
+            "tr",
+            "xargs",
+        )
+        scripts.forEach { script ->
+            forbiddenCommands.forEach { command ->
+                assertFalse(
+                    "Generated script must not use $command",
+                    Regex("""(^|[\s;|&])${Regex.escape(command)}([\s;|&]|$)""")
+                        .containsMatchIn(script),
+                )
+            }
+            Regex("""/system/bin/[A-Za-z0-9_.-]+""")
+                .findAll(script)
+                .map { it.value }
+                .toSet()
+                .forEach { command ->
+                    assertTrue(
+                        "Unexpected absolute system command: $command",
+                        command in setOf(
+                            "/system/bin/sh",
+                            "/system/bin/id",
+                            "/system/bin/getprop",
+                            "/system/bin/start",
+                            "/system/bin/stop",
+                            "/system/bin/reboot",
+                            "/system/bin/setprop",
+                            "/system/bin/gocsdk",
+                            "/system/bin/gocsdk.original",
+                        ),
+                    )
+                }
         }
     }
 
@@ -337,7 +402,7 @@ class E01GocFirmwareManagerTest {
     }
 
     @Test
-    fun temporaryTestPassRequiresSppEvidenceAndCompletedSystemRestore() {
+    fun temporaryTestPassRequiresSppEvidenceAndAnUnchangedSystemFile() {
         val systemSha = "d".repeat(64)
         val passed = E01GocFirmwareManager.isTemporaryTestPassed(
             currentSystemSha = systemSha,
@@ -348,7 +413,7 @@ class E01GocFirmwareManagerTest {
         )
 
         assertTrue(passed)
-        assertFalse(
+        assertTrue(
             E01GocFirmwareManager.isTemporaryTestPassed(
                 currentSystemSha = systemSha,
                 temporaryState = E01GocTemporaryState.READY,

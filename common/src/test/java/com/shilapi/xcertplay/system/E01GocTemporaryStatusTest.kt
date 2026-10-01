@@ -100,6 +100,50 @@ class E01GocTemporaryStatusTest {
         assertEquals("d".repeat(64), preferences.getString("pending_system_sha", null))
     }
 
+    @Test
+    fun handoffStatesRemainDistinctFromACompletedSystemRestore() {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        preferences.edit()
+            .putString("test_stage", E01GocTestStage.SPP_CONNECTED.name)
+            .putString("test_detail", "wireless-spp-connected")
+            .commit()
+
+        stateFile.writeText("state=handoff-ready\ndetail=awaiting-install-claim\n")
+        assertEquals(
+            E01GocTemporaryState.HANDOFF_READY,
+            E01GocFirmwareManager.temporaryProgress(context).temporaryState,
+        )
+        assertTrue(E01GocFirmwareManager.blocksAutomaticConnection())
+
+        stateFile.writeText("state=handed-off\ndetail=candidate-stopped\n")
+        assertEquals(
+            E01GocTemporaryState.HANDED_OFF,
+            E01GocFirmwareManager.temporaryProgress(context).temporaryState,
+        )
+        assertFalse(E01GocFirmwareManager.blocksAutomaticConnection())
+    }
+
+    @Test
+    fun repairProgressPreservesDeviceFailureStageAndReconnectFlag() {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString("repair_stage", E01GocRepairStage.FAILED.name)
+            .putString("repair_detail", "failed")
+            .putString("repair_failure", "target-final-hash-mismatch")
+            .putString("repair_failed_stage", E01GocRepairStage.INSTALLING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:01")
+            .putString("repair_bluetooth_name", "Test iPhone")
+            .putBoolean("repair_reconnect_pending", true)
+            .commit()
+
+        val progress = E01GocFirmwareManager.repairProgress(context)
+        assertEquals(E01GocRepairStage.FAILED, progress.stage)
+        assertEquals(E01GocRepairStage.INSTALLING, progress.failedStage)
+        assertEquals("target-final-hash-mismatch", progress.failure)
+        assertEquals("AA:BB:CC:DD:EE:01", progress.bluetoothAddress)
+        assertEquals("Test iPhone", progress.bluetoothName)
+        assertTrue(progress.reconnectPending)
+    }
+
     private companion object {
         const val PREFERENCES = "e01_goc_firmware"
     }

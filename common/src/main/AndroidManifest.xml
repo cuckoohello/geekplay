@@ -39,6 +39,14 @@
         </activity>
 
         <activity
+            android:name="com.shilapi.xcertplay.E01GocRepairActivity"
+            android:configChanges="density|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="fullSensor"
+            android:theme="@style/Theme.Xcertplay" />
+
+        <activity
             android:name="com.shilapi.xcertplay.ImageCropActivity"
             android:exported="false"
             android:screenOrientation="fullSensor"

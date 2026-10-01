@@ -220,7 +220,6 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.audio_diagnostics,
             R.string.debug_logs,
             R.string.root_probe_run,
-            R.string.goc_firmware_title,
             R.string.about_geekplay,
             R.string.save_diagnostic_report,
             R.string.exit_application,

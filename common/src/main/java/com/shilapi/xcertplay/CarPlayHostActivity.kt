@@ -88,9 +88,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-internal const val EXTRA_E01_GOC_TEMPORARY_TEST =
-    "com.shihab.geekplay.extra.E01_GOC_TEMPORARY_TEST"
-
 internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean =
     status is CarPlayStatus.Failed &&
         E01GocFirmwareManager.isSppUuidFailure(status.message)
@@ -150,8 +147,7 @@ class CarPlayHostActivity : ComponentActivity() {
             } else {
                 com.shilapi.xcertplay.orchestration.CarPlayTransport.WIRED
             },
-            wirelessSppValidationOnly =
-                intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false),
+            wirelessSppValidationOnly = isOneClickRepairTest(),
             wirelessHotspotMode = wirelessHotspotMode,
             wirelessBluetoothDeviceAddress = wirelessBluetoothAddress,
             manualHotspotSsid = wirelessSsid,
@@ -178,7 +174,7 @@ class CarPlayHostActivity : ComponentActivity() {
             hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this),
             hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
         )
-        if (intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)) {
+        if (isOneClickRepairTest()) {
             return CarPlayLaunchMode.WIRELESS
         }
         return CarPlayTransportPolicy.select(
@@ -188,6 +184,9 @@ class CarPlayHostActivity : ComponentActivity() {
             wirelessConfigured = wirelessConfigured,
         )
     }
+
+    private fun isOneClickRepairTest(): Boolean =
+        intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
 
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -391,7 +390,9 @@ class CarPlayHostActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = showGeekPlayHome()
+                override fun handleOnBackPressed() {
+                    if (!isOneClickRepairTest()) showGeekPlayHome()
+                }
             },
         )
 
@@ -1157,9 +1158,8 @@ class CarPlayHostActivity : ComponentActivity() {
     ): (CarPlayStatus) -> Unit = statusReporter@{ status ->
         if (controllerGeneration == restartGeneration) {
             val description = status.describe()
-            val temporaryTest =
-                intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)
-            val temporaryValidationComplete = if (temporaryTest) {
+            val repairTest = isOneClickRepairTest()
+            val temporaryValidationComplete = if (repairTest) {
                 val completed = E01GocFirmwareManager.recordTemporaryCarPlayStatus(
                     this@CarPlayHostActivity,
                     status,
@@ -1174,7 +1174,7 @@ class CarPlayHostActivity : ComponentActivity() {
             } else {
                 false
             }
-            gocSppFailureDetected = shouldOfferE01GocFirmwareManagement(status)
+            gocSppFailureDetected = !repairTest && shouldOfferE01GocFirmwareManagement(status)
             if (gocSppFailureDetected) {
                 val failure = (status as CarPlayStatus.Failed).message
                 appendLog("GOC SPP/UUID failure: $failure")
@@ -1184,25 +1184,59 @@ class CarPlayHostActivity : ComponentActivity() {
                 completeTemporarySppValidation()
                 return@statusReporter
             }
-            if (status is CarPlayStatus.Failed) reconnectAfterLoss(description)
+            if (status is CarPlayStatus.Failed) {
+                if (repairTest) {
+                    failTemporarySppValidation(status.message)
+                } else {
+                    reconnectAfterLoss(description)
+                }
+            } else if (
+                status == CarPlayStatus.RunningWirelessControl &&
+                E01GocFirmwareManager.repairProgress(applicationContext).stage ==
+                com.shilapi.xcertplay.system.E01GocRepairStage.RECONNECTING
+            ) {
+                E01GocFirmwareManager.markOneClickRepairCompleted(applicationContext)
+            }
         }
     }
 
     private fun completeTemporarySppValidation() {
         if (!temporarySppValidationCompleting.compareAndSet(false, true)) return
-        appendLog("GOC SPP/UUID validation passed; closing the test session")
+        appendLog("GOC SPP/UUID validation passed; handing off to system installation")
         shutdown(terminateProcess = false, reason = "GOC SPP/UUID validation passed") {
             Thread(
                 {
-                    val result = E01GocFirmwareManager.stopTemporaryTest(applicationContext)
-                    Log.i(TAG, "GOC temporary restore result=$result")
+                    val result =
+                        E01GocFirmwareManager.requestOneClickRepairHandoff(applicationContext)
+                    Log.i(TAG, "GOC one-click repair handoff result=$result")
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
-                        showGeekPlayHome("goc_operation")
+                        showGocRepair()
                         finish()
                     }
                 },
-                "geekplay-goc-auto-restore",
+                "geekplay-goc-repair-handoff",
+            ).apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun failTemporarySppValidation(detail: String) {
+        if (!temporarySppValidationCompleting.compareAndSet(false, true)) return
+        appendLog("GOC compatibility test failed: $detail")
+        shutdown(terminateProcess = false, reason = "GOC compatibility test failed") {
+            Thread(
+                {
+                    E01GocFirmwareManager.abortOneClickRepair(applicationContext, detail)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        showGocRepair()
+                        finish()
+                    }
+                },
+                "geekplay-goc-repair-abort",
             ).apply {
                 isDaemon = true
                 start()
@@ -1618,13 +1652,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun showGeekPlayHome(page: String? = null) {
-        val targetPage = page ?: if (
-            intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)
-        ) {
-            "goc_operation"
-        } else {
-            "home"
-        }
+        val targetPage = page ?: "home"
         controller?.sendTouch(emptyList())
         startActivity(Intent(this, GeekPlayActivity::class.java)
             .putExtra("page", targetPage).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
@@ -1632,19 +1660,27 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun openGocFirmwareManagement() {
         gocFirmwareButton?.isEnabled = false
+        val bluetoothAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this)
+        val bluetoothName = AirPlayPersistence.loadWirelessBluetoothName(this)
         CarPlayBackgroundSession.stop {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    showGeekPlayHome(
-                        if (intent.getBooleanExtra(EXTRA_E01_GOC_TEMPORARY_TEST, false)) {
-                            "goc_operation"
-                        } else {
-                            "goc_firmware"
-                        },
+                    startActivity(
+                        Intent(this, E01GocRepairActivity::class.java)
+                            .putExtra(EXTRA_E01_GOC_REPAIR_START, true)
+                            .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, bluetoothAddress)
+                            .putExtra(EXTRA_E01_GOC_REPAIR_NAME, bluetoothName),
                     )
                 }
             }
         }
+    }
+
+    private fun showGocRepair() {
+        startActivity(
+            Intent(this, E01GocRepairActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
     }
 
     private fun registerIphoneDetachReceiver() {

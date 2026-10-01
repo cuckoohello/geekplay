@@ -18,6 +18,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         if (!EcarxBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
+        if (E01GocFirmwareManager.repairProgress(context).reconnectPending) return
         if (E01GocFirmwareManager.blocksAutomaticConnection()) return
 
         val pendingResult = goAsync()
