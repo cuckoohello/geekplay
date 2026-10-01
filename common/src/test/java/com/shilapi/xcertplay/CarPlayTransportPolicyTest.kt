@@ -1,9 +1,11 @@
 package com.shilapi.xcertplay
 
+import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -95,4 +97,49 @@ class CarPlayTransportPolicyTest {
         wiredIphoneAttached = wiredAttached,
         wirelessConfigured = wirelessConfigured,
     )
+
+    @Test
+    fun oneConnectedIphoneIsSelectedWithoutShowingAChoice() {
+        val onlyDevice = EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
+
+        assertEquals(
+            onlyDevice,
+            CarPlayTransportPolicy.selectWirelessCandidate(
+                connectedDevices = listOf(onlyDevice),
+                selectedAddress = null,
+                rememberedAddress = null,
+            ),
+        )
+    }
+
+    @Test
+    fun multipleConnectedIphonesNeedAChoiceUnlessOneWasAlreadySelected() {
+        val driver = EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone")
+        val passenger = EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone")
+        val devices = listOf(driver, passenger)
+
+        assertNull(
+            CarPlayTransportPolicy.selectWirelessCandidate(
+                connectedDevices = devices,
+                selectedAddress = null,
+                rememberedAddress = null,
+            ),
+        )
+        assertEquals(
+            passenger,
+            CarPlayTransportPolicy.selectWirelessCandidate(
+                connectedDevices = devices,
+                selectedAddress = passenger.address.lowercase(),
+                rememberedAddress = driver.address,
+            ),
+        )
+        assertEquals(
+            driver,
+            CarPlayTransportPolicy.selectWirelessCandidate(
+                connectedDevices = devices,
+                selectedAddress = null,
+                rememberedAddress = driver.address.lowercase(),
+            ),
+        )
+    }
 }

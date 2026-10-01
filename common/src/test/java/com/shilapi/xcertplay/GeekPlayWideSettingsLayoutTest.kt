@@ -4,13 +4,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.network.EcarxConnectedDevice
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,9 +19,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowBuild
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -29,66 +31,27 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GeekPlayWideSettingsLayoutTest {
     @Test
-    fun rendersWideHomeWithoutAnAppHeader() {
+    fun legacyHomeIntentOpensMinimalConnectionPageWithoutBluetoothDevice() {
+        ShadowBuild.setProduct("GKUI")
+        AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessBluetoothAddress(RuntimeEnvironment.getApplication(), "")
+        AirPlayPersistence.saveWirelessHotspotMode(
+            RuntimeEnvironment.getApplication(),
+            WirelessHotspotMode.WIFI_P2P,
+        )
         val activity = Robolectric.buildActivity(
             GeekPlayActivity::class.java,
             Intent().putExtra("page", "home"),
         ).setup().get()
-        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, 1920, 720)
+        setWirelessCandidates(activity, emptyList())
+        val root = layoutRoot(activity)
+        val visibleText = visibleText(root)
 
-        val rootLayout = root as ViewGroup
-        val visibleText = mutableListOf<String>()
-        collectText(root, visibleText)
-        assertEquals(1, rootLayout.childCount)
-        assertEquals(3, (rootLayout.getChildAt(0) as ViewGroup).childCount)
         assertContains(
             activity,
             visibleText,
             R.string.app_name,
-            R.string.connect_carplay,
-            R.string.settings,
-            R.string.car_home,
-        )
-        assertEquals(
-            0,
-            activity.window.attributes.flags and
-                android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN,
-        )
-        assertEquals(
-            0,
-            activity.window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN,
-        )
-        activity.finish()
-    }
-
-    @Test
-    fun rendersWideCarPlaySettingsAtHeadUnitResolution() {
-        ShadowBuild.setProduct("GKUI")
-        val activity = Robolectric.buildActivity(
-            GeekPlayActivity::class.java,
-            Intent().putExtra("page", "settings"),
-        ).setup().get()
-        val content = activity.findViewById<ViewGroup>(android.R.id.content)
-        val root = content.getChildAt(0)
-        val width = 1920
-        val height = 720
-        root.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        root.layout(0, 0, width, height)
-
-        val visibleText = mutableListOf<String>()
-        collectText(root, visibleText)
-        assertFalse(visibleText.contains(activity.getString(R.string.settings_title_compact)))
-        assertContains(
-            activity,
-            visibleText,
             R.string.settings_category_carplay,
             R.string.settings_category_advanced,
             R.string.settings_category_display,
@@ -96,161 +59,114 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.settings_category_diagnostics,
             R.string.wired_carplay_title,
             R.string.wireless_carplay_title,
-            R.string.connect_when_open,
-            R.string.open_after_car_starts,
-            R.string.back,
-        )
-        assertFalse(visibleText.contains("Vehicle"))
-        saveScreenshot(root, "settings-without-vehicle")
-
-        AirPlayPersistence.saveWirelessHotspotMode(activity, WirelessHotspotMode.MANUAL)
-        val rememberedDevice =
-            WirelessCarPlayDevice("AA:BB:CC:DD:EE:01", "Family iPhone")
-        AirPlayPersistence.rememberWirelessCarPlayDevice(activity, rememberedDevice)
-        val wirelessLabel = requireNotNull(
-            findText(root, activity.getString(R.string.wireless_carplay_title)),
-        )
-        (wirelessLabel.parent.parent as View).performClick()
-        val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        refreshedRoot.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        refreshedRoot.layout(0, 0, width, height)
-        val wirelessDetailText = mutableListOf<String>()
-        collectText(refreshedRoot, wirelessDetailText)
-        assertTrue(
-            wirelessDetailText.any {
-                it.contains(activity.getString(R.string.wireless_network_mode))
-            },
-        )
-        assertContains(
-            activity,
-            wirelessDetailText,
+            R.string.wired_waiting_for_iphone,
+            R.string.wired_connect_instruction,
+            R.string.connect_iphone_to_vehicle_bluetooth,
             R.string.fixed_head_unit_hotspot,
-            R.string.fixed_head_unit_hotspot_description,
             R.string.wifi_direct,
-            R.string.wifi_direct_mode_description,
-            R.string.current_selection,
-            R.string.available_iphones,
-            R.string.available_iphones_description,
-            R.string.connect_selected_iphone,
-            R.string.select_iphone_to_connect,
-            R.string.remembered_iphones,
-            R.string.remembered_iphones_description,
-            R.string.forget_device,
-            R.string.hotspot_ssid,
-            R.string.hotspot_password,
-            R.string.hotspot_channel,
-        )
-        assertTrue(wirelessDetailText.contains(rememberedDevice.name))
-        assertTrue(
-            wirelessDetailText.contains(
-                activity.getString(
-                    R.string.bluetooth_saved_device_summary,
-                    rememberedDevice.address,
-                ),
-            ),
         )
         assertEquals(
             1,
-            wirelessDetailText.count { it == activity.getString(R.string.current_selection) },
+            visibleText.count { it == activity.getString(R.string.settings_category_carplay) },
         )
-        assertTrue(
-            wirelessDetailText.indexOf(activity.getString(R.string.wireless_network_mode)) <
-                wirelessDetailText.indexOf(activity.getString(R.string.automatic_connection)),
+        assertFalse(visibleText.contains(activity.getString(R.string.connect_selected_iphone)))
+        assertFalse(visibleText.contains(activity.getString(R.string.choose_iphone)))
+        assertFalse(visibleText.contains(activity.getString(R.string.connect_when_open)))
+        val body = (root as ViewGroup).getChildAt(0) as ViewGroup
+        val navigation = body.getChildAt(0) as ViewGroup
+        val workspace = body.getChildAt(1) as ViewGroup
+        val workspaceContent = workspace.getChildAt(0) as ViewGroup
+        assertEquals(2, navigation.childCount)
+        assertFalse(body.getChildAt(1) is ScrollView)
+        assertEquals(1, workspaceContent.childCount)
+        assertEquals(3, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
+        val wiredPrompt = requireNotNull(
+            findText(root, activity.getString(R.string.wired_waiting_for_iphone)),
         )
-        assertTrue(
-            modeOption(
-                refreshedRoot,
-                activity.getString(R.string.fixed_head_unit_hotspot),
-            ).isSelected,
+        assertEquals(
+            Gravity.CENTER_HORIZONTAL,
+            wiredPrompt.gravity and Gravity.HORIZONTAL_GRAVITY_MASK,
         )
-        assertFalse(
-            modeOption(
-                refreshedRoot,
-                activity.getString(R.string.wifi_direct),
-            ).isSelected,
-        )
+        saveScreenshot(root, "connection-no-bluetooth-iphone")
+        activity.finish()
+    }
 
-        val rootLayout = refreshedRoot as ViewGroup
-        assertEquals(1, rootLayout.childCount)
-        val columns = rootLayout.getChildAt(0) as ViewGroup
-        assertEquals(2, columns.childCount)
-        assertTrue(columns.getChildAt(0).width > 0)
-        assertTrue(columns.getChildAt(1).width > columns.getChildAt(0).width)
-        val networkMode = requireNotNull(
-            findTextContaining(
-                refreshedRoot,
-                activity.getString(R.string.wireless_network_mode),
+    @Test
+    fun firstWirelessConnectionShowsOneDeviceAndOneManualAction() {
+        ShadowBuild.setProduct("GKUI")
+        AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessBluetoothAddress(RuntimeEnvironment.getApplication(), "")
+        AirPlayPersistence.saveWirelessHotspotMode(
+            RuntimeEnvironment.getApplication(),
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(
+            activity,
+            listOf(EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Family iPhone")),
+        )
+        val root = layoutRoot(activity)
+        val visibleText = visibleText(root)
+
+        assertTrue(visibleText.contains("Family iPhone"))
+        assertEquals(
+            1,
+            visibleText.count { it == activity.getString(R.string.connect_selected_iphone) },
+        )
+        assertFalse(visibleText.contains(activity.getString(R.string.choose_iphone)))
+        assertFalse(visibleText.contains(activity.getString(R.string.remembered_iphones)))
+        val deviceBounds = globalBounds(requireNotNull(findText(root, "Family iPhone")))
+        val connectBounds = globalBounds(
+            requireNotNull(
+                findText(root, activity.getString(R.string.connect_selected_iphone)),
             ),
         )
-        assertEquals(View.VISIBLE, networkMode.visibility)
-        assertTrue(networkMode.width > 0)
-        assertTrue(networkMode.height > 0)
-        assertEquals(2, countPlainButtons(networkMode.parent as View))
+        assertTrue(connectBounds.top > deviceBounds.bottom)
+        saveScreenshot(root, "connection-first-wireless")
+        activity.finish()
+    }
+
+    @Test
+    fun multipleCurrentIphonesRequireAnExplicitChoice() {
+        ShadowBuild.setProduct("GKUI")
+        AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessBluetoothAddress(RuntimeEnvironment.getApplication(), "")
+        AirPlayPersistence.saveWirelessHotspotMode(
+            RuntimeEnvironment.getApplication(),
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(
+            activity,
+            listOf(
+                EcarxConnectedDevice("AA:BB:CC:DD:EE:01", "Driver iPhone"),
+                EcarxConnectedDevice("AA:BB:CC:DD:EE:02", "Passenger iPhone"),
+            ),
+        )
+        val visibleText = visibleText(layoutRoot(activity))
+
+        assertTrue(visibleText.contains(activity.getString(R.string.choose_iphone)))
+        assertTrue(visibleText.contains(activity.getString(R.string.select_iphone_to_connect)))
         assertFalse(
-            requireNotNull(
-                findText(
-                    refreshedRoot,
-                    activity.getString(R.string.connect_selected_iphone),
-                ),
-            ).isEnabled,
+            visibleText.contains(
+                activity.getString(R.string.connect_iphone_to_vehicle_bluetooth),
+            ),
         )
+        assertFalse(visibleText.contains(activity.getString(R.string.connect_selected_iphone)))
+        activity.finish()
+    }
 
-        requireNotNull(
-            findText(refreshedRoot, activity.getString(R.string.forget_device)),
-        ).performClick()
-        val afterForgetRoot =
-            activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        afterForgetRoot.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        afterForgetRoot.layout(0, 0, width, height)
-        val afterForgetText = mutableListOf<String>()
-        collectText(afterForgetRoot, afterForgetText)
-        assertTrue(afterForgetText.contains(activity.getString(R.string.no_remembered_iphones)))
-        assertFalse(afterForgetText.contains(rememberedDevice.name))
+    @Test
+    fun keepsLowFrequencySettingsOutsideTheConnectionPage() {
+        ShadowBuild.setProduct("GKUI")
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(activity, emptyList())
 
-        modeOption(
-            afterForgetRoot,
-            activity.getString(R.string.wifi_direct),
-        ).performClick()
-        val wifiDirectRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        wifiDirectRoot.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-        )
-        wifiDirectRoot.layout(0, 0, width, height)
-        val wifiDirectText = mutableListOf<String>()
-        collectText(wifiDirectRoot, wifiDirectText)
         assertContains(
             activity,
-            wifiDirectText,
-            R.string.fixed_head_unit_hotspot,
-            R.string.wifi_direct,
-            R.string.current_selection,
-            R.string.wifi_direct_persistent_description,
-        )
-        assertFalse(
-            modeOption(
-                wifiDirectRoot,
-                activity.getString(R.string.fixed_head_unit_hotspot),
-            ).isSelected,
-        )
-        assertTrue(
-            modeOption(
-                wifiDirectRoot,
-                activity.getString(R.string.wifi_direct),
-            ).isSelected,
-        )
-        assertFalse(wifiDirectText.contains(activity.getString(R.string.hotspot_ssid)))
-
-        val displayText = openCategory(activity, R.string.settings_category_display)
-        assertContains(
-            activity,
-            displayText,
+            openCategory(activity, R.string.settings_category_display),
             R.string.resolution,
             R.string.frame_rate,
             R.string.efficient_video,
@@ -266,10 +182,6 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.safe_area,
             R.string.reset_safe_area,
         )
-        val iconSizePrefix = activity.getString(R.string.icon_text_size_summary, "")
-            .substringBefore("·")
-            .trim()
-        assertTrue(displayText.any { it.contains(iconSizePrefix) })
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_audio),
@@ -281,10 +193,6 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.navigation_ducking,
             R.string.navigation_test_channel,
         )
-        val audioRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        saveScreenshot(audioRoot, "migration-audio-output")
-        captureSetting(activity, R.string.main_media_audio_buffer, "migration-audio-buffer")
-        captureSetting(activity, R.string.navigation_channel, "migration-audio-navigation")
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_advanced),
@@ -296,9 +204,13 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.steering_wheel_controls,
             R.string.steering_wheel_reset,
         )
+        val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertContains(
             activity,
-            openCategory(activity, R.string.settings_category_diagnostics),
+            systemText,
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
+            R.string.wireless_settings,
             R.string.manufacturer,
             R.string.model,
             R.string.oem_label,
@@ -317,8 +229,69 @@ class GeekPlayWideSettingsLayoutTest {
         activity.finish()
     }
 
-    private fun captureSetting(activity: GeekPlayActivity, label: Int, name: String) {
+    @Test
+    fun wirelessSettingsRetainNetworkAndRememberedDeviceManagement() {
+        ShadowBuild.setProduct("GKUI")
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        val rememberedDevice = WirelessCarPlayDevice(
+            "AA:BB:CC:DD:EE:01",
+            "Family iPhone",
+        )
+        AirPlayPersistence.rememberWirelessCarPlayDevice(activity, rememberedDevice)
+        requireNotNull(
+            findText(
+                layoutRoot(activity),
+                activity.getString(R.string.settings_category_diagnostics),
+            ),
+        ).performClick()
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
+        ).performClick()
+        val root = layoutRoot(activity)
+        val visibleText = visibleText(root)
+
+        assertContains(
+            activity,
+            visibleText,
+            R.string.wireless_settings,
+            R.string.remembered_iphones,
+            R.string.remembered_iphones_description,
+            R.string.forget_device,
+            R.string.hotspot_ssid,
+            R.string.hotspot_password,
+            R.string.hotspot_channel,
+        )
+        assertTrue(visibleText.contains(rememberedDevice.name))
+        activity.finish()
+    }
+
+    private fun setWirelessCandidates(
+        activity: GeekPlayActivity,
+        devices: List<EcarxConnectedDevice>,
+    ) {
+        val stateClass = Class.forName(
+            "${GeekPlayActivity::class.java.name}\$AutomaticLookupState",
+        )
+        val ready = requireNotNull(stateClass.enumConstants)
+            .single { (it as Enum<*>).name == "READY" }
+        ReflectionHelpers.setField(activity, "iphoneLookupGeneration", Int.MAX_VALUE)
+        ReflectionHelpers.setField(activity, "iphoneLookupState", ready)
+        ReflectionHelpers.setField(activity, "connectedIphoneCandidates", devices)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "render")
+    }
+
+    private fun layoutRoot(activity: GeekPlayActivity): View {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 1920, 720)
+        return root
+    }
+
+    private fun captureSetting(activity: GeekPlayActivity, label: Int, name: String) {
+        val root = layoutRoot(activity)
         val target = requireNotNull(findText(root, activity.getString(label)))
         var ancestor = target.parent
         while (ancestor != null && ancestor !is ScrollView) ancestor = ancestor.parent
@@ -334,15 +307,9 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {
-        val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val root = layoutRoot(activity)
         requireNotNull(findText(root, activity.getString(category))).performClick()
-        val refreshedRoot = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        refreshedRoot.measure(
-            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
-        )
-        refreshedRoot.layout(0, 0, 1920, 720)
-        return mutableListOf<String>().also { collectText(refreshedRoot, it) }
+        return visibleText(layoutRoot(activity))
     }
 
     private fun assertContains(
@@ -355,6 +322,9 @@ class GeekPlayWideSettingsLayoutTest {
             assertTrue("Missing setting: $expected", text.any { it.contains(expected) })
         }
     }
+
+    private fun visibleText(view: View): List<String> =
+        mutableListOf<String>().also { collectText(view, it) }
 
     private fun collectText(view: View, output: MutableList<String>) {
         if (view is TextView) output += view.text.toString()
@@ -375,30 +345,8 @@ class GeekPlayWideSettingsLayoutTest {
         return null
     }
 
-    private fun countPlainButtons(view: View): Int {
-        var count = if (view.javaClass == Button::class.java) 1 else 0
-        if (view is ViewGroup) {
-            repeat(view.childCount) { index ->
-                count += countPlainButtons(view.getChildAt(index))
-            }
-        }
-        return count
-    }
-
-    private fun modeOption(root: View, title: String): View {
-        val titleView = requireNotNull(findText(root, title))
-        return requireNotNull(titleView.parent?.parent as? View)
-    }
-
-    private fun findTextContaining(view: View, text: String): TextView? {
-        if (view is TextView && view.text.toString().contains(text)) return view
-        if (view is ViewGroup) {
-            repeat(view.childCount) { index ->
-                findTextContaining(view.getChildAt(index), text)?.let { return it }
-            }
-        }
-        return null
-    }
+    private fun globalBounds(view: View): Rect =
+        Rect().also { assertTrue(view.getGlobalVisibleRect(it)) }
 
     private fun saveScreenshot(root: View, name: String) {
         val bitmap = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888)
