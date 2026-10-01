@@ -1,0 +1,79 @@
+package com.shilapi.xcertplay.media
+
+import android.media.AudioTrack
+import com.shilapi.xcertplay.airplay.*
+import java.net.Socket
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioTrack
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], manifest = Config.NONE)
+class AndroidMediaSinkAudioTest {
+    @Test fun mainMediaStartsOnlyAfterTheConfiguredPcmDuration() {
+        withPcmOutput("media", 100, 300) { sink, id, format, output, written ->
+            repeat(2) { sink.onAudioRtp(id, format, rtp(3200), it) }
+            await { written.get() == 6400 }
+            assertEquals(AudioTrack.PLAYSTATE_STOPPED, output.get().playState)
+            assertEquals(16_384, output.get().bufferSizeInFrames * 2) // 500ms plus the 16KiB minimum.
+            sink.onAudioRtp(id, format, rtp(3200), 2)
+            await { output.get().playState == AudioTrack.PLAYSTATE_PLAYING }
+            assertEquals(9600, written.get())
+        }
+    }
+
+    @Test fun longMediaSettingDoesNotDelayCallsSiriNavigationOrAlternateAudio() {
+        for ((purpose, type) in listOf("telephony" to 100, "speechrecognition" to 100,
+            "default" to 101, "media" to 101)) {
+            withPcmOutput(purpose, type, 1000) { sink, id, format, output, written ->
+                repeat(2) { sink.onAudioRtp(id, format, rtp(2048), it) }
+                await { output.get()?.playState == AudioTrack.PLAYSTATE_PLAYING }
+                assertEquals(4096, written.get())
+            }
+        }
+    }
+
+    private fun withPcmOutput(purpose: String, type: Int, millis: Int,
+        block: (AndroidMediaSink, AudioStreamId, AudioFormat,
+            AtomicReference<AudioTrack>, AtomicInteger) -> Unit) {
+        ShadowAudioTrack.setMinBufferSize(1280)
+        val session = AirPlaySession(Socket(), AirPlayConfig(
+            deviceName = "test", deviceId = "02:00:00:00:00:02", btMac = "02:00:00:00:00:01",
+            sourceVersion = "1", main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480)),
+            AirPlayIdentity.generate(), PairingStore(), null,
+            object : AirPlaySessionListener {}, object : AirPlayMediaHandler {})
+        val id = AudioStreamId(session, type, purpose)
+        val format = AudioFormat(AudioCodecKind.LPCM, 16_000, 1, type, purpose)
+        val output = AtomicReference<AudioTrack>()
+        val written = AtomicInteger()
+        val listener = ShadowAudioTrack.OnAudioDataWrittenListener { track, bytes, _ ->
+            output.set(track)
+            written.addAndGet(bytes.size)
+        }
+        ShadowAudioTrack.addAudioDataListener(listener)
+        val sink = AndroidMediaSink(mainMediaAudioBufferDurationMs = millis, navigationAudioStreamType = 3)
+        try {
+            sink.onAudioStarted(id, format, 0)
+            block(sink, id, format, output, written)
+        } finally {
+            sink.close()
+            output.get()?.let { track -> await { track.state == AudioTrack.STATE_UNINITIALIZED } }
+            session.close()
+            ShadowAudioTrack.removeAudioDataListener(listener)
+        }
+    }
+
+    private fun rtp(pcmBytes: Int): ByteArray = ByteArray(12 + pcmBytes) { 1 }
+
+    private fun await(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (!condition() && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("Audio reached the expected state", condition())
+    }
+}

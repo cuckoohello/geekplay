@@ -1047,6 +1047,7 @@ class CarPlayHostActivity : ComponentActivity() {
         audioDiagnostic = createAudioDiagnosticLogger(),
         audioFocusEnabled = AirPlayPersistence.loadAudioFocusEnabled(this),
         mediaAudioChannel = AirPlayPersistence.loadMediaAudioChannel(this),
+        mainMediaAudioBufferDurationMs = AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
     )
 
     private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine {

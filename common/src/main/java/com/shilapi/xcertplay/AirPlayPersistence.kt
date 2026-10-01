@@ -11,6 +11,7 @@ import com.shilapi.xcertplay.airplay.SafeAreaCodec
 import com.shilapi.xcertplay.airplay.SafeAreaRect
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.media.MediaAudioRoute
+import com.shilapi.xcertplay.media.MainMediaAudioBuffer
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
@@ -48,6 +49,7 @@ object AirPlayPersistence {
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_AUDIO_FOCUS_ENABLED = "audio_focus_enabled"
     private const val KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
+    private const val KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = "main_media_audio_buffer_duration_ms"
     private const val KEY_NAVIGATION_AUDIO_STREAM_TYPE = "navigation_audio_stream_type"
     private const val KEY_NAVIGATION_AUDIO_DUCKING_ENABLED = "navigation_audio_ducking_enabled"
     private const val KEY_STEERING_WHEEL_KEY_MAPPINGS = "steering_wheel_key_mappings"
@@ -152,6 +154,18 @@ object AirPlayPersistence {
     fun loadAudioFocusEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_AUDIO_FOCUS_ENABLED, false)
+
+    fun loadMainMediaAudioBufferDurationMs(context: Context): Int =
+        MainMediaAudioBuffer.sanitizeDurationMs(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS, MainMediaAudioBuffer.DEFAULT_DURATION_MS),
+        )
+
+    fun saveMainMediaAudioBufferDurationMs(context: Context, durationMs: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+                MainMediaAudioBuffer.sanitizeDurationMs(durationMs)).apply()
+    }
 
     fun saveAudioFocusEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

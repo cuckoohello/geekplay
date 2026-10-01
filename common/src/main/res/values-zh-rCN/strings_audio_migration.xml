@@ -6,4 +6,6 @@
     <string name="shared_audio_focus">共享音频焦点</string>
     <string name="shared_audio_focus_description">音乐、电话和 Siri 共用一个焦点请求；导航沿用单独的混音设置。</string>
     <string name="audio_output_reconnect">输出与焦点设置在下次连接生效；试听会通过所选输出播放一段短音。</string>
+    <string name="main_media_audio_buffer">主媒体缓冲</string>
+    <string name="main_media_audio_buffer_description">增大缓冲可容忍更长的音频传输间隔，也会增加音乐播放延迟。电话、Siri 和导航沿用原有缓冲；下次连接生效。</string>
 </resources>

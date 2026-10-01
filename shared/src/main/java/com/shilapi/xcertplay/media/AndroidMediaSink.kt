@@ -45,6 +45,7 @@ class AndroidMediaSink(
     audioDiagnostic: ((String) -> Unit)? = null,
     audioFocusEnabled: Boolean = false,
     mediaAudioChannel: Int = MediaAudioRoute.AUTOMATIC,
+    private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
@@ -222,6 +223,7 @@ class AndroidMediaSink(
             navigationAudioStreamType,
             mediaAudioChannel,
             audioFocus,
+            mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor,
             report = { audioDiagnostic?.invoke(it) },
         ).also { audioRenderers[id] = it }
@@ -610,6 +612,7 @@ private class AudioRenderer(
     private val navigationAudioStreamType: Int,
     private val mediaAudioChannel: Int,
     private val audioFocus: AudioFocusCoordinator,
+    private val mainMediaAudioBufferDurationMs: Int,
     @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
     private val report: (String) -> Unit,
 ) : Closeable {
@@ -631,6 +634,9 @@ private class AudioRenderer(
     private var inputDropped = 0
     private val stats = AudioPlaybackStats()
     private val frameBytes = if (format.channels >= 2) 4 else 2
+    private val bufferedMainMedia = MainMediaAudioBuffer.isMainMedia(format.audioType, format.payloadType)
+    private val bufferProgress = AudioBufferProgress(frameBytes)
+    private var underrunsAtPlaybackStart = 0
     private var totalBytesWritten = 0L
     private val playbackHead = PlaybackHeadPosition()
     private val timestampHead = PlaybackHeadPosition()
@@ -679,6 +685,7 @@ private class AudioRenderer(
                 queue.poll(AUDIO_POLL_MILLIS, TimeUnit.MILLISECONDS)?.let(::handle)
                 // Codec output can become ready after the final RTP packet in a burst.
                 codec?.let(::drainCodec)
+                maintainPlaybackBuffer()
                 reportStats()
             }
         } catch (_: InterruptedException) {
@@ -727,12 +734,10 @@ private class AudioRenderer(
             Log.e(TAG, "AudioTrack buffer size unavailable rate=${format.sampleRate} channels=${format.channels}")
             return
         }
-        val bufferBytes = maxOf(minBuffer * 4, MIN_TRACK_BUFFER_BYTES)
-        startThresholdBytes = if (format.audioType == "telephony" || format.audioType == "speechrecognition") {
-            maxOf(minBuffer, MIN_START_BUFFER_BYTES)
-        } else {
-            maxOf(minBuffer, MIN_START_BUFFER_BYTES)
-        }
+        val plan = MainMediaAudioBuffer.plan(bufferedMainMedia, mainMediaAudioBufferDurationMs,
+            format.sampleRate, frameBytes / 2, minBuffer)
+        val bufferBytes = plan.trackBufferBytes
+        startThresholdBytes = plan.startBytes
         val channel = mappedSelection().channel
         val explicitStream = when (channel) {
             AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
@@ -776,6 +781,16 @@ private class AudioRenderer(
             error("Audio output did not initialize")
         }
         track = built
+        if (bufferedMainMedia && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val capacity = runCatching { built.bufferSizeInFrames * frameBytes }.getOrDefault(0)
+            startThresholdBytes = MainMediaAudioBuffer.startBytesFor(
+                plan.startBytes, capacity, PREBUFFER_WRITE_CHUNK_BYTES, frameBytes,
+            )
+        }
+        runCatching {
+            report("Audio: ready type=${format.payloadType} audioType=${format.audioType} " +
+                "mainMedia=$bufferedMainMedia capacityBytes=$bufferBytes startBytes=$startThresholdBytes")
+        }
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {
@@ -969,12 +984,22 @@ private class AudioRenderer(
                 minOf(length - written, PREBUFFER_WRITE_CHUNK_BYTES)
             }
             val writeStarted = System.nanoTime()
-            val count = track.write(data, offset + written, writeLength)
+            val count = if (bufferedMainMedia && !playbackStarted) {
+                // API 21 has this nonblocking ByteBuffer overload. If a ROM silently grants a
+                // smaller buffer, a full paused track returns zero instead of deadlocking here.
+                track.write(ByteBuffer.wrap(data, offset + written, writeLength),
+                    writeLength, AudioTrack.WRITE_NON_BLOCKING)
+            } else track.write(data, offset + written, writeLength)
             val now = System.nanoTime()
             stats.written(writeLength, count, now - writeStarted)
+            if (count == 0 && !playbackStarted && prebufferBytes > 0) {
+                startPlayback(track)
+                continue
+            }
             if (count <= 0) break
             written += count
             totalBytesWritten += count
+            bufferProgress.written(count)
             // Timestamp support exists since API 19; some vendor implementations still throw.
             mediaMetricsMonitor?.let { monitor ->
                 runCatching {
@@ -989,10 +1014,32 @@ private class AudioRenderer(
             if (!playbackStarted) {
                 prebufferBytes += count
                 if (prebufferBytes >= startThresholdBytes) {
-                    track.play()
-                    playbackStarted = true
-                    Log.i(TAG, "audio playback started type=${format.payloadType}")
+                    startPlayback(track)
                 }
+            }
+        }
+    }
+
+    private fun startPlayback(track: AudioTrack) {
+        track.play()
+        playbackStarted = true
+        underrunsAtPlaybackStart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+            runCatching { track.underrunCount }.getOrDefault(0) else 0
+        Log.i(TAG, "audio playback started type=${format.payloadType} bufferedBytes=$prebufferBytes")
+    }
+
+    private fun maintainPlaybackBuffer() {
+        val output = track ?: return
+        if (!bufferedMainMedia || !playbackStarted || !queue.isEmpty()) return
+        runCatching {
+            val underrun = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+                output.underrunCount > underrunsAtPlaybackStart else true
+            if (bufferProgress.shouldRebuffer(true, playbackStarted, underrun,
+                    queue.isEmpty(), output.playbackHeadPosition)) {
+                // Pause only after all PCM drained. Do not flush or reset the playback clock.
+                output.pause()
+                playbackStarted = false
+                prebufferBytes = 0
             }
         }
     }
@@ -1101,8 +1148,6 @@ private class AudioRenderer(
         const val INPUT_TIMEOUT_US = 10_000L
         const val AUDIO_POLL_MILLIS = 10L
         const val MAX_QUEUED_PACKETS = 64
-        const val MIN_TRACK_BUFFER_BYTES = 16 * 1024
-        const val MIN_START_BUFFER_BYTES = 4 * 1024
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
     }
 }

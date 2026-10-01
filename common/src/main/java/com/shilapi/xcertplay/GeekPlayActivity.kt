@@ -918,6 +918,17 @@ class GeekPlayActivity : ComponentActivity() {
             ) { enabled -> AirPlayPersistence.saveAudioFocusEnabled(this, enabled) }
             it.addView(label(getString(R.string.audio_output_reconnect), 14, MUTED))
         }
+        wideSection(parent, getString(R.string.main_media_audio_buffer)) {
+            val buffer = com.shilapi.xcertplay.media.MainMediaAudioBuffer
+            val durations = (buffer.MIN_DURATION_MS..buffer.MAX_DURATION_MS step buffer.STEP_DURATION_MS).toList()
+            choice(it, getString(R.string.main_media_audio_buffer),
+                durations.map { millis -> "$millis ms" },
+                durations.indexOf(AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this)),
+            ) { index ->
+                AirPlayPersistence.saveMainMediaAudioBufferDurationMs(this, durations[index])
+            }
+            it.addView(label(getString(R.string.main_media_audio_buffer_description), 14, MUTED))
+        }
         wideSection(parent, getString(R.string.navigation_audio)) {
             navigationAudioControl(it)
         }

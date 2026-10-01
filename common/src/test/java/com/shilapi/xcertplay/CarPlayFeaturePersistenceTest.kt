@@ -34,7 +34,24 @@ class CarPlayFeaturePersistenceTest {
             .remove("audio_diagnostics_enabled")
             .remove("audio_focus_enabled")
             .remove("media_audio_channel")
+            .remove("main_media_audio_buffer_duration_ms")
             .commit()
+    }
+
+    @Test
+    fun mainMediaBufferDefaultRangeAndPersistedStepAreConsistent() {
+        assertEquals(100, AirPlayPersistence.loadMainMediaAudioBufferDurationMs(context))
+        for (value in 100..1000 step 100) {
+            AirPlayPersistence.saveMainMediaAudioBufferDurationMs(context, value)
+            assertEquals(value, AirPlayPersistence.loadMainMediaAudioBufferDurationMs(context))
+            assertEquals(value, preferences.getInt("main_media_audio_buffer_duration_ms", 0))
+        }
+        AirPlayPersistence.saveMainMediaAudioBufferDurationMs(context, -1)
+        assertEquals(100, AirPlayPersistence.loadMainMediaAudioBufferDurationMs(context))
+        AirPlayPersistence.saveMainMediaAudioBufferDurationMs(context, 150)
+        assertEquals(200, AirPlayPersistence.loadMainMediaAudioBufferDurationMs(context))
+        preferences.edit().putInt("main_media_audio_buffer_duration_ms", 5000).commit()
+        assertEquals(1000, AirPlayPersistence.loadMainMediaAudioBufferDurationMs(context))
     }
 
     @Test

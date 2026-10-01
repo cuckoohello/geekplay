@@ -50,8 +50,16 @@
 - API 21 尚未运行设备验证；最终 lint 检查 API 可用性，不能把 API 29 的 Robolectric 运行记成 API 21 验收。
 - 试听专项：`:common:testDebugUnitTest --tests '*AudioChannelPreviewTest'` 首轮退出 1，测试替身的旧 `getStreamType()` 返回 -1；改为校验 AudioTrack 最终使用的 usage（媒体 / SYSTEM 提示音），并精确比较本次焦点监听器。第 2 轮退出 0，2 个用例通过：自动/指定输出确实收到 PCM、取消释放 Track/本次焦点、焦点拒绝报错并释放。没有弱化路由和资源断言。该组累计 51 个通过用例。
 
+## Step5：主媒体缓冲
+
+- 范围：xcertplay `7eb08ff` + `17c9243`，连同遗漏的 `MainMediaAudioBuffer` 源文件和边界规则迁移。100–1000ms、100ms 步进、默认 100ms，夹取上下界后按最近档位取整；只作用于 type 100/102、audioType=media，保持最新 xcertplay 的明确范围。
+- 结合 DiPlay 的主媒体预缓冲/容量余量策略：配置值作为起播蓄积量，容量另留 200ms，仍遵守原系统最小容量；电话、Siri、导航、compatibility 和其他 type 继续原小缓冲。主媒体确实发生欠载且输入/硬件队列均排空时只暂停重新蓄积，不 flush、不重置播放时钟。API 21/22 无 underrun 计数，使用输入队列与已播放 PCM 均排空的条件。
+- API 21 适配：预缓冲使用 API 21 已提供的 ByteBuffer 非阻塞写；较新系统另按实际容量下调起播阈值。如果 ROM 提供小于请求值的容量而返回零写入，已蓄积数据直接起播后继续写，避免暂停状态下写满阻塞。设备实际容量/欠载和该兼容路径仍需真机验证。
+- 新增用例：所有 10 档、半档取整、极值夹取、PCM16 大整数不溢出、无效格式、系统容量下限、小/未知/正常容量起播阈值、非媒体/其他 type 不受影响、排空/非排空重缓冲与播放头回绕；持久化键与读写档位一致。Robolectric AudioTrack 集成验证 300ms 主媒体在 200ms PCM 时不播放、补至 300ms 才播放，1000ms 设置不延迟电话/Siri/导航/其他 type。
+- 生成 → 验证：`:shared:testDebugUnitTest --tests '*MainMediaAudioBufferTest' --tests '*AndroidMediaSinkAudioTest' --tests '*MediaMetricsMonitorTest' :common:testDebugUnitTest --tests '*CarPlayFeaturePersistenceTest'`，首轮退出码 0，shared 13 + common 9 = 22 个用例通过，`all-pass`，无修正。
+
 ## 尚未执行
 
-- 缓冲和定位各组验证。
+- 定位各组验证。
 - Step6 完整测试及 lint；覆盖率没有数值门禁，按技能 skip。
 - Step7 `utree flush`、合回原分支、最终鉴权 APK 和真车验收。
