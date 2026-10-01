@@ -46,6 +46,18 @@
 
 检查结果：标题、设备名、五个步骤、原始错误和确认按钮均无截断或重叠；系统页在无有效差异备份时不显示恢复按钮。
 
+### APK 产物
+
+- 功能提交：`7f4a79d feat(goc): add one-click E01 repair`
+- 文件：`geekplay-0.2.15-goc-one-click-repair.apk`
+- 大小：8,825,534 bytes
+- SHA-256：`bdf732428bbc289fcbca3fba6d2b939fb8eede88ef2a2dd6f9b4b6effce7aaf8`
+- Manifest：`com.shihab.geekplay`，`versionCode 25`，`versionName 0.2.15`，`minSdk 21`
+- APK 签名：v1=true、v2=true、单一 Android Debug signer
+- 本地 MFi：APK 内 `identity.pk8`、`certificate.p7b` 与 `.private/auth-assets` 逐字节一致
+- GOC payload：APK 内 SHA-256 为 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`
+- 私有目录：`git ls-files .private` 为空
+
 ## 真车验收清单
 
 - [ ] 用未修复系统 GOC 复现 `wireless spp-connect:` 失败，只出现“吉利车机一键修复”。
