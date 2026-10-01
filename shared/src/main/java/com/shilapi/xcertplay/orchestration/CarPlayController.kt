@@ -28,6 +28,9 @@ import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.network.WirelessHotspotManager
 import com.shilapi.xcertplay.network.diagnosticSummary
 import com.shilapi.xcertplay.transport.GocSppTransport
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
+import com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.Iap2UsbMuxHost
 import com.shilapi.xcertplay.transport.Iap2UsbSession
@@ -116,6 +119,7 @@ class CarPlayController(
         },
     )
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val tunnelExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hudBridge =
@@ -139,8 +143,18 @@ class CarPlayController(
     @Volatile private var activeSession: AirPlaySession? = null
     @Volatile private var vpnService: CarPlayVpnService? = null
     @Volatile private var vpnBound = false
-    @Volatile private var wirelessHotspot: WirelessHotspotManager? = null
-    @Volatile private var wirelessBonjour: CarPlayBonjour? = null
+    private class WirelessRun {
+        val proof = WirelessHandoffState()
+        val stopped = AtomicBoolean(false)
+        val bootstrapReleased = AtomicBoolean(false)
+        @Volatile var bootstrapLoopFinished = false
+        @Volatile var bootstrap: Iap2Session? = null
+        @Volatile var tunnel: Iap2Session? = null
+        @Volatile var hotspot: WirelessHotspotManager? = null
+        @Volatile var bonjour: CarPlayBonjour? = null
+        @Volatile var service: CarPlayVpnService? = null
+    }
+    @Volatile private var wirelessRun: WirelessRun? = null
 
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
@@ -326,15 +340,12 @@ class CarPlayController(
         Thread(
             {
                 try {
-                    closeBestEffort("wireless Bonjour") { wirelessBonjour?.close() }
-                    wirelessBonjour = null
+                    wirelessRun?.let(::closeWirelessRun)
                     closeBestEffort("CSM") { csm?.close() }
                     csm = null
                     closeBestEffort("USBMUX") { mux?.close() }
                     mux = null
                     closeBestEffort("VPN/NCM") { service?.detach() }
-                    closeBestEffort("wireless hotspot") { wirelessHotspot?.close() }
-                    wirelessHotspot = null
                     closeBestEffort("MFi") { mfiSession?.close() }
                     mfiSession = null
                     closeBestEffort("location provider") { locationProvider?.close() }
@@ -344,6 +355,7 @@ class CarPlayController(
                     vehicleStatusProvider = null
                 } finally {
                     executor.shutdownNow()
+                    tunnelExecutor.shutdownNow()
                     try {
                         executor.awaitTermination(EXECUTOR_CLOSE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
                     } catch (_: InterruptedException) {
@@ -394,10 +406,15 @@ class CarPlayController(
         }
         val passphrase = config.manualHotspotPassphrase.orEmpty()
         val offlineDirectory = java.io.File(appContext.noBackupFilesDir, LocalMfiAuthenticationClient.DIRECTORY)
+        val run = synchronized(lifecycleLock) {
+            if (closed || wirelessRun != null) return
+            WirelessRun().also { wirelessRun = it }
+        }
         phase = Phase.MFI
         onStatus(CarPlayStatus.DiscoveringMfi)
         executor.execute {
             var wirelessStage = "mfi-load"
+            var preserveWifi = false
             try {
                 val client = LocalMfiAuthenticationClient.load(offlineDirectory) { size ->
                     debugLog("mfi local signature digestBytes=$size")
@@ -410,7 +427,9 @@ class CarPlayController(
                 onStatus(CarPlayStatus.WaitingForWirelessSpp)
                 val spp = GocSppTransport.connect(bluetoothAddress)
                 val session = Iap2Session.openWireless(spp) { }
+                run.bootstrap = session
                 csm = session
+                if (!isCurrentWirelessRun(run)) return@execute
 
                 wirelessStage = "hotspot-start"
                 onStatus(CarPlayStatus.AttachingNetwork)
@@ -449,8 +468,9 @@ class CarPlayController(
                                 "LOCAL_ONLY_HOTSPOT mode is not supported on this head unit",
                             )
                     }
+                run.hotspot = hotspotManager
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
-                wirelessHotspot = hotspotManager
+                if (!isCurrentWirelessRun(run)) return@execute
                 val hostAddress = hotspot.hostAddress
                     ?: throw IllegalStateException("Wireless hotspot did not report a host address")
                 val hostAddressText = hostAddress.hostAddress
@@ -476,24 +496,31 @@ class CarPlayController(
 
                 val service = awaitVpnService()
                     ?: throw IllegalStateException("Wireless CarPlay could not bind to CarPlayVpnService")
+                run.service = service
                 wirelessStage = "airplay-attach"
-                when (val attach = service.attachWireless(
-                    bindAddress = hostAddress,
-                    config = airPlayConfig,
-                    identity = identity,
-                    pairings = pairings,
-                    mfi = client,
-                    listener = sessionListener,
-                    media = media,
-                )) {
-                    CarPlayVpnService.AttachResult.Started ->
-                        debugLog("wireless AirPlay listener attached bind=$hostAddressText port=${airPlayConfig.port}")
-                    CarPlayVpnService.AttachResult.AlreadyStarted ->
-                        debugLog("wireless AirPlay listener already attached bind=$hostAddressText")
-                    is CarPlayVpnService.AttachResult.Failed ->
-                        throw IllegalStateException(
-                            "Wireless AirPlay listener attach failed: ${attach.message}",
-                        )
+                synchronized(lifecycleLock) {
+                    if (!isCurrentWirelessRun(run)) return@execute
+                    media.setIapTunnelHandler { owner, stream ->
+                        startWirelessTunnelControl(run, owner, stream, liveIdentification, endpoint, client)
+                    }
+                    when (val attach = service.attachWireless(
+                        bindAddress = hostAddress,
+                        config = airPlayConfig,
+                        identity = identity,
+                        pairings = pairings,
+                        mfi = client,
+                        listener = wirelessSessionListener(run),
+                        media = media,
+                    )) {
+                        CarPlayVpnService.AttachResult.Started ->
+                            debugLog("wireless AirPlay listener attached bind=$hostAddressText port=${airPlayConfig.port}")
+                        CarPlayVpnService.AttachResult.AlreadyStarted ->
+                            debugLog("wireless AirPlay listener already attached bind=$hostAddressText")
+                        is CarPlayVpnService.AttachResult.Failed ->
+                            throw IllegalStateException(
+                                "Wireless AirPlay listener attach failed: ${attach.message}",
+                            )
+                    }
                 }
 
                 wirelessStage = "bonjour-start"
@@ -505,8 +532,9 @@ class CarPlayController(
                     useInterfaceMdns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M,
                     onEvent = { event -> debugLog("wireless bonjour ${event.diagnosticSummary()}") },
                 )
-                wirelessBonjour = bonjour
+                run.bonjour = bonjour
                 bonjour.start()
+                if (!isCurrentWirelessRun(run)) return@execute
                 debugLog("wireless Bonjour advertising _airplay._tcp on $hostAddressText:${airPlayConfig.port}")
 
                 wirelessStage = "iap2-control"
@@ -515,6 +543,7 @@ class CarPlayController(
                 val result = Iap2WirelessControlClient(session, mfi).run(
                     identification = liveIdentification,
                     endpoint = endpoint,
+                    locationProvider = if (config.locationReportingEnabled) locationProvider else null,
                     vehicleStatusProvider = vehicleStatusProvider,
                     onIncoming = { frame -> hudBridge?.onFrame(frame) },
                     onProgress = { message ->
@@ -529,33 +558,163 @@ class CarPlayController(
                         "carPlayStartSessionsSent=${result.carPlayStartSessionsSent} " +
                         "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen}",
                 )
-                if (result.wirelessCarPlayAvailableSeen && !closed) {
+                if (result.wirelessCarPlayAvailableSeen && isCurrentWirelessRun(run)) {
                     try {
                         hotspotManager.onCarPlayConfirmed()
                     } catch (error: Throwable) {
                         debugLog("wireless hotspot onCarPlayConfirmed failed", error)
                     }
                 }
-                onStatus(
-                    when (result.terminal) {
-                        com.shilapi.xcertplay.transport.Iap2WirelessControlTerminal.TIMED_OUT ->
-                            CarPlayStatus.ControlEnded
-                        com.shilapi.xcertplay.transport.Iap2WirelessControlTerminal.CHANNEL_CLOSED ->
-                            CarPlayStatus.Failed(
-                                "Wireless CarPlay control channel closed at stage=${result.stage}",
-                            )
-                    },
-                )
+                preserveWifi = preserveWifiAfterBootstrap(run)
+                if (!preserveWifi && isCurrentWirelessRun(run)) {
+                    fail(IllegalStateException("Wireless control closed at stage=${result.stage}"))
+                }
             } catch (error: Throwable) {
-                debugLog("wireless bring-up failed at stage=$wirelessStage", error)
-                val message = error.message ?: error.javaClass.simpleName
-                fail(IllegalStateException("wireless $wirelessStage: $message", error))
+                preserveWifi = error !is Error && wirelessStage == "iap2-control" &&
+                    preserveWifiAfterBootstrap(run)
+                if (!preserveWifi && isCurrentWirelessRun(run)) {
+                    debugLog("wireless bring-up failed at stage=$wirelessStage", error)
+                    val message = error.message ?: error.javaClass.simpleName
+                    fail(IllegalStateException("wireless $wirelessStage: $message", error))
+                }
+                if (error is Error) throw error
             } finally {
-                closeBestEffort("wireless Bonjour") { wirelessBonjour?.close() }
-                wirelessBonjour = null
-                closeBestEffort("wireless AirPlay listener") { vpnService?.detach() }
-                closeBestEffort("wireless hotspot") { wirelessHotspot?.close() }
-                wirelessHotspot = null
+                val bootstrap = run.bootstrap
+                if (csm === bootstrap) csm = null
+                closeBestEffort("wireless bootstrap") { bootstrap?.close() }
+                run.bootstrapLoopFinished = true
+                if (!preserveWifi || run.stopped.get() || closed) closeWirelessRun(run)
+            }
+        }
+    }
+
+    private fun isCurrentWirelessRun(run: WirelessRun): Boolean =
+        !closed && wirelessRun === run && !run.stopped.get()
+
+    private fun wirelessSessionListener(run: WirelessRun) =
+        object : AirPlaySessionListener by sessionListener {
+            override fun onSessionActive(session: AirPlaySession) {
+                if (!isCurrentWirelessRun(run) || !run.proof.sessionActive(session)) return
+                sessionListener.onSessionActive(session)
+                onStatus(CarPlayStatus.RunningWirelessControl)
+                runCatching { run.hotspot?.onCarPlayConfirmed() }
+                    .onFailure { debugLog("wireless hotspot confirmation failed", it) }
+            }
+
+            override fun onVideoFrameRendered(session: AirPlaySession) {
+                if (!isCurrentWirelessRun(run) || !run.proof.frameRendered(session)) return
+                uiListener?.onVideoFrameRendered(session)
+            }
+
+            override fun onSessionEnded(session: AirPlaySession) {
+                if (!isCurrentWirelessRun(run) || !run.proof.sessionEnded(session)) return
+                sessionListener.onSessionEnded(session)
+                stopWirelessRun(run, "Wireless AirPlay session ended")
+            }
+
+            override fun onCommand(session: AirPlaySession, type: String, params: Map<String, Any?>) {
+                if (!isCurrentWirelessRun(run)) return
+                if (type.equals("disableBluetooth", true) || type.equals("disable-bluetooth", true)) {
+                    if (run.proof.handoffRequested(session)) maybeReleaseWirelessBootstrap(run)
+                }
+                sessionListener.onCommand(session, type, params)
+            }
+
+            override fun onTransportError(message: String) {
+                if (!isCurrentWirelessRun(run)) return
+                sessionListener.onTransportError(message)
+                stopWirelessRun(run, message)
+            }
+        }
+
+    private fun preserveWifiAfterBootstrap(run: WirelessRun): Boolean {
+        if (!isCurrentWirelessRun(run) || !run.proof.mayKeepWifi()) return false
+        debugLog("wireless Bluetooth bootstrap ended; retaining Wi-Fi session")
+        // A request alone is only provisional evidence; an active AirPlay session needs no tunnel.
+        mainHandler.postDelayed({
+            if (isCurrentWirelessRun(run) && !run.proof.hasLiveWifi()) {
+                stopWirelessRun(run, "Wireless handoff did not establish an AirPlay session")
+            }
+        }, 20_000L)
+        return true
+    }
+
+    private fun maybeReleaseWirelessBootstrap(run: WirelessRun) {
+        if (!isCurrentWirelessRun(run) || !run.proof.mayReleaseBluetooth() ||
+            !run.bootstrapReleased.compareAndSet(false, true)) return
+        Thread({
+            if (!isCurrentWirelessRun(run)) return@Thread
+            debugLog("wireless tunnel ready; releasing GOC Bluetooth bootstrap")
+            closeBestEffort("wireless bootstrap") { run.bootstrap?.close() }
+        }, "geekplay-wireless-handoff").apply { isDaemon = true; start() }
+    }
+
+    private fun startWirelessTunnelControl(
+        run: WirelessRun,
+        owner: AirPlaySession,
+        stream: BlockingDuplexByteStream,
+        identification: Iap2IdentificationConfig,
+        endpoint: Iap2WirelessCarPlayEndpoint,
+        client: LocalMfiAuthenticationClient,
+    ): Boolean {
+        val channel = synchronized(run) {
+            if (!isCurrentWirelessRun(run) || run.tunnel != null ||
+                !run.proof.tunnelStarted(owner)) return false
+            Iap2Session.openTunnel(stream).also { run.tunnel = it }
+        }
+        return try {
+            tunnelExecutor.execute {
+                try {
+                    Iap2WirelessControlClient(channel, Iap2MfiAuthenticationClient(client)).run(
+                        identification = identification,
+                        endpoint = endpoint,
+                        locationProvider = if (config.locationReportingEnabled) locationProvider else null,
+                        vehicleStatusProvider = vehicleStatusProvider,
+                        onReady = {
+                            if (isCurrentWirelessRun(run) && run.proof.tunnelReady(owner)) {
+                                debugLog("wireless Type-130 iAP2 ready")
+                                maybeReleaseWirelessBootstrap(run)
+                            }
+                        },
+                        onIncoming = { if (isCurrentWirelessRun(run)) hudBridge?.onFrame(it) },
+                        onProgress = { if (isCurrentWirelessRun(run)) debugLog("iAP tunnel $it") },
+                    )
+                    stopWirelessRun(run, "Wireless iAP2 tunnel ended")
+                } catch (error: Exception) {
+                    stopWirelessRun(run, "Wireless iAP2 tunnel: ${error.message}")
+                } finally {
+                    closeBestEffort("wireless tunnel") { channel.close() }
+                    synchronized(run) { if (run.tunnel === channel) run.tunnel = null }
+                }
+            }
+            true
+        } catch (error: Exception) {
+            closeBestEffort("wireless tunnel") { channel.close() }
+            synchronized(run) { if (run.tunnel === channel) run.tunnel = null }
+            false
+        }
+    }
+
+    private fun stopWirelessRun(run: WirelessRun, message: String) {
+        if (!isCurrentWirelessRun(run)) return
+        fail(IllegalStateException(message))
+        Thread({ closeWirelessRun(run) }, "geekplay-wireless-stop")
+            .apply { isDaemon = true; start() }
+    }
+
+    private fun closeWirelessRun(run: WirelessRun) {
+        run.stopped.set(true)
+        closeBestEffort("wireless bootstrap") { run.bootstrap?.close() }
+        closeBestEffort("wireless tunnel") { run.tunnel?.close() }
+        closeBestEffort("wireless Bonjour") { run.bonjour?.close() }
+        synchronized(lifecycleLock) {
+            if (wirelessRun === run) {
+                media.setIapTunnelHandler(null)
+                closeBestEffort("wireless AirPlay listener") { run.service?.detach() }
+                closeBestEffort("wireless hotspot") { run.hotspot?.close() }
+                // Keep the attempt registered until its bootstrap finally block has cleaned up
+                // resources created concurrently with a close during bring-up.
+                if (run.bootstrapLoopFinished) wirelessRun = null
             }
         }
     }

@@ -11,8 +11,93 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 
 class CarPlayMediaEngineTest {
+    @Test
+    fun tunnelRelayStartsAfterSetupReplyAndReceivesSplitChunks() {
+        val session = testSession()
+        val engine = CarPlayMediaEngine(object : MediaSink {})
+        var attached: BlockingDuplexByteStream? = null
+        var calls = 0
+        engine.setIapTunnelHandler { owner, stream ->
+            assertTrue(owner === session)
+            calls++
+            attached = stream
+            true
+        }
+        verifyPair(session)
+        try {
+            val response = requireNotNull(engine.onDataStream(session, mapOf(
+                "clientTypeUUID" to IAP_DATASTREAM_UUID, "seed" to 7L,
+            )))
+            assertNull(attached)
+            engine.onSetupResponseSent(session)
+            engine.onSetupResponseSent(session)
+            assertEquals(1, calls)
+            val relay = requireNotNull(attached)
+            val key = AirPlayCrypto.hkdfSha512(
+                requireNotNull(session.sharedSecret), "DataStream-Salt7".toByteArray(),
+                DATASTREAM_OUTPUT_KEY.toByteArray(), 32,
+            )
+            Socket(InetAddress.getByName("127.0.0.1"), response["dataPort"] as Int).use { socket ->
+                socket.getOutputStream().write(encryptedFrame(key, commPackage(byteArrayOf(1, 2, 3, 4))))
+                socket.getOutputStream().flush()
+                assertTrue(relay.recv(2, 1_000)!!.contentEquals(byteArrayOf(1, 2)))
+                assertTrue(relay.recv(8, 1_000)!!.contentEquals(byteArrayOf(3, 4)))
+                assertNull(relay.recv(8, 10))
+            }
+            engine.onTeardown(session, 130)
+            assertTrue(relay.recv(8, 10)!!.isEmpty())
+        } finally {
+            engine.onSessionClosed(session)
+            session.close()
+        }
+    }
+
+    @Test
+    fun teardownBeforeSetupReplyCancelsPendingRelay() {
+        val session = testSession()
+        val engine = CarPlayMediaEngine(object : MediaSink {})
+        var calls = 0
+        engine.setIapTunnelHandler { _, _ -> calls++; true }
+        verifyPair(session)
+        try {
+            assertNotNull(engine.onDataStream(session, mapOf(
+                "clientTypeUUID" to IAP_DATASTREAM_UUID, "seed" to 9L,
+            )))
+            engine.onTeardown(session, 130)
+            engine.onSetupResponseSent(session)
+            assertEquals(0, calls)
+        } finally {
+            engine.onSessionClosed(session)
+            session.close()
+        }
+    }
+
+    @Test
+    fun outboundIapUsesEventCommandAndRejectsSendAfterClose() {
+        val session = testSession()
+        val sent = mutableListOf<ByteArray>()
+        val relay = AirPlayIapTunnelStream(session, IapTunnel(ByteArray(32))) { bytes, timeout ->
+            assertEquals(10_000L, timeout)
+            sent += bytes.copyOf()
+            true
+        }
+        try {
+            val port = relay.listen()
+            Socket(InetAddress.getByName("127.0.0.1"), port).use {
+                relay.send(byteArrayOf(7, 8))
+                assertTrue(sent.single().contentEquals(byteArrayOf(7, 8)))
+            }
+            relay.close()
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) { relay.send(byteArrayOf(9)) }
+        } finally {
+            relay.close()
+            session.close()
+        }
+    }
+
     @Test
     fun streamConnectionIdUsesUnsignedDecimalForHkdfSalt() {
         assertEquals("18446744073709551615", unsignedPlistDecimal(-1L))

@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.airplay
 
 import android.util.Log
 import com.shilapi.xcertplay.mfi.MfiAuthenticator
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -36,6 +37,8 @@ interface AirPlaySessionListener {
 
 /** Stream transport seam; media decode/render is supplied by a later layer. */
 interface AirPlayMediaHandler {
+    fun setIapTunnelHandler(handler: ((AirPlaySession, BlockingDuplexByteStream) -> Boolean)?) {}
+    fun onSetupResponseSent(session: AirPlaySession) {}
     fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? = null
     fun onAudio(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Map<String, Any?>? = null
     fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? = null
@@ -123,7 +126,29 @@ class AirPlaySession(
         sendCommandLocked(command)
     }
 
+    fun sendIapMessage(data: ByteArray, timeoutMillis: Long = 0): Boolean {
+        require(timeoutMillis in 0..300_000)
+        val command = mapOf("type" to "iAPSendMessage", "params" to mapOf("data" to data))
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000
+        while (!closed.get()) {
+            val sent = synchronized(eventWriteLock) {
+                if (eventSocket != null && eventCipher != null) sendCommandLocked(command) else null
+            }
+            if (sent != null) return sent
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) return false
+            try {
+                Thread.sleep(minOf(20L, (remaining + 999_999) / 1_000_000))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return false
+    }
+
     private fun sendCommandLocked(command: Map<String, Any?>): Boolean {
+        if (closed.get()) return false
         val socket = eventSocket ?: return false
         val cipher = eventCipher ?: return false
         eventCseq++
@@ -275,6 +300,11 @@ class AirPlaySession(
                     val wire = RtspMessage.buildResponse(request, response)
                     trace("airplay control tx wireHex=${wire.toHex()}")
                     output.write(cipher?.encrypt(wire) ?: wire)
+                    if (request.method == "SETUP" && (response.status ?: 200) == 200) {
+                        // The tunnel initiator must not run until its advertised port is on the wire.
+                        output.flush()
+                        media.onSetupResponseSent(this)
+                    }
                     if (cipher == null && pairVerify.controlKeys != null) {
                         val keys = pairVerify.controlKeys!!
                         cipher = ControlCipher(keys.readKey, keys.writeKey)
