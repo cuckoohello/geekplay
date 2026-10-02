@@ -1,3 +1,10 @@
+# 0.2.19 hotspot and navigation routing correction — 2026-10-02
+
+- Present exactly two wireless network choices on every head unit: head-unit hotspot and Wi-Fi Direct.
+- Route the head-unit hotspot choice to automatic GKUI SoftAP control or manual standard-Android setup without exposing implementation details.
+- Keep the selectable navigation stream range 0..18 on all head units.
+- Continue restricting only Alfus, `NAVI_MIX_SWITCH` and hidden volume-control calls to GKUI.
+
 # 0.2.18 generic Android head units — 2026-10-02
 
 - Added one capability profile that isolates GKUI-only GOC, Root, navigation-audio, voice-key and diagnostic paths.

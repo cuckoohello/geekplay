@@ -118,11 +118,11 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 ### 7.3 APK
 
-- [ ] APK 为 `versionCode 29` / `versionName 0.2.19` / `minSdk 21`。
-- [ ] APK 文件名为 `geekplay-0.2.19-routing-correction.apk`，不覆盖旧产物。
-- [ ] v1/v2 签名有效且 signer 唯一。
-- [ ] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
-- [ ] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- [x] APK 为 `versionCode 29` / `versionName 0.2.19` / `minSdk 21`。
+- [x] APK 文件名为 `geekplay-0.2.19-routing-correction.apk`，不覆盖旧产物。
+- [x] v1/v2 签名有效且 signer 唯一。
+- [x] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
+- [x] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 
 ### 7.4 真车待验
 
@@ -134,9 +134,9 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 ## 8. 实施结果
 
 - 功能提交：`0535476 feat(platform): isolate GKUI-specific integrations`。
-- 语义修正提交：待提交。
-- 发布提交：待提交。
-- 自动化：384 个 JVM/Robolectric 测试通过，0 failure / 0 error。
+- 语义修正提交：`bf42b31 fix(platform): align hotspot and audio routing`。
+- 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.19`）。
+- 自动化：385 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 issue / 0 error。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
 - UI：已人工检查 `connection-android-rfcomm.png`、`connection-no-bluetooth-iphone.png`、
@@ -145,5 +145,12 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - HUD：`git diff --name-only` 未包含 HUD 源码、资源或文档。
 - `0.2.18` 已因热点展示为三模式且错误限制通用导航 stream 而停止交付；文件保留，
   不覆盖、不作为最终产物。
-- APK、签名和资产：待 `0.2.19` 构建后回填。
+- APK：`geekplay-0.2.19-routing-correction.apk`，8,860,438 bytes，
+  SHA-256 `bb45f7f28e9dd4964ad3f5d4ab40c5254f9c252780eb82ecb2604c32a78b32a2`。
+- Manifest：`com.shihab.geekplay`，`versionCode 29`，`versionName 0.2.19`，
+  `minSdk 21`，`targetSdk 37`。
+- 签名：v1=true、v2=true、单一 Android Debug signer；本机未配置独立 release keystore。
+- 资产：APK 内仅有两项 `offline-mfi` 资产，均与 `.private/auth-assets` 逐字节一致；
+  GOC payload SHA-256 为
+  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 - 真车项目保持未勾选，不以 Robolectric 或静态结果代替。
