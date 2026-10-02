@@ -1,3 +1,13 @@
+# 0.2.18 generic Android head units — 2026-10-02
+
+- Added one capability profile that isolates GKUI-only GOC, Root, navigation-audio, voice-key and diagnostic paths.
+- Split wireless networking into GKUI legacy SoftAP, standard Wi-Fi Direct and user-owned manual hotspot modes.
+- Added Android 6-12 location and Android 13+ Nearby Wi-Fi permission handling for Wi-Fi Direct.
+- Routed standard Android navigation audio through public guidance attributes and audio focus while retaining the E01 custom stream path.
+- Added generic Android Siri key mappings and kept the Geely VR broadcast restricted to GKUI.
+- Changed unset standard-Android identity defaults and the default icon to GeekPlay while preserving GKUI defaults and saved user values.
+- Kept the E01 HUD implementation unchanged and did not add a generic HUD.
+
 # 0.2.17 dual Bluetooth backends — 2026-10-02
 
 - Added session-stable wireless Bluetooth routing: GKUI system Bluetooth selects GOC, otherwise a standard Android adapter selects RFCOMM.
