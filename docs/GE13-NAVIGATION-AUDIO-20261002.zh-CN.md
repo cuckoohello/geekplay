@@ -5,6 +5,7 @@
 - GeekPlay 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
 - 修改前 HEAD：`29d1fe7d0dae9570017c81f9fca0d162ac42f2b8`
+- 功能提交：`05c3ed4`
 - 已核对远端：`origin/main=45fefe43f385833bce0ae892175382333ee080b0`
 - XCNaviService：
   `priv-app/XCNaviService/XCNaviService.apk`

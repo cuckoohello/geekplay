@@ -116,21 +116,12 @@ after iOS supplies a separate Type 101 stream.
 - Confirm CarPlay remains visible and no `AndroidRuntime`, `AudioTrack`, or
   audio-focus exception is logged.
 
-## Build status and known lint debt
+## Historical build status
 
-- Targeted audio lifecycle tests pass.
-- All 148 shared/common unit tests pass.
-- The credential-bearing debug APK builds successfully with
-  `GEEKPLAY_AUTH_ASSETS_DIR`.
-- Current debug APK: `geely-0.2.15-e01-alfus-volume-mfi-debug.apk`.
-- Current debug APK SHA-256:
-  `45add2dacbdfb1fa5fd063ce44071bf1a2fa3f07b0dc4d58b59d1c724ed8f75f`.
-- Aggregated `:mobile:lintDebug` passes.
-- Standalone library lint remains blocked by existing debt: one
-  `MissingPermission` error in
-  `shared/src/main/java/com/shilapi/xcertplay/media/MicrophoneUplink.kt:70`
-  and 19 existing common-module resource/API/manifest errors. No lint error
-  points to a line added by this change.
+The original implementation was validated in its own release, but its focus
+policy has since been replaced. Use
+`GE13-NAVIGATION-AUDIO-20261002.zh-CN.md` for current build evidence and
+acceptance criteria.
 
 ## Rollback
 
