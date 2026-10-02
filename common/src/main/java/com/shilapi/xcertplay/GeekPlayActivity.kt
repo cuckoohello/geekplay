@@ -49,6 +49,8 @@ import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.network.hasBluetoothConnectPermission
+import com.shilapi.xcertplay.orchestration.ManualHotspotValidation
+import com.shilapi.xcertplay.orchestration.ManualHotspotValidationIssue
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
@@ -856,16 +858,7 @@ class GeekPlayActivity : ComponentActivity() {
             val selected = mode == currentMode
             choices.addView(
                 button(getString(title), selected) {
-                    if (enabled && mode != AirPlayPersistence.loadWirelessHotspotMode(this)) {
-                        AirPlayPersistence.saveWirelessHotspotMode(this, mode)
-                        if (
-                            mode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT &&
-                            headUnitCapabilities.legacySoftAp
-                        ) {
-                            hotspotLookupState = AutomaticLookupState.IDLE
-                        }
-                        render()
-                    }
+                    selectWirelessHotspotMode(mode, enabled)
                 }.apply {
                     isEnabled = enabled
                     alpha = if (enabled) 1f else 0.52f
@@ -876,6 +869,117 @@ class GeekPlayActivity : ComponentActivity() {
             )
         }
         parent.addView(choices)
+    }
+
+    private fun selectWirelessHotspotMode(mode: WirelessHotspotMode, enabled: Boolean) {
+        if (!enabled) return
+        if (
+            mode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT &&
+            !headUnitCapabilities.legacySoftAp
+        ) {
+            showManualHeadUnitHotspotDialog()
+            return
+        }
+        if (
+            mode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT &&
+            headUnitCapabilities.legacySoftAp
+        ) {
+            if (mode != AirPlayPersistence.loadWirelessHotspotMode(this)) {
+                AirPlayPersistence.saveWirelessHotspotMode(this, mode)
+            }
+            hotspotLookupState = AutomaticLookupState.IDLE
+            render()
+            return
+        }
+        if (mode == AirPlayPersistence.loadWirelessHotspotMode(this)) return
+        AirPlayPersistence.saveWirelessHotspotMode(this, mode)
+        render()
+    }
+
+    private fun showManualHeadUnitHotspotDialog() {
+        if (headUnitCapabilities.legacySoftAp) return
+        val content = column().apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(
+                label(getString(R.string.manual_user_hotspot_description), 14, MUTED).apply {
+                    setPadding(0, 0, 0, dp(16))
+                },
+            )
+        }
+        val ssidInput = EditText(this).apply {
+            hint = getString(R.string.hotspot_ssid)
+            contentDescription = getString(R.string.hotspot_ssid)
+            setText(AirPlayPersistence.loadManualHotspotSsid(this@GeekPlayActivity))
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setSelectAllOnFocus(true)
+        }
+        val passphraseInput = EditText(this).apply {
+            hint = getString(R.string.hotspot_password)
+            contentDescription = getString(R.string.hotspot_password)
+            setText(AirPlayPersistence.loadManualHotspotPassphrase(this@GeekPlayActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            setSelectAllOnFocus(true)
+        }
+        content.addView(
+            label(getString(R.string.hotspot_ssid), 14, TEXT, true).apply {
+                setPadding(0, 0, 0, dp(4))
+            },
+        )
+        content.addView(
+            ssidInput,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)),
+        )
+        content.addView(
+            label(getString(R.string.hotspot_password), 14, TEXT, true).apply {
+                setPadding(0, dp(12), 0, dp(4))
+            },
+        )
+        content.addView(
+            passphraseInput,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)),
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.manual_hotspot_dialog_title)
+            .setView(content)
+            .setPositiveButton(R.string.common_save, null)
+            .setNegativeButton(R.string.common_cancel, null)
+            .setNeutralButton(R.string.open_network_settings, null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            openSystem(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            ssidInput.error = null
+            passphraseInput.error = null
+            val ssid = ssidInput.text.toString()
+            val passphrase = passphraseInput.text.toString()
+            when (ManualHotspotValidation.issue(ssid, passphrase)) {
+                ManualHotspotValidationIssue.SSID_REQUIRED ->
+                    ssidInput.error = getString(R.string.hotspot_name_required)
+                ManualHotspotValidationIssue.SSID_TOO_LONG ->
+                    ssidInput.error = getString(R.string.hotspot_name_too_long)
+                ManualHotspotValidationIssue.INVALID_CHARACTER -> {
+                    val message = getString(R.string.hotspot_invalid_character)
+                    ssidInput.error = message
+                    passphraseInput.error = message
+                }
+                ManualHotspotValidationIssue.PASSPHRASE_LENGTH ->
+                    passphraseInput.error =
+                        getString(R.string.hotspot_password_invalid_length)
+                null -> {
+                    AirPlayPersistence.saveAndSelectManualHeadUnitHotspot(
+                        this,
+                        ssid,
+                        passphrase,
+                    )
+                    dialog.dismiss()
+                    render()
+                }
+            }
+        }
     }
 
     private fun buildWideDrivingSettings(parent: LinearLayout) {
@@ -1481,43 +1585,18 @@ class GeekPlayActivity : ComponentActivity() {
                     },
                     matchButton(0, 56),
                 )
+                parent.addView(
+                    button(getString(R.string.edit_hotspot_information), false) {
+                        showManualHeadUnitHotspotDialog()
+                    },
+                    matchButton(10, 56),
+                )
             }
             WirelessHotspotMode.WIFI_P2P -> parent.addView(
                 label(getString(R.string.wifi_direct_persistent_description), 14, MUTED).apply {
                     setPadding(0, dp(12), 0, 0)
                 },
             )
-        }
-        if (hotspotMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT) {
-            val editable =
-                !headUnitCapabilities.legacySoftAp ||
-                    hotspotLookupState == AutomaticLookupState.FAILED
-            editableSetting(
-                parent,
-                getString(R.string.hotspot_ssid),
-                AirPlayPersistence.loadManualHotspotSsid(this),
-                editable = editable,
-            ) { value ->
-                AirPlayPersistence.saveManualHotspotSsid(this, value)
-            }
-            editableSetting(
-                parent,
-                getString(R.string.hotspot_password),
-                AirPlayPersistence.loadManualHotspotPassphrase(this),
-                password = true,
-                editable = editable,
-            ) { value ->
-                AirPlayPersistence.saveManualHotspotPassphrase(this, value)
-            }
-            editableSetting(
-                parent,
-                getString(R.string.hotspot_channel),
-                AirPlayPersistence.loadManualHotspotChannel(this).toString(),
-                numeric = true,
-                editable = editable,
-            ) { value ->
-                AirPlayPersistence.saveManualHotspotChannel(this, value.toIntOrNull() ?: 0)
-            }
         }
         rememberedWirelessDeviceList(parent)
     }
@@ -1742,10 +1821,10 @@ class GeekPlayActivity : ComponentActivity() {
             isEnabled = editable
             alpha = if (editable) 1f else 0.76f
             if (password) {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
             } else if (numeric) {
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                inputType = InputType.TYPE_CLASS_NUMBER
             }
             addTextChangedListener(
                 object : android.text.TextWatcher {

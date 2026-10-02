@@ -463,6 +463,30 @@ object AirPlayPersistence {
             .apply()
     }
 
+    fun saveAndSelectManualHeadUnitHotspot(
+        context: Context,
+        ssid: String,
+        passphrase: String,
+    ) {
+        val validationError = ManualHotspotValidation.validate(ssid, passphrase)
+        require(validationError == null) { validationError.orEmpty() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_SSID, ssid)
+            .putString(KEY_MANUAL_HOTSPOT_PASSPHRASE, passphrase)
+            .putString(
+                KEY_MANUAL_HOTSPOT_SECURITY,
+                ManualHotspotValidation.securityFor(passphrase).name,
+            )
+            .putString(KEY_MANUAL_HOTSPOT_BAND, ManualHotspotBand.AUTO.name)
+            .putInt(KEY_MANUAL_HOTSPOT_CHANNEL, 0)
+            .putString(
+                KEY_WIRELESS_HOTSPOT_MODE,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT.name,
+            )
+            .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
+            .apply()
+    }
+
     fun loadManualHotspotBand(context: Context): ManualHotspotBand {
         val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MANUAL_HOTSPOT_BAND, null)

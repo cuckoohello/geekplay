@@ -78,8 +78,10 @@
     <string name="wifi_direct">Wi-Fi Direct</string>
     <string name="wifi_direct_mode_description">Creates a direct, persistent Wi-Fi group for CarPlay. Keep the Wi-Fi switch on.</string>
     <string name="wifi_direct_permission_required">Wi-Fi Direct permission is required for wireless CarPlay.</string>
-    <string name="manual_user_hotspot_description">Turn on the hotspot switch in Android settings, then enter its name, password, and channel here.</string>
+    <string name="manual_user_hotspot_description">Turn on the hotspot switch in Android settings, then enter the hotspot name and password.</string>
     <string name="open_network_settings">Open network settings</string>
+    <string name="edit_hotspot_information">Edit hotspot information</string>
+    <string name="manual_hotspot_dialog_title">Head-unit hotspot</string>
     <string name="current_selection">Current</string>
     <string name="available_iphones">Available iPhones</string>
     <string name="available_iphones_description">Devices currently connected to the head unit for calls and media audio.</string>
@@ -99,11 +101,14 @@
     <string name="forget_device">Forget</string>
     <string name="hotspot_ssid">Hotspot name</string>
     <string name="hotspot_password">Hotspot password</string>
-    <string name="hotspot_channel">Wi-Fi channel (0 = automatic)</string>
+    <string name="hotspot_name_required">Enter the hotspot name.</string>
+    <string name="hotspot_name_too_long">The hotspot name must be at most 32 bytes.</string>
+    <string name="hotspot_invalid_character">The name or password contains an invalid character.</string>
+    <string name="hotspot_password_invalid_length">Use 8–63 characters, or leave the password empty for an open hotspot.</string>
     <string name="wifi_direct_persistent_description">Keep the Wi-Fi switch on. GeekPlay reuses the existing persistent Wi-Fi Direct group so its name and password remain stable.</string>
     <string name="paired_iphone_detecting">Looking for the connected iPhone automatically…</string>
     <string name="head_unit_hotspot_detecting">Reading the current system hotspot automatically…</string>
-    <string name="head_unit_hotspot_not_found">The system hotspot could not be read. Existing values were kept and can be edited manually.</string>
+    <string name="head_unit_hotspot_not_found">The system hotspot could not be read. Check that the hotspot is enabled and try again.</string>
     <string name="head_unit_hotspot_detected">Synced automatically from the system hotspot.</string>
     <string name="language_section">Language</string>
     <string name="app_language">App language</string>
@@ -185,7 +190,6 @@
     <string name="head_info_wifi_direct">Wi-Fi Direct capability</string>
     <string name="head_info_hotspot_state">System hotspot state</string>
     <string name="head_info_hotspot_band">Configured hotspot band</string>
-    <string name="head_info_hotspot_channel">Configured hotspot channel (0 = automatic)</string>
     <string name="head_info_band_auto">Automatic</string>
     <string name="head_info_wifi_limits">Interpretation</string>
     <string name="head_info_wifi_limits_value">5 GHz station capability does not prove 5 GHz hotspot support. Hotspot values are saved configuration, not the current operating band. No scans or radio changes are performed.</string>

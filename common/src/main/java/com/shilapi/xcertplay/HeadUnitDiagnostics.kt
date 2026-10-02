@@ -324,9 +324,6 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                     null -> unknown()
                 }
             })
-            rows += HeadUnitInfoRow(R.string.head_info_hotspot_channel, describe(ap) {
-                it.channel?.toString() ?: unknown()
-            })
         }
         rows += row(R.string.head_info_wifi_limits) { text(R.string.head_info_wifi_limits_value) }
         return HeadUnitInfoSection(

@@ -1,3 +1,10 @@
+# 0.2.20 head-unit hotspot credential interaction — 2026-10-02
+
+- Open a prefilled hotspot name/password dialog when standard Android users select the head-unit hotspot, including when it is already selected.
+- Save credentials and switch modes only after validation and explicit confirmation; cancellation leaves all prior values unchanged.
+- Keep GKUI selection automatic without showing the manual credential dialog.
+- Remove hotspot-channel controls and diagnostic display; standard Android now uses automatic band/channel detection internally.
+
 # 0.2.19 hotspot and navigation routing correction — 2026-10-02
 
 - Present exactly two wireless network choices on every head unit: head-unit hotspot and Wi-Fi Direct.

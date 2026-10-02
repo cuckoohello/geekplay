@@ -78,8 +78,10 @@
     <string name="wifi_direct">Wi-Fi Direct</string>
     <string name="wifi_direct_mode_description">为 CarPlay 建立并复用固定的直连网络，请保持 Wi-Fi 开关已开启。</string>
     <string name="wifi_direct_permission_required">无线 CarPlay 需要 Wi-Fi Direct 权限。</string>
-    <string name="manual_user_hotspot_description">请先在 Android 系统设置中开启热点开关，再在此填写热点名称、密码和信道。</string>
+    <string name="manual_user_hotspot_description">请先在 Android 系统设置中开启热点开关，再填写热点名称和密码。</string>
     <string name="open_network_settings">打开网络设置</string>
+    <string name="edit_hotspot_information">编辑热点信息</string>
+    <string name="manual_hotspot_dialog_title">车机热点</string>
     <string name="current_selection">当前</string>
     <string name="available_iphones">可用 iPhone</string>
     <string name="available_iphones_description">当前同时连接车机通话和媒体蓝牙的候选设备。</string>
@@ -99,11 +101,14 @@
     <string name="forget_device">忘记</string>
     <string name="hotspot_ssid">热点名称</string>
     <string name="hotspot_password">热点密码</string>
-    <string name="hotspot_channel">Wi-Fi 信道（0 为自动）</string>
+    <string name="hotspot_name_required">请输入热点名称。</string>
+    <string name="hotspot_name_too_long">热点名称不能超过 32 字节。</string>
+    <string name="hotspot_invalid_character">热点名称或密码包含无效字符。</string>
+    <string name="hotspot_password_invalid_length">请输入 8–63 个字符；开放热点可留空。</string>
     <string name="wifi_direct_persistent_description">请保持 Wi-Fi 开关已开启。GeekPlay 会复用现有的持久 Wi-Fi Direct 分组，保持网络名称和密码不变。</string>
     <string name="paired_iphone_detecting">正在自动识别已连接的 iPhone…</string>
     <string name="head_unit_hotspot_detecting">正在自动读取车机系统热点…</string>
-    <string name="head_unit_hotspot_not_found">无法读取车机系统热点；已保留现有值，可手动修改。</string>
+    <string name="head_unit_hotspot_not_found">无法读取车机系统热点，请确认热点已开启后重试。</string>
     <string name="head_unit_hotspot_detected">已从车机系统热点自动同步。</string>
     <string name="language_section">语言</string>
     <string name="app_language">程序语言</string>
@@ -185,7 +190,6 @@
     <string name="head_info_wifi_direct">Wi-Fi Direct 能力</string>
     <string name="head_info_hotspot_state">系统热点状态</string>
     <string name="head_info_hotspot_band">热点配置频段</string>
-    <string name="head_info_hotspot_channel">热点配置信道（0 为自动）</string>
     <string name="head_info_band_auto">自动</string>
     <string name="head_info_wifi_limits">判读说明</string>
     <string name="head_info_wifi_limits_value">客户端支持 5 GHz 不等于热点支持 5 GHz；热点显示的是保存的配置，并非当前实际工作频段。不会发起扫描或更改无线开关。</string>

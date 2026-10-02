@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -8,15 +9,19 @@ import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
+import com.shilapi.xcertplay.orchestration.ManualHotspotBand
+import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,6 +32,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowBuild
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
@@ -37,6 +43,7 @@ import java.io.File
 class GeekPlayWideSettingsLayoutTest {
     @Before
     fun setUpGkuiPlatform() {
+        ShadowAlertDialog.reset()
         installGkuiSystemApp(RuntimeEnvironment.getApplication())
     }
 
@@ -124,8 +131,8 @@ class GeekPlayWideSettingsLayoutTest {
         assertFalse(text.contains(activity.getString(R.string.wireless_bluetooth_unavailable)))
         assertTrue(wirelessSwitch.isEnabled)
         assertTrue(wirelessSwitch.isChecked)
-        assertTrue(text.contains(activity.getString(R.string.wifi_direct)))
-        assertTrue(text.contains(activity.getString(R.string.fixed_head_unit_hotspot)))
+        assertEquals(1, text.count { it == activity.getString(R.string.wifi_direct) })
+        assertEquals(1, text.count { it == activity.getString(R.string.fixed_head_unit_hotspot) })
         saveScreenshot(root, "connection-android-rfcomm")
         activity.finish()
     }
@@ -163,13 +170,189 @@ class GeekPlayWideSettingsLayoutTest {
             text,
             R.string.manual_user_hotspot_description,
             R.string.open_network_settings,
-            R.string.hotspot_ssid,
-            R.string.hotspot_password,
-            R.string.hotspot_channel,
+            R.string.edit_hotspot_information,
         )
+        assertFalse(text.contains(activity.getString(R.string.hotspot_ssid)))
+        assertFalse(text.contains(activity.getString(R.string.hotspot_password)))
+        assertFalse(text.any { it.contains("channel", ignoreCase = true) || it.contains("信道") })
         assertFalse(text.contains(activity.getString(R.string.head_unit_hotspot_detecting)))
         saveScreenshot(root, "wireless-manual-head-unit-hotspot")
         AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        activity.finish()
+    }
+
+    @Test
+    fun nonGkuiHeadUnitHotspotSelectionUsesPrefilledDialogAndConfirmsAtomically() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        AirPlayPersistence.saveManualHotspotSsid(application, "Saved vehicle Wi-Fi")
+        AirPlayPersistence.saveManualHotspotPassphrase(application, "saved-pass")
+        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_5)
+        AirPlayPersistence.saveManualHotspotChannel(application, 149)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.fixed_head_unit_hotspot)),
+        ).performClick()
+
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertTrue(dialog.isShowing)
+        val dialogRoot = requireNotNull(dialog.window).decorView
+        val ssid = requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_ssid)),
+        )
+        val passphrase = requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_password)),
+        )
+        assertEquals("Saved vehicle Wi-Fi", ssid.text.toString())
+        assertEquals("saved-pass", passphrase.text.toString())
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+        assertEquals(
+            android.provider.Settings.ACTION_WIRELESS_SETTINGS,
+            shadowOf(activity).nextStartedActivity.action,
+        )
+        assertTrue(dialog.isShowing)
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
+
+        ssid.setText("Updated vehicle Wi-Fi")
+        passphrase.setText("updated-pass")
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+
+        assertFalse(dialog.isShowing)
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
+        assertEquals(
+            "Updated vehicle Wi-Fi",
+            AirPlayPersistence.loadManualHotspotSsid(application),
+        )
+        assertEquals("updated-pass", AirPlayPersistence.loadManualHotspotPassphrase(application))
+        assertEquals(
+            ManualHotspotSecurity.WPA2,
+            AirPlayPersistence.loadManualHotspotSecurity(application),
+        )
+        assertEquals(ManualHotspotBand.AUTO, AirPlayPersistence.loadManualHotspotBand(application))
+        assertEquals(0, AirPlayPersistence.loadManualHotspotChannel(application))
+
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.fixed_head_unit_hotspot)),
+        ).performClick()
+        val editDialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        val editRoot = requireNotNull(editDialog.window).decorView
+        assertEquals(
+            "Updated vehicle Wi-Fi",
+            requireNotNull(
+                findEditText(editRoot, activity.getString(R.string.hotspot_ssid)),
+            ).text.toString(),
+        )
+        editDialog.dismiss()
+        activity.finish()
+    }
+
+    @Test
+    fun cancellingNonGkuiHotspotDialogPreservesModeAndCredentials() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        AirPlayPersistence.saveManualHotspotSsid(application, "Original Wi-Fi")
+        AirPlayPersistence.saveManualHotspotPassphrase(application, "original-pass")
+        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_5)
+        AirPlayPersistence.saveManualHotspotChannel(application, 149)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.fixed_head_unit_hotspot)),
+        ).performClick()
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        val dialogRoot = requireNotNull(dialog.window).decorView
+        requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_ssid)),
+        ).setText("Discarded Wi-Fi")
+        requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_password)),
+        ).setText("discarded-pass")
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
+        assertEquals("Original Wi-Fi", AirPlayPersistence.loadManualHotspotSsid(application))
+        assertEquals("original-pass", AirPlayPersistence.loadManualHotspotPassphrase(application))
+        assertEquals(ManualHotspotBand.GHZ_5, AirPlayPersistence.loadManualHotspotBand(application))
+        assertEquals(149, AirPlayPersistence.loadManualHotspotChannel(application))
+        activity.finish()
+    }
+
+    @Test
+    fun invalidNonGkuiHotspotCredentialsDoNotSwitchMode() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        AirPlayPersistence.saveManualHotspotSsid(application, "")
+        AirPlayPersistence.saveManualHotspotPassphrase(application, "")
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.fixed_head_unit_hotspot)),
+        ).performClick()
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        val dialogRoot = requireNotNull(dialog.window).decorView
+        val ssid = requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_ssid)),
+        )
+        val passphrase = requireNotNull(
+            findEditText(dialogRoot, activity.getString(R.string.hotspot_password)),
+        )
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        assertTrue(dialog.isShowing)
+        assertEquals(activity.getString(R.string.hotspot_name_required), ssid.error.toString())
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
+
+        ssid.setText("Vehicle Wi-Fi")
+        passphrase.setText("short")
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        assertTrue(dialog.isShowing)
+        assertEquals(
+            activity.getString(R.string.hotspot_password_invalid_length),
+            passphrase.error.toString(),
+        )
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
+        dialog.dismiss()
+        activity.finish()
+    }
+
+    @Test
+    fun gkuiHeadUnitHotspotSelectionDoesNotRequestManualCredentials() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.fixed_head_unit_hotspot)),
+        ).performClick()
+
+        assertNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessHotspotMode(application),
+        )
         activity.finish()
     }
 
@@ -400,9 +583,11 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.remembered_iphones,
             R.string.remembered_iphones_description,
             R.string.forget_device,
-            R.string.hotspot_ssid,
-            R.string.hotspot_password,
-            R.string.hotspot_channel,
+        )
+        assertFalse(visibleText.contains(activity.getString(R.string.hotspot_ssid)))
+        assertFalse(visibleText.contains(activity.getString(R.string.hotspot_password)))
+        assertFalse(
+            visibleText.any { it.contains("channel", ignoreCase = true) || it.contains("信道") },
         )
         assertTrue(visibleText.contains(rememberedDevice.name))
         activity.finish()
@@ -425,12 +610,16 @@ class GeekPlayWideSettingsLayoutTest {
 
     private fun layoutRoot(activity: GeekPlayActivity): View {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        layoutAtTestViewport(root)
+        return root
+    }
+
+    private fun layoutAtTestViewport(root: View) {
         root.measure(
             View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
         )
         root.layout(0, 0, 1920, 720)
-        return root
     }
 
     private fun captureSetting(activity: GeekPlayActivity, label: Int, name: String) {
@@ -493,6 +682,16 @@ class GeekPlayWideSettingsLayoutTest {
         if (view is ViewGroup) {
             repeat(view.childCount) { index ->
                 findSwitch(view.getChildAt(index), description)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findEditText(view: View, description: String): EditText? {
+        if (view is EditText && view.contentDescription == description) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findEditText(view.getChildAt(index), description)?.let { return it }
             }
         }
         return null

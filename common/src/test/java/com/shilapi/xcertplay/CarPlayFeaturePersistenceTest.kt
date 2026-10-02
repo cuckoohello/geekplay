@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay
 
+import com.shilapi.xcertplay.orchestration.ManualHotspotBand
+import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.After
@@ -32,6 +34,11 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_carplay_devices")
             .remove("wireless_hotspot_mode")
             .remove("wireless_hotspot_mode_schema")
+            .remove("manual_hotspot_ssid")
+            .remove("manual_hotspot_passphrase")
+            .remove("manual_hotspot_band")
+            .remove("manual_hotspot_channel")
+            .remove("manual_hotspot_security")
             .remove("manufacturer")
             .remove("model")
             .remove("oem_label")
@@ -141,6 +148,29 @@ class CarPlayFeaturePersistenceTest {
             context,
             WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         )
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+    }
+
+    @Test
+    fun savingManualHeadUnitHotspotSelectsItWithAutomaticRadioSettings() {
+        AirPlayPersistence.saveManualHotspotBand(context, ManualHotspotBand.GHZ_5)
+        AirPlayPersistence.saveManualHotspotChannel(context, 149)
+        AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.WIFI_P2P)
+
+        AirPlayPersistence.saveAndSelectManualHeadUnitHotspot(
+            context,
+            ssid = "Vehicle Wi-Fi",
+            passphrase = "password123",
+        )
+
+        assertEquals("Vehicle Wi-Fi", AirPlayPersistence.loadManualHotspotSsid(context))
+        assertEquals("password123", AirPlayPersistence.loadManualHotspotPassphrase(context))
+        assertEquals(ManualHotspotSecurity.WPA2, AirPlayPersistence.loadManualHotspotSecurity(context))
+        assertEquals(ManualHotspotBand.AUTO, AirPlayPersistence.loadManualHotspotBand(context))
+        assertEquals(0, AirPlayPersistence.loadManualHotspotChannel(context))
         assertEquals(
             WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             AirPlayPersistence.loadWirelessHotspotMode(context),

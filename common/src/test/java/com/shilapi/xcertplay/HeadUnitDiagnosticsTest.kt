@@ -146,7 +146,6 @@ class HeadUnitDiagnosticsTest {
             R.string.head_info_spp_listener,
             R.string.head_info_hotspot_state,
             R.string.head_info_hotspot_band,
-            R.string.head_info_hotspot_channel,
         ).forEach { assertFalse(rows.containsKey(it)) }
         assertEquals(WifiManager.WIFI_STATE_DISABLED, wifi.wifiState)
         assertEquals(BluetoothAdapter.STATE_OFF, adapter.state)
@@ -183,7 +182,6 @@ class HeadUnitDiagnosticsTest {
         val snapshot = HeadUnitDiagnostics(context).collect()
         val rows = snapshot.values()
         assertEquals("5 GHz", rows[R.string.head_info_hotspot_band])
-        assertEquals("149", rows[R.string.head_info_hotspot_channel])
         assertEquals(
             "VID:PID=05AC:12A8 · interfaces=[2/13/0] · permission=false",
             rows[R.string.head_info_usb_devices],
