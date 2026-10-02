@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 
 /**
  * Reads and, when explicitly asked, enables the head unit's SoftAp via the @hide APIs on
@@ -18,6 +19,8 @@ import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
  * expected shape.
  */
 class WifiApConfigurationLookup(context: Context) {
+    private val legacySoftApAvailable =
+        HeadUnitCapabilityResolver.read(context.applicationContext).legacySoftAp
     private val wifiManager: WifiManager? =
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
@@ -30,11 +33,13 @@ class WifiApConfigurationLookup(context: Context) {
     )
 
     fun isEnabled(): Boolean {
+        if (!legacySoftApAvailable) return false
         val manager = wifiManager ?: return false
         return readState(manager) == WIFI_AP_STATE_ENABLED
     }
 
     fun read(): Snapshot? {
+        if (!legacySoftApAvailable) return null
         val manager = wifiManager ?: return null
         val configuration = readWifiApConfiguration(manager) ?: return null
         return readLegacyWifiApSnapshot(configuration)
@@ -47,6 +52,7 @@ class WifiApConfigurationLookup(context: Context) {
      */
     fun ensureEnabled(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): Boolean {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        if (!legacySoftApAvailable) return false
         val manager = wifiManager ?: return false
         if (readState(manager) == WIFI_AP_STATE_ENABLED) return true
         val configuration = readWifiApConfiguration(manager)
@@ -67,6 +73,7 @@ class WifiApConfigurationLookup(context: Context) {
      */
     fun ensureDisabled(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): Boolean {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        if (!legacySoftApAvailable) return false
         val manager = wifiManager ?: return true
         if (readState(manager) == WIFI_AP_STATE_DISABLED) return true
         val configuration = readWifiApConfiguration(manager)

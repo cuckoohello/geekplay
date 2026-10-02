@@ -32,6 +32,7 @@ import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothException
 import com.shilapi.xcertplay.network.WirelessBluetoothFailureKind
 import com.shilapi.xcertplay.network.diagnosticSummary
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint
@@ -117,7 +118,8 @@ class CarPlayController(
     private enum class Phase { IDLE, MFI, IPHONE, REENUMERATION, DATAPATHS, CONTROL }
 
     private val appContext = context.applicationContext
-    private val isGkui = com.shilapi.xcertplay.system.GkuiPlatform.read(appContext).isGkui
+    private val headUnitCapabilities = HeadUnitCapabilityResolver.read(appContext)
+    private val isGkui = headUnitCapabilities.isGkui
     private val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val iphoneHost = IphoneUsbHost(
         appContext,
@@ -490,20 +492,25 @@ class CarPlayController(
                     debugLog("wireless SPP/UUID and iAP2 validation complete; skipping network bring-up")
                     return@execute
                 }
-                prepareWirelessRadio(config.wirelessHotspotMode)
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
-                        WirelessHotspotMode.MANUAL -> {
-                            val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
-                            if (!apLookup.isEnabled()) {
-                                debugLog("wireless hotspot not enabled; requesting setWifiApEnabled=true")
-                                if (!apLookup.ensureEnabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
-                                    throw IllegalStateException(
-                                        "Wireless CarPlay could not enable the head unit Wi-Fi hotspot",
-                                    )
-                                }
-                                debugLog("wireless hotspot reached ENABLED state")
+                        WirelessHotspotMode.GKUI_LEGACY_SOFT_AP -> {
+                            if (!headUnitCapabilities.legacySoftAp) {
+                                throw IllegalStateException(
+                                    "GKUI legacy SoftAP is unavailable on this head unit",
+                                )
                             }
+                            com.shilapi.xcertplay.network.GkuiLegacySoftApManager(
+                                context = appContext,
+                                fallbackSsid = ssid,
+                                fallbackPassphrase = config.manualHotspotPassphrase,
+                                fallbackBand = config.manualHotspotBand,
+                                fallbackChannel = config.manualHotspotChannel,
+                                fallbackSecurity = config.manualHotspotSecurity,
+                                onDiagnostic = ::debugLog,
+                            )
+                        }
+                        WirelessHotspotMode.MANUAL -> {
                             com.shilapi.xcertplay.network.ManualHotspotManager(
                                 context = appContext,
                                 ssid = ssid!!,
@@ -1231,45 +1238,6 @@ class CarPlayController(
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun prepareWirelessRadio(mode: WirelessHotspotMode) {
-        val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
-            as? android.net.wifi.WifiManager ?: return
-        when (mode) {
-            WirelessHotspotMode.MANUAL -> {
-                if (!wifiManager.isWifiEnabled) return
-                debugLog("wireless MANUAL mode: disabling Wi-Fi STA before enabling SoftAp")
-                val requested = runCatching { wifiManager.setWifiEnabled(false) }.getOrDefault(false)
-                if (!requested) {
-                    throw IllegalStateException(
-                        "Wireless CarPlay requires Wi-Fi to be off; automatic switch was refused",
-                    )
-                }
-                val deadline = System.nanoTime() +
-                    WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS * 1_000_000L
-                while (wifiManager.isWifiEnabled && System.nanoTime() < deadline) {
-                    Thread.sleep(WIFI_STATE_POLL_MILLIS)
-                }
-                if (wifiManager.isWifiEnabled) {
-                    throw IllegalStateException(
-                        "Wireless CarPlay could not disable Wi-Fi STA before enabling the SoftAp",
-                    )
-                }
-            }
-            WirelessHotspotMode.WIFI_P2P -> {
-                val apLookup = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
-                if (!apLookup.isEnabled()) return
-                debugLog("wireless WIFI_P2P mode: disabling SoftAp before creating P2P group")
-                if (!apLookup.ensureDisabled(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)) {
-                    throw IllegalStateException(
-                        "Wireless CarPlay could not disable the head unit SoftAp before P2P group creation",
-                    )
-                }
-            }
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> Unit
-        }
-    }
-
     private fun bindVpn() {
         if (vpnBound) return
         vpnBound = true
@@ -1419,6 +1387,5 @@ class CarPlayController(
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
         private const val WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS = 15_000L
         private const val WIRELESS_IAP2_READY_TIMEOUT_MILLIS = 10_000L
-        private const val WIFI_STATE_POLL_MILLIS = 200L
     }
 }

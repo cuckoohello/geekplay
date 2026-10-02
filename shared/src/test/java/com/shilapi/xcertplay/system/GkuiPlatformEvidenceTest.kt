@@ -35,6 +35,29 @@ class GkuiPlatformEvidenceTest {
         assertFalse(GkuiPlatform.isSystemApplication(applicationInfo(0)))
     }
 
+    @Test
+    fun capabilityProfileEnablesOemFeaturesOnlyForGkui() {
+        val gkui = HeadUnitCapabilityResolver.fromGkui(true)
+        assertTrue(gkui.isGkui)
+        assertTrue(gkui.gocBluetooth)
+        assertTrue(gkui.gocFirmwareManagement)
+        assertTrue(gkui.e01NavigationAudio)
+        assertTrue(gkui.geelyVoiceKey)
+        assertTrue(gkui.legacySoftAp)
+        assertTrue(gkui.e01Diagnostics)
+        assertTrue(gkui.e01VehicleStatus)
+
+        val standard = HeadUnitCapabilityResolver.fromGkui(false)
+        assertFalse(standard.isGkui)
+        assertFalse(standard.gocBluetooth)
+        assertFalse(standard.gocFirmwareManagement)
+        assertFalse(standard.e01NavigationAudio)
+        assertFalse(standard.geelyVoiceKey)
+        assertFalse(standard.legacySoftAp)
+        assertFalse(standard.e01Diagnostics)
+        assertFalse(standard.e01VehicleStatus)
+    }
+
     private fun applicationInfo(flags: Int, enabled: Boolean = true) =
         ApplicationInfo().apply {
             this.flags = flags

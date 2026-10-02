@@ -11,6 +11,25 @@ data class GkuiPlatformEvidence(
         get() = systemEcarxBluetooth
 }
 
+enum class HeadUnitPlatform {
+    GKUI,
+    STANDARD_ANDROID,
+}
+
+data class HeadUnitCapabilities(
+    val platform: HeadUnitPlatform,
+    val gocBluetooth: Boolean,
+    val gocFirmwareManagement: Boolean,
+    val e01NavigationAudio: Boolean,
+    val geelyVoiceKey: Boolean,
+    val legacySoftAp: Boolean,
+    val e01Diagnostics: Boolean,
+    val e01VehicleStatus: Boolean,
+) {
+    val isGkui: Boolean
+        get() = platform == HeadUnitPlatform.GKUI
+}
+
 object GkuiPlatform {
     const val ECARX_BLUETOOTH_PACKAGE = "ecarx.bluetooth.service"
 
@@ -26,4 +45,25 @@ object GkuiPlatform {
 
     internal fun isSystemApplication(info: ApplicationInfo): Boolean =
         info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+}
+
+object HeadUnitCapabilityResolver {
+    fun read(context: Context): HeadUnitCapabilities =
+        fromGkui(GkuiPlatform.read(context).isGkui)
+
+    internal fun fromGkui(isGkui: Boolean): HeadUnitCapabilities =
+        HeadUnitCapabilities(
+            platform = if (isGkui) {
+                HeadUnitPlatform.GKUI
+            } else {
+                HeadUnitPlatform.STANDARD_ANDROID
+            },
+            gocBluetooth = isGkui,
+            gocFirmwareManagement = isGkui,
+            e01NavigationAudio = isGkui,
+            geelyVoiceKey = isGkui,
+            legacySoftAp = isGkui,
+            e01Diagnostics = isGkui,
+            e01VehicleStatus = isGkui,
+        )
 }

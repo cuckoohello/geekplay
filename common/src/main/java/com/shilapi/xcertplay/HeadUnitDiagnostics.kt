@@ -18,7 +18,8 @@ import com.shilapi.xcertplay.network.WifiApConfigurationLookup
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
-import com.shilapi.xcertplay.system.GkuiPlatform
+import com.shilapi.xcertplay.system.HeadUnitCapabilities
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.text.SimpleDateFormat
@@ -133,7 +134,7 @@ internal class HeadUnitDiagnostics(private val context: Context) {
     }
 
     fun collect(): HeadUnitInfoSnapshot {
-        val platform = GkuiPlatform.read(context)
+        val capabilities = HeadUnitCapabilityResolver.read(context)
         val wirelessBluetoothBackend = WirelessBluetoothBackendResolver.type(context)
         val sections = listOf(
             HeadUnitInfoSection(
@@ -154,14 +155,14 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                         )
                     },
                     row(R.string.head_info_ecarx) {
-                        text(if (platform.systemEcarxBluetooth) R.string.head_info_observed
+                        text(if (capabilities.isGkui) R.string.head_info_observed
                         else R.string.head_info_not_confirmed)
                     },
                 ),
             ),
             usbSection(),
-            bluetoothSection(),
-            wifiSection(),
+            bluetoothSection(capabilities),
+            wifiSection(capabilities),
             HeadUnitInfoSection(
                 R.string.head_info_build,
                 listOf(
@@ -205,104 +206,132 @@ internal class HeadUnitDiagnostics(private val context: Context) {
         ),
     )
 
-    private fun bluetoothSection(): HeadUnitInfoSection {
+    private fun bluetoothSection(capabilities: HeadUnitCapabilities): HeadUnitInfoSection {
         val adapter = readHeadUnitValue {
             (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         }
         val state = if (adapter.value == null) HeadUnitReading<Int>(null, adapter.failure)
         else readHeadUnitValue { adapter.value.state }
-        val gocState = property("init.svc.gocsdk")
-        val mtkState = property("init.svc.mtkbt")
+        val gocState = if (capabilities.e01Diagnostics) {
+            property("init.svc.gocsdk")
+        } else {
+            HeadUnitReading(null)
+        }
+        val mtkState = if (capabilities.e01Diagnostics) {
+            property("init.svc.mtkbt")
+        } else {
+            HeadUnitReading(null)
+        }
+        val rows = mutableListOf(
+            row(R.string.head_info_bt_mode) {
+                text(headUnitBluetoothMode(gocState.value, mtkState.value, state.value).text)
+            },
+            HeadUnitInfoRow(R.string.head_info_bt_adapter, describe(state) {
+                when (it) {
+                    BluetoothAdapter.STATE_ON -> text(R.string.common_on)
+                    BluetoothAdapter.STATE_OFF -> text(R.string.common_off)
+                    BluetoothAdapter.STATE_TURNING_ON, BluetoothAdapter.STATE_TURNING_OFF ->
+                        text(R.string.head_info_transitioning)
+                    else -> unknown()
+                }
+            }),
+            row(R.string.head_info_bt_scan_mode) {
+                when (bluetoothScanMode(adapter.value)) {
+                    BluetoothAdapter.SCAN_MODE_NONE -> text(R.string.head_info_bt_scan_none)
+                    BluetoothAdapter.SCAN_MODE_CONNECTABLE -> text(R.string.head_info_bt_connectable)
+                    BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE ->
+                        text(R.string.head_info_bt_discoverable)
+                    else -> null
+                }
+            },
+        )
+        if (capabilities.e01Diagnostics) {
+            rows += HeadUnitInfoRow(R.string.head_info_gocsdk, describe(gocState) { it })
+            rows += HeadUnitInfoRow(R.string.head_info_mtkbt, describe(mtkState) { it })
+            rows += HeadUnitInfoRow(
+                R.string.head_info_ro_btstack,
+                describe(property("ro.btstack")) { it },
+            )
+            rows += row(R.string.head_info_spp_socket) {
+                try {
+                    val stat = Os.stat("/dev/socket/goc_spp")
+                    val type = if (OsConstants.S_ISSOCK(stat.st_mode)) "socket" else "non-socket"
+                    "$type · mode=${(stat.st_mode and 0x1ff).toString(8)} · " +
+                        "uid=${stat.st_uid} · gid=${stat.st_gid}"
+                } catch (failure: ErrnoException) {
+                    if (failure.errno == OsConstants.ENOENT) {
+                        text(R.string.head_info_not_observed)
+                    } else {
+                        throw failure
+                    }
+                }
+            }
+            rows += row(R.string.head_info_spp_listener) {
+                val listening = File("/proc/net/unix").useLines { hasGocSppListener(it) }
+                text(
+                    if (listening) {
+                        R.string.head_info_observed
+                    } else {
+                        R.string.head_info_not_observed
+                    },
+                )
+            }
+        }
+        rows += row(R.string.head_info_bt_limits) { text(R.string.head_info_bt_limits_value) }
         return HeadUnitInfoSection(
             R.string.head_info_bluetooth,
-            listOf(
-                row(R.string.head_info_bt_mode) {
-                    text(headUnitBluetoothMode(gocState.value, mtkState.value, state.value).text)
-                },
-                HeadUnitInfoRow(R.string.head_info_bt_adapter, describe(state) {
-                    when (it) {
-                        BluetoothAdapter.STATE_ON -> text(R.string.common_on)
-                        BluetoothAdapter.STATE_OFF -> text(R.string.common_off)
-                        BluetoothAdapter.STATE_TURNING_ON, BluetoothAdapter.STATE_TURNING_OFF ->
-                            text(R.string.head_info_transitioning)
-                        else -> unknown()
-                    }
-                }),
-                row(R.string.head_info_bt_scan_mode) {
-                    when (bluetoothScanMode(adapter.value)) {
-                        BluetoothAdapter.SCAN_MODE_NONE -> text(R.string.head_info_bt_scan_none)
-                        BluetoothAdapter.SCAN_MODE_CONNECTABLE -> text(R.string.head_info_bt_connectable)
-                        BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> text(R.string.head_info_bt_discoverable)
-                        else -> null
-                    }
-                },
-                HeadUnitInfoRow(R.string.head_info_gocsdk, describe(gocState) { it }),
-                HeadUnitInfoRow(R.string.head_info_mtkbt, describe(mtkState) { it }),
-                HeadUnitInfoRow(R.string.head_info_ro_btstack, describe(property("ro.btstack")) { it }),
-                row(R.string.head_info_spp_socket) {
-                    try {
-                        val stat = Os.stat("/dev/socket/goc_spp")
-                        val type = if (OsConstants.S_ISSOCK(stat.st_mode)) "socket" else "non-socket"
-                        "$type · mode=${(stat.st_mode and 0x1ff).toString(8)} · uid=${stat.st_uid} · gid=${stat.st_gid}"
-                    } catch (failure: ErrnoException) {
-                        if (failure.errno == OsConstants.ENOENT) text(R.string.head_info_not_observed)
-                        else throw failure
-                    }
-                },
-                row(R.string.head_info_spp_listener) {
-                    val listening = File("/proc/net/unix").useLines { hasGocSppListener(it) }
-                    text(if (listening) R.string.head_info_observed else R.string.head_info_not_observed)
-                },
-                row(R.string.head_info_bt_limits) { text(R.string.head_info_bt_limits_value) },
-            ),
+            rows,
         )
     }
 
-    private fun wifiSection(): HeadUnitInfoSection {
+    private fun wifiSection(capabilities: HeadUnitCapabilities): HeadUnitInfoSection {
         val manager = readHeadUnitValue {
             context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         }
         val wifi = manager.value
-        val ap = readHeadUnitValue { WifiApConfigurationLookup(context).read() }
+        val rows = mutableListOf(
+            row(R.string.head_info_wifi_state) {
+                when (wifi?.wifiState) {
+                    WifiManager.WIFI_STATE_ENABLED -> text(R.string.common_on)
+                    WifiManager.WIFI_STATE_DISABLED -> text(R.string.common_off)
+                    WifiManager.WIFI_STATE_ENABLING, WifiManager.WIFI_STATE_DISABLING ->
+                        text(R.string.head_info_transitioning)
+                    else -> unknown(manager.failure)
+                }
+            },
+            row(R.string.head_info_wifi_5ghz) {
+                wifi?.let { supported(it.is5GHzBandSupported) } ?: unknown(manager.failure)
+            },
+            feature(R.string.head_info_wifi_direct, PackageManager.FEATURE_WIFI_DIRECT),
+        )
+        if (capabilities.e01Diagnostics) {
+            val ap = readHeadUnitValue { WifiApConfigurationLookup(context).read() }
+            rows += row(R.string.head_info_hotspot_state) {
+                if (wifi == null) return@row unknown(manager.failure)
+                when (wifi.javaClass.getMethod("getWifiApState").invoke(wifi) as? Int) {
+                    11 -> text(R.string.common_off)
+                    13 -> text(R.string.common_on)
+                    10, 12 -> text(R.string.head_info_transitioning)
+                    14 -> text(R.string.head_info_failed)
+                    else -> null
+                }
+            }
+            rows += HeadUnitInfoRow(R.string.head_info_hotspot_band, describe(ap) {
+                when (it.band) {
+                    ManualHotspotBand.GHZ_2_4 -> "2.4 GHz"
+                    ManualHotspotBand.GHZ_5 -> "5 GHz"
+                    ManualHotspotBand.AUTO -> text(R.string.head_info_band_auto)
+                    null -> unknown()
+                }
+            })
+            rows += HeadUnitInfoRow(R.string.head_info_hotspot_channel, describe(ap) {
+                it.channel?.toString() ?: unknown()
+            })
+        }
+        rows += row(R.string.head_info_wifi_limits) { text(R.string.head_info_wifi_limits_value) }
         return HeadUnitInfoSection(
             R.string.head_info_wifi,
-            listOf(
-                row(R.string.head_info_wifi_state) {
-                    when (wifi?.wifiState) {
-                        WifiManager.WIFI_STATE_ENABLED -> text(R.string.common_on)
-                        WifiManager.WIFI_STATE_DISABLED -> text(R.string.common_off)
-                        WifiManager.WIFI_STATE_ENABLING, WifiManager.WIFI_STATE_DISABLING ->
-                            text(R.string.head_info_transitioning)
-                        else -> unknown(manager.failure)
-                    }
-                },
-                row(R.string.head_info_wifi_5ghz) {
-                    wifi?.let { supported(it.is5GHzBandSupported) } ?: unknown(manager.failure)
-                },
-                feature(R.string.head_info_wifi_direct, PackageManager.FEATURE_WIFI_DIRECT),
-                row(R.string.head_info_hotspot_state) {
-                    if (wifi == null) return@row unknown(manager.failure)
-                    when (wifi.javaClass.getMethod("getWifiApState").invoke(wifi) as? Int) {
-                        11 -> text(R.string.common_off)
-                        13 -> text(R.string.common_on)
-                        10, 12 -> text(R.string.head_info_transitioning)
-                        14 -> text(R.string.head_info_failed)
-                        else -> null
-                    }
-                },
-                HeadUnitInfoRow(R.string.head_info_hotspot_band, describe(ap) {
-                    when (it.band) {
-                        ManualHotspotBand.GHZ_2_4 -> "2.4 GHz"
-                        ManualHotspotBand.GHZ_5 -> "5 GHz"
-                        ManualHotspotBand.AUTO -> text(R.string.head_info_band_auto)
-                        null -> unknown()
-                    }
-                }),
-                HeadUnitInfoRow(R.string.head_info_hotspot_channel, describe(ap) {
-                    it.channel?.toString() ?: unknown()
-                }),
-                row(R.string.head_info_wifi_limits) { text(R.string.head_info_wifi_limits_value) },
-            ),
+            rows,
         )
     }
 }

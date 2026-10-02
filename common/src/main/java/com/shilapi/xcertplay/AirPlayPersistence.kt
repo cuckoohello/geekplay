@@ -14,7 +14,9 @@ import com.shilapi.xcertplay.media.MediaAudioRoute
 import com.shilapi.xcertplay.media.MainMediaAudioBuffer
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
+import com.shilapi.xcertplay.orchestration.ManualHotspotValidation
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.LockdownPairRecord
 import java.io.File
 import java.util.Locale
@@ -76,6 +78,7 @@ object AirPlayPersistence {
     private const val KEY_HUD_ENABLED = "hud_enabled"
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
+    private const val KEY_WIRELESS_HOTSPOT_MODE_SCHEMA = "wireless_hotspot_mode_schema"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
     private const val KEY_WIRELESS_BLUETOOTH_NAME = "wireless_bluetooth_name"
     private const val KEY_WIRELESS_CARPLAY_DEVICES = "wireless_carplay_devices"
@@ -86,10 +89,14 @@ object AirPlayPersistence {
     private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
+    private const val WIRELESS_HOTSPOT_MODE_SCHEMA = 2
 
-    const val DEFAULT_MANUFACTURER = "GEELY"
-    const val DEFAULT_MODEL = "GEELY"
-    const val DEFAULT_OEM_LABEL = "GEELY"
+    const val DEFAULT_MANUFACTURER = "GeekPlay"
+    const val DEFAULT_MODEL = "GeekPlay"
+    const val DEFAULT_OEM_LABEL = "GeekPlay"
+    const val GKUI_DEFAULT_MANUFACTURER = "GEELY"
+    const val GKUI_DEFAULT_MODEL = "GEELY"
+    const val GKUI_DEFAULT_OEM_LABEL = "GEELY"
 
     fun loadDisplayScaleTenths(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -322,17 +329,53 @@ object AirPlayPersistence {
     }
 
     fun loadWirelessHotspotMode(context: Context): WirelessHotspotMode {
-        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_WIRELESS_HOTSPOT_MODE, null)
-        return WirelessHotspotMode.entries.firstOrNull { it.name == stored }
-            ?: WirelessHotspotMode.MANUAL
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = preferences.getString(KEY_WIRELESS_HOTSPOT_MODE, null)
+        val parsed = WirelessHotspotMode.entries.firstOrNull { it.name == stored }
+        val legacySoftAp = HeadUnitCapabilityResolver.read(context).legacySoftAp
+        val compatible = parsed
+            ?.takeUnless {
+                it == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP && !legacySoftAp
+            }
+            ?.takeUnless { it == WirelessHotspotMode.LOCAL_ONLY_HOTSPOT }
+        val mode = if (
+            preferences.getInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, 1) <
+            WIRELESS_HOTSPOT_MODE_SCHEMA
+        ) {
+            if (legacySoftAp && parsed == WirelessHotspotMode.MANUAL) {
+                WirelessHotspotMode.GKUI_LEGACY_SOFT_AP
+            } else {
+                compatible ?: defaultWirelessHotspotMode(legacySoftAp)
+            }
+        } else {
+            compatible ?: defaultWirelessHotspotMode(legacySoftAp)
+        }
+        if (
+            stored != mode.name ||
+            preferences.getInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, 1) <
+            WIRELESS_HOTSPOT_MODE_SCHEMA
+        ) {
+            preferences.edit()
+                .putString(KEY_WIRELESS_HOTSPOT_MODE, mode.name)
+                .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
+                .apply()
+        }
+        return mode
     }
 
     fun saveWirelessHotspotMode(context: Context, mode: WirelessHotspotMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_WIRELESS_HOTSPOT_MODE, mode.name)
+            .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
             .apply()
     }
+
+    internal fun defaultWirelessHotspotMode(legacySoftAp: Boolean): WirelessHotspotMode =
+        if (legacySoftAp) {
+            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP
+        } else {
+            WirelessHotspotMode.WIFI_P2P
+        }
 
     fun loadWirelessBluetoothAddress(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -425,6 +468,10 @@ object AirPlayPersistence {
     fun saveManualHotspotPassphrase(context: Context, passphrase: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_MANUAL_HOTSPOT_PASSPHRASE, passphrase)
+            .putString(
+                KEY_MANUAL_HOTSPOT_SECURITY,
+                ManualHotspotValidation.securityFor(passphrase).name,
+            )
             .apply()
     }
 
@@ -468,7 +515,7 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MANUFACTURER, null)
             ?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_MANUFACTURER
+            ?: defaultManufacturer(context)
 
     fun saveManufacturer(context: Context, manufacturer: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -480,7 +527,7 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MODEL, null)
             ?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_MODEL
+            ?: defaultModel(context)
 
     fun saveModel(context: Context, model: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -490,16 +537,37 @@ object AirPlayPersistence {
 
     fun loadOemLabel(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_OEM_LABEL, DEFAULT_OEM_LABEL)
+            .getString(KEY_OEM_LABEL, null)
             ?.trim()
             ?.takeIf(String::isNotEmpty)
-            ?: DEFAULT_OEM_LABEL
+            ?: defaultOemLabel(context)
 
     fun saveOemLabel(context: Context, oemLabel: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_OEM_LABEL, oemLabel)
             .apply()
     }
+
+    internal fun defaultManufacturer(context: Context): String =
+        if (HeadUnitCapabilityResolver.read(context).isGkui) {
+            GKUI_DEFAULT_MANUFACTURER
+        } else {
+            DEFAULT_MANUFACTURER
+        }
+
+    internal fun defaultModel(context: Context): String =
+        if (HeadUnitCapabilityResolver.read(context).isGkui) {
+            GKUI_DEFAULT_MODEL
+        } else {
+            DEFAULT_MODEL
+        }
+
+    internal fun defaultOemLabel(context: Context): String =
+        if (HeadUnitCapabilityResolver.read(context).isGkui) {
+            GKUI_DEFAULT_OEM_LABEL
+        } else {
+            DEFAULT_OEM_LABEL
+        }
 
     fun loadFps(context: Context): Int = AirPlayDisplaySettings.sanitizeFps(
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

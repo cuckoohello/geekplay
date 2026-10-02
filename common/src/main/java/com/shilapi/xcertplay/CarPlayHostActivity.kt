@@ -74,6 +74,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
@@ -106,6 +107,15 @@ internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean
  * Apple devices are discovered by vendor ID.
  */
 class CarPlayHostActivity : ComponentActivity() {
+    private val headUnitCapabilities by lazy {
+        HeadUnitCapabilityResolver.read(applicationContext)
+    }
+    private val carPlayDeviceName: String
+        get() = if (headUnitCapabilities.isGkui) {
+            GKUI_CARPLAY_DEVICE_NAME
+        } else {
+            GENERIC_CARPLAY_DEVICE_NAME
+        }
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
     private var wiredRouteSummaryView: TextView? = null
@@ -115,7 +125,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
     private fun createRuntimeConfig(launchMode: CarPlayLaunchMode): CarPlayRuntimeConfig {
-        val isGkui = com.shilapi.xcertplay.system.GkuiPlatform.read(this).isGkui
+        val isGkui = headUnitCapabilities.isGkui
         val wirelessBluetoothAddress = AirPlayPersistence
             .loadWirelessBluetoothAddress(this)
             .trim()
@@ -135,7 +145,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         return CarPlayRuntimeConfig(
             identification = Iap2IdentificationConfig(
-                name = CARPLAY_DEFAULT_DEVICE_NAME,
+                name = carPlayDeviceName,
                 modelIdentifier = normalizedModel(),
                 manufacturer = normalizedManufacturer(),
                 serialNumber = "GEEKPLAY-" + GeekPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
@@ -146,7 +156,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 chargingConnectors = EvChargingConnectors.GB_T,
                 wireless = wirelessIdentification,
             ),
-            label = CARPLAY_DEFAULT_DEVICE_NAME,
+            label = carPlayDeviceName,
             hostName = "geekplay-" + GeekPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
             hostMac = GeekPlayBootstrap.deviceId(airPlayIdentity).split(":").map { it.toInt(16).toByte() }.toByteArray(),
             locationReportingEnabled = locationReportingEnabled,
@@ -196,7 +206,8 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun isOneClickRepairTest(): Boolean =
-        intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
+        headUnitCapabilities.gocFirmwareManagement &&
+            intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
 
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -439,7 +450,11 @@ class CarPlayHostActivity : ComponentActivity() {
         advancedAudioChannelMapping =
             advancedAudioChannelMappingSupported &&
                 AirPlayPersistence.loadAdvancedAudioChannelMapping(this)
-        navigationAudioStreamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        navigationAudioStreamType = if (headUnitCapabilities.e01NavigationAudio) {
+            AirPlayPersistence.loadNavigationAudioStreamType(this)
+        } else {
+            AudioManager.STREAM_MUSIC
+        }
         applyE01NavigationMixPolicy(
             reason = "startup",
             duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
@@ -625,7 +640,7 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         brandGroup.addView(
             TextView(this).apply {
-                text = CARPLAY_DEFAULT_DEVICE_NAME
+                text = carPlayDeviceName
                 textSize = 24f
                 setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -952,7 +967,7 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog(support.details)
         appendLog(effectiveSummary)
         return AirPlayConfig(
-            deviceName = CARPLAY_DEFAULT_DEVICE_NAME,
+            deviceName = carPlayDeviceName,
             deviceId = GeekPlayBootstrap.deviceId(airPlayIdentity),
             btMac = GeekPlayBootstrap.deviceId(airPlayIdentity),
             sourceVersion = "950.7.1",
@@ -993,7 +1008,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun defaultAirPlayIconBytes(): ByteArray {
-        val icon = rasterizeGeelyWordmark()
+        val icon = rasterizeDefaultEmblem()
         return try {
             ByteArrayOutputStream().use { output ->
                 check(icon.compress(Bitmap.CompressFormat.PNG, 100, output)) {
@@ -1006,9 +1021,14 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
-    private fun rasterizeGeelyWordmark(): Bitmap {
+    private fun rasterizeDefaultEmblem(): Bitmap {
+        val drawableResource = if (headUnitCapabilities.isGkui) {
+            R.drawable.ic_carplay_default_emblem
+        } else {
+            R.drawable.ic_carplay
+        }
         val drawable = androidx.core.content.ContextCompat
-            .getDrawable(this, R.drawable.ic_carplay_default_emblem)
+            .getDrawable(this, drawableResource)
             ?: throw IllegalStateException("Packaged default CarPlay emblem could not be decoded")
         val size = CARPLAY_DEFAULT_ICON_SIZE_PIXELS
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -1030,10 +1050,10 @@ class CarPlayHostActivity : ComponentActivity() {
         )
 
     private fun normalizedManufacturer(): String =
-        manufacturer.trim().ifBlank { AirPlayPersistence.DEFAULT_MANUFACTURER }
+        manufacturer.trim().ifBlank { AirPlayPersistence.defaultManufacturer(this) }
 
     private fun normalizedModel(): String =
-        model.trim().ifBlank { AirPlayPersistence.DEFAULT_MODEL }
+        model.trim().ifBlank { AirPlayPersistence.defaultModel(this) }
 
     private fun createMediaSink(
         videoWidth: Int,
@@ -1045,6 +1065,7 @@ class CarPlayHostActivity : ComponentActivity() {
         videoHeight = videoHeight,
         preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
         advancedAudioChannelMapping = advancedAudioChannelMapping,
+        legacyNavigationAudioRouting = headUnitCapabilities.e01NavigationAudio,
         navigationAudioStreamType = navigationAudioStreamType,
         onScreenStreamActiveChanged = { type, active ->
             onScreenStreamStateChanged(controllerGeneration, type, active)
@@ -1184,7 +1205,10 @@ class CarPlayHostActivity : ComponentActivity() {
             } else {
                 false
             }
-            gocSppFailureDetected = !repairTest && shouldOfferE01GocFirmwareManagement(status)
+            gocSppFailureDetected =
+                headUnitCapabilities.gocFirmwareManagement &&
+                    !repairTest &&
+                    shouldOfferE01GocFirmwareManagement(status)
             if (gocSppFailureDetected) {
                 val failure = (status as CarPlayStatus.Failed).message
                 appendLog("GOC SPP/UUID failure: $failure")
@@ -1201,6 +1225,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     reconnectAfterLoss(description)
                 }
             } else if (
+                headUnitCapabilities.gocFirmwareManagement &&
                 status == CarPlayStatus.RunningWirelessControl &&
                 E01GocFirmwareManager.repairProgress(applicationContext).stage ==
                 com.shilapi.xcertplay.system.E01GocRepairStage.RECONNECTING
@@ -1520,9 +1545,11 @@ class CarPlayHostActivity : ComponentActivity() {
         val queued = when (command) {
             SteeringWheelCommand.PREVIOUS_TRACK,
             SteeringWheelCommand.NEXT_TRACK -> {
-                val mediaIndex = CarPlayMediaKeyMapper.mediaIndex(command)
-                activeController?.sendMedia(mediaIndex) == true
+                CarPlayMediaKeyMapper.mediaIndex(command)?.let { mediaIndex ->
+                    activeController?.sendMedia(mediaIndex)
+                } == true
             }
+            SteeringWheelCommand.SIRI -> activeController?.requestSiri() == true
         }
         appendLog(
             "Steering key mapped source=$source keyCode=${event.keyCode} " +
@@ -1669,10 +1696,11 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun openGocFirmwareManagement() {
+        if (!headUnitCapabilities.gocFirmwareManagement) return
         gocFirmwareButton?.isEnabled = false
         val bluetoothAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this)
         val bluetoothName = AirPlayPersistence.loadWirelessBluetoothName(this)
-        CarPlayBackgroundSession.stop {
+        CarPlayBackgroundSession.stop(this) {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     startActivity(
@@ -1687,6 +1715,10 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun showGocRepair() {
+        if (!headUnitCapabilities.gocFirmwareManagement) {
+            showGeekPlayHome("settings")
+            return
+        }
         startActivity(
             Intent(this, E01GocRepairActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
@@ -1716,7 +1748,7 @@ class CarPlayHostActivity : ComponentActivity() {
         appendLog("iPhone USB detached; returning to GeekPlay")
         activeScreenStreamTypes.clear()
         showGeekPlayHome()
-        CarPlayBackgroundSession.stop()
+        CarPlayBackgroundSession.stop(this)
         finish()
     }
 
@@ -1861,7 +1893,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 val focusGain = navigationAudioFocusGain(
                     duckingEnabled = duckingEnabled,
                     allowRoutingFocusWithoutDucking =
-                        navigationAudioStreamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
+                        headUnitCapabilities.e01NavigationAudio &&
+                            navigationAudioStreamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
                             mixResult.suppressesDucking,
                 )
                 reportNavigationVolumeDiagnostics(
@@ -1936,6 +1969,13 @@ class CarPlayHostActivity : ComponentActivity() {
         reason: String,
         duckingEnabled: Boolean,
     ): E01NavigationMixResult {
+        if (!headUnitCapabilities.e01NavigationAudio) {
+            return E01NavigationMixResult(
+                status = E01NavigationMixStatus.UNSUPPORTED,
+                requestedValue = null,
+                actualValue = null,
+            )
+        }
         val result = e01NavigationAudioPolicy.apply(duckingEnabled)
         appendLog(
             "E01 navigation mix reason=$reason status=${result.status} " +
@@ -1967,8 +2007,16 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun forceNavigationVolumeControl() {
-        val streamType = navigationAudioStreamType
-        if (!navigationVolumeControlForced && forceSystemVolumeControlStream(streamType)) {
+        val streamType = if (headUnitCapabilities.e01NavigationAudio) {
+            navigationAudioStreamType
+        } else {
+            AudioManager.STREAM_MUSIC
+        }
+        if (
+            headUnitCapabilities.e01NavigationAudio &&
+            !navigationVolumeControlForced &&
+            forceSystemVolumeControlStream(streamType)
+        ) {
             navigationVolumeControlForced = true
             appendLog("System volume control forced to navigation stream=$streamType")
         }
@@ -1976,7 +2024,11 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun releaseNavigationVolumeControl() {
-        if (navigationVolumeControlForced && forceSystemVolumeControlStream(VOLUME_CONTROL_STREAM_RELEASE)) {
+        if (
+            headUnitCapabilities.e01NavigationAudio &&
+            navigationVolumeControlForced &&
+            forceSystemVolumeControlStream(VOLUME_CONTROL_STREAM_RELEASE)
+        ) {
             navigationVolumeControlForced = false
             appendLog("System volume control released")
         }
@@ -2003,6 +2055,14 @@ class CarPlayHostActivity : ComponentActivity() {
         focusResult: NavigationAudioFocusResult?,
     ) {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (!headUnitCapabilities.e01Diagnostics) {
+            appendLog(
+                "Android navigation audio phase=$phase ducking=$duckingEnabled " +
+                    "focusGain=${focusGain ?: "NONE"} focusResult=${focusResult ?: "NONE"} " +
+                    "mediaVolume=${audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)}",
+            )
+            return
+        }
         val alfusActiveStream = runCatching {
             val managerClass = Class.forName(ALFUS_AUDIO_MANAGER_CLASS)
             val manager = managerClass.newInstance()
@@ -2387,7 +2447,8 @@ class CarPlayHostActivity : ComponentActivity() {
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
         const val PENDING_WIFI_DIRECT_SSID = "DIRECT-GeekPlay"
-        const val CARPLAY_DEFAULT_DEVICE_NAME = "GEELY"
+        const val GKUI_CARPLAY_DEVICE_NAME = "GEELY"
+        const val GENERIC_CARPLAY_DEVICE_NAME = "GeekPlay"
         const val CARPLAY_DEFAULT_ICON_SIZE_PIXELS = 192
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
@@ -2418,7 +2479,7 @@ internal object CarPlayBackgroundSession {
     @Synchronized fun hasSession(): Boolean = stopAction != null || stopping
     private val stopWaiters = mutableListOf<() -> Unit>()
 
-    fun stop(completion: () -> Unit = {}) {
+    fun stop(context: Context, completion: () -> Unit = {}) {
         val action: (((() -> Unit)) -> Unit)?
         synchronized(this) {
             if (stopping) { stopWaiters.add(completion); return }
@@ -2426,12 +2487,12 @@ internal object CarPlayBackgroundSession {
             if (action != null) { stopping = true; stopWaiters.add(completion) }
         }
         if (action == null) {
-            E01GocFirmwareManager.requestTemporaryStop()
+            E01GocFirmwareManager.requestTemporaryStop(context.applicationContext)
             completion()
             return
         }
         action.invoke {
-            E01GocFirmwareManager.requestTemporaryStop()
+            E01GocFirmwareManager.requestTemporaryStop(context.applicationContext)
             val callbacks = synchronized(this) {
                 stopping = false
                 stopWaiters.toList().also { stopWaiters.clear() }

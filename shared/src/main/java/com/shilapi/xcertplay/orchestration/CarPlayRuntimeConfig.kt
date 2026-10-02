@@ -18,6 +18,7 @@ enum class MfiTarget {
 }
 
 enum class WirelessHotspotMode {
+    GKUI_LEGACY_SOFT_AP,
     WIFI_P2P,
     LOCAL_ONLY_HOTSPOT,
     MANUAL,
@@ -56,7 +57,7 @@ class CarPlayRuntimeConfig(
     val hostName: String = "xcertplay",
     val transport: CarPlayTransport = CarPlayTransport.WIRED,
     val wirelessSppValidationOnly: Boolean = false,
-    val wirelessHotspotMode: WirelessHotspotMode = WirelessHotspotMode.MANUAL,
+    val wirelessHotspotMode: WirelessHotspotMode = WirelessHotspotMode.WIFI_P2P,
     val manualHotspotSsid: String? = null,
     val manualHotspotPassphrase: String? = null,
     val manualHotspotBand: ManualHotspotBand = ManualHotspotBand.AUTO,

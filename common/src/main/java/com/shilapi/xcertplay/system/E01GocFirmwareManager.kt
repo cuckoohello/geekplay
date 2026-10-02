@@ -230,7 +230,15 @@ internal object E01GocFirmwareManager {
     @Volatile
     private var systemOperationInProgress = false
 
-    fun blocksAutomaticConnection(): Boolean {
+    fun clearStateIfUnsupported(context: Context) {
+        if (!isSupported(context)) discardUnsupportedState(context)
+    }
+
+    fun blocksAutomaticConnection(context: Context): Boolean {
+        if (!isSupported(context)) {
+            discardUnsupportedState(context)
+            return false
+        }
         if (systemOperationInProgress) return true
         if (temporaryOwnerPid == null) return false
         val directory = preparedDirectory ?: return true
@@ -247,6 +255,10 @@ internal object E01GocFirmwareManager {
     }
 
     fun repairProgress(context: Context): E01GocRepairProgress {
+        if (!isSupported(context)) {
+            discardUnsupportedState(context)
+            return idleRepairProgress()
+        }
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stage = runCatching {
             E01GocRepairStage.valueOf(
@@ -270,17 +282,26 @@ internal object E01GocFirmwareManager {
     }
 
     fun firmwareProgress(context: Context): E01GocFirmwareProgress =
-        readFirmwareProgress(
-            File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(FIRMWARE_STATE_FILE),
-        )
+        if (isSupported(context)) {
+            readFirmwareProgress(
+                File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(FIRMWARE_STATE_FILE),
+            )
+        } else {
+            idleFirmwareProgress()
+        }
 
     fun temporaryProgress(context: Context): E01GocTemporaryProgress =
-        readTemporaryProgress(
-            context,
-            File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(TEMPORARY_STATE_FILE),
-        )
+        if (isSupported(context)) {
+            readTemporaryProgress(
+                context,
+                File(context.noBackupFilesDir, PAYLOAD_DIRECTORY).resolve(TEMPORARY_STATE_FILE),
+            )
+        } else {
+            idleTemporaryProgress()
+        }
 
     fun inspect(context: Context): E01GocFirmwareSnapshot {
+        if (!isSupported(context)) return unavailableSnapshot("unsupported-platform")
         val paths = runCatching { prepare(context.applicationContext) }.getOrElse { failure ->
             return unavailableSnapshot("payload:${failure.javaClass.simpleName}")
         }
@@ -357,6 +378,7 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun startTemporaryTest(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         if (CarPlayBackgroundSession.hasSession()) {
             return E01GocOperationResult.Failure("carplay-session-active")
         }
@@ -422,6 +444,7 @@ internal object E01GocFirmwareManager {
     }
 
     fun recordTemporaryCarPlayStatus(context: Context, status: CarPlayStatus): Boolean {
+        if (!isSupported(context)) return false
         val stage = testStageForStatus(status) ?: return false
         if (temporaryOwnerPid != Process.myPid()) return false
         val directory = preparedDirectory ?: return false
@@ -478,7 +501,8 @@ internal object E01GocFirmwareManager {
         return committed
     }
 
-    fun requestTemporaryStop() {
+    fun requestTemporaryStop(context: Context) {
+        if (!isSupported(context)) return
         val directory = preparedDirectory ?: return
         runCatching {
             File(directory, TEMPORARY_HANDOFF_FILE).delete()
@@ -488,6 +512,7 @@ internal object E01GocFirmwareManager {
     }
 
     fun stopTemporaryTest(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         val paths = runCatching { prepare(context.applicationContext) }.getOrElse {
             return E01GocOperationResult.Failure("payload:${it.javaClass.simpleName}")
         }
@@ -527,6 +552,7 @@ internal object E01GocFirmwareManager {
         bluetoothAddress: String,
         bluetoothName: String,
     ): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         val normalizedAddress = bluetoothAddress.trim().uppercase(Locale.US)
         if (!BLUETOOTH_ADDRESS.matches(normalizedAddress)) {
             val failure = "repair-iphone-address-invalid"
@@ -571,6 +597,7 @@ internal object E01GocFirmwareManager {
     }
 
     fun abortOneClickRepair(context: Context, detail: String): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         val restore = stopTemporaryTest(context)
         val failure = when (restore) {
             is E01GocOperationResult.Success -> detail
@@ -582,6 +609,7 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun requestOneClickRepairHandoff(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         if (CarPlayBackgroundSession.hasSession()) {
             return repairFailure(context, "carplay-session-active")
         }
@@ -631,6 +659,7 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun installOneClickRepair(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         if (CarPlayBackgroundSession.hasSession()) {
             return repairFailure(context, "carplay-session-active")
         }
@@ -743,6 +772,10 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun consumePendingRepairReconnect(context: Context): E01GocRepairProgress? {
+        if (!isSupported(context)) {
+            discardUnsupportedState(context)
+            return null
+        }
         val appContext = context.applicationContext
         val progress = repairProgress(appContext)
         if (!progress.reconnectPending || progress.bluetoothAddress == null) return null
@@ -769,6 +802,7 @@ internal object E01GocFirmwareManager {
     }
 
     fun markOneClickRepairCompleted(context: Context) {
+        if (!isSupported(context)) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_REPAIR_STAGE, E01GocRepairStage.COMPLETED.name)
             .putString(KEY_REPAIR_DETAIL, "wireless-carplay-active")
@@ -779,6 +813,10 @@ internal object E01GocFirmwareManager {
     }
 
     fun acknowledgeOneClickRepair(context: Context) {
+        if (!isSupported(context)) {
+            discardUnsupportedState(context)
+            return
+        }
         invalidateTestPass(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_REPAIR_STAGE)
@@ -794,6 +832,7 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun install(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         if (CarPlayBackgroundSession.hasSession()) {
             return E01GocOperationResult.Failure("carplay-session-active")
         }
@@ -841,6 +880,7 @@ internal object E01GocFirmwareManager {
 
     @Synchronized
     fun restore(context: Context): E01GocOperationResult {
+        if (!isSupported(context)) return unsupportedOperation()
         if (CarPlayBackgroundSession.hasSession()) {
             return E01GocOperationResult.Failure("carplay-session-active")
         }
@@ -942,6 +982,7 @@ internal object E01GocFirmwareManager {
     }
 
     fun diagnosticReport(context: Context): String {
+        if (!isSupported(context)) return "GOC diagnostics: unsupported-platform"
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val directory = preparedDirectory ?: File(context.noBackupFilesDir, PAYLOAD_DIRECTORY)
         val supervisor = readTemporaryStatus(File(directory, TEMPORARY_STATE_FILE))
@@ -960,6 +1001,42 @@ internal object E01GocFirmwareManager {
             )
         }
     }
+
+    private fun isSupported(context: Context): Boolean =
+        HeadUnitCapabilityResolver.read(context.applicationContext).gocFirmwareManagement
+
+    private fun discardUnsupportedState(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        temporaryOwnerPid = null
+        systemOperationInProgress = false
+    }
+
+    private fun unsupportedOperation(): E01GocOperationResult.Failure =
+        E01GocOperationResult.Failure("unsupported-platform")
+
+    private fun idleRepairProgress() = E01GocRepairProgress(
+        stage = E01GocRepairStage.IDLE,
+        detail = null,
+        failure = null,
+        failedStage = null,
+        bluetoothAddress = null,
+        bluetoothName = null,
+        reconnectPending = false,
+    )
+
+    private fun idleFirmwareProgress() = E01GocFirmwareProgress(
+        action = E01GocFirmwareAction.NONE,
+        stage = E01GocFirmwareStage.IDLE,
+        detail = null,
+    )
+
+    private fun idleTemporaryProgress() = E01GocTemporaryProgress(
+        temporaryState = E01GocTemporaryState.IDLE,
+        temporaryDetail = null,
+        testStage = E01GocTestStage.NOT_STARTED,
+        testDetail = null,
+        testFailure = null,
+    )
 
     internal fun parseKeyValues(output: String): Map<String, String> =
         output.lineSequence()

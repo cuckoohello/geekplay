@@ -15,6 +15,7 @@ import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.util.Locale
 
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
@@ -24,8 +25,19 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
-        if (E01GocFirmwareManager.repairProgress(context).reconnectPending) return
-        if (E01GocFirmwareManager.blocksAutomaticConnection()) return
+        val capabilities = HeadUnitCapabilityResolver.read(context)
+        if (
+            capabilities.gocFirmwareManagement &&
+            E01GocFirmwareManager.repairProgress(context).reconnectPending
+        ) {
+            return
+        }
+        if (
+            capabilities.gocFirmwareManagement &&
+            E01GocFirmwareManager.blocksAutomaticConnection(context)
+        ) {
+            return
+        }
 
         val pendingResult = goAsync()
         Thread(
@@ -37,7 +49,12 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
                     val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected)
                         ?: return@Thread
-                    if (E01GocFirmwareManager.blocksAutomaticConnection()) return@Thread
+                    if (
+                        capabilities.gocFirmwareManagement &&
+                        E01GocFirmwareManager.blocksAutomaticConnection(context)
+                    ) {
+                        return@Thread
+                    }
                     if (!canStartWireless(context, device.address)) return@Thread
                     if (!claimAutomaticLaunch()) return@Thread
 
@@ -64,6 +81,8 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     }
 
     private fun canStartWireless(context: Context, bluetoothAddress: String): Boolean {
+        val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(context)
+        if (!WirelessWifiPermissions.hasRequired(context, hotspotMode)) return false
         val usbIphoneAttached = (
             context.getSystemService(Context.USB_SERVICE) as? UsbManager
             )?.deviceList
@@ -73,7 +92,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
             } == true
         val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
-            hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(context),
+            hotspotMode = hotspotMode,
             bluetoothAddress = bluetoothAddress,
             hotspotSsid = AirPlayPersistence.loadManualHotspotSsid(context),
             hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(context),

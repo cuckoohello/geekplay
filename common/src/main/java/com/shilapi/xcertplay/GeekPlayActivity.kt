@@ -15,6 +15,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.usb.UsbManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -53,6 +54,7 @@ import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
 import com.shilapi.xcertplay.system.E01GocOperationResult
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -86,6 +88,7 @@ class GeekPlayActivity : ComponentActivity() {
     private var iphoneLookupGeneration = 0
     private var wirelessBluetoothReceiverRegistered = false
     private var connectAfterBluetoothPermission = false
+    private var connectAfterWifiPermission = false
     private var setupError: String? = null
     private var lastConnectionUiFingerprint: String? = null
     private var initialLaunch = true
@@ -107,6 +110,9 @@ class GeekPlayActivity : ComponentActivity() {
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
+    private val headUnitCapabilities by lazy {
+        HeadUnitCapabilityResolver.read(applicationContext)
+    }
     private var navigationTestVolumeControlStream: Int? = null
     private val stopNavigationTest = Runnable { stopNavigationAudioTest() }
     private val navigationTestFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -144,6 +150,18 @@ class GeekPlayActivity : ComponentActivity() {
             iphoneLookupState = AutomaticLookupState.IDLE
             connectedIphoneCandidates = emptyList()
             if (granted && shouldConnect) connect() else render()
+        }
+    private val wirelessWifiPermission =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val shouldConnect = connectAfterWifiPermission
+            connectAfterWifiPermission = false
+            val mode = AirPlayPersistence.loadWirelessHotspotMode(this)
+            if (shouldConnect && WirelessWifiPermissions.hasRequired(this, mode)) {
+                connect()
+            } else {
+                render()
+                if (shouldConnect) toast(getString(R.string.wifi_direct_permission_required))
+            }
         }
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -183,9 +201,12 @@ class GeekPlayActivity : ComponentActivity() {
         setupError = runCatching { GeekPlayBootstrap.ensure(this) }.exceptionOrNull()?.let {
             getString(R.string.setup_error)
         }
-        e01NavigationAudioPolicy.apply(
-            AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
-        )
+        E01GocFirmwareManager.clearStateIfUnsupported(this)
+        if (headUnitCapabilities.e01NavigationAudio) {
+            e01NavigationAudioPolicy.apply(
+                AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
+            )
+        }
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "settings"
         if (page == "home" || page == "goc_firmware" || page == "goc_operation") {
             page = "settings"
@@ -259,6 +280,7 @@ class GeekPlayActivity : ComponentActivity() {
         super.onResume()
         showSystemStatusBar()
         if (
+            headUnitCapabilities.gocFirmwareManagement &&
             E01GocFirmwareManager.repairProgress(applicationContext).reconnectPending &&
             !CarPlayBackgroundSession.hasSession()
         ) {
@@ -272,7 +294,7 @@ class GeekPlayActivity : ComponentActivity() {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
         }
-        if (isSystemSettingsPage()) {
+        if (headUnitCapabilities.gocFirmwareManagement && isSystemSettingsPage()) {
             gocFirmwareSnapshot = null
             refreshGocFirmwareInfo()
         }
@@ -327,7 +349,8 @@ class GeekPlayActivity : ComponentActivity() {
             ) {
                 refreshHeadUnitInfo()
             }
-            if (isSystemSettingsPage() && gocFirmwareSnapshot == null &&
+            if (headUnitCapabilities.gocFirmwareManagement &&
+                isSystemSettingsPage() && gocFirmwareSnapshot == null &&
                 !gocFirmwareLoading
             ) {
                 refreshGocFirmwareInfo()
@@ -754,7 +777,7 @@ class GeekPlayActivity : ComponentActivity() {
         )
         parent.addView(
             button(getString(R.string.disconnect), false) {
-                CarPlayBackgroundSession.stop { runOnUiThread { render() } }
+                CarPlayBackgroundSession.stop(this) { runOnUiThread { render() } }
             },
             matchButton(10, 56),
         )
@@ -826,16 +849,20 @@ class GeekPlayActivity : ComponentActivity() {
             },
         )
         val choices = row()
-        listOf(
-            WirelessHotspotMode.MANUAL to R.string.fixed_head_unit_hotspot,
-            WirelessHotspotMode.WIFI_P2P to R.string.wifi_direct,
-        ).forEachIndexed { index, (mode, title) ->
+        val availableModes = mutableListOf<Pair<WirelessHotspotMode, Int>>()
+        if (headUnitCapabilities.legacySoftAp) {
+            availableModes +=
+                WirelessHotspotMode.GKUI_LEGACY_SOFT_AP to R.string.fixed_head_unit_hotspot
+        }
+        availableModes += WirelessHotspotMode.WIFI_P2P to R.string.wifi_direct
+        availableModes += WirelessHotspotMode.MANUAL to R.string.manual_user_hotspot
+        availableModes.forEachIndexed { index, (mode, title) ->
             val selected = mode == currentMode
             choices.addView(
                 button(getString(title), selected) {
                     if (enabled && mode != AirPlayPersistence.loadWirelessHotspotMode(this)) {
                         AirPlayPersistence.saveWirelessHotspotMode(this, mode)
-                        if (mode == WirelessHotspotMode.MANUAL) {
+                        if (mode == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP) {
                             hotspotLookupState = AutomaticLookupState.IDLE
                         }
                         render()
@@ -855,13 +882,15 @@ class GeekPlayActivity : ComponentActivity() {
     private fun buildWideDrivingSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_advanced))
         wideSection(parent, getString(R.string.carplay_controls)) {
-            toggle(
-                it,
-                getString(R.string.steering_wheel_siri),
-                getString(R.string.steering_wheel_siri_description),
-                AirPlayPersistence.loadSteeringWheelSiriEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveSteeringWheelSiriEnabled(this, enabled)
+            if (headUnitCapabilities.geelyVoiceKey) {
+                toggle(
+                    it,
+                    getString(R.string.steering_wheel_siri),
+                    getString(R.string.steering_wheel_siri_description),
+                    AirPlayPersistence.loadSteeringWheelSiriEnabled(this),
+                ) { enabled ->
+                    AirPlayPersistence.saveSteeringWheelSiriEnabled(this, enabled)
+                }
             }
             toggle(
                 it,
@@ -1119,7 +1148,10 @@ class GeekPlayActivity : ComponentActivity() {
         parent.addView(label(getString(R.string.head_info_description), 14, MUTED).apply {
             setPadding(0, dp(8), 0, dp(12))
         })
-        if (gocFirmwareSnapshot?.canRestore == true) {
+        if (
+            headUnitCapabilities.gocFirmwareManagement &&
+            gocFirmwareSnapshot?.canRestore == true
+        ) {
             parent.addView(
                 button(getString(R.string.goc_restore_button), false) {
                     confirmGocRestore()
@@ -1136,7 +1168,9 @@ class GeekPlayActivity : ComponentActivity() {
                 },
             )
         }
-        gocFirmwareOperationDetail?.let { detail ->
+        gocFirmwareOperationDetail
+            ?.takeIf { headUnitCapabilities.gocFirmwareManagement }
+            ?.let { detail ->
             parent.addView(
                 label(
                     getString(
@@ -1227,7 +1261,9 @@ class GeekPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveDebugLogsEnabled(this, enabled)
             }
-            rootProbeControl(it)
+            if (headUnitCapabilities.gocFirmwareManagement) {
+                rootProbeControl(it)
+            }
         }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
@@ -1271,7 +1307,7 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(
                 button(getString(R.string.exit_application), false) {
-                    CarPlayBackgroundSession.stop {
+                    CarPlayBackgroundSession.stop(this@GeekPlayActivity) {
                         runOnUiThread { finishAndRemoveTask() }
                     }
                 },
@@ -1421,19 +1457,48 @@ class GeekPlayActivity : ComponentActivity() {
         val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         startWirelessLookupsIfNeeded(hotspotMode)
 
-        if (hotspotMode == WirelessHotspotMode.MANUAL) {
-            automaticLookupStatus(
-                parent = parent,
-                state = hotspotLookupState,
-                loadingText = R.string.head_unit_hotspot_detecting,
-                readyText = R.string.head_unit_hotspot_detected,
-                failedText = R.string.head_unit_hotspot_not_found,
+        when (hotspotMode) {
+            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP -> automaticLookupStatus(
+                    parent = parent,
+                    state = hotspotLookupState,
+                    loadingText = R.string.head_unit_hotspot_detecting,
+                    readyText = R.string.head_unit_hotspot_detected,
+                    failedText = R.string.head_unit_hotspot_not_found,
+                )
+            WirelessHotspotMode.MANUAL -> {
+                parent.addView(
+                    label(
+                        getString(R.string.manual_user_hotspot_description),
+                        14,
+                        MUTED,
+                    ).apply { setPadding(0, dp(12), 0, dp(8)) },
+                )
+                parent.addView(
+                    button(getString(R.string.open_network_settings), false) {
+                        openSystem(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                    },
+                    matchButton(0, 56),
+                )
+            }
+            WirelessHotspotMode.WIFI_P2P -> parent.addView(
+                label(getString(R.string.wifi_direct_persistent_description), 14, MUTED).apply {
+                    setPadding(0, dp(12), 0, 0)
+                },
             )
+            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> Unit
+        }
+        if (
+            hotspotMode == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP ||
+            hotspotMode == WirelessHotspotMode.MANUAL
+        ) {
+            val editable =
+                hotspotMode == WirelessHotspotMode.MANUAL ||
+                    hotspotLookupState == AutomaticLookupState.FAILED
             editableSetting(
                 parent,
                 getString(R.string.hotspot_ssid),
                 AirPlayPersistence.loadManualHotspotSsid(this),
-                editable = hotspotLookupState == AutomaticLookupState.FAILED,
+                editable = editable,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotSsid(this, value)
             }
@@ -1442,7 +1507,7 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.hotspot_password),
                 AirPlayPersistence.loadManualHotspotPassphrase(this),
                 password = true,
-                editable = hotspotLookupState == AutomaticLookupState.FAILED,
+                editable = editable,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotPassphrase(this, value)
             }
@@ -1451,16 +1516,10 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.hotspot_channel),
                 AirPlayPersistence.loadManualHotspotChannel(this).toString(),
                 numeric = true,
-                editable = hotspotLookupState == AutomaticLookupState.FAILED,
+                editable = editable,
             ) { value ->
                 AirPlayPersistence.saveManualHotspotChannel(this, value.toIntOrNull() ?: 0)
             }
-        } else {
-            parent.addView(
-                label(getString(R.string.wifi_direct_persistent_description), 14, MUTED).apply {
-                    setPadding(0, dp(12), 0, 0)
-                },
-            )
         }
         rememberedWirelessDeviceList(parent)
     }
@@ -1478,7 +1537,7 @@ class GeekPlayActivity : ComponentActivity() {
             return false
         }
         if (
-            hotspotMode == WirelessHotspotMode.MANUAL &&
+            hotspotMode == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP &&
             hotspotLookupState == AutomaticLookupState.LOADING
         ) {
             return false
@@ -1719,7 +1778,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun startWirelessLookupsIfNeeded(hotspotMode: WirelessHotspotMode) {
         detectConnectedIphoneCandidates()
-        if (hotspotMode == WirelessHotspotMode.MANUAL) {
+        if (hotspotMode == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP) {
             detectHeadUnitHotspot()
         }
     }
@@ -1797,6 +1856,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun detectHeadUnitHotspot() {
+        if (!headUnitCapabilities.legacySoftAp) return
         if (hotspotLookupState != AutomaticLookupState.IDLE) return
         hotspotLookupState = AutomaticLookupState.LOADING
         Thread(
@@ -1865,6 +1925,11 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun refreshGocFirmwareInfo() {
+        if (!headUnitCapabilities.gocFirmwareManagement) {
+            gocFirmwareSnapshot = null
+            gocFirmwareLoading = false
+            return
+        }
         if (gocFirmwareLoading || gocFirmwareOperationInProgress) return
         gocFirmwareLoading = true
         render()
@@ -1886,6 +1951,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun confirmGocRestore() {
+        if (!headUnitCapabilities.gocFirmwareManagement) return
         AlertDialog.Builder(this)
             .setTitle(R.string.goc_restore_confirm_title)
             .setMessage(R.string.goc_restore_confirm_message)
@@ -1897,6 +1963,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun restoreOriginalGoc() {
+        if (!headUnitCapabilities.gocFirmwareManagement) return
         if (gocFirmwareOperationInProgress) return
         gocFirmwareOperationInProgress = true
         gocFirmwareOperationFailed = false
@@ -2025,7 +2092,8 @@ class GeekPlayActivity : ComponentActivity() {
             summary.text = getString(R.string.root_probe_running)
             Thread(
                 {
-                    val result = com.shilapi.xcertplay.system.E01RootProbe.probe()
+                    val result =
+                        com.shilapi.xcertplay.system.E01RootProbe.probe(applicationContext)
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         val (message, color) = describeRootProbe(result)
@@ -2066,7 +2134,19 @@ class GeekPlayActivity : ComponentActivity() {
             card.addView(label(getString(R.string.about_preview_body), 17, TEXT))
         }
         section(content, getString(R.string.about_name_origin_title)) { card ->
-            card.addView(label(getString(R.string.about_name_origin_body), 16, MUTED))
+            card.addView(
+                label(
+                    getString(
+                        if (headUnitCapabilities.isGkui) {
+                            R.string.about_name_origin_body
+                        } else {
+                            R.string.about_name_origin_body_generic
+                        },
+                    ),
+                    16,
+                    MUTED,
+                ),
+            )
         }
         section(content, getString(R.string.mfi_authentication_title)) { card ->
             card.addView(label(getString(R.string.mfi_authentication_body), 16, MUTED))
@@ -2080,7 +2160,19 @@ class GeekPlayActivity : ComponentActivity() {
             )
         }
         section(content, getString(R.string.open_source_title)) { card ->
-            card.addView(label(getString(R.string.open_source_body), 16, MUTED))
+            card.addView(
+                label(
+                    getString(
+                        if (headUnitCapabilities.isGkui) {
+                            R.string.open_source_body
+                        } else {
+                            R.string.open_source_body_generic
+                        },
+                    ),
+                    16,
+                    MUTED,
+                ),
+            )
         }
     }
 
@@ -2224,71 +2316,100 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun navigationAudioControl(parent: LinearLayout) {
-        val streamTypes = NavigationAudioRoute.selectableStreamTypes
-        parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
-            setPadding(0, dp(4), 0, dp(8))
-        })
-        val streamButtons = mutableMapOf<Int, TextView>()
-        fun applySelection(streamType: Int) {
-            streamButtons.forEach { (candidate, view) ->
-                val selected = candidate == streamType
-                view.setTextColor(if (selected) BG else TEXT)
-                view.background = rounded(
-                    if (selected) ACCENT else SURFACE,
-                    if (selected) ACCENT else BORDER,
-                )
-            }
-        }
-        val perRow = 10
-        streamTypes.chunked(perRow).forEach { rowTypes ->
-            val row = row().apply { setPadding(0, 0, 0, dp(8)) }
-            rowTypes.forEachIndexed { index, streamType ->
-                val cell = TextView(this).apply {
-                    text = streamType.toString()
-                    textSize = 18f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), 0, dp(8), 0)
-                    minHeight = dp(56)
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = getString(R.string.navigation_stream_option, streamType)
-                    setOnClickListener {
-                        AirPlayPersistence.saveNavigationAudioStreamType(
-                            this@GeekPlayActivity,
-                            streamType,
-                        )
-                        applySelection(streamType)
-                    }
+        if (headUnitCapabilities.e01NavigationAudio) {
+            val streamTypes = NavigationAudioRoute.selectableStreamTypes
+            parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
+                setPadding(0, dp(4), 0, dp(8))
+            })
+            val streamButtons = mutableMapOf<Int, TextView>()
+            fun applySelection(streamType: Int) {
+                streamButtons.forEach { (candidate, view) ->
+                    val selected = candidate == streamType
+                    view.setTextColor(if (selected) BG else TEXT)
+                    view.background = rounded(
+                        if (selected) ACCENT else SURFACE,
+                        if (selected) ACCENT else BORDER,
+                    )
                 }
-                streamButtons[streamType] = cell
-                val params = LinearLayout.LayoutParams(0, dp(56), 1f)
-                if (index > 0) params.leftMargin = dp(8)
-                row.addView(cell, params)
             }
-            repeat(perRow - rowTypes.size) {
-                row.addView(
-                    View(this),
-                    LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(8) },
-                )
+            val perRow = 10
+            streamTypes.chunked(perRow).forEach { rowTypes ->
+                val row = row().apply { setPadding(0, 0, 0, dp(8)) }
+                rowTypes.forEachIndexed { index, streamType ->
+                    val cell = TextView(this).apply {
+                        text = streamType.toString()
+                        textSize = 18f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(8), 0, dp(8), 0)
+                        minHeight = dp(56)
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription =
+                            getString(R.string.navigation_stream_option, streamType)
+                        setOnClickListener {
+                            AirPlayPersistence.saveNavigationAudioStreamType(
+                                this@GeekPlayActivity,
+                                streamType,
+                            )
+                            applySelection(streamType)
+                        }
+                    }
+                    streamButtons[streamType] = cell
+                    val params = LinearLayout.LayoutParams(0, dp(56), 1f)
+                    if (index > 0) params.leftMargin = dp(8)
+                    row.addView(cell, params)
+                }
+                repeat(perRow - rowTypes.size) {
+                    row.addView(
+                        View(this),
+                        LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(8) },
+                    )
+                }
+                parent.addView(row)
             }
-            parent.addView(row)
+            applySelection(AirPlayPersistence.loadNavigationAudioStreamType(this))
+        } else {
+            parent.addView(
+                label(getString(R.string.navigation_android_route_description), 14, MUTED).apply {
+                    setPadding(0, dp(4), 0, dp(8))
+                },
+            )
         }
-        applySelection(AirPlayPersistence.loadNavigationAudioStreamType(this))
         toggle(
             parent,
             getString(R.string.navigation_ducking),
-            getString(R.string.navigation_ducking_description),
+            getString(
+                if (headUnitCapabilities.e01NavigationAudio) {
+                    R.string.navigation_ducking_description
+                } else {
+                    R.string.navigation_ducking_description_standard
+                },
+            ),
             AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
         ) { enabled ->
             AirPlayPersistence.saveNavigationAudioDuckingEnabled(this, enabled)
-            e01NavigationAudioPolicy.apply(enabled)
+            if (headUnitCapabilities.e01NavigationAudio) {
+                e01NavigationAudioPolicy.apply(enabled)
+            }
         }
-        parent.addView(button(getString(R.string.navigation_test_channel), false) {
+        parent.addView(button(getString(
+            if (headUnitCapabilities.e01NavigationAudio) {
+                R.string.navigation_test_channel
+            } else {
+                R.string.navigation_test_audio
+            },
+        ), false) {
             testNavigationAudio()
         }, matchButton(0, 60))
         parent.addView(label(
-            getString(R.string.navigation_test_description),
+            getString(
+                if (headUnitCapabilities.e01NavigationAudio) {
+                    R.string.navigation_test_description
+                } else {
+                    R.string.navigation_test_description_standard
+                },
+            ),
             14,
             MUTED,
         ).apply { setPadding(0, dp(12), 0, 0) })
@@ -2324,7 +2445,17 @@ class GeekPlayActivity : ComponentActivity() {
             matchButton(16, 56),
         )
         parent.addView(
-            label(getString(R.string.steering_wheel_description), 14, MUTED).apply {
+            label(
+                getString(
+                    if (headUnitCapabilities.geelyVoiceKey) {
+                        R.string.steering_wheel_description
+                    } else {
+                        R.string.steering_wheel_description_standard
+                    },
+                ),
+                14,
+                MUTED,
+            ).apply {
                 setPadding(0, dp(12), 0, 0)
             },
         )
@@ -2431,6 +2562,7 @@ class GeekPlayActivity : ComponentActivity() {
             when (command) {
                 SteeringWheelCommand.PREVIOUS_TRACK -> R.string.steering_wheel_previous
                 SteeringWheelCommand.NEXT_TRACK -> R.string.steering_wheel_next
+                SteeringWheelCommand.SIRI -> R.string.steering_wheel_siri_command
             },
         )
 
@@ -2443,18 +2575,31 @@ class GeekPlayActivity : ComponentActivity() {
             toast(getString(R.string.navigation_test_disconnect))
             return
         }
-        val streamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
+        val streamType = if (headUnitCapabilities.e01NavigationAudio) {
+            AirPlayPersistence.loadNavigationAudioStreamType(this)
+        } else {
+            AudioManager.STREAM_MUSIC
+        }
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (audioManager == null) {
             toast(getString(R.string.navigation_test_audio_unavailable))
             return
         }
         val duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-        val mixResult = e01NavigationAudioPolicy.apply(duckingEnabled)
+        val mixResult = if (headUnitCapabilities.e01NavigationAudio) {
+            e01NavigationAudioPolicy.apply(duckingEnabled)
+        } else {
+            E01NavigationMixResult(
+                status = E01NavigationMixStatus.UNSUPPORTED,
+                requestedValue = null,
+                actualValue = null,
+            )
+        }
         val focusGain = navigationAudioFocusGain(
             duckingEnabled = duckingEnabled,
             allowRoutingFocusWithoutDucking =
-                streamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
+                headUnitCapabilities.e01NavigationAudio &&
+                    streamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
                     mixResult.suppressesDucking,
         )
         if (focusGain != null) {
@@ -2476,7 +2621,13 @@ class GeekPlayActivity : ComponentActivity() {
             }.getOrDefault(NavigationAudioFocusResult.REJECTED)
             if (focusResult == NavigationAudioFocusResult.REJECTED) {
                 navigationTestFocus = null
-                toast(getString(R.string.navigation_test_focus_denied, streamType))
+                toast(
+                    if (headUnitCapabilities.e01NavigationAudio) {
+                        getString(R.string.navigation_test_focus_denied, streamType)
+                    } else {
+                        getString(R.string.navigation_test_focus_denied_standard)
+                    },
+                )
                 return
             }
         }
@@ -2485,7 +2636,13 @@ class GeekPlayActivity : ComponentActivity() {
         val track = runCatching { createNavigationTestTrack(streamType) }
             .getOrElse {
                 stopNavigationAudioTest()
-                toast(getString(R.string.navigation_test_open_failed, streamType))
+                toast(
+                    if (headUnitCapabilities.e01NavigationAudio) {
+                        getString(R.string.navigation_test_open_failed, streamType)
+                    } else {
+                        getString(R.string.navigation_test_open_failed_standard)
+                    },
+                )
                 return
             }
         navigationTestTrack = track
@@ -2506,7 +2663,13 @@ class GeekPlayActivity : ComponentActivity() {
         }.getOrDefault(false)
         if (!started) {
             stopNavigationAudioTest()
-            toast(getString(R.string.navigation_test_play_failed, streamType))
+            toast(
+                if (headUnitCapabilities.e01NavigationAudio) {
+                    getString(R.string.navigation_test_play_failed, streamType)
+                } else {
+                    getString(R.string.navigation_test_play_failed_standard)
+                },
+            )
             return
         }
         setVolumeControlStream(streamType)
@@ -2515,10 +2678,13 @@ class GeekPlayActivity : ComponentActivity() {
             stopNavigationTest,
             NAVIGATION_TEST_DURATION_MILLIS.toLong() + NAVIGATION_TEST_RELEASE_DELAY_MILLIS,
         )
-        toast(getString(
-            R.string.navigation_test_running,
-            streamType,
-        ))
+        toast(
+            if (headUnitCapabilities.e01NavigationAudio) {
+                getString(R.string.navigation_test_running, streamType)
+            } else {
+                getString(R.string.navigation_test_running_standard)
+            },
+        )
     }
 
     private fun stopMediaAudioPreview() {
@@ -2549,15 +2715,32 @@ class GeekPlayActivity : ComponentActivity() {
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         ).coerceAtLeast(NAVIGATION_TEST_BUFFER_BYTES)
-        // E01 routes AMap's navigation track by this legacy stream type, not AudioAttributes.
-        val track = AudioTrack(
-            streamType,
-            NAVIGATION_TEST_SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufferSize,
-            AudioTrack.MODE_STREAM,
-        )
+        val track = if (headUnitCapabilities.e01NavigationAudio) {
+            // E01 routes AMap's navigation track by this legacy stream type, not AudioAttributes.
+            AudioTrack(
+                streamType,
+                NAVIGATION_TEST_SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize,
+                AudioTrack.MODE_STREAM,
+            )
+        } else {
+            AudioTrack(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(NAVIGATION_TEST_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+                bufferSize,
+                AudioTrack.MODE_STREAM,
+                AudioManager.AUDIO_SESSION_ID_GENERATE,
+            )
+        }
         check(track.state == AudioTrack.STATE_INITIALIZED)
         return track
     }
@@ -2641,6 +2824,15 @@ class GeekPlayActivity : ComponentActivity() {
             requestBluetoothConnectPermission(connectAfterGrant = true)
             return
         }
+        if (launchMode == CarPlayLaunchMode.WIRELESS) {
+            val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
+            val requiredWifiPermissions = WirelessWifiPermissions.required(hotspotMode)
+            if (!WirelessWifiPermissions.hasRequired(this, hotspotMode)) {
+                connectAfterWifiPermission = true
+                wirelessWifiPermission.launch(requiredWifiPermissions.toTypedArray())
+                return
+            }
+        }
         val preferences = getSharedPreferences("geekplay", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !preferences.getBoolean("notification_asked", false)) {
             preferences.edit().putBoolean("notification_asked", true).apply()
@@ -2648,7 +2840,9 @@ class GeekPlayActivity : ComponentActivity() {
             return
         }
         val open = { openProjection() }
-        if (CarPlayBackgroundSession.hasSession()) CarPlayBackgroundSession.stop { runOnUiThread { open() } }
+        if (CarPlayBackgroundSession.hasSession()) {
+            CarPlayBackgroundSession.stop(this) { runOnUiThread { open() } }
+        }
         else open()
     }
 
@@ -2734,16 +2928,28 @@ class GeekPlayActivity : ComponentActivity() {
                         "Wireless network mode: " +
                             AirPlayPersistence.loadWirelessHotspotMode(appContext).name,
                     )
-                    appendLine(
-                        "Vehicle integration: hud=${AirPlayPersistence.loadHudEnabled(appContext)} " +
-                            "steeringWheelSiri=" +
-                            AirPlayPersistence.loadSteeringWheelSiriEnabled(appContext),
-                    )
+                    if (headUnitCapabilities.isGkui) {
+                        appendLine(
+                            "Vehicle integration: hud=" +
+                                "${AirPlayPersistence.loadHudEnabled(appContext)} " +
+                                "steeringWheelSiri=" +
+                                AirPlayPersistence.loadSteeringWheelSiriEnabled(appContext),
+                        )
+                    } else {
+                        appendLine("Vehicle integration: standard Android")
+                    }
                     appendLine("Authentication: local experimental beta identity; no remote fallback")
                     appendLine("Saved video preference (may differ from active session): ${if (AirPlayPersistence.loadHevcEnabled(appContext)) "HEVC" else "H.264"}; ${AirPlayPersistence.loadFps(appContext)} fps")
                     appendLine("Icon and text size: ${com.shilapi.xcertplay.airplay.CarPlayUiScale.label(AirPlayPersistence.loadUiScalePercent(appContext))}")
                     appendLine("Saved resolution preference (may differ from active session): ${AirPlayPersistence.loadDisplayScaleTenths(appContext) * 10}%")
-                    appendLine("Navigation audio stream: ${AirPlayPersistence.loadNavigationAudioStreamType(appContext)}")
+                    appendLine(
+                        if (headUnitCapabilities.e01NavigationAudio) {
+                            "Navigation audio stream: " +
+                                AirPlayPersistence.loadNavigationAudioStreamType(appContext)
+                        } else {
+                            "Navigation audio: Android guidance attributes"
+                        },
+                    )
                     appendLine("Session: ${if (CarPlayBackgroundSession.active) "active" else if (CarPlayBackgroundSession.hasSession()) "connecting" else "stopped"}")
                     appendLine("Head-unit board: ${Build.BOARD}; hardware: ${Build.HARDWARE}; build: ${Build.DISPLAY}")
                     appendLine()
@@ -2753,9 +2959,11 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine("--- Last display negotiation (timestamps distinguish it from current settings) ---")
                     appendLine(DisplayDiagnosticSnapshot.report(appContext))
                     appendLine()
-                    appendLine("--- E01 GOC temporary test ---")
-                    appendLine(E01GocFirmwareManager.diagnosticReport(appContext))
-                    appendLine()
+                    if (headUnitCapabilities.e01Diagnostics) {
+                        appendLine("--- E01 GOC temporary test ---")
+                        appendLine(E01GocFirmwareManager.diagnosticReport(appContext))
+                        appendLine()
+                    }
                     for (name in SessionLogFile.REPORT_NAMES) {
                         val file = File(appContext.filesDir, "logs/$name")
                         if (file.isFile) {

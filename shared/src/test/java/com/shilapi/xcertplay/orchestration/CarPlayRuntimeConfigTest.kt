@@ -46,6 +46,22 @@ class CarPlayRuntimeConfigTest {
         assertTrue(config.wirelessSppValidationOnly)
     }
 
+    @Test
+    fun managedHotspotModesDoNotRequireManualCredentials() {
+        listOf(
+            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
+            WirelessHotspotMode.WIFI_P2P,
+        ).forEach { mode ->
+            val config = CarPlayRuntimeConfig(
+                identification = identification(),
+                transport = CarPlayTransport.WIRELESS,
+                wirelessHotspotMode = mode,
+            )
+
+            assertEquals(mode, config.wirelessHotspotMode)
+        }
+    }
+
     private fun identification() = Iap2IdentificationConfig(
         name = "test",
         modelIdentifier = "test",

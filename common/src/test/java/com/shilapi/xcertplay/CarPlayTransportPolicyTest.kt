@@ -57,6 +57,15 @@ class CarPlayTransportPolicyTest {
                 hotspotSecurity = ManualHotspotSecurity.WPA2,
             ),
         )
+        assertTrue(
+            CarPlayTransportPolicy.hasWirelessConfiguration(
+                hotspotMode = WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
+                bluetoothAddress = "00:11:22:33:44:55",
+                hotspotSsid = "",
+                hotspotPassphrase = "",
+                hotspotSecurity = ManualHotspotSecurity.WPA2,
+            ),
+        )
         assertFalse(
             CarPlayTransportPolicy.hasWirelessConfiguration(
                 hotspotMode = WirelessHotspotMode.MANUAL,

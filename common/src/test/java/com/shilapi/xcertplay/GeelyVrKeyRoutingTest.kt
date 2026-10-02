@@ -87,6 +87,22 @@ class GeelyVrKeyRoutingTest {
     }
 
     @Test
+    fun neverInterceptsGeelyBroadcastOnStandardAndroid() {
+        assertFalse(
+            GeelyVrKeyRouting.shouldIntercept(
+                action = GeelyVrKeyReceiver.ACTION_RVOICEASSIST,
+                eventType = GeelyVrKeyReceiver.EVENT_TYPE_VOICE_ASSIST,
+                actionType = GeelyVrKeyReceiver.ACTION_SHORT_PRESS,
+                ordered = true,
+                projectionForeground = true,
+                sessionActive = true,
+                siriEnabled = true,
+                gkui = false,
+            ),
+        )
+    }
+
+    @Test
     fun rejectsMissingOrInvalidExtras() {
         listOf(
             -1 to GeelyVrKeyReceiver.ACTION_SHORT_PRESS,

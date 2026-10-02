@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.system
 
+import android.content.Context
 import android.os.IBinder
 
 /**
@@ -15,9 +16,14 @@ import android.os.IBinder
 object E01RootProbe {
     private const val PROBE_COMMAND = "/system/bin/id"
 
-    fun probe(): Result = describe(E01RootBridge.execute(PROBE_COMMAND))
+    fun probe(context: Context): Result =
+        if (HeadUnitCapabilityResolver.read(context).gocFirmwareManagement) {
+            describe(E01RootBridge.execute(PROBE_COMMAND))
+        } else {
+            Result.ServiceUnavailable
+        }
 
-    fun probe(binder: IBinder?): Result =
+    internal fun probe(binder: IBinder?): Result =
         if (binder == null) Result.ServiceUnavailable
         else describe(E01RootBridge.execute(PROBE_COMMAND, binder))
 

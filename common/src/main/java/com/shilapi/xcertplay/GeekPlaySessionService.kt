@@ -18,7 +18,7 @@ class GeekPlaySessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            CarPlayBackgroundSession.stop()
+            CarPlayBackgroundSession.stop(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -75,7 +75,7 @@ class GeekPlaySessionService : Service() {
         return START_NOT_STICKY
     }
     override fun onTaskRemoved(rootIntent: Intent?) {
-        CarPlayBackgroundSession.stop()
+        CarPlayBackgroundSession.stop(this)
         stopSelf()
     }
     companion object {

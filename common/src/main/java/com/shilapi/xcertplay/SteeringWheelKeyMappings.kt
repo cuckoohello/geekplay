@@ -7,6 +7,7 @@ import org.json.JSONObject
 internal enum class SteeringWheelCommand {
     PREVIOUS_TRACK,
     NEXT_TRACK,
+    SIRI,
 }
 
 internal class SteeringWheelKeyMappings private constructor(
@@ -59,6 +60,8 @@ internal class SteeringWheelKeyMappings private constructor(
                 KeyEvent.KEYCODE_MEDIA_REWIND to SteeringWheelCommand.PREVIOUS_TRACK,
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS to SteeringWheelCommand.PREVIOUS_TRACK,
                 KeyEvent.KEYCODE_MEDIA_NEXT to SteeringWheelCommand.NEXT_TRACK,
+                KeyEvent.KEYCODE_VOICE_ASSIST to SteeringWheelCommand.SIRI,
+                KeyEvent.KEYCODE_ASSIST to SteeringWheelCommand.SIRI,
             ),
         )
 

@@ -21,7 +21,8 @@ internal object CarPlayTransportPolicy {
     ): Boolean =
         bluetoothAddress.isNotBlank() &&
             (
-                hotspotMode == WirelessHotspotMode.WIFI_P2P ||
+                hotspotMode == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP ||
+                    hotspotMode == WirelessHotspotMode.WIFI_P2P ||
                     (
                         hotspotSsid.isNotBlank() &&
                             (

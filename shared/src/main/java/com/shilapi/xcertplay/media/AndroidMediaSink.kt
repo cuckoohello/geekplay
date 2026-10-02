@@ -37,6 +37,7 @@ class AndroidMediaSink(
     private val videoHeight: Int = 720,
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
+    private val legacyNavigationAudioRouting: Boolean = false,
     navigationAudioStreamType: Int = NavigationAudioRoute.DEFAULT_STREAM_TYPE,
     onScreenStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
     onAudioStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
@@ -220,6 +221,7 @@ class AndroidMediaSink(
         return AudioRenderer(
             format,
             advancedAudioChannelMapping,
+            legacyNavigationAudioRouting,
             navigationAudioStreamType,
             mediaAudioChannel,
             audioFocus,
@@ -609,6 +611,7 @@ private const val MEDIA_FORMAT_KEY_SLICE_HEIGHT = "slice-height"
 private class AudioRenderer(
     val format: AudioFormat,
     private val advancedAudioChannelMapping: Boolean,
+    private val legacyNavigationAudioRouting: Boolean,
     private val navigationAudioStreamType: Int,
     private val mediaAudioChannel: Int,
     private val audioFocus: AudioFocusCoordinator,
@@ -741,7 +744,10 @@ private class AudioRenderer(
         val channel = mappedSelection().channel
         val explicitStream = when (channel) {
             AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
-            AudioChannel.NAVIGATION -> navigationAudioStreamType
+            AudioChannel.NAVIGATION -> NavigationAudioRoute.explicitNavigationStreamType(
+                legacyNavigationAudioRouting,
+                navigationAudioStreamType,
+            )
             else -> null
         }
         // The AudioAttributes constructor is available on API 21. Explicit E01 navigation
@@ -848,8 +854,10 @@ private class AudioRenderer(
             AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
                 ?: AudioManager.STREAM_MUSIC
             AudioChannel.PHONE, AudioChannel.ASSISTANT -> AudioManager.STREAM_VOICE_CALL
-            AudioChannel.NAVIGATION ->
-                NavigationAudioRoute.legacyNavigationStreamType(navigationAudioStreamType)
+            AudioChannel.NAVIGATION -> NavigationAudioRoute.focusStreamType(
+                legacyNavigationAudioRouting,
+                navigationAudioStreamType,
+            )
         }
     }
 

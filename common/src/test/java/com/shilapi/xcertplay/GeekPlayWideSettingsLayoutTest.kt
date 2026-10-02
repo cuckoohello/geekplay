@@ -112,6 +112,7 @@ class GeekPlayWideSettingsLayoutTest {
         removeGkuiSystemApp(application)
         ShadowBuild.setProduct("GKUI")
         AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
 
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         val root = layoutRoot(activity)
@@ -123,7 +124,57 @@ class GeekPlayWideSettingsLayoutTest {
         assertFalse(text.contains(activity.getString(R.string.wireless_bluetooth_unavailable)))
         assertTrue(wirelessSwitch.isEnabled)
         assertTrue(wirelessSwitch.isChecked)
+        assertTrue(text.contains(activity.getString(R.string.wifi_direct)))
+        assertTrue(text.contains(activity.getString(R.string.manual_user_hotspot)))
+        assertFalse(text.contains(activity.getString(R.string.fixed_head_unit_hotspot)))
         saveScreenshot(root, "connection-android-rfcomm")
+        activity.finish()
+    }
+
+    @Test
+    fun nonGkuiSettingsExposeOnlyStandardAudioAndControls() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(
+            audioText.contains(activity.getString(R.string.navigation_android_route_description)),
+        )
+        assertTrue(audioText.contains(activity.getString(R.string.navigation_test_audio)))
+        assertFalse(audioText.contains(activity.getString(R.string.navigation_channel)))
+        assertFalse(audioText.contains(activity.getString(R.string.navigation_test_channel)))
+        saveScreenshot(layoutRoot(activity), "audio-standard-android")
+
+        val drivingText = openCategory(activity, R.string.settings_category_advanced)
+        assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))
+        assertTrue(
+            drivingText.any {
+                it.contains(activity.getString(R.string.steering_wheel_siri_command))
+            },
+        )
+
+        val systemText = openCategory(activity, R.string.settings_category_diagnostics)
+        assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
+        activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [23], qualifiers = "w1920dp-h720dp-land")
+    fun api23NonGkuiSettingsUseStandardAudioWithoutOemControls() {
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(
+            audioText.contains(activity.getString(R.string.navigation_android_route_description)),
+        )
+        assertFalse(audioText.contains(activity.getString(R.string.navigation_channel)))
+
+        val drivingText = openCategory(activity, R.string.settings_category_advanced)
+        assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))
+
+        val systemText = openCategory(activity, R.string.settings_category_diagnostics)
+        assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
         activity.finish()
     }
 

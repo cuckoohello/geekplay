@@ -2,7 +2,9 @@ package com.shilapi.xcertplay.system
 
 import android.content.Context
 import android.os.Process
+import com.shilapi.xcertplay.installGkuiSystemApp
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
+import com.shilapi.xcertplay.removeGkuiSystemApp
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,6 +28,7 @@ class E01GocTemporaryStatusTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication().applicationContext
+        installGkuiSystemApp(context)
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         val directory = File(context.noBackupFilesDir, "e01-goc").apply {
             check(isDirectory || mkdirs())
@@ -43,6 +46,7 @@ class E01GocTemporaryStatusTest {
     @After
     fun tearDown() {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        removeGkuiSystemApp(context)
         ReflectionHelpers.setField(E01GocFirmwareManager, "temporaryOwnerPid", null)
         ReflectionHelpers.setField(E01GocFirmwareManager, "preparedDirectory", null)
     }
@@ -113,14 +117,14 @@ class E01GocTemporaryStatusTest {
             E01GocTemporaryState.HANDOFF_READY,
             E01GocFirmwareManager.temporaryProgress(context).temporaryState,
         )
-        assertTrue(E01GocFirmwareManager.blocksAutomaticConnection())
+        assertTrue(E01GocFirmwareManager.blocksAutomaticConnection(context))
 
         stateFile.writeText("state=handed-off\ndetail=candidate-stopped\n")
         assertEquals(
             E01GocTemporaryState.HANDED_OFF,
             E01GocFirmwareManager.temporaryProgress(context).temporaryState,
         )
-        assertFalse(E01GocFirmwareManager.blocksAutomaticConnection())
+        assertFalse(E01GocFirmwareManager.blocksAutomaticConnection(context))
     }
 
     @Test

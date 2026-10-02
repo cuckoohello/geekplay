@@ -3,8 +3,6 @@ package com.shilapi.xcertplay.network
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.wifi.SoftApConfiguration
-import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Looper
@@ -22,12 +20,10 @@ import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 /**
- * Attaches to a hotspot that is already running on this device.
+ * Attaches to a user-owned hotspot that is already running on this device.
  *
- * The hotspot remains owned by the system. This manager only locates its interface and reads the
- * channel/security data that the public Android APIs expose. Some vendors hide the current SoftAP
- * configuration, in which case the caller-supplied credentials remain authoritative and the iAP2
- * channel is reported as zero ("auto").
+ * The hotspot remains owned by the system. This manager uses caller-supplied credentials and only
+ * public network/interface observations; it never reads or changes hidden SoftAP configuration.
  */
 class ManualHotspotManager(
     context: Context,
@@ -75,15 +71,6 @@ class ManualHotspotManager(
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
 
         val deadlineNanos = deadlineAfter(timeoutMillis)
-        val apConfiguration = readApConfiguration()
-        if (apConfiguration != null && apConfiguration.ssid != expectedSsid) {
-            throw IOException(
-                "Manual hotspot SSID does not match the active local AP configuration: " +
-                    "'${apConfiguration.ssid}'",
-            )
-        }
-        validateApConfiguration(apConfiguration)
-
         var lastReason = "local hotspot interface was not found"
         while (true) {
             check(!closed) { "ManualHotspotManager is closed" }
@@ -91,20 +78,22 @@ class ManualHotspotManager(
             if (localInterface != null) {
                 val connectionFrequency = frequencyFromConnectionInfo()
                 val scanFrequency = frequencyFromScanResult(localInterface)
-                val channel = observedManualHotspotChannel(
-                    apChannel = apConfiguration?.channel ?: 0,
+                val observedChannel = observedManualHotspotChannel(
+                    apChannel = 0,
                     connectionFrequencyMHz = connectionFrequency,
                     scanFrequencyMHz = scanFrequency,
-                    apFrequencyMHz = apConfiguration?.frequencyMHz,
+                    apFrequencyMHz = null,
                 )
+                val channel = observedChannel.takeIf { it > 0 } ?: expectedChannel
                 val frequencyMHz = when {
-                    apConfiguration?.frequencyMHz != null -> apConfiguration.frequencyMHz
                     connectionFrequency != null -> connectionFrequency
                     scanFrequency != null -> scanFrequency
+                    channel > 0 -> configuredFrequency(channel)
                     else -> null
                 }
-                val security = apConfiguration?.security ?: expectedSecurity
-                onDiagnostic("Manual hotspot configReadable=${apConfiguration != null} " +
+                validateObservedFrequency(frequencyMHz)
+                val security = expectedSecurity
+                onDiagnostic("Manual hotspot userConfigured=true " +
                     "security=$security channelKnown=${channel > 0} " +
                     "hardwareAddressKnown=${localInterface.hardwareAddress != null} iface=${localInterface.name} " +
                     "family=${if (localInterface.hostAddress is Inet6Address) "IPv6" else "IPv4"}")
@@ -115,12 +104,9 @@ class ManualHotspotManager(
                 if (channel == 0) {
                     Log.w(
                         TAG,
-                        "Could not read the active hotspot channel from Android public APIs; " +
-                            "reporting iAP2 channel 0 (auto) instead of configured channel " +
-                            "$expectedChannel",
+                        "Could not determine the active hotspot channel; reporting iAP2 channel 0",
                     )
                 }
-                val observedBandLabel = wifiBandLabel(apConfiguration?.band)
                 return WirelessHotspotInfo(
                     ssid = expectedSsid,
                     passphrase = passphrase,
@@ -134,7 +120,7 @@ class ManualHotspotManager(
                         ManualHotspotBand.GHZ_2_4 -> "2.4 GHz"
                         ManualHotspotBand.GHZ_5 -> "5 GHz"
                         ManualHotspotBand.AUTO ->
-                            frequencyMHz?.let(::bandLabel) ?: observedBandLabel ?: "Auto"
+                            frequencyMHz?.let(::bandLabel) ?: "Auto"
                     },
                     backend = WirelessHotspotBackend.MANUAL_HOTSPOT,
                 )
@@ -155,38 +141,8 @@ class ManualHotspotManager(
         closed = true
     }
 
-    private fun validateApConfiguration(configuration: ManualApConfiguration?) {
-        configuration ?: return
-        if (expectedChannel > 0 && configuration.channel > 0 &&
-            configuration.channel != expectedChannel
-        ) {
-            throw IOException(
-                "Manual hotspot channel ${configuration.channel} does not match configured " +
-                "channel $expectedChannel",
-            )
-        }
-        val actualBand = when (configuration.band) {
-            1 -> ManualHotspotBand.GHZ_2_4
-            2 -> ManualHotspotBand.GHZ_5
-            else -> null
-        }
-        if (actualBand != null && expectedBand != ManualHotspotBand.AUTO &&
-            actualBand != expectedBand
-        ) {
-            throw IOException(
-                "Manual hotspot band ${wifiBandLabel(configuration.band)} does not match " +
-                    "configured band ${wifiBandLabel(if (expectedBand == ManualHotspotBand.GHZ_2_4) 1 else 2)}",
-            )
-        }
-        // WPA2 vs WPA3 variants are fine: the live security is what the iPhone is told (see start()).
-        // Only an open/secured mismatch means the saved password cannot be right.
-        if ((configuration.security == Iap2WirelessSecurity.NONE) != (expectedSecurity == Iap2WirelessSecurity.NONE)) {
-            throw IOException(
-                "Manual hotspot security ${configuration.security} does not match configured " +
-                    "security $expectedSecurity",
-            )
-        }
-        val frequency = configuration.frequencyMHz ?: return
+    private fun validateObservedFrequency(frequency: Int?) {
+        frequency ?: return
         when (expectedBand) {
             ManualHotspotBand.GHZ_2_4 -> if (frequency !in 2_400..2_500) {
                 throw IOException("Manual hotspot is not running on 2.4 GHz")
@@ -196,6 +152,15 @@ class ManualHotspotManager(
             }
             ManualHotspotBand.AUTO -> Unit
         }
+    }
+
+    private fun configuredFrequency(channel: Int): Int? {
+        val band = when (expectedBand) {
+            ManualHotspotBand.GHZ_2_4 -> 1
+            ManualHotspotBand.GHZ_5 -> 2
+            ManualHotspotBand.AUTO -> null
+        }
+        return wifiChannelToFrequencyMhz(channel, band)
     }
 
     private fun findLocalHotspotInterface(): LocalHotspotInterface? {
@@ -287,103 +252,6 @@ class ManualHotspotManager(
         }?.frequency
     }
 
-    @SuppressLint("PrivateApi")
-    private fun readApConfiguration(): ManualApConfiguration? =
-        readSoftApConfiguration() ?: readLegacyApConfiguration()
-
-    @SuppressLint("PrivateApi")
-    private fun readSoftApConfiguration(): ManualApConfiguration? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return try {
-            val method = WifiManager::class.java.getMethod("getSoftApConfiguration")
-            val configuration = method.invoke(wifiManager) as? SoftApConfiguration
-                ?: return null
-            val ssid = configuration.ssid ?: return null
-            val bandAndChannel = when {
-                Build.VERSION.SDK_INT >= 36 -> {
-                    val channels = configuration.channels
-                    if (channels.size() == 0) null else channels.keyAt(0) to channels.valueAt(0)
-                }
-                else -> {
-                    val band = (
-                        SoftApConfiguration::class.java
-                            .getMethod("getBand")
-                            .invoke(configuration) as? Number
-                        )?.toInt()
-                    val channel = SoftApConfiguration::class.java
-                        .getMethod("getChannel")
-                        .invoke(configuration) as? Number
-                    if (band == null || channel == null) null else band to channel.toInt()
-                }
-            }
-            val band = bandAndChannel?.first
-            val channel = bandAndChannel?.second ?: 0
-            ManualApConfiguration(
-                ssid = ssid,
-                band = band,
-                channel = channel,
-                frequencyMHz = wifiChannelToFrequencyMhz(channel, band),
-                security = mapSoftApSecurity(configuration.securityType),
-            )
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    @SuppressLint("PrivateApi")
-    private fun readLegacyApConfiguration(): ManualApConfiguration? {
-        return try {
-            val method = WifiManager::class.java.getMethod("getWifiApConfiguration")
-            val configuration = method.invoke(wifiManager) as? WifiConfiguration
-                ?: return null
-            val ssid = unquote(configuration.SSID) ?: return null
-            val channel = try {
-                WifiConfiguration::class.java.getField("apChannel").getInt(configuration)
-            } catch (_: ReflectiveOperationException) {
-                0
-            }
-            val band = try {
-                legacyHotspotBandToSoftApBand(WifiConfiguration::class.java.getField("apBand").getInt(configuration))
-            } catch (_: ReflectiveOperationException) {
-                null
-            }
-            ManualApConfiguration(
-                ssid = ssid,
-                band = band,
-                channel = channel,
-                frequencyMHz = wifiChannelToFrequencyMhz(channel, band),
-                security = mapWifiConfigurationSecurity(configuration),
-            )
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun mapSoftApSecurity(securityType: Int): Iap2WirelessSecurity = when (securityType) {
-        SoftApConfiguration.SECURITY_TYPE_OPEN -> Iap2WirelessSecurity.NONE
-        SoftApConfiguration.SECURITY_TYPE_WPA2_PSK -> Iap2WirelessSecurity.WPA_WPA2
-        SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION ->
-            Iap2WirelessSecurity.WPA3_TRANSITION
-        SoftApConfiguration.SECURITY_TYPE_WPA3_SAE -> Iap2WirelessSecurity.WPA3_ONLY
-        else -> Iap2WirelessSecurity.WPA_WPA2
-    }
-
-    private fun mapWifiConfigurationSecurity(
-        configuration: WifiConfiguration,
-    ): Iap2WirelessSecurity {
-        val keyManagement = configuration.allowedKeyManagement ?: return Iap2WirelessSecurity.NONE
-        val open = keyManagement.get(WifiConfiguration.KeyMgmt.NONE)
-        val wpa2 = keyManagement.get(KEY_MGMT_WPA2_PSK)
-        val sae = keyManagement.get(KEY_MGMT_SAE)
-        return when {
-            open && !wpa2 && !sae -> Iap2WirelessSecurity.NONE
-            wpa2 && sae -> Iap2WirelessSecurity.WPA3_TRANSITION
-            wpa2 -> Iap2WirelessSecurity.WPA_WPA2
-            sae -> Iap2WirelessSecurity.WPA3_ONLY
-            else -> Iap2WirelessSecurity.WPA_WPA2
-        }
-    }
-
     private fun bandLabel(frequencyMHz: Int): String = when (frequencyMHz) {
         in 2400..2500 -> "2.4 GHz"
         in 5150..5895 -> "5 GHz"
@@ -421,14 +289,6 @@ class ManualHotspotManager(
     private fun remainingNanos(deadlineNanos: Long): Long =
         (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
 
-    private class ManualApConfiguration(
-        val ssid: String,
-        val band: Int?,
-        val channel: Int,
-        val frequencyMHz: Int?,
-        val security: Iap2WirelessSecurity,
-    )
-
     private class LocalHotspotInterface(
         val name: String,
         val hostAddress: InetAddress,
@@ -438,8 +298,6 @@ class ManualHotspotManager(
 
     private companion object {
         const val TAG = "xcertplay-usb"
-        const val KEY_MGMT_WPA2_PSK = 4
-        const val KEY_MGMT_SAE = 8
         const val NANOS_PER_MILLISECOND = 1_000_000L
         val INTERFACE_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(250)
         val EXCLUDED_INTERFACE_PREFIXES = listOf(

@@ -22,6 +22,7 @@ class BootRepairResumeTest {
 
     @Before
     fun setUp() {
+        installGkuiSystemApp(context)
         context.getSharedPreferences(GOC_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
         AirPlayPersistence.saveAutoStartOnBoot(context, false)
     }
@@ -29,6 +30,7 @@ class BootRepairResumeTest {
     @After
     fun tearDown() {
         context.getSharedPreferences(GOC_PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+        removeGkuiSystemApp(context)
     }
 
     @Test
@@ -56,6 +58,24 @@ class BootRepairResumeTest {
         BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
 
         assertNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
+    }
+
+    @Test
+    fun nonGkuiBootDiscardsStaleRepairWithoutLaunchingIt() {
+        removeGkuiSystemApp(context)
+        context.getSharedPreferences(GOC_PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString("repair_stage", E01GocRepairStage.REBOOTING.name)
+            .putBoolean("repair_reconnect_pending", true)
+            .commit()
+
+        BootReceiver().onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+
+        assertNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
+        assertEquals(
+            false,
+            context.getSharedPreferences(GOC_PREFERENCES, Context.MODE_PRIVATE)
+                .getBoolean("repair_reconnect_pending", false),
+        )
     }
 
     private companion object {

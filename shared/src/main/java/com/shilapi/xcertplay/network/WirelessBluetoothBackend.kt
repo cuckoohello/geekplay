@@ -3,7 +3,7 @@ package com.shilapi.xcertplay.network
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
-import com.shilapi.xcertplay.system.GkuiPlatform
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.GocSppTransport
 import java.io.Closeable
@@ -60,7 +60,7 @@ interface WirelessBluetoothBackend : Closeable {
 object WirelessBluetoothBackendResolver {
     fun resolve(context: Context): WirelessBluetoothBackend {
         val appContext = context.applicationContext
-        val isGkui = GkuiPlatform.read(appContext).isGkui
+        val isGkui = HeadUnitCapabilityResolver.read(appContext).gocBluetooth
         if (isGkui) return GocWirelessBluetoothBackend(appContext)
         val adapter = standardBluetoothAdapter(appContext)
         return when (select(isGkui = false, standardAdapterAvailable = adapter != null)) {
@@ -73,7 +73,9 @@ object WirelessBluetoothBackendResolver {
 
     fun type(context: Context): WirelessBluetoothBackendType {
         val appContext = context.applicationContext
-        if (GkuiPlatform.read(appContext).isGkui) return WirelessBluetoothBackendType.GOC
+        if (HeadUnitCapabilityResolver.read(appContext).gocBluetooth) {
+            return WirelessBluetoothBackendType.GOC
+        }
         return select(isGkui = false, standardAdapterAvailable = standardBluetoothAdapter(appContext) != null)
     }
 

@@ -95,6 +95,7 @@ class HeadUnitDiagnosticsTest {
 
     @Test
     fun reportsVendorPathWhenTheStandardAdapterIsAbsent() {
+        installGkuiSystemApp(RuntimeEnvironment.getApplication())
         ShadowBluetoothAdapter.setIsBluetoothSupported(false)
         ShadowSystemProperties.override("init.svc.gocsdk", "running")
         ShadowSystemProperties.override("init.svc.mtkbt", "stopped")
@@ -137,7 +138,16 @@ class HeadUnitDiagnosticsTest {
         var rows = HeadUnitDiagnostics(context).collect().values()
         assertEquals(context.getString(R.string.head_info_supported), rows[R.string.head_info_wifi_5ghz])
         assertEquals(context.getString(R.string.head_info_supported), rows[R.string.head_info_wifi_direct])
-        assertEquals(context.getString(R.string.head_info_unknown), rows[R.string.head_info_hotspot_band])
+        listOf(
+            R.string.head_info_gocsdk,
+            R.string.head_info_mtkbt,
+            R.string.head_info_ro_btstack,
+            R.string.head_info_spp_socket,
+            R.string.head_info_spp_listener,
+            R.string.head_info_hotspot_state,
+            R.string.head_info_hotspot_band,
+            R.string.head_info_hotspot_channel,
+        ).forEach { assertFalse(rows.containsKey(it)) }
         assertEquals(WifiManager.WIFI_STATE_DISABLED, wifi.wifiState)
         assertEquals(BluetoothAdapter.STATE_OFF, adapter.state)
         assertFalse(adapter.isDiscovering)

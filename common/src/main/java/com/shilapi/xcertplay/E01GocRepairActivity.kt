@@ -27,6 +27,7 @@ import com.shilapi.xcertplay.system.E01GocFirmwareStage
 import com.shilapi.xcertplay.system.E01GocOperationResult
 import com.shilapi.xcertplay.system.E01GocRepairProgress
 import com.shilapi.xcertplay.system.E01GocRepairStage
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 
 internal const val EXTRA_E01_GOC_REPAIR_TEST =
     "com.shihab.geekplay.extra.E01_GOC_REPAIR_TEST"
@@ -58,6 +59,15 @@ class E01GocRepairActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!HeadUnitCapabilityResolver.read(this).gocFirmwareManagement) {
+            startActivity(
+                Intent(this, GeekPlayActivity::class.java)
+                    .putExtra("page", "settings")
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+            finish()
+            return
+        }
         startRequestConsumed = savedInstanceState?.getBoolean(STATE_START_CONSUMED) ?: false
         showSystemBars()
         onBackPressedDispatcher.addCallback(

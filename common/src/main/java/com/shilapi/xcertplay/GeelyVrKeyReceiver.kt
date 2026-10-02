@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 
 /**
  * Routes GE13's ordered steering-wheel VR broadcast to Siri only when the user enabled that
@@ -12,6 +13,7 @@ import android.util.Log
  */
 class GeelyVrKeyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!HeadUnitCapabilityResolver.read(context).geelyVoiceKey) return
         val eventType = intent.getIntExtra(EXTRA_EVENT_TYPE, INVALID_EXTRA)
         val actionType = intent.getIntExtra(EXTRA_ACTION_TYPE, INVALID_EXTRA)
         if (!GeelyVrKeyRouting.shouldIntercept(
@@ -22,6 +24,7 @@ class GeelyVrKeyReceiver : BroadcastReceiver() {
                 projectionForeground = CarPlayBackgroundSession.projectionForeground,
                 sessionActive = CarPlayBackgroundSession.active,
                 siriEnabled = AirPlayPersistence.loadSteeringWheelSiriEnabled(context),
+                gkui = true,
             )
         ) {
             return
@@ -55,8 +58,10 @@ internal object GeelyVrKeyRouting {
         projectionForeground: Boolean,
         sessionActive: Boolean,
         siriEnabled: Boolean,
+        gkui: Boolean = true,
     ): Boolean =
-        action == GeelyVrKeyReceiver.ACTION_RVOICEASSIST &&
+        gkui &&
+            action == GeelyVrKeyReceiver.ACTION_RVOICEASSIST &&
             eventType == GeelyVrKeyReceiver.EVENT_TYPE_VOICE_ASSIST &&
             (actionType == GeelyVrKeyReceiver.ACTION_SHORT_PRESS ||
                 actionType == GeelyVrKeyReceiver.ACTION_LONG_PRESS) &&

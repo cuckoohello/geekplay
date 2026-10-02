@@ -15,10 +15,11 @@ internal object CarPlayMediaKeyMapper {
         mappings: SteeringWheelKeyMappings = SteeringWheelKeyMappings.DEFAULT,
     ): SteeringWheelCommand? = mappings.commandFor(keyCode, action, repeatCount)
 
-    fun mediaIndex(command: SteeringWheelCommand): Int =
+    fun mediaIndex(command: SteeringWheelCommand): Int? =
         when (command) {
             SteeringWheelCommand.PREVIOUS_TRACK -> AirPlayHid.MEDIA_PREVIOUS_TRACK_INDEX
             SteeringWheelCommand.NEXT_TRACK -> AirPlayHid.MEDIA_NEXT_TRACK_INDEX
+            SteeringWheelCommand.SIRI -> null
         }
 
     fun mediaIndex(

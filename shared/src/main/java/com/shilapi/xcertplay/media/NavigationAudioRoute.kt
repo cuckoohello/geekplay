@@ -16,4 +16,14 @@ object NavigationAudioRoute {
         streamType.takeIf(selectableStreamTypes::contains) ?: DEFAULT_STREAM_TYPE
 
     fun legacyNavigationStreamType(selectedStreamType: Int): Int = sanitize(selectedStreamType)
+
+    fun explicitNavigationStreamType(
+        legacyRouting: Boolean,
+        selectedStreamType: Int,
+    ): Int? = if (legacyRouting) sanitize(selectedStreamType) else null
+
+    fun focusStreamType(
+        legacyRouting: Boolean,
+        selectedStreamType: Int,
+    ): Int = explicitNavigationStreamType(legacyRouting, selectedStreamType) ?: STREAM_MUSIC
 }

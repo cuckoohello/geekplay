@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -29,6 +30,10 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_bluetooth_address")
             .remove("wireless_bluetooth_name")
             .remove("wireless_carplay_devices")
+            .remove("wireless_hotspot_mode")
+            .remove("wireless_hotspot_mode_schema")
+            .remove("manufacturer")
+            .remove("model")
             .remove("oem_label")
             .remove("media_metrics_enabled")
             .remove("audio_diagnostics_enabled")
@@ -116,13 +121,49 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun oemLabelDefaultsToGeelyAndMigratesSavedBlankValues() {
+    fun hotspotDefaultsAndLegacyMigrationFollowTheDetectedPlatform() {
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+
+        preferences.edit()
+            .putString("wireless_hotspot_mode", WirelessHotspotMode.MANUAL.name)
+            .remove("wireless_hotspot_mode_schema")
+            .commit()
+        installGkuiSystemApp(context)
+        assertEquals(
+            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+
+        AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.MANUAL)
+        assertEquals(
+            WirelessHotspotMode.MANUAL,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+    }
+
+    @Test
+    fun identityDefaultsFollowPlatformAndSavedValuesRemainAuthoritative() {
+        assertEquals("GeekPlay", AirPlayPersistence.loadManufacturer(context))
+        assertEquals("GeekPlay", AirPlayPersistence.loadModel(context))
+        assertEquals("GeekPlay", AirPlayPersistence.loadOemLabel(context))
+
+        installGkuiSystemApp(context)
+        assertEquals("GEELY", AirPlayPersistence.loadManufacturer(context))
+        assertEquals("GEELY", AirPlayPersistence.loadModel(context))
         assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
 
         AirPlayPersistence.saveOemLabel(context, "  ")
         assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
 
+        AirPlayPersistence.saveManufacturer(context, "Saved Manufacturer")
+        AirPlayPersistence.saveModel(context, "Saved Model")
         AirPlayPersistence.saveOemLabel(context, "Custom Brand")
+        removeGkuiSystemApp(context)
+        assertEquals("Saved Manufacturer", AirPlayPersistence.loadManufacturer(context))
+        assertEquals("Saved Model", AirPlayPersistence.loadModel(context))
         assertEquals("Custom Brand", AirPlayPersistence.loadOemLabel(context))
     }
 
