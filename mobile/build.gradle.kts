@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 36
-        versionName = "0.2.26"
+        versionCode = 37
+        versionName = "0.2.27"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "system-volume-routing"
+val releaseTag = "gkui-navigation-mix"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

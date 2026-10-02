@@ -82,7 +82,10 @@ class NavigationAudioFocusControllerTest {
 
     @Test
     fun directMixingUsesOriginalModeOneWithoutRequestingAndroidFocus() {
-        val style = navigationMixingStyle(duckingEnabled = false)
+        val style = navigationMixingStyle(
+            isGkui = false,
+            duckingEnabled = false,
+        )
 
         assertEquals(NavigationMixingStyle.DIRECT, style)
         assertEquals(1, style.originalMode)
@@ -91,7 +94,10 @@ class NavigationAudioFocusControllerTest {
 
     @Test
     fun duckingUsesOriginalModeThreeAndMayDuckFocus() {
-        val style = navigationMixingStyle(duckingEnabled = true)
+        val style = navigationMixingStyle(
+            isGkui = false,
+            duckingEnabled = true,
+        )
 
         assertEquals(NavigationMixingStyle.DUCK, style)
         assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, style.originalMode)
@@ -99,6 +105,19 @@ class NavigationAudioFocusControllerTest {
             NavigationAudioFocusGain.MAY_DUCK,
             style.focusGain,
         )
+    }
+
+    @Test
+    fun gkuiAlwaysUsesMayDuckFocusRegardlessOfSetting() {
+        listOf(false, true).forEach { duckingEnabled ->
+            val style = navigationMixingStyle(
+                isGkui = true,
+                duckingEnabled = duckingEnabled,
+            )
+
+            assertEquals(NavigationMixingStyle.DUCK, style)
+            assertEquals(NavigationAudioFocusGain.MAY_DUCK, style.focusGain)
+        }
     }
 
     @Test

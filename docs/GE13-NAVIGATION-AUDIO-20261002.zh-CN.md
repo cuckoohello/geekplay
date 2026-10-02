@@ -4,9 +4,8 @@
 
 - GeekPlay 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
-- 本次修改前 HEAD：`36eeffd256d9c1c8afbf0c5e474c9efe63195ea6`
-- 前序 GKUI 策略提交：`05c3ed4`
-- 已核对远端：`origin/main=45fefe43f385833bce0ae892175382333ee080b0`
+- 本次修改前 HEAD：`f021b4c6357b1f10d55e6ac5ffc4e311d96d6b0d`
+- 已核对远端：`origin/main=18429e737228e8d75d9b6c850af89dcca2f591b6`
 - XCNaviService：
   `priv-app/XCNaviService/XCNaviService.apk`
   - package：`ecarx.naviservice`
@@ -40,8 +39,9 @@
    - `1`：直接返回成功，不调用 Android `requestAudioFocus`；
    - `2`：申请 `AUDIOFOCUS_GAIN_TRANSIENT`，背景音暂时失去焦点；
    - `3`：申请 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`，允许导航与媒体混音。
-6. GeekPlay 只暴露“直接播放”和“压低音乐”两个业务选项，分别复刻原厂值
-   `1` 与 `3` 的行为；不提供原厂值 `2` 的暂停背景音模式。
+6. GeekPlay 只暴露“不压低”和“压低音乐”两个业务选项。普通车机分别采用
+   无焦点和 gain 3；GKUI 两种状态始终申请 gain 3，UI 只控制系统
+   `NAVI_MIX_SWITCH=0/1`。
 7. Framework 将 stream 10 转换为
    `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`（usage 12）。
 8. `MediaFocusControl.calcMix()` 只把 gain 3 识别为 mix 焦点。其焦点优先级表允许
@@ -84,10 +84,11 @@ framework，最终执行在 DSP。
 
 | 项目 | 修改前 | 修改后 | 原因 | 影响 |
 | --- | --- | --- | --- | --- |
-| 关闭压低 | E01 stream 10 仍申请 gain 3，并将系统混音开关写为 0 | 原厂模式 1 语义：不申请 Android 焦点 | GE13 原厂 `AutoAudioManager` 对值 1 直接返回成功 | 导航直接叠加；不改变系统级设置 |
-| 开启压低 | gain 3，同时将系统混音开关写为 1 | 原厂模式 3 语义：仅申请 gain 3 | 标准 Android 可压低焦点，同时兼容 GE13 mix owner | 背景播放器或车机 DSP按自身策略压低 |
+| GKUI 关闭压低 | 关闭时不申请焦点 | 始终申请 gain 3，UI 写 `NAVI_MIX_SWITCH=0` | framework 仍需导航焦点生命周期；是否压低由系统键决定 | 导航正常进入 stream 10，DSP 不压低娱乐音 |
+| GKUI 开启压低 | 开启时申请 gain 3，但不修改系统键 | 始终申请 gain 3，UI 写 `NAVI_MIX_SWITCH=1` | 让 framework/DSP 完整接管混音 | 导航开始/结束驱动 `SetHintMessage=1/0` |
+| 普通车机 | 开关关闭无焦点，开启为 gain 3 | 不变 | 普通 Android 没有 GKUI 系统混音实现 | 应用开关继续直接控制焦点申请 |
 | 暂停背景音 | 代码中未独立建模 | 不提供模式 2 | 产品只需要“直接播放/压低音乐”两态 | 不会误用 gain 2 暂停媒体 |
-| OEM 系统设置 | GeekPlay 读写并验证 `NAVI_MIX_SWITCH` | 完全不读写 | 原厂导航不负责修改该系统策略 | 尊重车机全局音频设置，移除 `WRITE_SETTINGS` 权限 |
+| OEM 系统设置 | GeekPlay 不读写 `NAVI_MIX_SWITCH` | 仅 GKUI 设置页读取；用户切换时写一次 `0/1` | UI 必须控制车机真实策略，而非应用私有副本 | 重新声明 `WRITE_SETTINGS`；播报热路径不访问该键 |
 | 导航诊断 | 反射 Alfus 并上报 OEM 设置值 | 仅记录 stream、原厂模式值和焦点结果 | 导航策略不再依赖 GKUI 私有接口 | 同一实现覆盖 GKUI 与普通 Android |
 | turn hint 标识 | 仅有通用 stream 4 名称 | 明确记录 `NAVIGATION_TURN_HINT=4`，并保留 `NAVI_ALERT=16` | 两者在固件中是不同概念 | 后续测试不会误标声道 |
 | Siri | stream 9 / gain 2 | 不变 | 与 GE13 原车语音助手链路一致 | 与导航 mix 焦点保持独立 |
@@ -97,10 +98,10 @@ framework，最终执行在 DSP。
 - Android 5.1 必须继续使用
   `requestAudioFocus(listener, stream, gain)`；这是目标固件真实 API，不是待保留的
   旧业务逻辑。
-- 原厂模式值 `1` 不能直接传给 Android `requestAudioFocus`，因为 Android 常量
-  `1` 表示永久焦点。GeekPlay 复刻的是 GE13 原厂“值 1 不发起焦点请求”的实际行为。
-- `NAVI_MIX_SWITCH` 是车机系统级设置。GeekPlay 不读取也不写入；GKUI 上 gain 3
-  最终是否触发 DSP 压低由车机当前策略决定。
+- GKUI 始终传 Android gain 3；`NAVI_MIX_SWITCH` 的 `0/1` 不能当作焦点 gain 使用。
+- `NAVI_MIX_SWITCH` 仅由设置 UI 读写。导航开始、结束和播放线程不读取或修改该键。
+- GE13 `framework-res.apk` 中 `WRITE_SETTINGS` 的 protectionLevel 为 `0x0`，普通安装
+  APK 声明权限即可写；写入失败时 UI 回退原状态并提示。
 - 只有 CarPlay type 101 是独立导航音频。若 iPhone 应用把提示混入 type 100
   主媒体 PCM，接收端无法再拆分声道或单独控制压低。
 - 用户手选非 10 声道属于诊断能力；该声道不保证进入 usage 12 和 E01 DSP 导航链。
@@ -109,33 +110,35 @@ framework，最终执行在 DSP。
 ## 回滚
 
 1. 回退本次导航音频提交。
-2. 无需迁移或删除 SharedPreferences。
+2. 普通车机无需迁移或删除 SharedPreferences。
 3. 如需立即恢复运行版本，重新安装本次发布前的 APK。
-4. 本次实现不写车机系统设置，因此没有系统配置回滚项。
+4. GKUI 系统值可通过 `adb shell settings put system NAVI_MIX_SWITCH 0|1` 恢复。
 
 ## 自动化验收
 
-- [x] 关闭压低映射原厂模式 1，且不申请 Android 焦点。
-- [x] 开启压低映射原厂模式 3，且只请求 gain 3。
+- [x] 普通车机关闭压低不申请焦点，开启压低只请求 gain 3。
+- [x] GKUI 在开关关闭和开启时都只请求 gain 3。
+- [x] GKUI UI 读取系统键，关闭写 `0`、开启写 `1`，写失败回退显示。
 - [x] 导航策略枚举不存在模式 2。
-- [x] 源码与 APK Manifest 均不存在系统设置写权限。
-- [x] APK 运行时代码不包含 `NAVI_MIX_SWITCH`。
+- [x] Manifest 仅声明公开的 `android.permission.WRITE_SETTINGS`。
+- [x] `NAVI_MIX_SWITCH` 仅出现在 GKUI 设置适配器，不进入导航播报热路径。
 - [x] 重复开始同一导航流不重复申请焦点。
 - [x] 导航结束只释放一次焦点。
 - [x] stream 10 保持主导航默认值，turn hint 明确为 4，NAVI_ALERT 保持 16。
-- [x] 全量 394 项单元测试通过，三个模块 Lint 均为 0 issue。
-- [x] APK 为 `versionCode=34` / `versionName=0.2.24` /
+- [x] 全量 400 项单元测试通过，三个模块 Lint 均为 0 error。
+- [x] APK 为 `versionCode=37` / `versionName=0.2.27` /
   `minSdk=21` / `targetSdk=37`，v1/v2 签名通过。
 - [x] APK 内 MFi 文件与本地认证资产逐字节一致；GOC payload SHA-256 为
   `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
-- [x] APK 目标 DEX 中导航策略只保留原厂模式 1/3，且不存在
-  `NAVI_MIX_SWITCH`、`forceVolumeControlStream`、API 23 Switch tint 或
-  `AudioFocusRequest` 调用。
+- [x] APK 目标 DEX 中 `NAVI_MIX_SWITCH` 只由设置适配器访问，且不存在
+  `forceVolumeControlStream`、API 23 Switch tint 或 `AudioFocusRequest` 调用。
 
-目标产物：`geekplay-0.2.24-navigation-focus-policy.apk`
+产物：`geekplay-0.2.27-gkui-navigation-mix.apk`
+
+大小：`8,862,834` bytes
 
 SHA-256：
-`13bb8d0af3c6a780657427676430c77639eea2d43fd32409b44c709d8feb0f64`
+`c988c5163ca984158412c290a8c38c998f26649d5e37fc82f45f70eb1a52a82e`
 
 ## 真车验收
 
@@ -149,13 +152,13 @@ adb logcat -v threadtime \
 - [ ] 先播放 CarPlay 音乐，确认 stream 3 活跃。
 - [ ] 开启“导航播报时压低音乐”，触发 Apple Maps 播报。
 - [ ] GeekPlay 日志显示 `stream=10`、`mixingMode=3`、
-  `focusGain=MAY_DUCK`、`focus=granted`。
+  `mixControl=GKUI_SYSTEM`、`focusGain=MAY_DUCK`、`focus=granted`。
 - [ ] Framework 日志显示 usage 12 / gain 3，随后出现
   `SetHintMessage=1`；当车机全局混音策略允许时，音乐被压低但不中断。
 - [ ] 播报结束出现 `SetHintMessage=0`，音乐恢复原音量。
-- [ ] 关闭“导航播报时压低音乐”后再次播报。
-- [ ] 日志显示 `stream=10`、`mixingMode=1`、`focusGain=NONE`、
-  `focus=not requested`，音乐保持原音量。
+- [ ] 关闭“导航播报时压低音乐”后确认系统键为 `0`，再次播报。
+- [ ] 日志仍显示 `stream=10`、`mixingMode=3`、`focusGain=MAY_DUCK`、
+  `focus=granted`，且不出现 `SetHintMessage=1`，音乐保持原音量。
 - [ ] 开启压低时，播报期间按实体音量键修改 stream 10。
 - [ ] 关闭压低时，记录实体音量键由车机当前焦点策略选择的目标 stream。
 - [ ] 播报结束后，实体音量键回到当前媒体流。

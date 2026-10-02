@@ -1870,9 +1870,10 @@ class CarPlayHostActivity : ComponentActivity() {
         runOnUiThread {
             if (shuttingDown.get() || generation != restartGeneration) return@runOnUiThread
             if (active) {
-                val duckingEnabled =
+                val isGkui = headUnitCapabilities.isGkui
+                val duckingEnabled = !isGkui &&
                     AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-                val mixingStyle = navigationMixingStyle(duckingEnabled)
+                val mixingStyle = navigationMixingStyle(isGkui, duckingEnabled)
                 val focusGain = mixingStyle.focusGain
                 val focusResult = if (focusGain == null) {
                     abandonNavigationAudioFocus()
@@ -1895,6 +1896,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 appendLog(
                     "Navigation audio started stream=$navigationAudioStreamType " +
                         "mixingMode=${mixingStyle.originalMode} " +
+                        "mixControl=${if (isGkui) "GKUI_SYSTEM" else "APPLICATION"} " +
                         "focusGain=${focusGain ?: "NONE"} " +
                         "focus=$focusState",
                 )

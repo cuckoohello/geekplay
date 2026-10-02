@@ -369,6 +369,8 @@
     <string name="navigation_stream_option">Stream %1$d</string>
     <string name="navigation_ducking">Lower music during directions</string>
     <string name="navigation_ducking_description">When enabled, GeekPlay requests duckable audio focus while directions play. When disabled, navigation plays without taking focus.</string>
+    <string name="navigation_ducking_description_gkui">Uses the GKUI system navigation mixing setting. Navigation always requests duckable audio focus.</string>
+    <string name="navigation_ducking_write_failed">Could not update the GKUI navigation mixing setting.</string>
     <string name="navigation_test_disconnect">Disconnect CarPlay before testing a navigation channel.</string>
     <string name="navigation_test_audio_unavailable">Audio service is unavailable.</string>
     <string name="navigation_test_focus_denied">Navigation audio focus was not granted for stream %1$d.</string>

@@ -1,3 +1,12 @@
+# 0.2.27 GKUI navigation mixing — 2026-10-02
+
+- Always request `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` for GKUI navigation
+  playback, independent of the music-ducking switch.
+- Read and write the GKUI `NAVI_MIX_SWITCH` system setting only from the
+  navigation-audio settings UI; standard Android keeps the app preference.
+- Keep standard Android behavior unchanged: disabled requests no navigation
+  focus, while enabled requests duckable focus.
+
 # 0.2.26 system-owned volume routing — 2026-10-02
 
 - Remove every `Activity.setVolumeControlStream` call.

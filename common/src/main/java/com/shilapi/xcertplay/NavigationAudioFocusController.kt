@@ -25,8 +25,11 @@ internal enum class NavigationMixingStyle(
     ),
 }
 
-internal fun navigationMixingStyle(duckingEnabled: Boolean): NavigationMixingStyle =
-    if (duckingEnabled) NavigationMixingStyle.DUCK else NavigationMixingStyle.DIRECT
+internal fun navigationMixingStyle(
+    isGkui: Boolean,
+    duckingEnabled: Boolean,
+): NavigationMixingStyle =
+    if (isGkui || duckingEnabled) NavigationMixingStyle.DUCK else NavigationMixingStyle.DIRECT
 
 internal class NavigationAudioFocusController(
     private val requestFocus: (Int, NavigationAudioFocusGain) -> Boolean,

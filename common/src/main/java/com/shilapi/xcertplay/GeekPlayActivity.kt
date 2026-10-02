@@ -2576,13 +2576,29 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun navigationAudioPolicyControl(parent: LinearLayout) {
-        toggle(
+        val isGkui = headUnitCapabilities.isGkui
+        var reverting = false
+        lateinit var control: Switch
+        control = toggle(
             parent,
             getString(R.string.navigation_ducking),
-            getString(R.string.navigation_ducking_description),
-            AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
+            getString(
+                if (isGkui) {
+                    R.string.navigation_ducking_description_gkui
+                } else {
+                    R.string.navigation_ducking_description
+                },
+            ),
+            NavigationAudioDuckingSettings.load(this, isGkui),
         ) { enabled ->
-            AirPlayPersistence.saveNavigationAudioDuckingEnabled(this, enabled)
+            if (!reverting &&
+                !NavigationAudioDuckingSettings.save(this, isGkui, enabled)
+            ) {
+                reverting = true
+                control.isChecked = !enabled
+                reverting = false
+                toast(getString(R.string.navigation_ducking_write_failed))
+            }
         }
     }
 
@@ -2751,8 +2767,10 @@ class GeekPlayActivity : ComponentActivity() {
             toast(getString(R.string.navigation_test_audio_unavailable))
             return
         }
-        val duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-        val focusGain = navigationMixingStyle(duckingEnabled).focusGain
+        val isGkui = headUnitCapabilities.isGkui
+        val duckingEnabled = !isGkui &&
+            AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
+        val focusGain = navigationMixingStyle(isGkui, duckingEnabled).focusGain
         if (focusGain != null) {
             val focus = NavigationAudioFocusController(
                 requestFocus = { stream, gain ->
@@ -3125,12 +3143,20 @@ class GeekPlayActivity : ComponentActivity() {
         val card = card(); card.addView(label(title, 22, TEXT, true).apply { setPadding(0, 0, 0, dp(16)) }); build(card)
         parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
     }
-    private fun toggle(parent: LinearLayout, title: String, description: String, value: Boolean, save: (Boolean) -> Unit) {
+    private fun toggle(
+        parent: LinearLayout,
+        title: String,
+        description: String,
+        value: Boolean,
+        save: (Boolean) -> Unit,
+    ): Switch {
         val line = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         val text = column(); text.addView(label(title, 18, TEXT, true)); text.addView(label(description, 14, MUTED).apply { setPadding(0, dp(6), dp(16), 0) })
         line.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        line.addView(Switch(this).apply { contentDescription = title; isChecked = value; minHeight = dp(56); buttonTintList = ColorStateList.valueOf(ACCENT); setOnCheckedChangeListener { _, checked -> save(checked) } })
+        val control = Switch(this).apply { contentDescription = title; isChecked = value; minHeight = dp(56); buttonTintList = ColorStateList.valueOf(ACCENT); setOnCheckedChangeListener { _, checked -> save(checked) } }
+        line.addView(control)
         parent.addView(line)
+        return control
     }
     private fun choice(
         parent: LinearLayout,

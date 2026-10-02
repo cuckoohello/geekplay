@@ -27,12 +27,12 @@ No MFi certificate or private-key material is included.
    for device-specific testing.
 6. AudioFlinger and the head-unit audio policy route stream 3 as media and the
    selected navigation stream independently.
-7. `navigation_audio_ducking_enabled` follows the AMap two-mode policy on every
-   head unit. Disabled maps to AMap mode 1 semantics and does not request
-   Android audio focus. Enabled maps to mode 3 and requests
-   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`. GeekPlay does not read or write the
-   OEM `NAVI_MIX_SWITCH`; on E01, the existing vehicle policy determines
-   whether a mode-3 navigation focus request activates DSP reduction.
+7. Standard Android uses `navigation_audio_ducking_enabled`: disabled requests
+   no navigation focus, while enabled requests
+   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`. GKUI always requests the same
+   duckable focus and uses the UI switch only to read or write the OEM
+   `NAVI_MIX_SWITCH` value. The GKUI framework and DSP decide whether the
+   accepted focus request reduces entertainment audio.
 8. Media never requests audio focus. Phone and Siri always request
    `AUDIOFOCUS_GAIN_TRANSIENT` on their selected stream on both GKUI and
    standard Android. GeekPlay does not change AudioTrack gain in response to
@@ -66,9 +66,9 @@ They are not repository artifacts; the durable findings are recorded here.
 | Volume keys | Activity explicitly selected navigation stream and later forced stream 3 | No Activity override; Android/GKUI selects from active audio and focus | Stream selection belongs to the vehicle audio policy | No `setVolumeControlStream` or hidden `forceVolumeControlStream` call |
 | Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
 | Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
-| Music ducking setting | App changed the E01 system-wide mix setting | Disabled makes no focus request; enabled requests standard gain 3 | Match AMap mode 1/3 without owning vehicle configuration | Same runtime policy on GKUI and standard Android |
+| Music ducking setting | All platforms used app preferences to control focus | GKUI controls `NAVI_MIX_SWITCH`; standard Android keeps the app preference | GKUI and standard Android implement reduction at different layers | One UI meaning with platform-specific storage |
 | Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream using the selected mode 1/3 policy | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
-| AudioFocus | Disabled ducking could still request gain 3 on E01 | Disabled uses no focus; enabled uses `MAY_DUCK`; teardown abandons only an active request | Remove the GKUI-only exception and mode 2 | Direct playback no longer changes the focus stack |
+| AudioFocus | All platforms skipped focus when ducking was disabled | GKUI always uses `MAY_DUCK`; standard Android remains conditional | GKUI requires navigation focus events even when DSP reduction is disabled | GKUI focus lifecycle no longer depends on the switch |
 | Non-navigation focus | User switch controlled media, phone and standard-Android Siri | Media never requests focus; phone and Siri always request gain 2 | Replace a broad compatibility switch with category policy | Same behavior on GKUI and standard Android |
 | Local gain | External duck set active tracks to 20%; previews were fixed at 50% | No `AudioTrack.setVolume` calls | Keep output policy simple | System and source control audible level |
 
@@ -95,25 +95,24 @@ after iOS supplies a separate Type 101 stream.
   behavior, and the hardware volume category for every option.
 - Re-select the preferred stream, close and reopen GeekPlay, and confirm the
   selection persists.
-- Leave `Lower music during directions` disabled, play background audio from
-  another app, and tap `Test selected channel`.
-- Confirm the background audio remains at its previous level and no Android
-  audio-focus request is created.
-- Enable `Lower music during directions`, repeat the test, and confirm the
-  background audio follows the head unit's ducking policy.
+- On standard Android, leave `Lower music during directions` disabled and
+  confirm the channel test does not request audio focus.
+- On GKUI, leave the switch disabled and confirm the system value is `0` while
+  the channel test still requests stream 10 / gain 3.
+- Enable the switch on GKUI, confirm the system value becomes `1`, and verify
+  that the same focus request now activates the head unit's reduction policy.
 - Start wired CarPlay and keep music playing. Confirm main audio creates
   AudioFlinger Type 3.
 - Start Apple Maps navigation and trigger at least one spoken instruction.
 - Confirm Type 101 creates the selected AudioFlinger stream concurrently with
   Type 3.
-- With ducking disabled, confirm the next Type 101 prompt logs
-  `mixingMode=1 focusGain=NONE focus=not requested`, while music remains at
-  full volume.
-- With ducking enabled, confirm the session log contains
-  `mixingMode=3 focusGain=MAY_DUCK focus=granted` and that music follows the
-  E01 reduction policy.
+- With ducking disabled on GKUI, confirm the next Type 101 prompt logs
+  `mixingMode=3 mixControl=GKUI_SYSTEM focusGain=MAY_DUCK focus=granted`,
+  while music remains at full volume.
+- With ducking enabled, confirm the focus log is unchanged and that music
+  follows the E01 reduction policy.
 - Press a hardware volume key during each mode and record the stream selected
-  by the vehicle; mode 1 intentionally creates no Alfus focus owner.
+  by the vehicle; GeekPlay does not override the vehicle's volume target.
 - After Type 101 teardown, confirm the navigation focus owner is absent and the
   vehicle selects the remaining active stream without an Activity override.
 - Repeat after one Activity recreation and one CarPlay reconnect to confirm

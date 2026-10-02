@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -402,6 +403,45 @@ class GeekPlayWideSettingsLayoutTest {
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
+        activity.finish()
+    }
+
+    @Test
+    fun gkuiNavigationDuckingControlUsesSystemSetting() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveNavigationAudioDuckingEnabled(application, false)
+        Settings.System.putInt(
+            application.contentResolver,
+            NavigationAudioDuckingSettings.GKUI_SYSTEM_KEY,
+            NavigationAudioDuckingSettings.DIRECT_MIXING,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(
+            audioText.contains(
+                activity.getString(R.string.navigation_ducking_description_gkui),
+            ),
+        )
+        val control = requireNotNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.navigation_ducking),
+            ),
+        )
+        assertFalse(control.isChecked)
+
+        control.isChecked = true
+
+        assertEquals(
+            NavigationAudioDuckingSettings.AUTO_MIXING,
+            Settings.System.getInt(
+                application.contentResolver,
+                NavigationAudioDuckingSettings.GKUI_SYSTEM_KEY,
+            ),
+        )
+        assertFalse(AirPlayPersistence.loadNavigationAudioDuckingEnabled(application))
+        captureSetting(activity, R.string.navigation_ducking, "audio-gkui-navigation-mix")
         activity.finish()
     }
 
