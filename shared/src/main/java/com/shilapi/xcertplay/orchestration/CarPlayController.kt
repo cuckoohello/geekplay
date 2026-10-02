@@ -413,10 +413,11 @@ class CarPlayController(
         }
         val bluetoothAddress = config.wirelessBluetoothDeviceAddress
             ?: return fail(IllegalStateException("Wireless CarPlay requires wirelessBluetoothDeviceAddress"))
-        val manualMode = config.wirelessHotspotMode == WirelessHotspotMode.MANUAL
+        val headUnitHotspot =
+            config.wirelessHotspotMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT
         val ssid = config.manualHotspotSsid
-        if (!config.wirelessSppValidationOnly && manualMode && ssid.isNullOrBlank()) {
-            fail(IllegalStateException("Manual wireless hotspot requires manualHotspotSsid"))
+        if (!config.wirelessSppValidationOnly && headUnitHotspot && ssid.isNullOrBlank()) {
+            fail(IllegalStateException("Head-unit hotspot requires manualHotspotSsid"))
             return
         }
         val passphrase = config.manualHotspotPassphrase.orEmpty()
@@ -494,39 +495,31 @@ class CarPlayController(
                 }
                 val hotspotManager: com.shilapi.xcertplay.network.WirelessHotspotManager =
                     when (config.wirelessHotspotMode) {
-                        WirelessHotspotMode.GKUI_LEGACY_SOFT_AP -> {
-                            if (!headUnitCapabilities.legacySoftAp) {
-                                throw IllegalStateException(
-                                    "GKUI legacy SoftAP is unavailable on this head unit",
+                        WirelessHotspotMode.HEAD_UNIT_HOTSPOT -> {
+                            if (headUnitCapabilities.legacySoftAp) {
+                                com.shilapi.xcertplay.network.GkuiLegacySoftApManager(
+                                    context = appContext,
+                                    fallbackSsid = ssid,
+                                    fallbackPassphrase = config.manualHotspotPassphrase,
+                                    fallbackBand = config.manualHotspotBand,
+                                    fallbackChannel = config.manualHotspotChannel,
+                                    fallbackSecurity = config.manualHotspotSecurity,
+                                    onDiagnostic = ::debugLog,
+                                )
+                            } else {
+                                com.shilapi.xcertplay.network.ManualHotspotManager(
+                                    context = appContext,
+                                    ssid = ssid!!,
+                                    passphrase = passphrase,
+                                    band = config.manualHotspotBand,
+                                    channel = config.manualHotspotChannel,
+                                    security = config.manualHotspotSecurity,
+                                    onDiagnostic = ::debugLog,
                                 )
                             }
-                            com.shilapi.xcertplay.network.GkuiLegacySoftApManager(
-                                context = appContext,
-                                fallbackSsid = ssid,
-                                fallbackPassphrase = config.manualHotspotPassphrase,
-                                fallbackBand = config.manualHotspotBand,
-                                fallbackChannel = config.manualHotspotChannel,
-                                fallbackSecurity = config.manualHotspotSecurity,
-                                onDiagnostic = ::debugLog,
-                            )
-                        }
-                        WirelessHotspotMode.MANUAL -> {
-                            com.shilapi.xcertplay.network.ManualHotspotManager(
-                                context = appContext,
-                                ssid = ssid!!,
-                                passphrase = passphrase,
-                                band = config.manualHotspotBand,
-                                channel = config.manualHotspotChannel,
-                                security = config.manualHotspotSecurity,
-                                onDiagnostic = ::debugLog,
-                            )
                         }
                         WirelessHotspotMode.WIFI_P2P ->
                             com.shilapi.xcertplay.network.WifiP2pGroupBackend(appContext)
-                        WirelessHotspotMode.LOCAL_ONLY_HOTSPOT ->
-                            throw IllegalStateException(
-                                "LOCAL_ONLY_HOTSPOT mode is not supported on this head unit",
-                            )
                     }
                 run.hotspot = hotspotManager
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)

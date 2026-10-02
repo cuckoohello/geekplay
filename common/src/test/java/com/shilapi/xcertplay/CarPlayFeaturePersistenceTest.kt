@@ -128,18 +128,21 @@ class CarPlayFeaturePersistenceTest {
         )
 
         preferences.edit()
-            .putString("wireless_hotspot_mode", WirelessHotspotMode.MANUAL.name)
+            .putString("wireless_hotspot_mode", "MANUAL")
             .remove("wireless_hotspot_mode_schema")
             .commit()
         installGkuiSystemApp(context)
         assertEquals(
-            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             AirPlayPersistence.loadWirelessHotspotMode(context),
         )
 
-        AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.MANUAL)
+        AirPlayPersistence.saveWirelessHotspotMode(
+            context,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+        )
         assertEquals(
-            WirelessHotspotMode.MANUAL,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             AirPlayPersistence.loadWirelessHotspotMode(context),
         )
     }

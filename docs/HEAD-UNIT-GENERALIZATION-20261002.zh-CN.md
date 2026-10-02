@@ -8,8 +8,8 @@
 - 分支：`feat/e01-wireless-on-7b3667c`
 - 基准提交：`7ada23882ab0952f10c12ac43a6bc16d0161cf67`
 - 基准版本：`0.2.17` / `versionCode 27`
-- 目标版本：`0.2.18` / `versionCode 28`
-- 目标产物：`geekplay-0.2.18-generic-head-unit.apk`
+- 目标版本：`0.2.19` / `versionCode 29`
+- 目标产物：`geekplay-0.2.19-routing-correction.apk`
 - 基线验证：`./gradlew :shared:test :common:test` 通过
 
 本次目标是在同一个 APK 中自动识别 GKUI 与普通 Android 车机。GKUI 保留已有
@@ -29,8 +29,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 | 能力 | GKUI | 普通 Android |
 | --- | --- | --- |
 | 无线蓝牙 Bootstrap | GOC LocalSocket | Android RFCOMM |
-| 热点 | GKUI 隐藏 SoftAP 接口 | Wi-Fi Direct；失败时人工热点 |
-| 导航音频 | E01 Alfus、NAVI_MIX_SWITCH、自定义流 | 公开 AudioAttributes、AudioFocus |
+| 热点 | “车机热点”自动读取/开关；或 Wi-Fi Direct | “车机热点”人工填写/开启；或 Wi-Fi Direct |
+| 导航音频 | 0..18 stream + E01 Alfus/NAVI_MIX_SWITCH | 0..18 stream + 标准 AudioFocus |
 | Siri 方向盘键 | Geely VR 广播 + 通用媒体键 | 通用媒体键 |
 | GOC 固件管理 | 可见且可执行 | 不探测、不展示、不执行 |
 | Root 探针/接管 | 仅 GOC 固件流程按需执行 | 不探测、不执行 |
@@ -46,11 +46,11 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 | GOC 固件启动恢复 | 可能按历史偏好恢复 | 先验证 GKUI，非 GKUI 清除待恢复状态 | 避免 Root/GOC 副作用 | 仅 GKUI 保留自动恢复 |
 | GOC 固件 UI | 页面恢复时可触发探测 | 非 GKUI 不加载、不展示、不操作 | 避免私有文件与 Root 探测 | 普通 Android 设置页更精简 |
 | 导航音频混音 | 启动时总是尝试 E01 策略 | 仅 GKUI 调用 E01 策略 | `Alfus` 与系统设置是 OEM 私有能力 | 普通 Android 使用标准焦点 |
-| 导航音频流选择 | 所有设备可选自定义流 0..18 | GKUI 保留；普通 Android 使用公开媒体/导航属性 | 自定义流不可移植 | 普通设备行为可预测 |
+| 导航音频流选择 | 所有设备可选 stream 0..18 | 所有设备继续可选 0..18 | 该能力不是 GKUI 独占 | 普通 Android 也保留用户选流 |
 | 强制音量控制流 | 所有设备反射调用隐藏 API | 仅 GKUI 调用 | 隐藏 API 兼容风险 | 普通 Android 无反射依赖 |
 | Geely VR 广播 | Manifest 常驻，接收后执行 | Receiver 内 GKUI 硬门禁；普通设备隐藏 OEM 开关 | 广播属于 OEM 契约 | 通用媒体键仍可触发 Siri |
-| 热点自动创建 | 全平台调用隐藏 SoftAP | GKUI 才调用；普通设备优先 Wi-Fi Direct | 隐藏 API 在标准系统不可用 | 普通设备无需系统签名 |
-| 热点降级 | 手工配置仍可能先触发隐藏查询 | 人工模式只读取用户输入和公开网络接口 | 保证人工路径纯公开 API | 需用户在系统设置开启热点 |
+| 热点模式 | 技术实现直接暴露为三种选项 | 页面固定为“车机热点 / Wi-Fi Direct”两项 | 用户不应理解内部适配器 | 两类车机操作模型一致 |
+| 车机热点 | 全平台调用隐藏 SoftAP | GKUI 自动读写；普通设备人工填写并打开系统热点 | 隐藏 API 在标准系统不可用 | 普通设备无需系统签名 |
 | 诊断导出 | 含 GOC/MTK/系统属性/隐藏热点项 | 非 GKUI 省略全部 OEM 项 | 防止无意义探测与噪声 | 报告按平台聚焦 |
 | CarPlay 身份 | 固定 GEELY 设备信息 | 普通 Android 默认 GeekPlay；GKUI 保留 GEELY 默认值 | 去除非 GKUI 伪装 | 已保存用户值不覆盖 |
 | 品牌界面 | 全平台显示 Geely 默认身份/标识 | GKUI 保留；普通 Android 使用 GeekPlay 中性默认值 | 与实际车机一致 | 用户自定义内容保持 |
@@ -59,9 +59,9 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 1. 新增不可变的平台能力画像，所有 OEM 路径从该画像取得开关。
 2. 为 GOC 固件管理、Root 探针、启动恢复、后台停止和自动连接增加入口硬门禁。
-3. 将导航音频策略分成 GKUI 与标准 Android 两条路径。
+3. 全平台保留 0..18 导航 stream；只隔离 GKUI 的 Alfus、混音设置和隐藏音量控制。
 4. 保留 Geely VR Receiver，但在执行前做 GKUI 门禁；补齐通用媒体键 Siri 命令。
-5. 将热点拆成 GKUI SoftAP、标准 Wi-Fi Direct、人工热点三种模式，并阻止后两者调用隐藏 API。
+5. 用户侧固定为车机热点和 Wi-Fi Direct 两种模式；车机热点内部按平台选择自动或人工实现。
 6. 按平台裁剪诊断内容和设置页面。
 7. 将非 GKUI 默认品牌与 CarPlay 身份改为 GeekPlay，同时保留现有用户设置。
 8. 执行专项测试、全量测试、Lint、API 兼容、UI 和 APK 校验。
@@ -87,9 +87,9 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 车辆回滚：
 
-1. 停止 GeekPlay 后安装上一版 `geekplay-0.2.17-dual-bluetooth.apk`。
+1. 停止 GeekPlay 后安装上一稳定版 `geekplay-0.2.17-dual-bluetooth.apk`。
 2. 不清除应用数据，以保留蓝牙、热点、显示和身份设置。
-3. 若 GKUI 正处于临时 GOC 测试，必须先由 0.2.18 的恢复动作还原原厂进程，再降级 APK。
+3. 若 GKUI 正处于临时 GOC 测试，必须先由当前版本的恢复动作还原原厂进程，再降级 APK。
 4. 普通 Android 仅需在系统设置关闭 Wi-Fi Direct 分组或用户自建热点。
 
 ## 7. 验收清单
@@ -110,19 +110,19 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 ### 7.2 页面与样例
 
 - [x] API 23 普通 Android：不显示 GOC 固件、Root、Geely VR 专项选项。
-- [x] API 23 普通 Android：无线配置默认 Wi-Fi Direct，可切换人工热点。
-- [x] API 23 普通 Android：导航音频只显示标准 Android 可用选项。
+- [x] API 23 普通 Android：只显示车机热点和 Wi-Fi Direct，默认 Wi-Fi Direct。
+- [x] API 23 普通 Android：导航音频显示并保存 0..18 stream。
 - [x] GKUI 样例：GOC 固件、E01 导航混音和 Geely VR 设置仍显示。
 - [x] 1920x720 设置页各分类无重叠、截断或不可达控件。
 - [x] 现有用户已保存的名称、制造商、型号、图标设置升级后不变化。
 
 ### 7.3 APK
 
-- [x] APK 为 `versionCode 28` / `versionName 0.2.18` / `minSdk 21`。
-- [x] APK 文件名为 `geekplay-0.2.18-generic-head-unit.apk`，不覆盖旧产物。
-- [x] v1/v2 签名有效且 signer 唯一。
-- [x] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
-- [x] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- [ ] APK 为 `versionCode 29` / `versionName 0.2.19` / `minSdk 21`。
+- [ ] APK 文件名为 `geekplay-0.2.19-routing-correction.apk`，不覆盖旧产物。
+- [ ] v1/v2 签名有效且 signer 唯一。
+- [ ] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
+- [ ] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 
 ### 7.4 真车待验
 
@@ -134,7 +134,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 ## 8. 实施结果
 
 - 功能提交：`0535476 feat(platform): isolate GKUI-specific integrations`。
-- 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.18`）。
+- 语义修正提交：待提交。
+- 发布提交：待提交。
 - 自动化：384 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 issue / 0 error。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
@@ -142,12 +143,7 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
   `audio-standard-android.png`、`migration-audio-navigation.png` 和
   `migration-diagnostics.png`，均为 1920x720，无重叠或文字截断。
 - HUD：`git diff --name-only` 未包含 HUD 源码、资源或文档。
-- APK：`geekplay-0.2.18-generic-head-unit.apk`，8,865,795 bytes，
-  SHA-256 `ac4e92b23ed9d2811fbcce200a2789d2bf4a76603dd6df68581f5b7e60c19094`。
-- Manifest：`com.shihab.geekplay`，`versionCode 28`，`versionName 0.2.18`，
-  `minSdk 21`，`targetSdk 37`。
-- 签名：v1=true、v2=true、单一 Android Debug signer；本机未配置独立 release keystore。
-- 资产：APK 内仅有两项 `offline-mfi` 资产，均与 `.private/auth-assets` 逐字节一致；
-  GOC payload SHA-256 为
-  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- `0.2.18` 已因热点展示为三模式且错误限制通用导航 stream 而停止交付；文件保留，
+  不覆盖、不作为最终产物。
+- APK、签名和资产：待 `0.2.19` 构建后回填。
 - 真车项目保持未勾选，不以 Robolectric 或静态结果代替。

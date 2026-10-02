@@ -59,37 +59,28 @@ class CarPlayTransportPolicyTest {
         )
         assertTrue(
             CarPlayTransportPolicy.hasWirelessConfiguration(
-                hotspotMode = WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
-                bluetoothAddress = "00:11:22:33:44:55",
-                hotspotSsid = "",
-                hotspotPassphrase = "",
-                hotspotSecurity = ManualHotspotSecurity.WPA2,
-            ),
-        )
-        assertFalse(
-            CarPlayTransportPolicy.hasWirelessConfiguration(
-                hotspotMode = WirelessHotspotMode.MANUAL,
-                bluetoothAddress = "00:11:22:33:44:55",
-                hotspotSsid = "",
-                hotspotPassphrase = "",
-                hotspotSecurity = ManualHotspotSecurity.WPA2,
-            ),
-        )
-        assertFalse(
-            CarPlayTransportPolicy.hasWirelessConfiguration(
-                hotspotMode = WirelessHotspotMode.MANUAL,
-                bluetoothAddress = "00:11:22:33:44:55",
-                hotspotSsid = "E01",
-                hotspotPassphrase = "",
-                hotspotSecurity = ManualHotspotSecurity.WPA2,
-            ),
-        )
-        assertTrue(
-            CarPlayTransportPolicy.hasWirelessConfiguration(
-                hotspotMode = WirelessHotspotMode.MANUAL,
+                hotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 bluetoothAddress = "00:11:22:33:44:55",
                 hotspotSsid = "E01",
                 hotspotPassphrase = "12345678",
+                hotspotSecurity = ManualHotspotSecurity.WPA2,
+            ),
+        )
+        assertFalse(
+            CarPlayTransportPolicy.hasWirelessConfiguration(
+                hotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                bluetoothAddress = "00:11:22:33:44:55",
+                hotspotSsid = "",
+                hotspotPassphrase = "",
+                hotspotSecurity = ManualHotspotSecurity.WPA2,
+            ),
+        )
+        assertFalse(
+            CarPlayTransportPolicy.hasWirelessConfiguration(
+                hotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                bluetoothAddress = "00:11:22:33:44:55",
+                hotspotSsid = "E01",
+                hotspotPassphrase = "",
                 hotspotSecurity = ManualHotspotSecurity.WPA2,
             ),
         )

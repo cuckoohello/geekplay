@@ -1,7 +1,6 @@
 package com.shilapi.xcertplay.media
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NavigationAudioRouteTest {
@@ -39,27 +38,4 @@ class NavigationAudioRouteTest {
         )
     }
 
-    @Test
-    fun standardAndroidUsesAudioAttributesAndMediaFocusStream() {
-        assertNull(
-            NavigationAudioRoute.explicitNavigationStreamType(
-                legacyRouting = false,
-                selectedStreamType = NavigationAudioRoute.STREAM_NAVI_TTS,
-            ),
-        )
-        assertEquals(
-            NavigationAudioRoute.STREAM_MUSIC,
-            NavigationAudioRoute.focusStreamType(
-                legacyRouting = false,
-                selectedStreamType = NavigationAudioRoute.STREAM_NAVI_TTS,
-            ),
-        )
-        assertEquals(
-            NavigationAudioRoute.STREAM_NAVI_ALERT,
-            NavigationAudioRoute.explicitNavigationStreamType(
-                legacyRouting = true,
-                selectedStreamType = NavigationAudioRoute.STREAM_NAVI_ALERT,
-            ),
-        )
-    }
 }

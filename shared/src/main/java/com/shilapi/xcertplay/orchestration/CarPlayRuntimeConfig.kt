@@ -18,10 +18,8 @@ enum class MfiTarget {
 }
 
 enum class WirelessHotspotMode {
-    GKUI_LEGACY_SOFT_AP,
+    HEAD_UNIT_HOTSPOT,
     WIFI_P2P,
-    LOCAL_ONLY_HOTSPOT,
-    MANUAL,
 }
 
 enum class ManualHotspotBand {
@@ -99,11 +97,11 @@ class CarPlayRuntimeConfig(
         if (
             transport == CarPlayTransport.WIRELESS &&
             !wirelessSppValidationOnly &&
-            wirelessHotspotMode == WirelessHotspotMode.MANUAL
+            wirelessHotspotMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT
         ) {
             val ssid = manualHotspotSsid
             require(!ssid.isNullOrBlank()) {
-                "manualHotspotSsid is required in manual hotspot mode"
+                "manualHotspotSsid is required in head-unit hotspot mode"
             }
             require('\u0000' !in ssid) {
                 "manualHotspotSsid must not contain U+0000"

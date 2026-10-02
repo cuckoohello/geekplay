@@ -450,11 +450,7 @@ class CarPlayHostActivity : ComponentActivity() {
         advancedAudioChannelMapping =
             advancedAudioChannelMappingSupported &&
                 AirPlayPersistence.loadAdvancedAudioChannelMapping(this)
-        navigationAudioStreamType = if (headUnitCapabilities.e01NavigationAudio) {
-            AirPlayPersistence.loadNavigationAudioStreamType(this)
-        } else {
-            AudioManager.STREAM_MUSIC
-        }
+        navigationAudioStreamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
         applyE01NavigationMixPolicy(
             reason = "startup",
             duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
@@ -1065,7 +1061,6 @@ class CarPlayHostActivity : ComponentActivity() {
         videoHeight = videoHeight,
         preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
         advancedAudioChannelMapping = advancedAudioChannelMapping,
-        legacyNavigationAudioRouting = headUnitCapabilities.e01NavigationAudio,
         navigationAudioStreamType = navigationAudioStreamType,
         onScreenStreamActiveChanged = { type, active ->
             onScreenStreamStateChanged(controllerGeneration, type, active)
@@ -1893,7 +1888,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 val focusGain = navigationAudioFocusGain(
                     duckingEnabled = duckingEnabled,
                     allowRoutingFocusWithoutDucking =
-                        headUnitCapabilities.e01NavigationAudio &&
+                        headUnitCapabilities.e01NavigationAudioPolicy &&
                             navigationAudioStreamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
                             mixResult.suppressesDucking,
                 )
@@ -1969,7 +1964,7 @@ class CarPlayHostActivity : ComponentActivity() {
         reason: String,
         duckingEnabled: Boolean,
     ): E01NavigationMixResult {
-        if (!headUnitCapabilities.e01NavigationAudio) {
+        if (!headUnitCapabilities.e01NavigationAudioPolicy) {
             return E01NavigationMixResult(
                 status = E01NavigationMixStatus.UNSUPPORTED,
                 requestedValue = null,
@@ -2007,13 +2002,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun forceNavigationVolumeControl() {
-        val streamType = if (headUnitCapabilities.e01NavigationAudio) {
-            navigationAudioStreamType
-        } else {
-            AudioManager.STREAM_MUSIC
-        }
+        val streamType = navigationAudioStreamType
         if (
-            headUnitCapabilities.e01NavigationAudio &&
+            headUnitCapabilities.e01NavigationAudioPolicy &&
             !navigationVolumeControlForced &&
             forceSystemVolumeControlStream(streamType)
         ) {
@@ -2025,7 +2016,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun releaseNavigationVolumeControl() {
         if (
-            headUnitCapabilities.e01NavigationAudio &&
+            headUnitCapabilities.e01NavigationAudioPolicy &&
             navigationVolumeControlForced &&
             forceSystemVolumeControlStream(VOLUME_CONTROL_STREAM_RELEASE)
         ) {
@@ -2056,10 +2047,14 @@ class CarPlayHostActivity : ComponentActivity() {
     ) {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         if (!headUnitCapabilities.e01Diagnostics) {
+            val volume = runCatching {
+                audioManager.getStreamVolume(navigationAudioStreamType)
+            }.getOrDefault(-1)
             appendLog(
                 "Android navigation audio phase=$phase ducking=$duckingEnabled " +
                     "focusGain=${focusGain ?: "NONE"} focusResult=${focusResult ?: "NONE"} " +
-                    "mediaVolume=${audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)}",
+                    "stream=$navigationAudioStreamType " +
+                    "volume=$volume",
             )
             return
         }

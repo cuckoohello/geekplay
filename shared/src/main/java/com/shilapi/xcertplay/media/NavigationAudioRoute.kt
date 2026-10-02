@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay.media
 
-/** Legacy Android stream types exposed by the E01 head unit for navigation routing. */
+/** Android stream types exposed for navigation-audio routing. */
 object NavigationAudioRoute {
     const val FIRST_SELECTABLE_STREAM_TYPE = 0
     const val LAST_SELECTABLE_STREAM_TYPE = 18
@@ -16,14 +16,4 @@ object NavigationAudioRoute {
         streamType.takeIf(selectableStreamTypes::contains) ?: DEFAULT_STREAM_TYPE
 
     fun legacyNavigationStreamType(selectedStreamType: Int): Int = sanitize(selectedStreamType)
-
-    fun explicitNavigationStreamType(
-        legacyRouting: Boolean,
-        selectedStreamType: Int,
-    ): Int? = if (legacyRouting) sanitize(selectedStreamType) else null
-
-    fun focusStreamType(
-        legacyRouting: Boolean,
-        selectedStreamType: Int,
-    ): Int = explicitNavigationStreamType(legacyRouting, selectedStreamType) ?: STREAM_MUSIC
 }

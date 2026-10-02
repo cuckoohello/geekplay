@@ -89,7 +89,7 @@ object AirPlayPersistence {
     private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
-    private const val WIRELESS_HOTSPOT_MODE_SCHEMA = 2
+    private const val WIRELESS_HOTSPOT_MODE_SCHEMA = 3
 
     const val DEFAULT_MANUFACTURER = "GeekPlay"
     const val DEFAULT_MODEL = "GeekPlay"
@@ -331,25 +331,13 @@ object AirPlayPersistence {
     fun loadWirelessHotspotMode(context: Context): WirelessHotspotMode {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stored = preferences.getString(KEY_WIRELESS_HOTSPOT_MODE, null)
-        val parsed = WirelessHotspotMode.entries.firstOrNull { it.name == stored }
-        val legacySoftAp = HeadUnitCapabilityResolver.read(context).legacySoftAp
-        val compatible = parsed
-            ?.takeUnless {
-                it == WirelessHotspotMode.GKUI_LEGACY_SOFT_AP && !legacySoftAp
-            }
-            ?.takeUnless { it == WirelessHotspotMode.LOCAL_ONLY_HOTSPOT }
-        val mode = if (
-            preferences.getInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, 1) <
-            WIRELESS_HOTSPOT_MODE_SCHEMA
-        ) {
-            if (legacySoftAp && parsed == WirelessHotspotMode.MANUAL) {
-                WirelessHotspotMode.GKUI_LEGACY_SOFT_AP
-            } else {
-                compatible ?: defaultWirelessHotspotMode(legacySoftAp)
-            }
-        } else {
-            compatible ?: defaultWirelessHotspotMode(legacySoftAp)
+        val parsed = when (stored) {
+            "MANUAL", "GKUI_LEGACY_SOFT_AP" -> WirelessHotspotMode.HEAD_UNIT_HOTSPOT
+            "LOCAL_ONLY_HOTSPOT" -> WirelessHotspotMode.WIFI_P2P
+            else -> WirelessHotspotMode.entries.firstOrNull { it.name == stored }
         }
+        val legacySoftAp = HeadUnitCapabilityResolver.read(context).legacySoftAp
+        val mode = parsed ?: defaultWirelessHotspotMode(legacySoftAp)
         if (
             stored != mode.name ||
             preferences.getInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, 1) <
@@ -372,7 +360,7 @@ object AirPlayPersistence {
 
     internal fun defaultWirelessHotspotMode(legacySoftAp: Boolean): WirelessHotspotMode =
         if (legacySoftAp) {
-            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT
         } else {
             WirelessHotspotMode.WIFI_P2P
         }

@@ -125,24 +125,64 @@ class GeekPlayWideSettingsLayoutTest {
         assertTrue(wirelessSwitch.isEnabled)
         assertTrue(wirelessSwitch.isChecked)
         assertTrue(text.contains(activity.getString(R.string.wifi_direct)))
-        assertTrue(text.contains(activity.getString(R.string.manual_user_hotspot)))
-        assertFalse(text.contains(activity.getString(R.string.fixed_head_unit_hotspot)))
+        assertTrue(text.contains(activity.getString(R.string.fixed_head_unit_hotspot)))
         saveScreenshot(root, "connection-android-rfcomm")
         activity.finish()
     }
 
     @Test
-    fun nonGkuiSettingsExposeOnlyStandardAudioAndControls() {
+    fun nonGkuiHeadUnitHotspotRequiresManualSettings() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessHotspotMode(
+            application,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        val connectionText = visibleText(layoutRoot(activity))
+        assertContains(
+            activity,
+            connectionText,
+            R.string.fixed_head_unit_hotspot,
+            R.string.wifi_direct,
+        )
+        requireNotNull(
+            findText(
+                layoutRoot(activity),
+                activity.getString(R.string.settings_category_diagnostics),
+            ),
+        ).performClick()
+        requireNotNull(
+            findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
+        ).performClick()
+        val root = layoutRoot(activity)
+        val text = visibleText(root)
+
+        assertContains(
+            activity,
+            text,
+            R.string.manual_user_hotspot_description,
+            R.string.open_network_settings,
+            R.string.hotspot_ssid,
+            R.string.hotspot_password,
+            R.string.hotspot_channel,
+        )
+        assertFalse(text.contains(activity.getString(R.string.head_unit_hotspot_detecting)))
+        saveScreenshot(root, "wireless-manual-head-unit-hotspot")
+        AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
+        activity.finish()
+    }
+
+    @Test
+    fun nonGkuiSettingsExposeNavigationStreamsWithoutOemControls() {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
-        assertTrue(
-            audioText.contains(activity.getString(R.string.navigation_android_route_description)),
-        )
-        assertTrue(audioText.contains(activity.getString(R.string.navigation_test_audio)))
-        assertFalse(audioText.contains(activity.getString(R.string.navigation_channel)))
-        assertFalse(audioText.contains(activity.getString(R.string.navigation_test_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.navigation_test_channel)))
+        assertTrue(audioText.contains("0"))
+        assertTrue(audioText.contains("18"))
         saveScreenshot(layoutRoot(activity), "audio-standard-android")
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
@@ -160,15 +200,14 @@ class GeekPlayWideSettingsLayoutTest {
 
     @Test
     @Config(sdk = [23], qualifiers = "w1920dp-h720dp-land")
-    fun api23NonGkuiSettingsUseStandardAudioWithoutOemControls() {
+    fun api23NonGkuiSettingsExposeNavigationStreamsWithoutOemControls() {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
-        assertTrue(
-            audioText.contains(activity.getString(R.string.navigation_android_route_description)),
-        )
-        assertFalse(audioText.contains(activity.getString(R.string.navigation_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
+        assertTrue(audioText.contains("0"))
+        assertTrue(audioText.contains("18"))
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
         assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))

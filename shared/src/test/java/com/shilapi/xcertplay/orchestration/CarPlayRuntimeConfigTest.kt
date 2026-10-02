@@ -8,11 +8,22 @@ import org.junit.Test
 
 class CarPlayRuntimeConfigTest {
     @Test
+    fun wirelessHotspotModeHasOnlyTheTwoUserFacingChoices() {
+        assertEquals(
+            listOf(
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                WirelessHotspotMode.WIFI_P2P,
+            ),
+            WirelessHotspotMode.entries,
+        )
+    }
+
+    @Test
     fun wiredTransportDoesNotRequireManualHotspotCredentials() {
         val config = CarPlayRuntimeConfig(
             identification = identification(),
             transport = CarPlayTransport.WIRED,
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         )
 
         assertEquals(CarPlayTransport.WIRED, config.transport)
@@ -24,12 +35,12 @@ class CarPlayRuntimeConfigTest {
             CarPlayRuntimeConfig(
                 identification = identification(),
                 transport = CarPlayTransport.WIRELESS,
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             )
         }
 
         assertEquals(
-            "manualHotspotSsid is required in manual hotspot mode",
+            "manualHotspotSsid is required in head-unit hotspot mode",
             error.message,
         )
     }
@@ -40,26 +51,21 @@ class CarPlayRuntimeConfigTest {
             identification = identification(),
             transport = CarPlayTransport.WIRELESS,
             wirelessSppValidationOnly = true,
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         )
 
         assertTrue(config.wirelessSppValidationOnly)
     }
 
     @Test
-    fun managedHotspotModesDoNotRequireManualCredentials() {
-        listOf(
-            WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
-            WirelessHotspotMode.WIFI_P2P,
-        ).forEach { mode ->
-            val config = CarPlayRuntimeConfig(
-                identification = identification(),
-                transport = CarPlayTransport.WIRELESS,
-                wirelessHotspotMode = mode,
-            )
+    fun wifiDirectDoesNotRequireManualCredentials() {
+        val config = CarPlayRuntimeConfig(
+            identification = identification(),
+            transport = CarPlayTransport.WIRELESS,
+            wirelessHotspotMode = WirelessHotspotMode.WIFI_P2P,
+        )
 
-            assertEquals(mode, config.wirelessHotspotMode)
-        }
+        assertEquals(WirelessHotspotMode.WIFI_P2P, config.wirelessHotspotMode)
     }
 
     private fun identification() = Iap2IdentificationConfig(

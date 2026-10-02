@@ -39,16 +39,10 @@ class WirelessWifiPermissionsTest {
     }
 
     @Test
-    fun manualAndGkuiHotspotsDoNotRequestWifiDirectPermission() {
+    fun headUnitHotspotDoesNotRequestWifiDirectPermission() {
         assertTrue(
             WirelessWifiPermissions.required(
-                WirelessHotspotMode.MANUAL,
-                sdkInt = 33,
-            ).isEmpty(),
-        )
-        assertTrue(
-            WirelessWifiPermissions.required(
-                WirelessHotspotMode.GKUI_LEGACY_SOFT_AP,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 sdkInt = 33,
             ).isEmpty(),
         )
