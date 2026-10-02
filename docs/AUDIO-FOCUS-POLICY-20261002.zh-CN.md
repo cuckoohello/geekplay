@@ -1,4 +1,4 @@
-# GeekPlay 0.2.25 分类别音频焦点策略
+# GeekPlay 0.2.26 分类别焦点与系统音量路由
 
 ## 边界
 
@@ -31,10 +31,11 @@
 | Siri 焦点 | GKUI 强制 gain 2，普通 Android 受开关控制 | 全平台始终 gain 2 | 删除 OEM 分支 | GKUI 与普通 Android 一致 |
 | 外部 duck | 收到 `LOSS_TRANSIENT_CAN_DUCK` 后将所有受管理音轨设为 20% | 不处理本地增益 | 删除额外音量策略 | 音量由系统和音源决定 |
 | 试听音量 | `AudioTrack.setVolume(0.5f)` | 不设置 | 简化试听路径 | 使用音轨和系统当前音量 |
+| 实体音量键目标 | Activity 在导航开始/结束和试听时指定 stream | 不调用 `setVolumeControlStream` | stream 目标属于车机焦点系统职责 | 避免覆盖电话、Siri 或 OEM 选流 |
 
 ## 注意事项
 
-- `setVolumeControlStream()` 仅选择实体音量键作用的 stream，不写入音量值，继续保留。
+- GeekPlay 不设置实体音量键目标；Android/GKUI 根据活动音频与焦点决定 stream。
 - 焦点回调使用无操作 listener，以便 legacy API 21 的申请与释放使用同一实例。
 - 已保存的 `audio_focus_enabled` SharedPreferences 值不再读取，不需要迁移或删除。
 - 电话与 Siri 收到焦点丢失后不主动停止或调整音量；生命周期继续由 CarPlay 控制。
@@ -42,7 +43,7 @@
 ## 回滚
 
 1. 回退本次提交，或安装
-   `geekplay-0.2.24-navigation-focus-policy.apk`。
+   `geekplay-0.2.25-per-channel-audio-focus.apk`。
 2. 无数据库和系统设置回滚项。
 3. 旧 `audio_focus_enabled` 值仍可由旧版本读取。
 
@@ -53,21 +54,22 @@
 - [x] 电话抢占 Siri 后，电话结束会恢复 Siri 的 transient 焦点。
 - [x] APK DEX 中不存在 `audio_focus_enabled` 和平台专用 Siri 焦点字段；生产
   源码与目标类字节码中不存在 `AudioTrack.setVolume`。
+- [x] 生产源码与 APK 中不存在 `setVolumeControlStream`。
 - [x] 导航 mode 1/3 测试保持通过。
 - [x] 全量 393 项单元测试通过：shared 255、common 138，0 失败。
 - [x] shared/common/mobile 三个模块 Lint 均为 0 issue。
-- [x] APK 为 `versionCode=35` / `versionName=0.2.25` /
+- [x] APK 为 `versionCode=36` / `versionName=0.2.26` /
   `minSdk=21` / `targetSdk=37`，v1/v2 签名通过。
 - [x] APK 内 MFi 文件与本地认证资产逐字节一致；GOC payload SHA-256 为
   `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 - [x] 1920×720 音频设置截图非空、无重叠，删除开关后布局连续。
 
-产物：`geekplay-0.2.25-per-channel-audio-focus.apk`
+产物：`geekplay-0.2.26-system-volume-routing.apk`
 
-大小：`8,859,010` bytes
+大小：`8,858,949` bytes
 
 SHA-256：
-`4d9f6e263c83b26a171f5b96740d61918f0478aedd9159ed065f690f1f1cd51b`
+`4d4d49177bc3e135a38aeab0500b59dba85eba15a2730b04f8cb781a2ae94931`
 
 ## 真车验收
 

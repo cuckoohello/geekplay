@@ -1898,7 +1898,6 @@ class CarPlayHostActivity : ComponentActivity() {
                         "focusGain=${focusGain ?: "NONE"} " +
                         "focus=$focusState",
                 )
-                selectNavigationVolumeControl()
             } else {
                 appendLog("Navigation audio stopped")
                 releaseNavigationAudioFocus()
@@ -1928,16 +1927,7 @@ class CarPlayHostActivity : ComponentActivity() {
             .onFailure { Log.w(TAG, "Navigation audio focus release failed", it) }
     }
 
-    private fun selectNavigationVolumeControl() {
-        setVolumeControlStream(navigationAudioStreamType)
-    }
-
-    private fun releaseNavigationVolumeControl() {
-        setVolumeControlStream(AudioManager.STREAM_MUSIC)
-    }
-
     private fun releaseNavigationAudioFocus() {
-        releaseNavigationVolumeControl()
         abandonNavigationAudioFocus()
     }
 

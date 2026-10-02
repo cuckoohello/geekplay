@@ -63,7 +63,7 @@ They are not repository artifacts; the durable findings are recorded here.
 | --- | --- | --- | --- | --- |
 | Type 101 capability | Only labeled `compatibility` and `default` entries | Adds one unqualified type 101 entry and retains labeled entries | Match the observed wired receiver capability shape | Apple Maps can negotiate alternateAudio |
 | API 22 AudioTrack | Non-phone audio used stream 3 | Navigation uses the user-selected stream on every model, defaulting to vendor stream 10; media remains stream 3 | Preserve separate media/navigation mixer channels without overriding explicit settings by model | AudioFlinger receives independent tracks |
-| Volume keys | Activity-level routing alone does not affect E01's PopView hard-key path | Ducking mode registers a stream-10 `MAY_DUCK` focus owner; direct mode makes no focus request; `Activity.setVolumeControlStream` remains the standard Android path | Match the original AMap mode 1/3 behavior | Hidden `AudioManager.forceVolumeControlStream` is not called |
+| Volume keys | Activity explicitly selected navigation stream and later forced stream 3 | No Activity override; Android/GKUI selects from active audio and focus | Stream selection belongs to the vehicle audio policy | No `setVolumeControlStream` or hidden `forceVolumeControlStream` call |
 | Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
 | Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
 | Music ducking setting | App changed the E01 system-wide mix setting | Disabled makes no focus request; enabled requests standard gain 3 | Match AMap mode 1/3 without owning vehicle configuration | Same runtime policy on GKUI and standard Android |
@@ -114,8 +114,8 @@ after iOS supplies a separate Type 101 stream.
   E01 reduction policy.
 - Press a hardware volume key during each mode and record the stream selected
   by the vehicle; mode 1 intentionally creates no Alfus focus owner.
-- After Type 101 teardown, confirm the volume key changes `STREAM_MUSIC` and
-  the navigation focus owner is absent.
+- After Type 101 teardown, confirm the navigation focus owner is absent and the
+  vehicle selects the remaining active stream without an Activity override.
 - Repeat after one Activity recreation and one CarPlay reconnect to confirm
   that focus is restored while active and never remains after teardown.
 - Confirm CarPlay remains visible and no `AndroidRuntime`, `AudioTrack`, or

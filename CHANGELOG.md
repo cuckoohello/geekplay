@@ -1,3 +1,11 @@
+# 0.2.26 system-owned volume routing — 2026-10-02
+
+- Remove every `Activity.setVolumeControlStream` call.
+- Let Android/GKUI choose the hardware volume-key target exclusively from its
+  active audio and focus policy.
+- Keep playback stream selection and the fixed per-channel focus policy
+  unchanged.
+
 # 0.2.25 per-channel audio focus — 2026-10-02
 
 - Remove the user-facing shared audio-focus switch and its persisted setting.

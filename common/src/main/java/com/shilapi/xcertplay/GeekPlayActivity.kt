@@ -114,7 +114,6 @@ class GeekPlayActivity : ComponentActivity() {
     private val headUnitCapabilities by lazy {
         HeadUnitCapabilityResolver.read(applicationContext)
     }
-    private var navigationTestVolumeControlStream: Int? = null
     private val stopNavigationTest = Runnable { stopNavigationAudioTest() }
     private val navigationTestFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change == AudioManager.AUDIOFOCUS_LOSS ||
@@ -2806,8 +2805,6 @@ class GeekPlayActivity : ComponentActivity() {
             toast(getString(R.string.navigation_test_play_failed, streamType))
             return
         }
-        setVolumeControlStream(streamType)
-        navigationTestVolumeControlStream = streamType
         handler.postDelayed(
             stopNavigationTest,
             NAVIGATION_TEST_DURATION_MILLIS.toLong() + NAVIGATION_TEST_RELEASE_DELAY_MILLIS,
@@ -2850,10 +2847,6 @@ class GeekPlayActivity : ComponentActivity() {
         navigationTestTrack = null
         runCatching { navigationTestFocus?.deactivate() }
         navigationTestFocus = null
-        if (navigationTestVolumeControlStream != null) {
-            setVolumeControlStream(AudioManager.STREAM_MUSIC)
-        }
-        navigationTestVolumeControlStream = null
     }
 
     @Suppress("DEPRECATION")
