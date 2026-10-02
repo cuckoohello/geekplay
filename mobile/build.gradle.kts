@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 30
-        versionName = "0.2.20"
+        versionCode = 31
+        versionName = "0.2.21"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "hotspot-credentials"
+val releaseTag = "amap-hud-broadcast"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

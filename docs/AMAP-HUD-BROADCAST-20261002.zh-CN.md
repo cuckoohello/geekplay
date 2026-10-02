@@ -71,7 +71,7 @@
 - [x] `./gradlew :shared:test :common:test` 全部通过。
 - [x] `./gradlew :mobile:lintRelease` 为 0 error。
 - [x] 1920x720 普通 Android 与 GKUI 设置页无重叠或文字截断。
-- [ ] APK 版本、签名、MFi 资产和 GOC payload 校验通过。
+- [x] APK 版本、签名、MFi 资产和 GOC payload 校验通过。
 
 ## 7. 真车验收
 
@@ -82,9 +82,17 @@
 
 ## 8. 当前结果
 
-- 功能提交：待生成。
+- 功能提交：`6cef322 refactor(hud): use implicit AMap broadcasts`。
+- 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.21`）。
 - 自动化：391 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 error；保留 3 条与本轮无关的既有 warning。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
 - UI：`driving-standard-android.png` 为 1920x720，HUD 说明完整且无重叠。
-- APK：待 `0.2.21` 构建后回填。
+- APK：`geekplay-0.2.21-amap-hud-broadcast.apk`，8,863,984 bytes，
+  SHA-256 `c3ede74f6b28c3c80a45b69f014325576260b910bda8bb164c9ce8c64cd0d0ea`。
+- Manifest：`com.shihab.geekplay`，`versionCode 31`，`versionName 0.2.21`，
+  `minSdk 21`，`targetSdk 37`。
+- 签名：v1=true、v2=true、单一 Android Debug signer；zipalign 通过。
+- APK 内仅有两项 `offline-mfi` 资产，均与 `.private/auth-assets` 逐字节一致。
+- GOC payload SHA-256：
+  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。

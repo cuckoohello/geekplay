@@ -139,11 +139,11 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 ### 7.3 APK
 
-- [ ] APK 为 `versionCode 31` / `versionName 0.2.21` / `minSdk 21`。
-- [ ] APK 文件名为 `geekplay-0.2.21-amap-hud-broadcast.apk`，不覆盖旧产物。
-- [ ] v1/v2 签名有效且 signer 唯一。
-- [ ] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
-- [ ] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- [x] APK 为 `versionCode 31` / `versionName 0.2.21` / `minSdk 21`。
+- [x] APK 文件名为 `geekplay-0.2.21-amap-hud-broadcast.apk`，不覆盖旧产物。
+- [x] v1/v2 签名有效且 signer 唯一。
+- [x] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
+- [x] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 
 ### 7.4 真车待验
 
@@ -158,8 +158,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - 语义修正提交：`bf42b31 fix(platform): align hotspot and audio routing`。
 - 热点交互修正提交：`b17973d fix(wireless): confirm manual hotspot credentials`。
 - `0.2.20` 发布提交：`231199f chore(release): prepare GeekPlay 0.2.20`。
-- 高德 HUD 广播通用化提交：本提交（`refactor(hud): use implicit AMap broadcasts`）。
-- `0.2.21` 发布提交：待生成。
+- 高德 HUD 广播通用化提交：`6cef322 refactor(hud): use implicit AMap broadcasts`。
+- `0.2.21` 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.21`）。
 - 自动化：391 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 error；保留 3 条与本轮无关的既有 warning。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
@@ -174,7 +174,13 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
   `0.2.20` 取代其作为当时交付。
 - `0.2.20` 完成热点凭据交互修正；`0.2.21` 将 HUD 改为高德兼容隐式广播，
   并取代其作为本轮最终交付。
-- `0.2.21` APK、Manifest、签名、私有资产和 GOC payload 结果待构建后回填。
+- APK：`geekplay-0.2.21-amap-hud-broadcast.apk`，8,863,984 bytes，
+  SHA-256 `c3ede74f6b28c3c80a45b69f014325576260b910bda8bb164c9ce8c64cd0d0ea`。
+- Manifest：`com.shihab.geekplay`，`versionCode 31`，`versionName 0.2.21`，
+  `minSdk 21`，`targetSdk 37`。
+- 签名：v1=true、v2=true、单一 Android Debug signer；zipalign 通过。
+- 私有资产与 GOC payload：两项 MFi 资产逐字节一致，GOC payload SHA-256 保持
+  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 - 真车项目保持未勾选，不以 Robolectric 或静态结果代替。
 
 ## 9. 本轮复盘
