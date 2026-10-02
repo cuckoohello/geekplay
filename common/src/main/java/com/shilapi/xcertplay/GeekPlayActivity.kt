@@ -1099,7 +1099,9 @@ class GeekPlayActivity : ComponentActivity() {
                 saveStreamType = { streamType ->
                     AirPlayPersistence.savePhoneAudioStreamType(this, streamType)
                 },
-                previewStream = ::previewAudioStream,
+                previewStream = { streamType ->
+                    previewAudioStream(streamType, requestTransientFocus = true)
+                },
             )
             audioOutputSetting(
                 it,
@@ -1110,10 +1112,7 @@ class GeekPlayActivity : ComponentActivity() {
                     AirPlayPersistence.saveAssistantAudioStreamType(this, streamType)
                 },
                 previewStream = { streamType ->
-                    previewAudioStream(
-                        streamType,
-                        focusRequired = headUnitCapabilities.gkuiAssistantAudioFocus,
-                    )
+                    previewAudioStream(streamType, requestTransientFocus = true)
                 },
             )
             audioOutputSetting(
@@ -1127,18 +1126,6 @@ class GeekPlayActivity : ComponentActivity() {
                 previewStream = ::testNavigationAudio,
                 showDivider = false,
             )
-        }
-        wideSection(parent, getString(R.string.shared_audio_focus)) {
-            val description = if (headUnitCapabilities.gkuiAssistantAudioFocus) {
-                R.string.shared_audio_focus_description_gkui
-            } else {
-                R.string.shared_audio_focus_description
-            }
-            toggle(it, getString(R.string.shared_audio_focus),
-                getString(description),
-                AirPlayPersistence.loadAudioFocusEnabled(this),
-            ) { enabled -> AirPlayPersistence.saveAudioFocusEnabled(this, enabled) }
-            it.addView(label(getString(R.string.audio_output_reconnect), 14, MUTED))
         }
         wideSection(parent, getString(R.string.main_media_audio_buffer)) {
             val buffer = com.shilapi.xcertplay.media.MainMediaAudioBuffer
@@ -2828,7 +2815,10 @@ class GeekPlayActivity : ComponentActivity() {
         toast(getString(R.string.navigation_test_running, streamType))
     }
 
-    private fun previewAudioStream(streamType: Int, focusRequired: Boolean = false) {
+    private fun previewAudioStream(
+        streamType: Int,
+        requestTransientFocus: Boolean = false,
+    ) {
         stopNavigationAudioTest()
         stopAudioChannelPreview()
         if (CarPlayBackgroundSession.hasSession()) {
@@ -2840,7 +2830,7 @@ class GeekPlayActivity : ComponentActivity() {
         }.also { preview ->
             preview.play(
                 streamType,
-                focusRequired || AirPlayPersistence.loadAudioFocusEnabled(this),
+                requestTransientFocus,
             )
         }
     }

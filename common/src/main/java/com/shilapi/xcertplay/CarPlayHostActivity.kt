@@ -1064,8 +1064,6 @@ class CarPlayHostActivity : ComponentActivity() {
         appContext = applicationContext,
         mediaMetricsMonitor = mediaMetricsMonitor,
         audioDiagnostic = createAudioDiagnosticLogger(),
-        audioFocusEnabled = AirPlayPersistence.loadAudioFocusEnabled(this),
-        assistantAudioFocusRequired = headUnitCapabilities.gkuiAssistantAudioFocus,
         mainMediaAudioBufferDurationMs = AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
     )
 

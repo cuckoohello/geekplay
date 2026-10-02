@@ -64,7 +64,7 @@ class AndroidMediaSinkAudioTest {
         }
     }
 
-    @Test fun gkuiAssistantRequiresFirmwareFocusWhenSharedFocusIsDisabled() {
+    @Test fun assistantAlwaysRequestsTransientFocus() {
         ShadowAudioTrack.setMinBufferSize(1280)
         val context = RuntimeEnvironment.getApplication()
         val manager = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
@@ -87,8 +87,6 @@ class AndroidMediaSinkAudioTest {
         val format = AudioFormat(AudioCodecKind.LPCM, 16_000, 1, 100, "speechrecognition")
         val sink = AndroidMediaSink(
             appContext = context,
-            audioFocusEnabled = false,
-            assistantAudioFocusRequired = true,
             assistantAudioStreamType = 9,
         )
         try {

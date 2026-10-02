@@ -383,8 +383,6 @@ class GeekPlayWideSettingsLayoutTest {
         assertFalse(audioText.contains("0"))
         assertFalse(audioText.contains("18"))
         assertFalse(audioText.contains(activity.getString(R.string.audio_output_preview)))
-        assertTrue(audioText.contains(activity.getString(R.string.shared_audio_focus_description)))
-        assertFalse(audioText.contains(activity.getString(R.string.shared_audio_focus_description_gkui)))
         saveScreenshot(layoutRoot(activity), "audio-standard-android")
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
@@ -404,19 +402,6 @@ class GeekPlayWideSettingsLayoutTest {
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
-        activity.finish()
-    }
-
-    @Test
-    fun gkuiAudioSettingsExplainRequiredSiriFocus() {
-        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
-
-        val audioText = openCategory(activity, R.string.settings_category_audio)
-
-        assertTrue(
-            audioText.contains(activity.getString(R.string.shared_audio_focus_description_gkui)),
-        )
-        assertFalse(audioText.contains(activity.getString(R.string.shared_audio_focus_description)))
         activity.finish()
     }
 
@@ -683,7 +668,6 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.phone_output_channel,
             R.string.assistant_output_channel,
             R.string.navigation_channel,
-            R.string.shared_audio_focus,
             R.string.main_media_audio_buffer,
             R.string.navigation_audio,
             R.string.navigation_ducking,

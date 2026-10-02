@@ -46,8 +46,6 @@ class AndroidMediaSink(
     appContext: Context? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     audioDiagnostic: ((String) -> Unit)? = null,
-    audioFocusEnabled: Boolean = false,
-    assistantAudioFocusRequired: Boolean = false,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
@@ -55,8 +53,6 @@ class AndroidMediaSink(
     private val appContext = appContext?.applicationContext ?: appContext
     private val audioFocus = AudioFocusCoordinator(
         context = this.appContext,
-        sharedFocusEnabled = audioFocusEnabled,
-        assistantFocusRequired = assistantAudioFocusRequired,
         report = { message -> this.audioDiagnostic?.invoke(message) },
     )
     private val mediaAudioStreamType = AudioOutputRoute.sanitize(
@@ -701,9 +697,7 @@ private class AudioRenderer(
             val focusStreamType = createTrack()
             track?.let { output ->
                 focusStreamType?.let { streamType ->
-                    audioFocus.acquire(output, mappedSelection().channel, streamType) {
-                        output.setVolume(it)
-                    }
+                    audioFocus.acquire(output, mappedSelection().channel, streamType)
                 }
             }
             while (running) {

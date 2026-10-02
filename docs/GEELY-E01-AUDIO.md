@@ -33,6 +33,10 @@ No MFi certificate or private-key material is included.
    `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`. GeekPlay does not read or write the
    OEM `NAVI_MIX_SWITCH`; on E01, the existing vehicle policy determines
    whether a mode-3 navigation focus request activates DSP reduction.
+8. Media never requests audio focus. Phone and Siri always request
+   `AUDIOFOCUS_GAIN_TRANSIENT` on their selected stream on both GKUI and
+   standard Android. GeekPlay does not change AudioTrack gain in response to
+   external duck events.
 
 ## Verified evidence
 
@@ -65,6 +69,8 @@ They are not repository artifacts; the durable findings are recorded here.
 | Music ducking setting | App changed the E01 system-wide mix setting | Disabled makes no focus request; enabled requests standard gain 3 | Match AMap mode 1/3 without owning vehicle configuration | Same runtime policy on GKUI and standard Android |
 | Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream using the selected mode 1/3 policy | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
 | AudioFocus | Disabled ducking could still request gain 3 on E01 | Disabled uses no focus; enabled uses `MAY_DUCK`; teardown abandons only an active request | Remove the GKUI-only exception and mode 2 | Direct playback no longer changes the focus stack |
+| Non-navigation focus | User switch controlled media, phone and standard-Android Siri | Media never requests focus; phone and Siri always request gain 2 | Replace a broad compatibility switch with category policy | Same behavior on GKUI and standard Android |
+| Local gain | External duck set active tracks to 20%; previews were fixed at 50% | No `AudioTrack.setVolume` calls | Keep output policy simple | System and source control audible level |
 
 ## Known limitation
 

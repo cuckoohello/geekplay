@@ -1,3 +1,11 @@
+# 0.2.25 per-channel audio focus — 2026-10-02
+
+- Remove the user-facing shared audio-focus switch and its persisted setting.
+- Never request audio focus for CarPlay media; always request transient focus
+  for phone and Siri on both GKUI and standard Android.
+- Remove local response to external duck events and stop limiting preview
+  tracks to 50% volume.
+
 # 0.2.24 navigation focus policy — 2026-10-02
 
 - Match the GE13 AMap two-mode behavior exposed by GeekPlay: direct mode uses

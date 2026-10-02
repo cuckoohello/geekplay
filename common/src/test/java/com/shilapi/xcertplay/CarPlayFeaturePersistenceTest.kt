@@ -45,7 +45,6 @@ class CarPlayFeaturePersistenceTest {
             .remove("oem_label")
             .remove("media_metrics_enabled")
             .remove("audio_diagnostics_enabled")
-            .remove("audio_focus_enabled")
             .remove("media_audio_channel")
             .remove("media_audio_stream_type")
             .remove("phone_audio_stream_type")
@@ -71,11 +70,10 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun audioRoutesAndFocusDefaultsBoundariesAndPersistenceAreIndependent() {
+    fun audioRouteDefaultsBoundariesAndPersistenceAreIndependent() {
         assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
         assertEquals(6, AirPlayPersistence.loadPhoneAudioStreamType(context))
         assertEquals(9, AirPlayPersistence.loadAssistantAudioStreamType(context))
-        assertFalse(AirPlayPersistence.loadAudioFocusEnabled(context))
         for (streamType in AudioOutputRoute.selectableStreamTypes) {
             AirPlayPersistence.saveMediaAudioStreamType(context, streamType)
             AirPlayPersistence.savePhoneAudioStreamType(context, streamType)
@@ -92,8 +90,6 @@ class CarPlayFeaturePersistenceTest {
             assertEquals(6, AirPlayPersistence.loadPhoneAudioStreamType(context))
             assertEquals(9, AirPlayPersistence.loadAssistantAudioStreamType(context))
         }
-        AirPlayPersistence.saveAudioFocusEnabled(context, true)
-        assertTrue(AirPlayPersistence.loadAudioFocusEnabled(context))
         assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
     }
 

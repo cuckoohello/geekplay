@@ -36,7 +36,6 @@ class GkuiPlatformTest {
         ShadowBuild.setProduct("GKUI")
         assertFalse(GkuiPlatform.read(context).isGkui)
         assertFalse(GkuiPlatform.allowsWireless(context))
-        assertFalse(HeadUnitCapabilityResolver.read(context).gkuiAssistantAudioFocus)
 
         installPackage(flags = 0)
 
@@ -57,7 +56,6 @@ class GkuiPlatformTest {
             assertTrue(evidence.systemEcarxBluetooth)
             assertTrue(evidence.isGkui)
             assertTrue(GkuiPlatform.allowsWireless(context))
-            assertTrue(HeadUnitCapabilityResolver.read(context).gkuiAssistantAudioFocus)
         }
     }
 

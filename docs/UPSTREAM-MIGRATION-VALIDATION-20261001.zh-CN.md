@@ -41,6 +41,9 @@
 
 ## Step5：音频隔离、输出预览与共享焦点
 
+> 本节记录迁移时的历史实现。自 0.2.25 起，共享焦点开关已删除：媒体不申请焦点，
+> 电话/Siri 固定申请 transient 焦点，导航独立使用原厂模式 1/3。
+
 - 范围：DiPlay `e0aa67a`。接收器、反馈、capture、renderer、microphone 按 `session/type/audioType` 独立管理；替换同一用途时同步屏蔽旧 receiver 的迟到回调，session 关闭仅释放自己的资源。活动通知按 type 聚合，避免一个用途停止时误撤销 E01 导航焦点；UDP 接收缓冲增至 512 KiB，capture 文件增加唯一后缀。
 - 输出：媒体 0 自动、1–10 标准 STREAM；导航沿用 E01 0–18 与默认 10，不把导航 0 重新解释为自动。显式导航路由在较新 Android 也使用 legacy AudioTrack；不支持的 ROM 路由回退到 usage。保留 E01 导航测试音、Alfus、方控；汽车映射下 compatibility 属于媒体，default/alert 属于导航，与该上游一致。
 - 焦点：默认关闭，所有非导航输出共用一次请求；API 21 使用兼容的经典 AudioManager 接口，电话 > Siri > 音乐；导航继续独立的 E01 焦点/混音策略。试听自动或选定媒体输出，暂停页面/另开试听会停止并释放 Track 和焦点，投屏连接期间禁止试听。

@@ -26,7 +26,7 @@ internal class AudioChannelPreview(
     @Volatile private var closed = false
 
     @Suppress("DEPRECATION")
-    fun play(streamType: Int, focusEnabled: Boolean) {
+    fun play(streamType: Int, requestTransientFocus: Boolean) {
         require(streamType in AudioOutputRoute.selectableStreamTypes)
         if (closed) return
         worker.execute {
@@ -52,13 +52,12 @@ internal class AudioChannelPreview(
                 check(built.state == AudioTrack.STATE_INITIALIZED)
                 activeTrack.set(built)
                 if (closed) return@execute
-                if (focusEnabled && manager != null) {
+                if (requestTransientFocus && manager != null) {
                     requestedFocus = true
                     check(manager.requestAudioFocus(listener,
                         streamType,
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
                 }
-                built.setVolume(0.5f)
                 built.play()
                 val pcm = tone()
                 var offset = 0

@@ -4,10 +4,11 @@
 
 - GeekPlay 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
-- 修改前 HEAD：`29d1fe7d0dae9570017c81f9fca0d162ac42f2b8`
-- 已同步远端：`origin/main=45fefe43f385833bce0ae892175382333ee080b0`
+- 本次修改前 HEAD：`5448601174d0a5d6734597cb86dde010c770914f`
+- 已同步远端：`origin/main=9dba92661a2dba3f1e823552f5b44e554c03e77d`
 - 固件样本：`/Users/bytedance/Projects/xcertplay/upgrade_unpack/GE13/firmware/system_extracted`
-- 本次只重写 GKUI 上 CarPlay Siri 的音频焦点语义，不修改解码、USB、蓝牙、导航混音或系统音量。
+- 本次以 GE13 原厂证据确定 Siri 的焦点语义，并将同一策略应用到 GKUI 与普通
+  Android；不修改解码、USB、蓝牙、导航混音或系统音量。
 
 ## 固件真实通路
 
@@ -51,27 +52,27 @@
 
 | 项目 | 修改前 | 修改后 | 原因 | 影响 |
 | --- | --- | --- | --- | --- |
-| GKUI Siri 焦点准入 | 受共享焦点开关控制，默认关闭 | GKUI Siri 始终申请焦点 | 原车语音链路不受该可选开关控制 | Alfus 能看到 Siri 活动流 |
+| Siri 焦点准入 | GKUI 强制，普通 Android 受共享焦点开关控制 | 所有平台始终申请焦点 | 电话与语音是明确的短时前台音频 | 平台行为一致 |
 | Siri focus gain | `GAIN_TRANSIENT_MAY_DUCK` (`3`) | `GAIN_TRANSIENT` (`2`) | 与 GE13 小卡语音服务一致 | 不再误入 Alfus mix 槽 |
 | 焦点 stream | 使用播放器配置值，默认 9 | 保持 | 播放流和焦点流必须一致 | 默认配置完整对应原车 stream 9 |
-| Siri 试听 | 共享焦点关闭时不申请焦点 | GKUI 上强制申请 transient 焦点 | 试听必须覆盖真实音量键路径 | 可离线验证 stream 9 |
-| 普通 Android | 受共享焦点开关控制 | 保持 | 隔离 GKUI 私有行为 | 无跨平台行为变化 |
-| 音量写入 | GeekPlay 不直接处理原车音量键 | 保持 | 原车 PopView 已负责选流和写入 | 避免重复调音或争抢 |
+| Siri/电话试听 | 是否申请焦点取决于全局开关和平台 | 始终申请 transient 焦点 | 试听与实际播放策略一致 | 可离线验证所选 stream |
+| 普通 Android | Siri 焦点受共享开关控制 | 与 GKUI 相同，始终 transient | 标准 Android 同样需要短暂语音焦点 | 无平台分支 |
+| 本地音量 | 收到外部 duck 时将受管理音轨设为 20%，试听设为 50% | 不调用 `AudioTrack.setVolume` | 删除额外增益策略 | 音量完全由音源与系统控制 |
 
 ## 实施位置
 
 - `shared/.../AudioFocusCoordinator.kt`
-  - 将可选共享焦点与 GKUI 必需的 Siri 焦点分离。
-  - Siri 使用 `AUDIOFOCUS_GAIN_TRANSIENT`。
+  - 只管理电话与 Siri，二者都使用 `AUDIOFOCUS_GAIN_TRANSIENT`。
+  - 媒体与导航不进入该协调器，也不处理外部 duck 回调。
   - 记录请求、释放、stream、gain 和结果。
 - `shared/.../AndroidMediaSink.kt`
-  - 接收 `assistantAudioFocusRequired`，保持 AudioTrack 与焦点使用同一 stream。
+  - 保持电话/Siri 的 AudioTrack 与焦点使用同一 stream。
 - `shared/.../system/GkuiPlatform.kt`
-  - 用独立的 `gkuiAssistantAudioFocus` capability 隔离该 OEM 策略。
+  - 删除 `gkuiAssistantAudioFocus`，音频焦点不再依赖平台识别。
 - `common/.../CarPlayHostActivity.kt`
-  - 仅在 capability 开启时启用必需 Siri 焦点。
+  - 不再传递全局或 GKUI 专用焦点开关。
 - `common/.../GeekPlayActivity.kt`
-  - GKUI Siri 试听同样强制申请焦点，并展示准确说明。
+  - 删除共享音频焦点设置；电话和 Siri 试听固定申请 transient 焦点。
 
 ## 注意事项
 
@@ -81,32 +82,32 @@
   但 E01 PopView 仅明确支持 0、3、6、9、10，其他值可能回退到媒体音量 UI。
 - 导航仍使用独立的 stream 10 与 mix 策略。Alfus 优先返回 gain 3 的 mix 焦点，
   所以导航和 Siri 同时发生时可能显示导航音量，这是固件既有规则。
+- GeekPlay 不再响应 `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK` 调整本地音轨增益；
+  系统或音源负责最终音量。
 - 不复制原车“焦点丢失即终止语音”的业务动作。CarPlay Siri 生命周期由 iPhone
   控制，车机只负责输出、焦点与释放。
 
 ## 回滚
 
 1. 回退本次独立功能提交。
-2. 无需清理 SharedPreferences；未新增配置键。
-3. 回滚后恢复为：Siri 焦点受共享焦点开关控制，并使用 gain 3。
+2. 无需清理 SharedPreferences；旧 `audio_focus_enabled` 值已不再读取。
+3. 或重新安装 `geekplay-0.2.24-navigation-focus-policy.apk`。
 
 ## 自动化验收结果
 
-- `AudioFocusCoordinatorTest`：验证 GKUI 必需焦点绕过关闭的共享焦点开关，并精确请求
-  `stream=9 / gain=2`。
+- `AudioFocusCoordinatorTest`：验证媒体/导航不进入共享协调器，电话/Siri 始终精确
+  请求 gain 2，电话优先级高于 Siri。
 - `AndroidMediaSinkAudioTest`：从 `speechrecognition` 输入走到 Robolectric
   `AudioManager`，验证请求参数和 sink 关闭后的焦点释放。
-- `GeekPlayWideSettingsLayoutTest`：验证 GKUI 与普通 Android 显示各自准确的焦点说明。
-- `./gradlew test lint`：397 项测试通过，0 失败；三个模块 Lint 均为 0 error。
-- `:mobile:packageDebug`：构建成功；内部验证 APK 的 `minSdk=21`、`targetSdk=37`，
-  v1/v2 签名有效。
+- `GeekPlayWideSettingsLayoutTest`：验证音频设置中不再出现全局焦点开关。
+- 全量测试、Lint 与 APK 结果见本次 0.2.25 发布记录。
 - APK 目标类反编译确认仍调用 API 21 可用的 legacy
   `AudioManager.requestAudioFocus(listener, stream, gain)`，未引入
   `AudioFocusRequest` 或 API 23 Switch tint 调用。
 
 ## 真车验收
 
-前置条件：Siri 声道设为 9，共享音频焦点关闭，以验证强制策略确实独立生效。
+前置条件：Siri 声道设为 9。
 
 ```bash
 adb logcat -c
@@ -117,7 +118,7 @@ adb logcat -v threadtime \
 
 - [ ] 播放 CarPlay 音乐，按音量键只改变 stream 3。
 - [ ] 唤起 Siri 并让 Siri 持续播报，日志出现
-  `channel=ASSISTANT stream=9 gain=2 granted=true required=true`。
+  `channel=ASSISTANT stream=9 gain=2 granted=true`。
 - [ ] 同期系统日志出现 `requestAudioFocus ... stream = 9, gain = 2`。
 - [ ] Alfus 日志出现 `onAudioFocusGrant activeStreamType=9` 或
   `getActiveStreamType StreamType = 9`。
