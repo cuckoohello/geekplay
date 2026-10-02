@@ -309,7 +309,6 @@ class CarPlayHostActivity : ComponentActivity() {
     private var lastSteeringKeyEventTime = Long.MIN_VALUE
     private var navigationAudioFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
-    private var navigationVolumeControlForced = false
     private val navigationAudioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
             if (!isDestroyed) appendLog("Navigation audio focus changed: $change")
@@ -1075,6 +1074,7 @@ class CarPlayHostActivity : ComponentActivity() {
         mediaMetricsMonitor = mediaMetricsMonitor,
         audioDiagnostic = createAudioDiagnosticLogger(),
         audioFocusEnabled = AirPlayPersistence.loadAudioFocusEnabled(this),
+        assistantAudioFocusRequired = headUnitCapabilities.gkuiAssistantAudioFocus,
         mainMediaAudioBufferDurationMs = AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
     )
 
@@ -1889,7 +1889,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 )
                 val focusGain = navigationAudioFocusGain(
                     duckingEnabled = duckingEnabled,
-                    allowRoutingFocusWithoutDucking =
+                    keepGkuiNavigationFocusWithoutDucking =
                         headUnitCapabilities.e01NavigationAudioPolicy &&
                             navigationAudioStreamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
                             mixResult.suppressesDucking,
@@ -1925,7 +1925,7 @@ class CarPlayHostActivity : ComponentActivity() {
                         "focusGain=${focusGain ?: "NONE"} " +
                         "focus=$focusState",
                 )
-                forceNavigationVolumeControl()
+                selectNavigationVolumeControl()
                 mainHandler.postDelayed(
                     {
                         reportNavigationVolumeDiagnostics(
@@ -2003,41 +2003,12 @@ class CarPlayHostActivity : ComponentActivity() {
             .onFailure { Log.w(TAG, "Navigation audio focus release failed", it) }
     }
 
-    private fun forceNavigationVolumeControl() {
-        val streamType = navigationAudioStreamType
-        if (
-            headUnitCapabilities.e01NavigationAudioPolicy &&
-            !navigationVolumeControlForced &&
-            forceSystemVolumeControlStream(streamType)
-        ) {
-            navigationVolumeControlForced = true
-            appendLog("System volume control forced to navigation stream=$streamType")
-        }
-        setVolumeControlStream(streamType)
+    private fun selectNavigationVolumeControl() {
+        setVolumeControlStream(navigationAudioStreamType)
     }
 
     private fun releaseNavigationVolumeControl() {
-        if (
-            headUnitCapabilities.e01NavigationAudioPolicy &&
-            navigationVolumeControlForced &&
-            forceSystemVolumeControlStream(VOLUME_CONTROL_STREAM_RELEASE)
-        ) {
-            navigationVolumeControlForced = false
-            appendLog("System volume control released")
-        }
         setVolumeControlStream(AudioManager.STREAM_MUSIC)
-    }
-
-    private fun forceSystemVolumeControlStream(streamType: Int): Boolean {
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        return runCatching {
-            AudioManager::class.java
-                .getMethod("forceVolumeControlStream", Integer.TYPE)
-                .invoke(audioManager, streamType)
-        }.onFailure {
-            Log.w(TAG, "forceVolumeControlStream($streamType) failed", it)
-            appendLog("System volume control update failed stream=$streamType")
-        }.isSuccess
     }
 
     // #region debug-point D-F:e01-volume-routing
@@ -2427,7 +2398,6 @@ class CarPlayHostActivity : ComponentActivity() {
         const val SCREEN_TYPE_MAIN = 110
         const val SCREEN_TYPE_ALT = 111
         const val AUDIO_STREAM_ALTERNATE = 101
-        const val VOLUME_CONTROL_STREAM_RELEASE = -1
         const val ALFUS_AUDIO_MANAGER_CLASS = "com.neusoft.aam.AlfusAudioManager"
         const val ALFUS_STREAM_UNAVAILABLE = -1
         const val NAVIGATION_DIAGNOSTIC_DELAY_MILLIS = 200L

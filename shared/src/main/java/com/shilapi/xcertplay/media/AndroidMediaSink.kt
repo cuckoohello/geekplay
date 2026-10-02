@@ -47,12 +47,18 @@ class AndroidMediaSink(
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     audioDiagnostic: ((String) -> Unit)? = null,
     audioFocusEnabled: Boolean = false,
+    assistantAudioFocusRequired: Boolean = false,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
     private val appContext = appContext?.applicationContext ?: appContext
-    private val audioFocus = AudioFocusCoordinator(this.appContext, audioFocusEnabled)
+    private val audioFocus = AudioFocusCoordinator(
+        context = this.appContext,
+        sharedFocusEnabled = audioFocusEnabled,
+        assistantFocusRequired = assistantAudioFocusRequired,
+        report = { message -> this.audioDiagnostic?.invoke(message) },
+    )
     private val mediaAudioStreamType = AudioOutputRoute.sanitize(
         mediaAudioStreamType,
         AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,

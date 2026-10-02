@@ -368,8 +368,8 @@
     <string name="navigation_channel">Navigation channel</string>
     <string name="navigation_stream_option">Stream %1$d</string>
     <string name="navigation_ducking">Lower music during directions</string>
-    <string name="navigation_ducking_description">When enabled, directions follow the vehicle ducking policy. When disabled, E01 keeps only the navigation focus needed for volume-key routing and disables vehicle mixing reduction.</string>
-    <string name="navigation_ducking_description_standard">When enabled, GeekPlay requests transient audio focus while directions play. When disabled, navigation uses standard Android mixing without taking focus.</string>
+    <string name="navigation_ducking_description">Directions always use the vehicle\'s duckable navigation focus for correct routing. This switch controls whether the E01 DSP lowers background audio.</string>
+    <string name="navigation_ducking_description_standard">When enabled, GeekPlay requests duckable audio focus while directions play. When disabled, navigation plays without taking focus.</string>
     <string name="navigation_test_disconnect">Disconnect CarPlay before testing a navigation channel.</string>
     <string name="navigation_test_audio_unavailable">Audio service is unavailable.</string>
     <string name="navigation_test_focus_denied">Navigation audio focus was not granted for stream %1$d.</string>

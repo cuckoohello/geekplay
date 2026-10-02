@@ -11,7 +11,6 @@ class E01NavigationAudioPolicyTest {
         var setting = E01NavigationAudioPolicy.MIX_ENABLED
         val writes = mutableListOf<Int>()
         val policy = E01NavigationAudioPolicy(
-            isAlfusAvailable = { true },
             readMixSetting = { setting },
             writeMixSetting = { value ->
                 writes.add(value)
@@ -33,7 +32,6 @@ class E01NavigationAudioPolicyTest {
     fun enabledDuckingWritesAndVerifiesOemMixOn() {
         var setting = E01NavigationAudioPolicy.MIX_DISABLED
         val policy = E01NavigationAudioPolicy(
-            isAlfusAvailable = { true },
             readMixSetting = { setting },
             writeMixSetting = { value ->
                 setting = value
@@ -52,7 +50,6 @@ class E01NavigationAudioPolicyTest {
     fun existingTargetValueAvoidsRedundantWrite() {
         var writeCount = 0
         val policy = E01NavigationAudioPolicy(
-            isAlfusAvailable = { true },
             readMixSetting = { E01NavigationAudioPolicy.MIX_DISABLED },
             writeMixSetting = {
                 writeCount += 1
@@ -67,31 +64,23 @@ class E01NavigationAudioPolicyTest {
     }
 
     @Test
-    fun unsupportedSystemDoesNotReadOrWriteVendorSetting() {
-        var accessedSetting = false
+    fun readFailureIsReportedWithoutThrowing() {
         val policy = E01NavigationAudioPolicy(
-            isAlfusAvailable = { false },
-            readMixSetting = {
-                accessedSetting = true
-                E01NavigationAudioPolicy.MIX_UNKNOWN
-            },
-            writeMixSetting = {
-                accessedSetting = true
-                false
-            },
+            readMixSetting = { error("unavailable") },
+            writeMixSetting = { true },
         )
 
         val result = policy.apply(duckingEnabled = false)
 
-        assertEquals(E01NavigationMixStatus.UNSUPPORTED, result.status)
-        assertFalse(accessedSetting)
+        assertEquals(E01NavigationMixStatus.FAILED, result.status)
+        assertEquals(E01NavigationAudioPolicy.MIX_DISABLED, result.requestedValue)
+        assertEquals(null, result.actualValue)
         assertFalse(result.suppressesDucking)
     }
 
     @Test
     fun failedWriteCannotEnableRoutingFocusWithoutDucking() {
         val policy = E01NavigationAudioPolicy(
-            isAlfusAvailable = { true },
             readMixSetting = { E01NavigationAudioPolicy.MIX_ENABLED },
             writeMixSetting = { false },
         )

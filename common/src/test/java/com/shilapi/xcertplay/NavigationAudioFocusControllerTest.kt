@@ -80,24 +80,24 @@ class NavigationAudioFocusControllerTest {
     }
 
     @Test
-    fun focusPolicyRequestsForDuckingOrSafeE01VolumeRouting() {
+    fun focusPolicyUsesDuckableFocusForDuckingOrSafeGkuiVolumeRouting() {
         assertNull(navigationAudioFocusGain(duckingEnabled = false))
         assertEquals(
-            NavigationAudioFocusGain.TRANSIENT,
+            NavigationAudioFocusGain.MAY_DUCK,
             navigationAudioFocusGain(duckingEnabled = true),
         )
         assertEquals(
             NavigationAudioFocusGain.MAY_DUCK,
             navigationAudioFocusGain(
                 duckingEnabled = false,
-                allowRoutingFocusWithoutDucking = true,
+                keepGkuiNavigationFocusWithoutDucking = true,
             ),
         )
         assertEquals(
-            NavigationAudioFocusGain.TRANSIENT,
+            NavigationAudioFocusGain.MAY_DUCK,
             navigationAudioFocusGain(
                 duckingEnabled = true,
-                allowRoutingFocusWithoutDucking = true,
+                keepGkuiNavigationFocusWithoutDucking = true,
             ),
         )
     }

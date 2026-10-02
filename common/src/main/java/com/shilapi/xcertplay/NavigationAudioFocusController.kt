@@ -8,18 +8,19 @@ internal enum class NavigationAudioFocusResult {
 }
 
 internal enum class NavigationAudioFocusGain(val platformValue: Int) {
-    TRANSIENT(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT),
     MAY_DUCK(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK),
 }
 
+// GE13 treats only gain 3 as a mix owner; NAVI_MIX_SWITCH separately controls DSP reduction.
 internal fun navigationAudioFocusGain(
     duckingEnabled: Boolean,
-    allowRoutingFocusWithoutDucking: Boolean = false,
-): NavigationAudioFocusGain? = when {
-    duckingEnabled -> NavigationAudioFocusGain.TRANSIENT
-    allowRoutingFocusWithoutDucking -> NavigationAudioFocusGain.MAY_DUCK
-    else -> null
-}
+    keepGkuiNavigationFocusWithoutDucking: Boolean = false,
+): NavigationAudioFocusGain? =
+    if (duckingEnabled || keepGkuiNavigationFocusWithoutDucking) {
+        NavigationAudioFocusGain.MAY_DUCK
+    } else {
+        null
+    }
 
 internal class NavigationAudioFocusController(
     private val requestFocus: (Int, NavigationAudioFocusGain) -> Boolean,

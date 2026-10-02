@@ -9,6 +9,7 @@
     <string name="audio_output_unavailable">输出 %1$d 不可用，或音频焦点被拒绝</string>
     <string name="shared_audio_focus">共享音频焦点</string>
     <string name="shared_audio_focus_description">音乐、电话和 Siri 共用一个焦点请求；导航沿用单独的混音设置。</string>
+    <string name="shared_audio_focus_description_gkui">控制音乐和电话的共享焦点；Siri 始终在所选声道申请短暂焦点，使原车音量键自动跟随。</string>
     <string name="audio_output_reconnect">声道与焦点设置在下次连接生效；测试会通过所选声道播放一段短音。</string>
     <string name="main_media_audio_buffer">主媒体缓冲</string>
     <string name="main_media_audio_buffer_description">增大缓冲可容忍更长的音频传输间隔，也会增加音乐播放延迟。电话、Siri 和导航沿用原有缓冲；下次连接生效。</string>

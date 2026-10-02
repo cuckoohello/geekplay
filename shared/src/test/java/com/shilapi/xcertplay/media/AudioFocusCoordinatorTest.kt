@@ -43,10 +43,34 @@ class AudioFocusCoordinatorTest {
         focus.acquire("phone", AudioChannel.PHONE, 0) {}
         focus.release("phone")
         focus.release("siri")
-        assertEquals(listOf(6 to 1, 0 to 3, 0 to 2, 0 to 3, 6 to 1), requests)
+        assertEquals(listOf(6 to 1, 0 to 2, 0 to 2, 0 to 2, 6 to 1), requests)
         assertEquals(4, releases)
         focus.close()
         assertEquals(5, releases)
+    }
+
+    @Test fun requiredAssistantFocusBypassesDisabledSharedFocusWithFirmwareGain() {
+        val requests = mutableListOf<Pair<Int, Int>>()
+        var releases = 0
+        val focus = AudioFocusCoordinator(
+            sharedFocusEnabled = false,
+            request = { _, stream, gain ->
+                requests += stream to gain
+                true
+            },
+            abandon = { releases++ },
+            assistantFocusRequired = true,
+        )
+
+        focus.acquire("music", AudioChannel.MEDIA, 3) { fail("Media focus is disabled") }
+        focus.acquire("siri", AudioChannel.ASSISTANT, 9) {}
+
+        assertEquals(
+            listOf(9 to AudioManager.AUDIOFOCUS_GAIN_TRANSIENT),
+            requests,
+        )
+        focus.release("siri")
+        assertEquals(1, releases)
     }
 
     @Test fun disabledRejectedAndThrowingFocusDoNotInterruptPlaybackOrLeakOwnership() {

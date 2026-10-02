@@ -9,6 +9,7 @@
     <string name="audio_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
     <string name="shared_audio_focus">Shared audio focus</string>
     <string name="shared_audio_focus_description">Share one focus request across music, calls and Siri. Navigation keeps its own mixing setting.</string>
+    <string name="shared_audio_focus_description_gkui">Controls shared focus for music and calls. Siri always takes transient focus on its selected channel so the vehicle volume keys follow it.</string>
     <string name="audio_output_reconnect">Channel and focus changes apply on the next connection. Tests play a short tone on the selected channel.</string>
     <string name="main_media_audio_buffer">Main media buffer</string>
     <string name="main_media_audio_buffer_description">A larger buffer tolerates longer audio gaps but delays music playback. Calls, Siri and navigation are unchanged. Applies on the next connection.</string>

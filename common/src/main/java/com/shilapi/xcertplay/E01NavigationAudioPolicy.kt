@@ -3,16 +3,6 @@ package com.shilapi.xcertplay
 import android.content.Context
 import android.provider.Settings
 
-private fun alfusAvailability(context: Context): () -> Boolean = {
-    runCatching {
-        Class.forName(
-            E01NavigationAudioPolicy.ALFUS_AUDIO_MANAGER_CLASS,
-            false,
-            context.classLoader,
-        )
-    }.isSuccess
-}
-
 private fun navigationMixSettingReader(context: Context): () -> Int = {
     Settings.System.getInt(
         context.contentResolver,
@@ -46,24 +36,15 @@ internal data class E01NavigationMixResult(
 }
 
 internal class E01NavigationAudioPolicy(
-    private val isAlfusAvailable: () -> Boolean,
     private val readMixSetting: () -> Int,
     private val writeMixSetting: (Int) -> Boolean,
 ) {
     constructor(context: Context) : this(
-        isAlfusAvailable = alfusAvailability(context),
         readMixSetting = navigationMixSettingReader(context),
         writeMixSetting = navigationMixSettingWriter(context),
     )
 
     fun apply(duckingEnabled: Boolean): E01NavigationMixResult {
-        if (!isAlfusAvailable()) {
-            return E01NavigationMixResult(
-                status = E01NavigationMixStatus.UNSUPPORTED,
-                requestedValue = null,
-                actualValue = null,
-            )
-        }
         val requestedValue = if (duckingEnabled) MIX_ENABLED else MIX_DISABLED
         return runCatching {
             val previousValue = readMixSetting()
@@ -94,6 +75,5 @@ internal class E01NavigationAudioPolicy(
         const val MIX_DISABLED = 0
         const val MIX_ENABLED = 1
         const val MIX_UNKNOWN = -1
-        internal const val ALFUS_AUDIO_MANAGER_CLASS = "com.neusoft.aam.AlfusAudioManager"
     }
 }

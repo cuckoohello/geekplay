@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.2.22"
+        versionCode = 33
+        versionName = "0.2.23"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "audio-stream-routing"
+val releaseTag = "gkui-audio-policy"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

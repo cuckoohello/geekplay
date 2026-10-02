@@ -2,6 +2,10 @@
 
 Status: 2026-09-28
 
+The firmware-level navigation focus and DSP findings in
+`GE13-NAVIGATION-AUDIO-20261002.zh-CN.md` supersede this document's historical
+implementation and build-status sections.
+
 ## Scope
 
 This note records the wired CarPlay audio-routing investigation on a Geely E01
@@ -25,16 +29,17 @@ No MFi certificate or private-key material is included.
    selected navigation stream independently.
 7. On E01, `navigation_audio_ducking_enabled` is synchronized to the OEM
    `NAVI_MIX_SWITCH` setting. Type 101 on stream 10 requests
-   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` in both modes so Alfus selects the
-   navigation stream for physical volume keys. With ducking disabled,
-   `NAVI_MIX_SWITCH=0` prevents the OEM `SetHintMessage=1` reduction path.
-   If the setting cannot be verified, GeekPlay does not request routing focus.
+   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` in both modes so Alfus classifies it as
+   a mix owner and selects the navigation stream for physical volume keys. With
+   ducking disabled, `NAVI_MIX_SWITCH=0` prevents the OEM
+   `SetHintMessage=1` DSP-reduction path. If the disabled state cannot be
+   verified, GeekPlay does not request routing focus.
 
 ## Verified evidence
 
 | Observation | Evidence | Conclusion |
 | --- | --- | --- |
-| E01 vendor streams | `dumpsys audio` lists `STREAM_MUSIC` 3, `STREAM_NAVI_TTS` 10, and `STREAM_NAVI_ALERT` 16 | Stream 10 is the navigation TTS channel |
+| E01 vendor streams | Framework `AudioPolicy` maps `NAVIGATION_GUIDE` to 10 and `NAVIGATION_TURN_HINT` to 4; `AudioManager` separately defines `STREAM_NAVI_ALERT` as 16 | Stream 10 is the main navigation TTS channel; stream 4 and stream 16 are distinct |
 | Amap navigation | RTSP repeatedly negotiated `type=100`, `audioType=media`; prepared route was 3 | Amap mixes its navigation into main audio in the tested flow |
 | Apple Maps navigation | RTSP negotiated `type=101`, `audioType=default`; prepared route was 10 | Apple Maps uses CarPlay alternateAudio |
 | Android routing | AudioFlinger simultaneously showed active GeekPlay tracks with Type 3 and Type 10 | Stream 10 was not remapped to media |
@@ -55,11 +60,11 @@ They are not repository artifacts; the durable findings are recorded here.
 | --- | --- | --- | --- | --- |
 | Type 101 capability | Only labeled `compatibility` and `default` entries | Adds one unqualified type 101 entry and retains labeled entries | Match the observed wired receiver capability shape | Apple Maps can negotiate alternateAudio |
 | API 22 AudioTrack | Non-phone audio used stream 3 | Navigation uses the user-selected stream on every model, defaulting to vendor stream 10; media remains stream 3 | Preserve separate media/navigation mixer channels without overriding explicit settings by model | AudioFlinger receives independent tracks |
-| Volume keys | Activity and `forceVolumeControlStream(10)` do not affect E01's PopView hard-key path | Type 101 on stream 10 registers a `MAY_DUCK` focus owner so Alfus reports stream 10; standard force-stream handling remains as fallback | PopView chooses its target from Alfus focus state and directly calls `setStreamVolume` | Implemented and unit-tested; physical E01 validation remains |
+| Volume keys | Activity-level routing alone does not affect E01's PopView hard-key path | Type 101 on stream 10 registers a `MAY_DUCK` focus owner so Alfus reports stream 10; `Activity.setVolumeControlStream` remains only as the standard Android fallback | PopView chooses its target from Alfus focus state and directly calls `setStreamVolume` | Hidden `AudioManager.forceVolumeControlStream` is no longer called |
 | Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
 | Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
 | Music ducking setting | App focus policy and E01 DSP reduction were treated as the same control | On Alfus systems the switch writes `NAVI_MIX_SWITCH`: `0` disables OEM reduction and `1` enables it | Separate volume-key routing from audible media reduction using the head unit's native policy | This is a system-wide E01 navigation-mix setting; write/readback status is logged |
-| Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream and request navigation focus only when music ducking is enabled | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
+| Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream; it requests `MAY_DUCK` when ducking is enabled or when verified E01 mix-off routing is required | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
 | AudioFocus | Disabled ducking skipped focus, causing Alfus to default physical keys to media stream 3 | Stream 10 requests `MAY_DUCK` when ducking is enabled or when E01 mix-off was verified; teardown abandons it | Keep Alfus active stream at 10 without enabling E01 DSP reduction | A failed mix-off write safely falls back to no focus |
 
 ## Known limitation
@@ -129,7 +134,6 @@ after iOS supplies a separate Type 101 stream.
 
 ## Rollback
 
-Reinstall `geely-0.2.14-force-nav-volume-mfi-debug.apk` to restore the previous
-behavior. For source rollback, remove `E01NavigationAudioPolicy`, its
-`WRITE_SETTINGS` declaration and its two Activity call sites, then restore the
-single-argument `navigationAudioFocusGain` policy.
+Reinstall the previous release APK to restore the prior behavior. For source
+rollback, revert the navigation-audio implementation commit. No preference
+migration or database rollback is required.

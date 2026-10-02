@@ -1,5 +1,7 @@
 package com.shilapi.xcertplay.media
 
+import android.content.Context
+import android.media.AudioManager
 import android.media.AudioTrack
 import com.shilapi.xcertplay.airplay.*
 import java.net.Socket
@@ -9,6 +11,8 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAudioTrack
@@ -57,6 +61,49 @@ class AndroidMediaSinkAudioTest {
                     navigationStreamType = 7,
                 ),
             )
+        }
+    }
+
+    @Test fun gkuiAssistantRequiresFirmwareFocusWhenSharedFocusIsDisabled() {
+        ShadowAudioTrack.setMinBufferSize(1280)
+        val context = RuntimeEnvironment.getApplication()
+        val manager = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+        val session = AirPlaySession(
+            Socket(),
+            AirPlayConfig(
+                deviceName = "test",
+                deviceId = "02:00:00:00:00:02",
+                btMac = "02:00:00:00:00:01",
+                sourceVersion = "1",
+                main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480),
+            ),
+            AirPlayIdentity.generate(),
+            PairingStore(),
+            null,
+            object : AirPlaySessionListener {},
+            object : AirPlayMediaHandler {},
+        )
+        val id = AudioStreamId(session, 100, "speechrecognition")
+        val format = AudioFormat(AudioCodecKind.LPCM, 16_000, 1, 100, "speechrecognition")
+        val sink = AndroidMediaSink(
+            appContext = context,
+            audioFocusEnabled = false,
+            assistantAudioFocusRequired = true,
+            assistantAudioStreamType = 9,
+        )
+        try {
+            sink.onAudioStarted(id, format, 0)
+            await { manager.lastAudioFocusRequest != null }
+            val request = requireNotNull(manager.lastAudioFocusRequest)
+            assertEquals(9, request.streamType)
+            assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, request.durationHint)
+        } finally {
+            val listener = manager.lastAudioFocusRequest?.listener
+            sink.close()
+            if (listener != null) {
+                await { manager.lastAbandonedAudioFocusListener === listener }
+            }
+            session.close()
         }
     }
 
