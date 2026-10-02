@@ -135,11 +135,11 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 ### 7.3 APK
 
-- [ ] APK 为 `versionCode 30` / `versionName 0.2.20` / `minSdk 21`。
-- [ ] APK 文件名为 `geekplay-0.2.20-hotspot-credentials.apk`，不覆盖旧产物。
-- [ ] v1/v2 签名有效且 signer 唯一。
-- [ ] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
-- [ ] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- [x] APK 为 `versionCode 30` / `versionName 0.2.20` / `minSdk 21`。
+- [x] APK 文件名为 `geekplay-0.2.20-hotspot-credentials.apk`，不覆盖旧产物。
+- [x] v1/v2 签名有效且 signer 唯一。
+- [x] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
+- [x] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 
 ### 7.4 真车待验
 
@@ -152,8 +152,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 
 - 功能提交：`0535476 feat(platform): isolate GKUI-specific integrations`。
 - 语义修正提交：`bf42b31 fix(platform): align hotspot and audio routing`。
-- 热点交互修正提交：本提交（`fix(wireless): confirm manual hotspot credentials`）。
-- `0.2.20` 发布提交：待生成。
+- 热点交互修正提交：`b17973d fix(wireless): confirm manual hotspot credentials`。
+- `0.2.20` 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.20`）。
 - 自动化：390 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 error；保留 3 条与本轮无关的既有 warning。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
@@ -166,5 +166,24 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
   不覆盖、不作为最终产物。
 - `0.2.19` 已完成双模式和导航路由修正，但普通 Android 热点仍为详情页内联配置；
   `0.2.20` 取代其作为本轮最终交付。
-- APK、Manifest、签名、私有资产和 GOC payload 结果待 `0.2.20` 构建后回填。
+- APK：`geekplay-0.2.20-hotspot-credentials.apk`，8,864,583 bytes，
+  SHA-256 `93770bab80677506e18a817409feebbc9208db0863f6be3a0904e284a5bba343`。
+- Manifest：`com.shihab.geekplay`，`versionCode 30`，`versionName 0.2.20`，
+  `minSdk 21`，`targetSdk 37`。
+- 签名：v1=true、v2=true、单一 Android Debug signer；本机未配置独立 release keystore。
+- 资产：APK 内仅有 `assets/offline-mfi/identity.pk8` 和
+  `assets/offline-mfi/certificate.p7b`，均与 `.private/auth-assets` 逐字节一致。
+- GOC payload SHA-256：
+  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 - 真车项目保持未勾选，不以 Robolectric 或静态结果代替。
+
+## 9. 本轮复盘
+
+- Homebrew `apkanalyzer` 即使显式设置 `ANDROID_HOME` 仍报
+  `Cannot locate latest build tools`；Manifest 验收改用 SDK 36.0.0 自带
+  `aapt dump badging`，并保留原始输出中的包名、版本和 SDK 字段。
+- Robolectric 的未附着 Dialog `DecorView` 在强制绘制时会因 `mAttachInfo` 为空崩溃；
+  弹框改用控件存在性、预填值、按钮行为和持久化结果断言，页面布局仍使用稳定的
+  1920x720 bitmap 截图检查。
+- 后续热点交互改动继续以“选择模式时完成配置”为准，不恢复详情页逐字段即时保存，
+  也不重新暴露频段或信道。
