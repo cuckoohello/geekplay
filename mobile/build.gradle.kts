@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 37
-        versionName = "0.2.27"
+        versionCode = 38
+        versionName = "0.2.28"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "gkui-navigation-mix"
+val releaseTag = "host-network-recovery"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

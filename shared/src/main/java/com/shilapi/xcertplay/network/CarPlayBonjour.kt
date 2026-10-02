@@ -160,6 +160,10 @@ class CarPlayBonjour(
     @Volatile private var worker: Thread? = null
     @Volatile private var activeSocket: Socket? = null
     private var interfaceMdns: JmDNS? = null
+    private val registrationReleased = CountDownLatch(1)
+    private val discoveryReleased = CountDownLatch(1)
+    private val closeCallbackFailure = AtomicReference<IOException?>()
+    private var closeFailure: Exception? = null
 
     private val interfaceListener = object : ServiceListener {
         override fun serviceAdded(event: ServiceEvent) {
@@ -208,27 +212,47 @@ class CarPlayBonjour(
 
         override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
             Log.w(TAG, "AirPlay NSD registration failed code=$errorCode")
+            synchronized(lifecycleLock) { registrationRequested = false }
+            registrationReleased.countDown()
         }
 
-        override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
+        override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
+            synchronized(lifecycleLock) { registrationRequested = false }
+            registrationReleased.countDown()
+        }
 
         override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
             Log.w(TAG, "AirPlay NSD unregistration failed code=$errorCode")
+            closeCallbackFailure.compareAndSet(
+                null,
+                IOException("AirPlay NSD unregistration failed code=$errorCode"),
+            )
+            registrationReleased.countDown()
         }
     }
 
     private val discoveryListener = object : NsdManager.DiscoveryListener {
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
             Log.w(TAG, "CarPlay control discovery failed code=$errorCode")
+            synchronized(lifecycleLock) { discoveryRequested = false }
+            discoveryReleased.countDown()
         }
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
             Log.w(TAG, "CarPlay control discovery stop failed code=$errorCode")
+            closeCallbackFailure.compareAndSet(
+                null,
+                IOException("CarPlay control discovery stop failed code=$errorCode"),
+            )
+            discoveryReleased.countDown()
         }
 
         override fun onDiscoveryStarted(serviceType: String) = Unit
 
-        override fun onDiscoveryStopped(serviceType: String) = Unit
+        override fun onDiscoveryStopped(serviceType: String) {
+            synchronized(lifecycleLock) { discoveryRequested = false }
+            discoveryReleased.countDown()
+        }
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
             if (closed) return
@@ -245,6 +269,7 @@ class CarPlayBonjour(
     }
 
     /** Starts publication and discovery. Calling this more than once is harmless. */
+    @Synchronized
     fun start() {
         synchronized(lifecycleLock) {
             check(!closed) { "CarPlayBonjour is closed" }
@@ -284,40 +309,34 @@ class CarPlayBonjour(
                     start()
                 }
             } catch (error: Exception) {
-                closed = true
-                if (registrationRequested) {
-                    registrationRequested = false
-                    runCatching { nsdManager.unregisterService(registrationListener) }
-                }
-                if (discoveryRequested) {
-                    discoveryRequested = false
-                    runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
-                }
-                worker?.interrupt()
-                worker = null
-                runCatching { interfaceMdns?.close() }
-                interfaceMdns = null
-                if (multicastLock.isHeld) multicastLock.release()
+                try { close() } catch (cleanup: Exception) { error.addSuppressed(cleanup) }
                 throw error
             }
         }
     }
 
+    @Synchronized
     override fun close() {
         val workerToJoin: Thread?
         val dnsToClose: JmDNS?
+        var failure: Exception? = null
+        fun release(action: () -> Unit) {
+            try { action() } catch (error: Exception) {
+                if (failure == null) failure = error else failure?.addSuppressed(error)
+            }
+        }
         synchronized(lifecycleLock) {
-            if (closed) return
+            if (closed) { closeFailure?.let { throw it }; return }
             closed = true
             if (registrationRequested) {
                 registrationRequested = false
-                runCatching { nsdManager.unregisterService(registrationListener) }
-            }
+                if (registrationReleased.count > 0) release { nsdManager.unregisterService(registrationListener) }
+            } else registrationReleased.countDown()
             if (discoveryRequested) {
                 discoveryRequested = false
-                runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
-            }
-            activeSocket?.let { socket -> runCatching { socket.close() } }
+                if (discoveryReleased.count > 0) release { nsdManager.stopServiceDiscovery(discoveryListener) }
+            } else discoveryReleased.countDown()
+            activeSocket?.let { socket -> release { socket.close() } }
             activeSocket = null
             services.clear()
             interfaceServices.clear()
@@ -327,10 +346,21 @@ class CarPlayBonjour(
             workerToJoin = worker
             worker = null
             workerToJoin?.interrupt()
-            if (multicastLock.isHeld) multicastLock.release()
+            if (multicastLock.isHeld) release { multicastLock.release() }
         }
-        runCatching { dnsToClose?.close() }
-        workerToJoin?.let(::joinWorker)
+        release { dnsToClose?.close() }
+        release { workerToJoin?.let(::joinWorker) }
+        release {
+            if (!registrationReleased.await(JOIN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) ||
+                !discoveryReleased.await(JOIN_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                throw IOException("NSD shutdown was not acknowledged")
+            }
+        }
+        closeCallbackFailure.get()?.let { callbackFailure ->
+            if (failure == null) failure = callbackFailure else failure?.addSuppressed(callbackFailure)
+        }
+        closeFailure = failure
+        failure?.let { throw it }
     }
 
     @Suppress("DEPRECATION")
@@ -557,6 +587,7 @@ class CarPlayBonjour(
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+        if (next.isAlive) throw IOException("Bonjour worker shutdown is incomplete")
     }
 
     private companion object {

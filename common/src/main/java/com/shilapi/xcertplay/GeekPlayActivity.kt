@@ -209,6 +209,7 @@ class GeekPlayActivity : ComponentActivity() {
         settingsCategory = savedInstanceState
             ?.getString(STATE_SETTINGS_CATEGORY)
             ?.let(::restoreSettingsCategory)
+            ?: intent.getStringExtra(STATE_SETTINGS_CATEGORY)?.let(::restoreSettingsCategory)
             ?: SettingsCategory.CONNECTION
         selectedWirelessCandidateAddress = savedInstanceState
             ?.getString(STATE_SELECTED_WIRELESS_ADDRESS)
@@ -243,6 +244,9 @@ class GeekPlayActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
         page = intent.getStringExtra("page") ?: "settings"
+        intent.getStringExtra(STATE_SETTINGS_CATEGORY)?.let(::restoreSettingsCategory)?.let {
+            settingsCategory = it
+        }
         if (page == "home" || page == "goc_firmware" || page == "goc_operation") {
             page = "settings"
             settingsCategory = SettingsCategory.SYSTEM

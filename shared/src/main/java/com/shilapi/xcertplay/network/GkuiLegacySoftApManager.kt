@@ -19,11 +19,14 @@ class GkuiLegacySoftApManager(
 ) : WirelessHotspotManager {
     private val appContext = context.applicationContext
     private var delegate: ManualHotspotManager? = null
+    private var closed = false
 
+    @Synchronized
     override fun start(timeoutMillis: Long): WirelessHotspotInfo {
+        check(!closed) { "GKUI SoftAP manager is closed" }
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         if (!HeadUnitCapabilityResolver.read(appContext).legacySoftAp) {
-            throw IOException("GKUI legacy SoftAP is unavailable on this head unit")
+            throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "GKUI legacy SoftAP is unavailable")
         }
         disableStationMode(timeoutMillis)
 
@@ -31,12 +34,12 @@ class GkuiLegacySoftApManager(
         if (!lookup.isEnabled()) {
             onDiagnostic("GKUI SoftAP is disabled; requesting setWifiApEnabled=true")
             if (!lookup.ensureEnabled(timeoutMillis)) {
-                throw IOException("GKUI SoftAP could not be enabled")
+                throw WirelessNetworkException(WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE, "GKUI SoftAP could not be enabled")
             }
         }
         val detected = lookup.read()
         val ssid = detected?.ssid ?: fallbackSsid?.takeIf { it.isNotBlank() }
-            ?: throw IOException("GKUI SoftAP configuration could not be read")
+            ?: throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "GKUI SoftAP configuration could not be read")
         val manager = ManualHotspotManager(
             context = appContext,
             ssid = ssid,
@@ -62,7 +65,9 @@ class GkuiLegacySoftApManager(
         )
     }
 
+    @Synchronized
     override fun close() {
+        closed = true
         delegate?.close()
         delegate = null
     }
@@ -74,14 +79,14 @@ class GkuiLegacySoftApManager(
         if (!wifiManager.isWifiEnabled) return
         onDiagnostic("GKUI SoftAP: disabling Wi-Fi station mode")
         if (!runCatching { wifiManager.setWifiEnabled(false) }.getOrDefault(false)) {
-            throw IOException("GKUI SoftAP requires Wi-Fi station mode to be disabled")
+            throw WirelessNetworkException(WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE, "GKUI SoftAP requires Wi-Fi station mode to be disabled")
         }
         val deadline = System.nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
         while (wifiManager.isWifiEnabled && System.nanoTime() < deadline) {
             Thread.sleep(WIFI_STATE_POLL_MILLIS)
         }
         if (wifiManager.isWifiEnabled) {
-            throw IOException("Wi-Fi station mode did not stop before GKUI SoftAP startup")
+            throw WirelessNetworkException(WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE, "Wi-Fi station mode did not stop before GKUI SoftAP startup")
         }
     }
 

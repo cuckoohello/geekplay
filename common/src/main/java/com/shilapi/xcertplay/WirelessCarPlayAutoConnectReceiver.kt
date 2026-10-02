@@ -21,6 +21,19 @@ import java.util.Locale
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!WirelessBluetoothConnectionBroadcasts.isKnownAction(intent.action)) return
+        if (WirelessBluetoothConnectionBroadcasts.isDisconnect(intent)) {
+            val pending = goAsync()
+            Thread({
+                try {
+                    val connected = runCatching {
+                        WirelessBluetoothBackendResolver.resolve(context).use { it.devices() }
+                    }.getOrNull() ?: return@Thread
+                    val live = connected.filter { it.connected }.map { it.address.uppercase(Locale.US) }.toSet()
+                    CarPlayBackgroundSession.disconnected(CarPlayBackgroundSession.suppressedDevices() - live)
+                } finally { pending.finish() }
+            }, "geekplay-bluetooth-cycle").apply { isDaemon = true; start() }
+            return
+        }
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
         if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
@@ -49,6 +62,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
                     val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected)
                         ?: return@Thread
+                    if (CarPlayBackgroundSession.automaticSuppressed(device.address)) return@Thread
                     if (
                         capabilities.gocFirmwareManagement &&
                         E01GocFirmwareManager.blocksAutomaticConnection(context)
@@ -58,15 +72,20 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     if (!canStartWireless(context, device.address)) return@Thread
                     if (!claimAutomaticLaunch()) return@Thread
 
-                    AirPlayPersistence.saveWirelessBluetoothAddress(context, device.address)
-                    AirPlayPersistence.saveWirelessBluetoothName(context, device.name)
-                    context.startActivity(
-                        Intent(context, CarPlayHostActivity::class.java).addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                        ),
-                    )
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (CarPlayBackgroundSession.hasSession() ||
+                            CarPlayBackgroundSession.automaticSuppressed(device.address)) return@post
+                        AirPlayPersistence.saveWirelessBluetoothAddress(context, device.address)
+                        AirPlayPersistence.saveWirelessBluetoothName(context, device.name)
+                        runCatching {
+                            context.startActivity(
+                                Intent(context, CarPlayHostActivity::class.java)
+                                    .putExtra("automatic_device", device.address)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            )
+                        }.onFailure { Log.w(TAG, "Automatic Host launch failed", it) }
+                    }
                 } catch (error: RuntimeException) {
                     Log.w(TAG, "Trusted wireless CarPlay auto-connect could not start", error)
                 } finally {
@@ -128,6 +147,16 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
 }
 
 internal object WirelessBluetoothConnectionBroadcasts {
+    fun isDisconnect(intent: Intent): Boolean = when (intent.action) {
+        BluetoothDevice.ACTION_ACL_DISCONNECTED -> true
+        EcarxBluetoothConnectionBroadcasts.HEADSET_CONNECTION_STATE_CHANGED,
+        EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED ->
+            intent.getIntExtra("ecarx.bluetooth.profile.extra.STATE", -1) == BluetoothProfile.STATE_DISCONNECTED
+        BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED, BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+            intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_DISCONNECTED
+        else -> false
+    }
+
     fun intentFilter(): IntentFilter = IntentFilter().apply {
         EcarxBluetoothConnectionBroadcasts.addTo(this)
         AndroidBluetoothConnectionBroadcasts.addTo(this)
@@ -187,6 +216,7 @@ internal object EcarxBluetoothConnectionBroadcasts {
 internal object AndroidBluetoothConnectionBroadcasts {
     fun addTo(filter: IntentFilter) {
         filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+        filter.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
         filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
@@ -194,6 +224,7 @@ internal object AndroidBluetoothConnectionBroadcasts {
 
     fun isKnownAction(action: String?): Boolean = action in setOf(
         BluetoothDevice.ACTION_ACL_CONNECTED,
+        BluetoothDevice.ACTION_ACL_DISCONNECTED,
         BluetoothDevice.ACTION_BOND_STATE_CHANGED,
         BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
         BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,

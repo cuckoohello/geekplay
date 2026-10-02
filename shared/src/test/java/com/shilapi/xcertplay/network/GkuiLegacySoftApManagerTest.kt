@@ -3,7 +3,6 @@ package com.shilapi.xcertplay.network
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.system.GkuiPlatform
-import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -34,10 +33,11 @@ class GkuiLegacySoftApManagerTest {
             fallbackSecurity = ManualHotspotSecurity.WPA2,
         )
 
-        val error = assertThrows(IOException::class.java) {
+        val error = assertThrows(WirelessNetworkException::class.java) {
             manager.start(timeoutMillis = 1)
         }
 
-        assertEquals("GKUI legacy SoftAP is unavailable on this head unit", error.message)
+        assertEquals(WirelessNetworkBlocker.UNSUPPORTED, error.blocker)
+        assertEquals("GKUI legacy SoftAP is unavailable", error.message)
     }
 }

@@ -1,22 +1,14 @@
 package com.shilapi.xcertplay.network
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.os.Looper
 import android.util.Log
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.transport.Iap2WirelessSecurity
 import java.io.IOException
-import java.net.Inet4Address
 import java.net.Inet6Address
-import java.net.InetAddress
-import java.net.NetworkInterface
-import java.net.SocketException
-import java.util.Collections
 import java.util.concurrent.TimeUnit
 
 /**
@@ -35,10 +27,8 @@ class ManualHotspotManager(
     private val onDiagnostic: (String) -> Unit = {},
 ) : WirelessHotspotManager {
     private val appContext = context.applicationContext
-    private val connectivityManager =
-        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        ?: throw IllegalStateException("WifiManager is unavailable")
+        ?: throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "WifiManager is unavailable")
     private val expectedSsid = ssid
     private val passphrase = passphrase
     private val expectedBand = band
@@ -49,17 +39,17 @@ class ManualHotspotManager(
     private var closed = false
 
     init {
-        require(expectedSsid.isNotBlank()) { "ssid must not be blank" }
-        require('\u0000' !in expectedSsid) { "ssid must not contain U+0000" }
-        require('\u0000' !in passphrase) { "passphrase must not contain U+0000" }
-        require(passphrase.isEmpty() || passphrase.length in 8..63) {
+        requireConfiguration(expectedSsid.isNotBlank()) { "ssid must not be blank" }
+        requireConfiguration('\u0000' !in expectedSsid) { "ssid must not contain U+0000" }
+        requireConfiguration('\u0000' !in passphrase) { "passphrase must not contain U+0000" }
+        requireConfiguration(passphrase.isEmpty() || passphrase.length in 8..63) {
             "passphrase must be empty or between 8 and 63 characters"
         }
-        require(channel in 0..196) { "channel must be 0 or in 1..196" }
-        require(expectedSecurity == Iap2WirelessSecurity.NONE || passphrase.isNotEmpty()) {
+        requireConfiguration(channel in 0..196) { "channel must be 0 or in 1..196" }
+        requireConfiguration(expectedSecurity == Iap2WirelessSecurity.NONE || passphrase.isNotEmpty()) {
             "passphrase is required for secured manual hotspots"
         }
-        require(expectedSecurity != Iap2WirelessSecurity.NONE || passphrase.isEmpty()) {
+        requireConfiguration(expectedSecurity != Iap2WirelessSecurity.NONE || passphrase.isEmpty()) {
             "passphrase must be empty for open manual hotspots"
         }
     }
@@ -74,7 +64,9 @@ class ManualHotspotManager(
         var lastReason = "local hotspot interface was not found"
         while (true) {
             check(!closed) { "ManualHotspotManager is closed" }
-            val localInterface = findLocalHotspotInterface()
+            val localInterface = runCatching { LocalHotspotInterfaces.find(appContext) }
+                .onFailure { lastReason = "interface observation unavailable: ${it.javaClass.simpleName}" }
+                .getOrNull()
             if (localInterface != null) {
                 val connectionFrequency = frequencyFromConnectionInfo()
                 val scanFrequency = frequencyFromScanResult(localInterface)
@@ -98,7 +90,7 @@ class ManualHotspotManager(
                     "hardwareAddressKnown=${localInterface.hardwareAddress != null} iface=${localInterface.name} " +
                     "family=${if (localInterface.hostAddress is Inet6Address) "IPv6" else "IPv4"}")
                 if (security != Iap2WirelessSecurity.NONE && passphrase.isEmpty()) {
-                    throw IOException("Manual hotspot is secured but no passphrase was provided")
+                    throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "Manual hotspot is secured but no passphrase was provided")
                 }
 
                 if (channel == 0) {
@@ -128,7 +120,8 @@ class ManualHotspotManager(
 
             val remainingNanos = remainingNanos(deadlineNanos)
             if (remainingNanos <= 0) {
-                throw IOException(
+                throw WirelessNetworkException(
+                    WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE,
                     "Timed out after ${timeoutMillis}ms waiting for the manual hotspot: " +
                         lastReason,
                 )
@@ -145,10 +138,10 @@ class ManualHotspotManager(
         frequency ?: return
         when (expectedBand) {
             ManualHotspotBand.GHZ_2_4 -> if (frequency !in 2_400..2_500) {
-                throw IOException("Manual hotspot is not running on 2.4 GHz")
+                throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "Manual hotspot is not running on 2.4 GHz")
             }
             ManualHotspotBand.GHZ_5 -> if (frequency !in 5_150..5_895) {
-                throw IOException("Manual hotspot is not running on 5 GHz")
+                throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "Manual hotspot is not running on 5 GHz")
             }
             ManualHotspotBand.AUTO -> Unit
         }
@@ -162,71 +155,6 @@ class ManualHotspotManager(
         }
         return wifiChannelToFrequencyMhz(channel, band)
     }
-
-    private fun findLocalHotspotInterface(): LocalHotspotInterface? {
-        val interfaces = try {
-            NetworkInterface.getNetworkInterfaces()
-        } catch (_: SocketException) {
-            null
-        } ?: return null
-        val primaryInterface = activeNetworkInterfaceName()
-        return Collections.list(interfaces)
-            .asSequence()
-            .filter { isUsableInterface(it, primaryInterface) }
-            .mapNotNull { networkInterface ->
-                networkInterface.hotspotAddress()?.let { address ->
-                    LocalHotspotInterface(
-                        name = networkInterface.name,
-                        hostAddress = address,
-                        hardwareAddress = runCatching { networkInterface.hardwareAddress?.toMacAddressString() }
-                            .getOrNull()?.takeUnless { it == "02:00:00:00:00:00" || it == "00:00:00:00:00:00" }
-                            ?: HotspotInterfaceBssid.read(networkInterface.name),
-                        score = interfaceScore(networkInterface.name, address),
-                    )
-                }
-            }
-            .maxByOrNull(LocalHotspotInterface::score)
-    }
-
-    @SuppressLint("NewApi")
-    private fun activeNetworkInterfaceName(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
-        val manager = connectivityManager ?: return null
-        return manager.activeNetwork?.let { manager.getLinkProperties(it)?.interfaceName }
-    }
-
-    private fun isUsableInterface(
-        networkInterface: NetworkInterface,
-        primaryInterface: String?,
-    ): Boolean = try {
-        networkInterface.name != primaryInterface &&
-            !networkInterface.isLoopback &&
-            networkInterface.isUp &&
-            EXCLUDED_INTERFACE_PREFIXES.none { networkInterface.name.startsWith(it) }
-    } catch (_: SocketException) {
-        false
-    }
-
-    private fun interfaceScore(name: String, address: InetAddress): Int {
-        var score = when {
-            name.startsWith("ap") || name.contains("softap", ignoreCase = true) -> 100
-            name.startsWith("p2p") -> 80
-            name.startsWith("wlan") -> 70
-            else -> 0
-        }
-        if (address is Inet4Address) {
-            val bytes = address.address
-            when {
-                bytes[0] == 192.toByte() && bytes[1] == 168.toByte() -> score += 30
-                address.isSiteLocalAddress -> score += 20
-            }
-        }
-        if (address is Inet6Address && address.isLinkLocalAddress) score += 15
-        return score
-    }
-
-    private fun NetworkInterface.hotspotAddress(): InetAddress? =
-        wirelessHostAddress(Collections.list(inetAddresses), index)
 
     private fun frequencyFromConnectionInfo(): Int? {
         val connectionInfo = try {
@@ -268,8 +196,9 @@ class ManualHotspotManager(
         }
     }
 
-    private fun ByteArray.toMacAddressString(): String =
-        joinToString(":") { byte -> "%02x".format(byte.toInt() and 0xff) }
+    private inline fun requireConfiguration(valid: Boolean, message: () -> String) {
+        if (!valid) throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, message())
+    }
 
     private fun sleep(nanos: Long) {
         try {
@@ -289,28 +218,10 @@ class ManualHotspotManager(
     private fun remainingNanos(deadlineNanos: Long): Long =
         (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
 
-    private class LocalHotspotInterface(
-        val name: String,
-        val hostAddress: InetAddress,
-        val hardwareAddress: String?,
-        val score: Int,
-    )
-
     private companion object {
         const val TAG = "xcertplay-usb"
         const val NANOS_PER_MILLISECOND = 1_000_000L
         val INTERFACE_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(250)
-        val EXCLUDED_INTERFACE_PREFIXES = listOf(
-            "lo",
-            "dummy",
-            "rmnet",
-            "r_rmnet",
-            "tun",
-            "ppp",
-            "sit",
-            "ip6",
-            "bond",
-        )
     }
 }
 

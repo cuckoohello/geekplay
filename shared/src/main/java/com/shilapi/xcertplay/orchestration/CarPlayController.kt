@@ -85,6 +85,7 @@ sealed class CarPlayStatus {
         val message: String,
         val wirelessBackend: WirelessBluetoothBackendType? = null,
         val wirelessFailure: WirelessBluetoothFailureKind? = null,
+        val networkBlocker: com.shilapi.xcertplay.network.WirelessNetworkBlocker? = null,
     ) : CarPlayStatus()
 }
 
@@ -180,6 +181,7 @@ class CarPlayController(
     private var vehicleStatusProvider: E01VehicleStatusProvider? = null
     private var vpnLatch = CountDownLatch(1)
     private val teardownComplete = CountDownLatch(1)
+    private val cleanupFailed = AtomicBoolean(false)
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -346,10 +348,11 @@ class CarPlayController(
             closed = true
         }
         closeReceivers()
+        mainHandler.removeCallbacksAndMessages(null)
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
         touchExecutor.shutdownNow()
-        hudBridge?.close()
+        closeBestEffort("HUD bridge") { hudBridge?.close() }
         val service = vpnService
         unbindVpn()
         Thread(
@@ -372,11 +375,24 @@ class CarPlayController(
                     executor.shutdownNow()
                     tunnelExecutor.shutdownNow()
                     try {
-                        executor.awaitTermination(EXECUTOR_CLOSE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                        // A timed wait is only a progress check, never permission to overlap runs.
+                        for (worker in listOf(executor, tunnelExecutor, touchExecutor)) {
+                            while (!worker.awaitTermination(EXECUTOR_CLOSE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+                                debugLog("Controller cleanup still waiting for worker termination")
+                            }
+                        }
+                        // Work already in flight may have assigned resources after the first sweep.
+                        wirelessRun?.let(::closeWirelessRun)
+                        closeBestEffort("late CSM") { csm?.close() }
+                        closeBestEffort("late USBMUX") { mux?.close() }
+                        closeBestEffort("late MFi") { mfiSession?.close() }
+                        closeBestEffort("late VPN") { vpnService?.detach() }
+                        unbindVpn()
+                        if (!cleanupFailed.get()) teardownComplete.countDown()
+                        else debugLog("Controller cleanup could not be confirmed; next connection blocked")
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()
                     }
-                    teardownComplete.countDown()
                 }
             },
             "xcertplay-controller-teardown",
@@ -629,7 +645,13 @@ class CarPlayController(
                 if (!preserveWifi && isCurrentWirelessRun(run)) {
                     debugLog("wireless bring-up failed at stage=$wirelessStage", error)
                     val message = error.message ?: error.javaClass.simpleName
-                    fail(IllegalStateException("wireless $wirelessStage: $message", error))
+                    val classified = if (wirelessStage == "hotspot-start" && error is SecurityException) {
+                        com.shilapi.xcertplay.network.WirelessNetworkException(
+                            com.shilapi.xcertplay.network.WirelessNetworkBlocker.PERMISSION,
+                            "Network setup permission denied", error,
+                        )
+                    } else error
+                    fail(IllegalStateException("wireless $wirelessStage: $message", classified))
                 }
                 if (error is Error) throw error
             } finally {
@@ -1169,6 +1191,7 @@ class CarPlayController(
         try {
             close()
         } catch (error: Throwable) {
+            cleanupFailed.set(true)
             debugLog("$name teardown failed", error)
         }
     }
@@ -1291,6 +1314,9 @@ class CarPlayController(
                 message = error.message ?: error.javaClass.simpleName,
                 wirelessBackend = wirelessFailure?.backend,
                 wirelessFailure = wirelessFailure?.kind,
+                networkBlocker = generateSequence(error) { it.cause }
+                    .filterIsInstance<com.shilapi.xcertplay.network.WirelessNetworkException>()
+                    .firstOrNull()?.blocker,
             ),
         )
     }

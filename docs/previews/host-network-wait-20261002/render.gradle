@@ -1,0 +1,15 @@
+// Opt-in screenshot source set. This is never used by normal app builds.
+def previewRoot = new File(initscript.sourceFile.parentFile, ".").canonicalFile
+def outputRoot = new File(previewRoot, "revision-3")
+gradle.beforeProject { project ->
+    if (project.path == ":common") {
+        project.plugins.withId("com.android.library") {
+            project.android.sourceSets.test.kotlin.srcDir(new File(previewRoot, "render-src"))
+            project.tasks.withType(Test).configureEach {
+                systemProperty "geekplay.preview.output", outputRoot.absolutePath
+                outputs.dir(new File(outputRoot, "images"))
+                outputs.file(new File(outputRoot, "geometry.json"))
+            }
+        }
+    }
+}

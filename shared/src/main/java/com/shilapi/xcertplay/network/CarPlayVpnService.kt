@@ -205,8 +205,8 @@ class CarPlayVpnService : VpnService() {
                 socket.tcpNoDelay = true
                 socket.keepAlive = true
                 socket.setSoLinger(true, 0)
-                val session = synchronized(this) {
-                    if (!active.get()) {
+                synchronized(this) {
+                    if (!active.get() || generation != attachGeneration) {
                         socket.close()
                         return
                     }
@@ -228,9 +228,11 @@ class CarPlayVpnService : VpnService() {
                             }
                         },
                         media = current.media,
-                    ).also(::addSession)
+                    ).also {
+                        addSession(it)
+                        it.start()
+                    }
                 }
-                session.start()
             }
         } catch (error: IOException) {
             if (active.get()) {
@@ -249,16 +251,18 @@ class CarPlayVpnService : VpnService() {
     }
 
     private fun closeSessionsLocked() {
-        synchronized(sessionsLock) {
-            sessions.toList().forEach { session ->
-                try {
-                    session.close()
-                } catch (error: Exception) {
-                    Log.w(TAG, "AirPlay session replacement failed", error)
-                }
+        val closing = synchronized(sessionsLock) { sessions.toList() }
+        var failure: Exception? = null
+        closing.forEach { session ->
+            try {
+                session.close()
+                if (!session.awaitClosed(4_000)) throw IOException("AirPlay cleanup is incomplete")
+            } catch (error: Exception) {
+                if (failure == null) failure = error else failure?.addSuppressed(error)
             }
-            sessions.clear()
         }
+        synchronized(sessionsLock) { sessions.removeAll(closing.toSet()) }
+        failure?.let { throw it }
     }
 
     private fun onTransportError(
@@ -289,13 +293,17 @@ class CarPlayVpnService : VpnService() {
         attachGeneration += 1
         active.set(false)
         attachment = null
-        serverSocket?.close()
-        serverSocket = null
-        closeSessionsLocked()
-        bridge?.close()
-        bridge = null
-        tun?.close()
-        tun = null
+        var failure: Exception? = null
+        fun release(action: () -> Unit) {
+            try { action() } catch (error: Exception) {
+                if (failure == null) failure = error else failure?.addSuppressed(error)
+            }
+        }
+        release { serverSocket?.close(); serverSocket = null }
+        release { closeSessionsLocked() }
+        release { bridge?.close(); bridge = null }
+        release { tun?.close(); tun = null }
+        failure?.let { throw it }
     }
 
     companion object {

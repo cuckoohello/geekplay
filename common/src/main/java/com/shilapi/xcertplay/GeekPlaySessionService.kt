@@ -18,7 +18,15 @@ class GeekPlaySessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            CarPlayBackgroundSession.stop(this)
+            if (CarPlayBackgroundSession.acceptsResume(intent.getStringExtra(EXTRA_REQUEST_ID))) {
+                CarPlayBackgroundSession.stop(this)
+                stopSelf()
+            } else if (!CarPlayBackgroundSession.hasSession()) {
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
+        if (!CarPlayBackgroundSession.hasSession()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -38,13 +46,15 @@ class GeekPlaySessionService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, CarPlayHostActivity::class.java),
+            Intent(this, CarPlayHostActivity::class.java)
+                .putExtra(EXTRA_REQUEST_ID, CarPlayBackgroundSession.request?.id),
             pendingIntentFlags,
         )
         val stop = PendingIntent.getService(
             this,
             1,
-            Intent(this, GeekPlaySessionService::class.java).setAction(ACTION_STOP),
+            Intent(this, GeekPlaySessionService::class.java).setAction(ACTION_STOP)
+                .putExtra(EXTRA_REQUEST_ID, CarPlayBackgroundSession.request?.id),
             pendingIntentFlags,
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -55,7 +65,21 @@ class GeekPlaySessionService : Service() {
         val notification = builder
             .setSmallIcon(R.drawable.ic_geekplay_notification)
             .setContentTitle(localizedContext.getString(R.string.app_name))
-            .setContentText(localizedContext.getString(R.string.notification_connection_running))
+            .setContentText(localizedContext.getString(
+                when {
+                    CarPlayBackgroundSession.active -> R.string.host_connected_notification
+                    CarPlayBackgroundSession.cleaning &&
+                        CarPlayBackgroundSession.request?.resumeAfterCleanup == true -> R.string.host_cleanup_recovery
+                    CarPlayBackgroundSession.request?.blocker == com.shilapi.xcertplay.network.WirelessNetworkBlocker.PERMISSION -> R.string.host_permission_recovery
+                    CarPlayBackgroundSession.request?.blocker in setOf(
+                        com.shilapi.xcertplay.network.WirelessNetworkBlocker.CONFIGURATION,
+                        com.shilapi.xcertplay.network.WirelessNetworkBlocker.UNSUPPORTED,
+                    ) -> R.string.host_configuration_recovery
+                    CarPlayBackgroundSession.request?.blocker != null -> R.string.host_network_recovery
+                    else -> R.string.host_connecting_notification
+                },
+            ))
+            .setOnlyAlertOnce(true)
             .setContentIntent(open).setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
@@ -80,6 +104,7 @@ class GeekPlaySessionService : Service() {
     }
     companion object {
         const val ACTION_STOP = "com.shihab.geekplay.DISCONNECT"
+        const val EXTRA_REQUEST_ID = "connection_request_id"
         private const val CHANNEL = "geekplay_connection"
     }
 }

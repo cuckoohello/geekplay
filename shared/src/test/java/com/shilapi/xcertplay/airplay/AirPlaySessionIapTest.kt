@@ -5,9 +5,15 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
 class AirPlaySessionIapTest {
     @Test(timeout = 5_000)
     fun setupReplyIsReadableBeforeTunnelCallbackRuns() {
@@ -62,6 +68,43 @@ class AirPlaySessionIapTest {
         }
     }
 
+    @Test
+    fun closeBeforeStartCompletesOnceAndPreventsADeferredStart() {
+        val ended = AtomicInteger()
+        val session = session(
+            Socket(),
+            object : AirPlayMediaHandler {},
+            object : AirPlaySessionListener {
+                override fun onSessionEnded(session: AirPlaySession) {
+                    ended.incrementAndGet()
+                }
+            },
+        )
+
+        session.close()
+        session.close()
+        session.start()
+
+        assertTrue(session.awaitClosed(100))
+        assertEquals(1, ended.get())
+    }
+
+    @Test
+    fun mediaCleanupFailurePreventsAConfirmedClose() {
+        val session = session(
+            Socket(),
+            object : AirPlayMediaHandler {
+                override fun onSessionClosed(session: AirPlaySession) {
+                    throw IllegalStateException("cleanup failed")
+                }
+            },
+        )
+
+        session.close()
+
+        assertFalse(session.awaitClosed(100))
+    }
+
     private fun readMessage(socket: Socket): RtspMessage.Request {
         var bytes = byteArrayOf()
         val buffer = ByteArray(4096)
@@ -73,7 +116,11 @@ class AirPlaySessionIapTest {
         }
     }
 
-    private fun session(socket: Socket, media: AirPlayMediaHandler) = AirPlaySession(
+    private fun session(
+        socket: Socket,
+        media: AirPlayMediaHandler,
+        listener: AirPlaySessionListener = object : AirPlaySessionListener {},
+    ) = AirPlaySession(
         socket,
         AirPlayConfig(
             deviceName = "test", deviceId = "02:00:00:00:00:02",
@@ -81,6 +128,6 @@ class AirPlaySessionIapTest {
             main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480),
         ),
         AirPlayIdentity.generate(), PairingStore(), null,
-        object : AirPlaySessionListener {}, media,
+        listener, media,
     )
 }

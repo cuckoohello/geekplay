@@ -70,6 +70,10 @@ class AirPlaySession(
     internal val activeStreams = linkedSetOf<Int>()
 
     private val closed = AtomicBoolean(false)
+    private val lifecycleLock = Any()
+    private var controlThread: Thread? = null
+    private val teardownComplete = java.util.concurrent.CountDownLatch(1)
+    @Volatile private var teardownFailed = false
     private val notified = AtomicBoolean(false)
     private var eventServer: ServerSocket? = null
     private var eventSocket: Socket? = null
@@ -104,22 +108,51 @@ class AirPlaySession(
     internal fun logTrace(message: String) = trace(message)
 
     fun start() {
-        Thread(::runControl, "airplay-control").apply {
-            isDaemon = true
-            start()
+        synchronized(lifecycleLock) {
+            if (closed.get() || controlThread != null) return
+            controlThread = Thread(::runControl, "airplay-control").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
     override fun close() {
+        // Close I/O before taking the handler lock so blocked reads/writes can exit.
         if (!closed.compareAndSet(false, true)) return
         safeClose(socket)
         try {
-            media.onSessionClosed(this)
+            synchronized(lifecycleLock) {
+                try {
+                    media.onSessionClosed(this)
+                } catch (error: Exception) {
+                    teardownFailed = true
+                    Log.w(TAG, "airplay media stream teardown failed", error)
+                } finally {
+                    teardown()
+                }
+            }
         } catch (error: Exception) {
-            Log.w(TAG, "airplay media stream teardown failed", error)
+            teardownFailed = true
+            throw error
+        } finally {
+            teardownComplete.countDown()
+            if (notified.compareAndSet(false, true)) listener.onSessionEnded(this)
         }
-        teardown()
-        if (notified.compareAndSet(false, true)) listener.onSessionEnded(this)
+    }
+
+    /** Called off the protocol threads after close; a timeout never means success. */
+    fun awaitClosed(timeoutMillis: Long): Boolean {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        if (!teardownComplete.await(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) return false
+        for (thread in listOfNotNull(controlThread, keepAliveThread) + eventThreads) {
+            if (thread === Thread.currentThread()) continue
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) return false
+            thread.join(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1))
+            if (thread.isAlive) return false
+        }
+        return !teardownFailed
     }
 
     fun sendCommand(command: Map<String, Any?>): Boolean = synchronized(eventWriteLock) {
@@ -240,12 +273,12 @@ class AirPlaySession(
         )
 
     private fun runControl() {
-        val input = BufferedInputStream(socket.getInputStream())
-        val output = BufferedOutputStream(socket.getOutputStream())
         var accumulated = ByteArray(0)
         val buffer = ByteArray(READ_CHUNK_BYTES)
         var closeReason = "session closed"
         try {
+            val input = BufferedInputStream(socket.getInputStream())
+            val output = BufferedOutputStream(socket.getOutputStream())
             while (!closed.get()) {
                 val count = input.read(buffer)
                 if (count < 0) {
@@ -284,7 +317,10 @@ class AirPlaySession(
                             "bodyHex=${request.body.toHex()}",
                     )
                     val response = try {
-                        handle(request)
+                        synchronized(lifecycleLock) {
+                            if (closed.get()) return
+                            handle(request)
+                        }
                     } catch (error: Exception) {
                         Log.e(
                             TAG,
@@ -303,7 +339,9 @@ class AirPlaySession(
                     if (request.method == "SETUP" && (response.status ?: 200) == 200) {
                         // The tunnel initiator must not run until its advertised port is on the wire.
                         output.flush()
-                        media.onSetupResponseSent(this)
+                        synchronized(lifecycleLock) {
+                            if (!closed.get()) media.onSetupResponseSent(this)
+                        }
                     }
                     if (cipher == null && pairVerify.controlKeys != null) {
                         val keys = pairVerify.controlKeys!!
@@ -583,14 +621,12 @@ class AirPlaySession(
         safeClose(keepAliveSocket)
         keepAliveSocket = null
         keepAliveThread?.interrupt()
-        keepAliveThread = null
         safeClose(eventServer)
         eventServer = null
         safeClose(eventSocket)
         eventSocket = null
         eventCipher = null
         eventThreads.forEach { it.interrupt() }
-        eventThreads.clear()
     }
 
     private fun acceptEvent(server: ServerSocket) {
@@ -598,7 +634,10 @@ class AirPlaySession(
             val socket = server.accept()
             socket.setSoLinger(true, 0)
             debugLog("airplay event connection accepted from ${socket.remoteSocketAddress}")
-            eventSocket = socket
+            synchronized(lifecycleLock) {
+                if (closed.get()) { safeClose(socket); return }
+                eventSocket = socket
+            }
             val shared = pairVerify.shared
             if (shared == null) {
                 Log.e(TAG, "airplay event rejected: pair-verify shared secret unavailable")

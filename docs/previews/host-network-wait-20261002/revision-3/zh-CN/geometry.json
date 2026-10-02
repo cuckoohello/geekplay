@@ -1,0 +1,2576 @@
+[
+  {
+    "id": "01-network-preparing",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/01-network-preparing.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "正在连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "正在准备 CarPlay 网络",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "GeekPlay 正在准备 CarPlay 使用的专用网络。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "连接中断后将自动恢复。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "02-wifi-required",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/02-wifi-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请开启车机 Wi-Fi",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "开启后将自动重新连接，也可点击立即重试。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "打开 Wi-Fi 设置",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待车机网络就绪",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "03-hotspot-required",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/03-hotspot-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请检查车机热点",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "未找到可用热点，请确认车机热点已开启。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "打开热点设置",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待车机网络就绪",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "04-wifi-no-shortcut",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/04-wifi-no-shortcut.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请开启车机 Wi-Fi",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请从车机设置或快捷开关开启 Wi-Fi，返回后重试。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待车机网络就绪",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "05-hotspot-no-shortcut",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/05-hotspot-no-shortcut.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请检查车机热点",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请从车机设置或快捷开关开启热点，返回后重试。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待车机网络就绪",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "06-permission-required",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/06-permission-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "需要连接权限",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请允许 GeekPlay 使用精确位置信息，以建立无线连接。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "允许权限",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待连接权限",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "07-permission-settings",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/07-permission-settings.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "需要连接权限",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请允许 GeekPlay 使用精确位置信息，以建立无线连接。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "打开应用权限",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待连接权限",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "08-config-incomplete",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/08-config-incomplete.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请检查无线设置",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请在 GeekPlay 中检查所选 iPhone 和网络配置。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "无线设置",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待无线配置",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "09-mode-unsupported",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/09-mode-unsupported.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请检查无线设置",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "车机不支持当前网络模式，请在 GeekPlay 中选择其他模式。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "无线设置",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待无线配置",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "10-cleanup-pending",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/10-cleanup-pending.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "等待连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "正在结束上一次连接",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请稍候，完成后将继续。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "等待上一次连接结束",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "取消连接",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "11-transient-failure",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/11-transient-failure.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "连接需要处理",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "连接中断，正在重试…",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "CarPlay 就绪前连接已中断，GeekPlay 将自动重试。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "!  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "GeekPlay 将自动重试。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "12-goc-repair",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/12-goc-repair.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "连接需要处理",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "连接中断，正在重试…",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "CarPlay 就绪前连接已中断，GeekPlay 将自动重试。",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "!  发现设备",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "吉利车机一键修复",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "GeekPlay 将自动重试。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "立即重试",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "13-wired-waiting",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/13-wired-waiting.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "正在连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请使用 USB 数据线连接 iPhone",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "请使用 USB 数据线连接并解锁 iPhone。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "有线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "连接中断后将自动恢复。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "14-authenticating",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/14-authenticating.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "正在连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "正在验证 CarPlay 连接",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "准备安全连接时请保持 iPhone 解锁。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "连接中断后将自动恢复。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "15-starting-video",
+    "language": "zh-CN",
+    "kind": "production-state-render",
+    "image": "zh-CN\/images\/15-starting-video.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "正在连接",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "正在打开 CarPlay…",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "连接已就绪，正在等待第一帧 CarPlay 画面。",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  发现设备",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  准备网络",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  安全认证",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  启动 CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "本次连接",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "无线 CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "连接中断后将自动恢复。",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "返回 GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  }
+]

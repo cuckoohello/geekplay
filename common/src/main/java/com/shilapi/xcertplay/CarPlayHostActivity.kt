@@ -69,6 +69,10 @@ import com.shilapi.xcertplay.network.CarPlayVpnService
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothFailureKind
+import com.shilapi.xcertplay.network.WirelessNetworkBlocker
+import com.shilapi.xcertplay.network.WirelessNetworkObservation
+import com.shilapi.xcertplay.network.WirelessNetworkReadiness
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
@@ -114,8 +118,22 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
-    private var wiredRouteSummaryView: TextView? = null
-    private var wirelessRouteSummaryView: TextView? = null
+    private val connectionRequest: HostConnectionRequest?
+        get() = CarPlayBackgroundSession.request.takeIf { CarPlayBackgroundSession.isOwner(this) }
+    private var foreground = false
+    private var connectionCancelButton: Button? = null
+    private val readinessExecutor = Executors.newSingleThreadExecutor()
+    private val waitingPoll = object : Runnable {
+        override fun run() {
+            if (!foreground || !CarPlayBackgroundSession.isOwner(this)) return
+            maybeStartCarPlay()
+            mainHandler.postDelayed(this, 2_000)
+        }
+    }
+    private val connectionPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            maybeStartCarPlay()
+        }
     private var lastSessionActiveElapsedMs: Long = 0L
     private lateinit var airPlayIdentity: AirPlayIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
@@ -207,9 +225,11 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (connectionRequest == null || shuttingDown.get()) return@registerForActivityResult
             awaitingVpnConsent = false
             if (result.resultCode == RESULT_OK) {
                 vpnReady = true
+                connectionRequest?.vpnReady = true
                 maybeStartCarPlay()
             } else {
                 setStatus("VPN consent was denied")
@@ -217,13 +237,16 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     private val microphonePermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (connectionRequest == null || shuttingDown.get()) return@registerForActivityResult
             microphoneAvailable = granted
             microphonePermissionResolved = true
+            connectionRequest?.microphoneResolved = true
             appendLog(if (granted) "Microphone permission granted" else "Microphone permission denied")
             requestStartupPrerequisites()
         }
     private val locationPermission =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            if (connectionRequest == null || shuttingDown.get()) return@registerForActivityResult
             awaitingLocationPermission = false
             locationPermissionAvailable = hasFineLocationPermission()
             if (locationPermissionAvailable) {
@@ -322,7 +345,6 @@ class CarPlayHostActivity : ComponentActivity() {
     private val shuttingDown = AtomicBoolean(false)
     private val temporarySppValidationCompleting = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val airPlayCommandExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val applyDisplaySize = Runnable {
         val size = pendingDisplaySize ?: return@Runnable
@@ -385,6 +407,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!acceptsLaunch(intent)) { finish(); return }
         if (runCatching { GeekPlayBootstrap.ensure(this) }.isFailure) {
             startActivity(Intent(this, GeekPlayActivity::class.java))
             finish(); return
@@ -413,19 +436,20 @@ class CarPlayHostActivity : ComponentActivity() {
 
         appendLog("Host started; MFI target=local software")
         val reusedBackgroundSession = adoptBackgroundSession()
+        if (!reusedBackgroundSession) claimConnectionRequest()
         microphoneAvailable =
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
-        microphonePermissionResolved = microphoneAvailable
+        microphonePermissionResolved = microphoneAvailable || (reusedBackgroundSession && microphonePermissionResolved)
         val launchMode = currentLaunchMode()
-        if (reusedBackgroundSession) {
+        if (reusedBackgroundSession && controller != null) {
             updateDebugOverlays()
         } else if (
             launchMode == CarPlayLaunchMode.DISABLED ||
             launchMode == CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED
         ) {
             microphonePermissionResolved = true
-            vpnReady = true
+            connectionRequest?.microphoneResolved = true
             maybeStartCarPlay()
         } else if (microphonePermissionResolved) {
             requestStartupPrerequisites()
@@ -466,6 +490,9 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun requestStartupPrerequisites() {
+        val request = connectionRequest ?: return
+        if (shuttingDown.get()) return
+        request.microphoneResolved = microphonePermissionResolved
         if (locationReportingEnabled && !locationPermissionAvailable) {
             requestLocationPermission()
             return
@@ -473,7 +500,6 @@ class CarPlayHostActivity : ComponentActivity() {
         if (currentLaunchMode() == CarPlayLaunchMode.WIRED) {
             requestVpnConsent()
         } else {
-            vpnReady = true
             maybeStartCarPlay()
         }
     }
@@ -497,6 +523,7 @@ class CarPlayHostActivity : ComponentActivity() {
         val consent = CarPlayVpnService.prepare(this)
         if (consent == null) {
             vpnReady = true
+            connectionRequest?.vpnReady = true
             maybeStartCarPlay()
         } else {
             awaitingVpnConsent = true
@@ -506,28 +533,56 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!acceptsLaunch(intent)) return
         setIntent(intent)
+        if (!CarPlayBackgroundSession.hasSession() || shuttingDown.get()) {
+            recreate()
+            return
+        }
+        if (!CarPlayBackgroundSession.isOwner(this)) adoptBackgroundSession()
+        maybeStartCarPlay()
+    }
+
+    private fun acceptsLaunch(intent: Intent): Boolean {
+        if (!CarPlayBackgroundSession.acceptsResume(
+                intent.getStringExtra(GeekPlaySessionService.EXTRA_REQUEST_ID),
+            )) return false
+        val automatic = intent.getStringExtra("automatic_device") ?: return true
+        return !CarPlayBackgroundSession.automaticSuppressed(automatic) &&
+            AirPlayPersistence.loadWirelessEnabled(this) &&
+            automatic.equals(AirPlayPersistence.loadWirelessBluetoothAddress(this).trim(), true)
     }
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (!AirPlayPersistence.loadAppLanguage(this).matches(resources.configuration)) {
             recreate()
             return
         }
-        CarPlayBackgroundSession.projectionForeground = true
+        if (CarPlayBackgroundSession.isOwner(this)) CarPlayBackgroundSession.projectionForeground = true
+        connectionRequest?.let {
+            if (it.settingsOpen && it.settingsPaused) {
+                it.settingsOpen = false
+                it.settingsPaused = false
+            }
+        }
         locationPermissionAvailable = hasFineLocationPermission()
         if (locationReportingEnabled && !locationPermissionAvailable) {
             requestLocationPermission()
         }
         maybeStartCarPlay()
-        refreshRouteSummaries()
+        mainHandler.removeCallbacks(waitingPoll)
+        mainHandler.postDelayed(waitingPoll, 2_000)
         applyFullscreenMode()
         updateMediaMetricsOverlay()
     }
 
     override fun onPause() {
-        CarPlayBackgroundSession.projectionForeground = false
+        foreground = false
+        connectionRequest?.let { if (it.settingsOpen) it.settingsPaused = true }
+        mainHandler.removeCallbacks(waitingPoll)
+        if (CarPlayBackgroundSession.isOwner(this)) CarPlayBackgroundSession.projectionForeground = false
         super.onPause()
     }
 
@@ -567,6 +622,18 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         iphoneDetachReceiver = null
         mainHandler.removeCallbacks(applyDisplaySize)
+        mainHandler.removeCallbacks(waitingPoll)
+        connectionPanel = null
+        videoView = null
+        stageStatusView = null
+        connectionEyebrowView = null
+        connectionDescriptionView = null
+        connectionModeView = null
+        connectionRecoveryView = null
+        connectionRetryButton = null
+        connectionCancelButton = null
+        gocFirmwareButton = null
+        connectionStepViews = emptyList()
         releaseNavigationAudioFocus()
         navigationAudioFocus = null
         mediaButtonSession?.release()
@@ -642,16 +709,6 @@ class CarPlayHostActivity : ComponentActivity() {
                 1f,
             ).apply { gravity = Gravity.CENTER },
         )
-        wiredRouteSummaryView = connectionRouteSummary(
-            getString(R.string.wired_carplay_title),
-            AirPlayPersistence.loadWiredEnabled(this),
-        )
-        wirelessRouteSummaryView = connectionRouteSummary(
-            getString(R.string.wireless_carplay_title),
-            AirPlayPersistence.loadWirelessEnabled(this),
-        )
-        routeColumn.addView(wiredRouteSummaryView)
-        routeColumn.addView(wirelessRouteSummaryView)
 
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -760,7 +817,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     cornerRadius = dp(8).toFloat()
                 }
                 visibility = View.GONE
-                setOnClickListener { restartCarPlay("Manual retry") }
+                setOnClickListener { retryConnectionNow() }
             }.also { connectionRetryButton = it },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply {
                 bottomMargin = dp(10)
@@ -779,13 +836,18 @@ class CarPlayHostActivity : ComponentActivity() {
         )
         detail.addView(
             Button(this).apply {
-                text = getString(R.string.settings)
+                text = getString(R.string.host_cancel_connection)
                 isAllCaps = false
                 textSize = 17f
                 setTextColor(TEXT)
-                backgroundTintList = ColorStateList.valueOf(BORDER)
-                setOnClickListener { showGeekPlayHome("settings") }
-            },
+                backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                visibility = View.GONE
+                setOnClickListener {
+                    showGeekPlayHome()
+                    shutdown(false, "User cancelled connection")
+                    finish()
+                }
+            }.also { connectionCancelButton = it },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
                 topMargin = dp(10)
             },
@@ -817,38 +879,6 @@ class CarPlayHostActivity : ComponentActivity() {
         connectionPanel = panel
         updateDebugOverlays()
         return root
-    }
-
-    private fun connectionRouteSummary(label: String, enabled: Boolean): TextView =
-        TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            gravity = Gravity.CENTER_HORIZONTAL
-            textSize = 15f
-            setPadding(0, dp(10), 0, dp(10))
-            applyRouteSummary(label, enabled)
-        }
-
-    private fun TextView.applyRouteSummary(label: String, enabled: Boolean) {
-        text = "$label  ·  " + getString(
-            if (enabled) R.string.common_enabled else R.string.common_disabled,
-        )
-        setTextColor(
-            if (enabled) TEXT else MUTED,
-        )
-    }
-
-    private fun refreshRouteSummaries() {
-        wiredRouteSummaryView?.applyRouteSummary(
-            getString(R.string.wired_carplay_title),
-            AirPlayPersistence.loadWiredEnabled(this),
-        )
-        wirelessRouteSummaryView?.applyRouteSummary(
-            getString(R.string.wireless_carplay_title),
-            AirPlayPersistence.loadWirelessEnabled(this),
-        )
     }
 
     private fun CarPlayLaunchMode.displayName(): String = getString(
@@ -1091,7 +1121,7 @@ class CarPlayHostActivity : ComponentActivity() {
         object : AirPlaySessionListener {
             override fun onSessionActive(session: AirPlaySession) {
                 runOnUiThread {
-                    if (controllerGeneration != restartGeneration) {
+                    if (!ownsGeneration(controllerGeneration)) {
                         return@runOnUiThread
                     }
                     activeAirPlaySession = session
@@ -1106,6 +1136,8 @@ class CarPlayHostActivity : ComponentActivity() {
                     )
                     mediaButtonSession?.isActive = true
                     lastSessionActiveElapsedMs = SystemClock.elapsedRealtime()
+                    connectionRequest?.lastActiveAt = lastSessionActiveElapsedMs
+                    updateSessionNotification()
                     syncAirPlayDarkMode()
                     appendLog("AirPlay session active")
                     Log.i(TAG, "AirPlay session active generation=$controllerGeneration")
@@ -1114,13 +1146,14 @@ class CarPlayHostActivity : ComponentActivity() {
 
             override fun onSessionEnded(session: AirPlaySession) {
                 runOnUiThread {
+                    if (!ownsGeneration(controllerGeneration)) return@runOnUiThread
                     if (activeAirPlaySession === session) activeAirPlaySession = null
                     CarPlayBackgroundSession.active = false
                     if (controllerGeneration == restartGeneration) {
                         releaseNavigationAudioFocus()
                         mediaButtonSession?.isActive = false
                     }
-                    if (controllerGeneration != restartGeneration) {
+                    if (!ownsGeneration(controllerGeneration)) {
                         return@runOnUiThread
                     }
                     activeScreenStreamTypes.clear()
@@ -1139,13 +1172,11 @@ class CarPlayHostActivity : ComponentActivity() {
 
             override fun onTransportError(message: String) {
                 runOnUiThread {
-                    if (controllerGeneration == restartGeneration) {
-                        releaseNavigationAudioFocus()
-                        mediaButtonSession?.isActive = false
-                    }
-                    if (controllerGeneration != restartGeneration) {
+                    if (!ownsGeneration(controllerGeneration)) {
                         return@runOnUiThread
                     }
+                    releaseNavigationAudioFocus()
+                    mediaButtonSession?.isActive = false
                     activeScreenStreamTypes.clear()
                     setConnectionStatus(CarPlayStatus.Failed(message))
                     appendLog("CarPlay transport error: $message; reconnecting from scratch")
@@ -1157,7 +1188,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onDebugLog(message: String) {
                 if (DiagnosticRedactor.redact(message) == null) return
                 runOnUiThread {
-                    if (controllerGeneration != restartGeneration) {
+                    if (!ownsGeneration(controllerGeneration)) {
                         return@runOnUiThread
                     }
                     DisplayDiagnosticSnapshot.record(this@CarPlayHostActivity, displayDiagnosticAttempt, message)
@@ -1173,7 +1204,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun createStatusReporter(
         controllerGeneration: Int,
     ): (CarPlayStatus) -> Unit = statusReporter@{ status ->
-        if (controllerGeneration == restartGeneration) {
+        if (ownsGeneration(controllerGeneration)) {
             val description = status.describe()
             val repairTest = isOneClickRepairTest()
             val temporaryValidationComplete = if (repairTest) {
@@ -1207,6 +1238,10 @@ class CarPlayHostActivity : ComponentActivity() {
             if (status is CarPlayStatus.Failed) {
                 if (repairTest) {
                     failTemporarySppValidation(status.message)
+                } else if (status.networkBlocker != null) {
+                    status.networkBlocker?.let(::enterConnectionWait)
+                } else if (status.wirelessFailure == WirelessBluetoothFailureKind.PERMISSION_REQUIRED) {
+                    enterConnectionWait(WirelessNetworkBlocker.PERMISSION)
                 } else {
                     reconnectAfterLoss(description)
                 }
@@ -1265,48 +1300,60 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
+    private fun ownsGeneration(generation: Int): Boolean =
+        CarPlayBackgroundSession.isOwner(this) && generation == restartGeneration &&
+            connectionRequest?.generation == generation && !shuttingDown.get()
+
+    private fun claimConnectionRequest(): HostConnectionRequest =
+        CarPlayBackgroundSession.claim(
+            applicationContext,
+            this,
+            initial = {
+                HostConnectionRequest(
+                    AirPlayPersistence.loadWirelessBluetoothAddress(this).trim(),
+                    currentLaunchMode(),
+                    AirPlayPersistence.loadWirelessHotspotMode(this),
+                )
+            },
+            onChanged = { maybeStartCarPlay() },
+            stop = { completion ->
+                shutdown(false, "GeekPlay disconnect", completion)
+                if (!isDestroyed) finish()
+            },
+        )
+
     private fun adoptBackgroundSession(): Boolean {
         val snapshot = CarPlayBackgroundSession.snapshot() ?: return false
-        if (snapshot.controller.isClosed()) {
-            CarPlayBackgroundSession.clear(snapshot.controller)
-            return false
-        }
+        val request = claimConnectionRequest()
+        restartGeneration = request.generation
+        vpnReady = request.vpnReady
+        microphonePermissionResolved = request.microphoneResolved
+        reconnectAttempts = request.retryAttempts
+        lastSessionActiveElapsedMs = request.lastActiveAt
+        connectionStepIndex = request.step
         displayDiagnosticAttempt = DisplayDiagnosticSnapshot.currentAttempt(this)
         controller = snapshot.controller
         sink = snapshot.sink
-        snapshot.sink.setMediaMetricsMonitor(mediaMetricsMonitor)
-        snapshot.sink.setAudioDiagnostic(createAudioDiagnosticLogger())
+        snapshot.sink?.setMediaMetricsMonitor(mediaMetricsMonitor)
+        snapshot.sink?.setAudioDiagnostic(createAudioDiagnosticLogger())
         activeLaunchMode = snapshot.launchMode
-        CarPlayBackgroundSession.store(
-            snapshot.controller,
-            snapshot.sink,
-            snapshot.width,
-            snapshot.height,
-            snapshot.launchMode,
-            this,
-        ) { completion ->
-            runOnUiThread {
-                shutdown(false, "GeekPlay disconnect", completion)
-                finish()
-            }
-        }
         if (snapshot.width > 0 && snapshot.height > 0) {
             activeDisplaySize = DisplaySize(snapshot.width, snapshot.height)
         }
         val generation = restartGeneration
-        snapshot.controller.attachUi(
+        snapshot.controller?.attachUi(
             createSessionListener(generation),
             createStatusReporter(generation),
         )
-        snapshot.sink.setScreenStreamActiveChangedListener { type, active ->
-            onScreenStreamStateChanged(restartGeneration, type, active)
+        snapshot.sink?.setScreenStreamActiveChangedListener { type, active ->
+            onScreenStreamStateChanged(generation, type, active)
         }
-        snapshot.sink.setAudioStreamActiveChangedListener { type, active ->
+        snapshot.sink?.setAudioStreamActiveChangedListener { type, active ->
             onAudioStreamStateChanged(generation, type, active)
         }
         mediaButtonSession?.isActive = CarPlayBackgroundSession.active
         currentSurface?.let(::attachSurface)
-        val serviceReused = snapshot.controller.hasActiveAirPlayAttachment()
+        val serviceReused = snapshot.controller?.hasActiveAirPlayAttachment() == true
         appendLog(
             if (serviceReused) {
                 "Reusing existing background CarPlay service"
@@ -1314,13 +1361,9 @@ class CarPlayHostActivity : ComponentActivity() {
                 "Reusing existing background CarPlay session"
             },
         )
-        setConnectionStage(
-            if (serviceReused) {
-                "CarPlay service already running"
-            } else {
-                "CarPlay session already running"
-            },
-        )
+        if (request.blocker != null || CarPlayBackgroundSession.cleaning) renderConnectionWait()
+        else setConnectionStatus(request.status)
+        CarPlayBackgroundSession.scheduleRetry()
         updateDebugOverlays()
         return true
     }
@@ -1332,17 +1375,11 @@ class CarPlayHostActivity : ComponentActivity() {
         val launchMode = currentLaunchMode()
         when (launchMode) {
             CarPlayLaunchMode.DISABLED -> {
-                showConnectionUnavailable(
-                    getString(R.string.carplay_disabled_short),
-                    getString(R.string.stage_carplay_disabled),
-                )
+                enterConnectionWait(WirelessNetworkBlocker.CONFIGURATION)
                 return
             }
             CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED -> {
-                showConnectionUnavailable(
-                    getString(R.string.wireless_setup_required_short),
-                    getString(R.string.stage_wireless_setup_required),
-                )
+                enterConnectionWait(WirelessNetworkBlocker.CONFIGURATION)
                 return
             }
             CarPlayLaunchMode.WIRED,
@@ -1591,94 +1628,196 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun maybeStartCarPlay() {
-        if (shuttingDown.get()) return
-        if (CarPlayBackgroundSession.hasSession() && !CarPlayBackgroundSession.isOwner(this)) {
-            if (!adoptBackgroundSession()) mainHandler.postDelayed({ maybeStartCarPlay() }, 500)
+        val request = connectionRequest ?: return
+        if (shuttingDown.get() || CarPlayBackgroundSession.active) return
+        val target = AirPlayPersistence.loadWirelessBluetoothAddress(this).trim()
+        if (request.targetAddress.isBlank()) request.targetAddress = target
+        val launch = currentLaunchMode()
+        if (request.targetAddress.isNotBlank() && request.launchMode == CarPlayLaunchMode.WIRELESS &&
+            launch != CarPlayLaunchMode.WIRED &&
+            (!AirPlayPersistence.loadWirelessEnabled(this) ||
+                !target.equals(request.targetAddress, true))) {
+            shutdown(false, "Wireless request was disabled or its target was removed")
             return
         }
-        if (controller == null && adoptBackgroundSession()) return
-        val size = activeDisplaySize ?: return
-        val locationReady = !locationReportingEnabled || locationPermissionAvailable
-        if (
-            !vpnReady ||
-            !locationReady ||
-            !microphonePermissionResolved ||
-            shuttingDown.get() ||
-            handshakeResetInProgress ||
-            controller != null
-        ) {
-            return
+        val mode = AirPlayPersistence.loadWirelessHotspotMode(this)
+        val changedRoute = launch != request.launchMode || mode != request.hotspotMode
+        if (changedRoute) {
+            if (launch == CarPlayLaunchMode.WIRED) {
+                vpnReady = false
+                request.vpnReady = false
+            }
+            request.launchMode = launch
+            request.hotspotMode = mode
+            request.configRevision++
+            request.blocker = null
+            request.resumeAfterCleanup = true
+            CarPlayBackgroundSession.cancelRetry()
+            retireConnection()
         }
-        startCarPlay(size)
-    }
-
-    private fun reconnectAfterLoss(reason: String) {
-        if (!CarPlayBackgroundSession.isOwner(this)) return
-        if (shuttingDown.get() || handshakeResetInProgress) return
-        if (reconnectScheduled) return
-        reconnectScheduled = true
-        val generation = restartGeneration
-        val activeDurationMs = if (lastSessionActiveElapsedMs == 0L) 0L
-            else SystemClock.elapsedRealtime() - lastSessionActiveElapsedMs
-        if (activeDurationMs >= STABLE_SESSION_THRESHOLD_MILLIS) {
-            reconnectAttempts = 0
+        if (controller != null && request.configRevision != request.attemptedConfigRevision) {
+            request.resumeAfterCleanup = true
+            CarPlayBackgroundSession.cancelRetry()
+            retireConnection()
         }
-        val delayMillis =
-            (RECONNECT_DELAY_MILLIS * (1L shl reconnectAttempts.coerceAtMost(4))).coerceAtMost(30_000L)
-        reconnectAttempts += 1
-        appendLog("$reason; retrying in ${delayMillis}ms (attempt=$reconnectAttempts)")
-        Log.i(TAG, "Reconnect scheduled in ${delayMillis}ms; attempt=$reconnectAttempts; reason=$reason")
-        mainHandler.postDelayed(
-            {
-                reconnectScheduled = false
-                if (
-                    shuttingDown.get() ||
-                    handshakeResetInProgress ||
-                    generation != restartGeneration
-                ) {
-                    return@postDelayed
+        if (controller != null && request.retryAt == 0L && !request.pendingManual) return
+        if (request.observing) return
+        request.observing = true
+        val revision = request.configRevision
+        val generation = request.generation
+        readinessExecutor.execute {
+            val observation = if (launch == CarPlayLaunchMode.WIRELESS && !isOneClickRepairTest()) {
+                WirelessNetworkReadiness.observe(applicationContext, mode)
+            } else WirelessNetworkObservation(true, "network-not-required")
+            mainHandler.post {
+                request.observing = false
+                if (connectionRequest !== request || request.generation != generation ||
+                    request.configRevision != revision || currentLaunchMode() != launch ||
+                    AirPlayPersistence.loadWirelessHotspotMode(this) != mode) {
+                    CarPlayBackgroundSession.wake()
+                    return@post
                 }
-                restartCarPlay("Reconnecting after $reason")
-            },
-            delayMillis,
-        )
-    }
-
-    /** Full-stack fallback when an AirPlay-only reconnect is unavailable. */
-    private fun restartCarPlay(reason: String) {
-        if (!CarPlayBackgroundSession.isOwner(this)) return
-        if (shuttingDown.get() || handshakeResetInProgress) return
-        val size = activeDisplaySize ?: return
-        releaseNavigationAudioFocus()
-        appendLog(reason)
-        activeScreenStreamTypes.clear()
-        setConnectionStage(reason)
-        Log.i(TAG, "$reason; rebuilding stack at ${size.width}x${size.height}")
-        val generation = ++restartGeneration
-        handshakeResetInProgress = true
-        val oldController = controller
-        val oldSink = sink
-        CarPlayBackgroundSession.clear(oldController, keepOwner = true)
-        controller = null
-        sink = null
-        teardownExecutor.execute {
-            oldController?.close()
-            oldController?.awaitClosed(CONTROLLER_CLOSE_TIMEOUT_MILLIS)
-            oldSink?.close()
-            runOnUiThread {
-                if (!shuttingDown.get() && generation == restartGeneration) {
-                    handshakeResetInProgress = false
-                    startCarPlay(size)
-                }
+                request.observe(observation, missingConnectionPermissions())
+                evaluateConnection(request, observation)
             }
         }
     }
 
+    private fun missingConnectionPermissions(): List<String> {
+        if (currentLaunchMode() != CarPlayLaunchMode.WIRELESS) return emptyList()
+        val required = buildList {
+            if (!isOneClickRepairTest()) addAll(WirelessWifiPermissions.required(AirPlayPersistence.loadWirelessHotspotMode(this@CarPlayHostActivity)))
+            if (Build.VERSION.SDK_INT >= 31 &&
+                WirelessBluetoothBackendResolver.type(this@CarPlayHostActivity) == WirelessBluetoothBackendType.ANDROID_RFCOMM) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
+        return required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+    }
+
+    private fun evaluateConnection(request: HostConnectionRequest, observation: WirelessNetworkObservation) {
+        val missing = missingConnectionPermissions()
+        val invalidConfig = request.launchMode == CarPlayLaunchMode.DISABLED ||
+            request.launchMode == CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED
+        if (invalidConfig || missing.isNotEmpty()) {
+            val reason = if (invalidConfig) WirelessNetworkBlocker.CONFIGURATION else WirelessNetworkBlocker.PERMISSION
+            if (request.blocker != reason) enterConnectionWait(reason)
+            else renderConnectionWait()
+            return
+        }
+        if (request.retryAt > 0 && request.hotspotMode == WirelessHotspotMode.WIFI_P2P &&
+            request.launchMode == CarPlayLaunchMode.WIRELESS && observation.ready == false &&
+            !isOneClickRepairTest()) {
+            enterConnectionWait(WirelessNetworkBlocker.WIFI_DISABLED)
+            return
+        }
+        if (request.settingsOpen) { renderConnectionWait(); return }
+        if (!request.mayResume(observation, missing, request.pendingManual)) {
+            request.pendingManual = false
+            renderConnectionWait()
+            return
+        }
+        if (request.retryAt > SystemClock.elapsedRealtime() && !request.pendingManual) return
+        if (controller != null) {
+            request.resumeAfterCleanup = true
+            CarPlayBackgroundSession.cancelRetry()
+            retireConnection()
+        }
+        if (CarPlayBackgroundSession.cleaning) {
+            request.resumeAfterCleanup = true
+            renderConnectionWait()
+            return
+        }
+        val size = activeDisplaySize ?: return
+        if (request.launchMode == CarPlayLaunchMode.WIRED && !vpnReady) {
+            if (foreground && !awaitingVpnConsent) requestVpnConsent()
+            return
+        }
+        if (!microphonePermissionResolved || (locationReportingEnabled && !locationPermissionAvailable)) return
+        request.vpnReady = vpnReady
+        request.microphoneResolved = microphonePermissionResolved
+        request.begin(observation, missing)
+        restartGeneration = request.generation
+        handshakeResetInProgress = false
+        reconnectScheduled = false
+        setConnectionStatus(request.status)
+        updateSessionNotification()
+        startCarPlay(size)
+    }
+
+    private fun retryConnectionNow() {
+        val request = connectionRequest ?: return
+        if (controller != null && request.retryAt == 0L) return
+        request.pendingManual = true
+        CarPlayBackgroundSession.cancelRetry()
+        reconnectScheduled = false
+        maybeStartCarPlay()
+    }
+
+    private fun enterConnectionWait(reason: WirelessNetworkBlocker) {
+        val request = connectionRequest ?: return
+        val observation = request.lastObservation
+        request.waitFor(reason, observation?.let { request.readinessKey(it, missingConnectionPermissions()) })
+        if (reason == WirelessNetworkBlocker.WIFI_DISABLED || reason == WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE) {
+            request.step = 1
+        }
+        CarPlayBackgroundSession.cancelRetry()
+        reconnectScheduled = false
+        retireConnection()
+        renderConnectionWait()
+        updateSessionNotification()
+    }
+
+    private fun retireConnection() {
+        val request = connectionRequest ?: return
+        restartGeneration = ++request.generation
+        releaseNavigationAudioFocus()
+        activeAirPlaySession = null
+        activeScreenStreamTypes.clear()
+        mediaButtonSession?.isActive = false
+        controller = null
+        sink = null
+        CarPlayBackgroundSession.releaseResources()
+    }
+
+    private fun reconnectAfterLoss(reason: String) {
+        val request = connectionRequest ?: return
+        if (shuttingDown.get() || request.blocker != null || request.retryAt != 0L) return
+        reconnectScheduled = true
+        val activeDurationMs = if (request.lastActiveAt == 0L) 0L
+            else SystemClock.elapsedRealtime() - request.lastActiveAt
+        if (activeDurationMs >= STABLE_SESSION_THRESHOLD_MILLIS) {
+            request.retryAttempts = 0
+        }
+        request.lastActiveAt = 0L
+        val delayMillis =
+            (RECONNECT_DELAY_MILLIS * (1L shl request.retryAttempts.coerceAtMost(4))).coerceAtMost(30_000L)
+        request.retryAttempts++
+        request.retryAt = SystemClock.elapsedRealtime() + delayMillis
+        reconnectAttempts = request.retryAttempts
+        appendLog("$reason; retrying in ${delayMillis}ms (attempt=$reconnectAttempts)")
+        CarPlayBackgroundSession.scheduleRetry()
+        updateSessionNotification()
+    }
+
+    /** Full-stack fallback when an AirPlay-only reconnect is unavailable. */
+    private fun restartCarPlay(reason: String) {
+        val request = connectionRequest ?: return
+        if (shuttingDown.get()) return
+        appendLog(reason)
+        request.resumeAfterCleanup = true
+        CarPlayBackgroundSession.cancelRetry()
+        retireConnection()
+        maybeStartCarPlay()
+    }
+
     private fun showGeekPlayHome(page: String? = null) {
-        val targetPage = page ?: "home"
+        val targetPage = page ?: "settings"
         controller?.sendTouch(emptyList())
         startActivity(Intent(this, GeekPlayActivity::class.java)
-            .putExtra("page", targetPage).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            .putExtra("page", targetPage)
+            .putExtra("settings_category", "CONNECTION")
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private fun openGocFirmwareManagement() {
@@ -1686,15 +1825,17 @@ class CarPlayHostActivity : ComponentActivity() {
         gocFirmwareButton?.isEnabled = false
         val bluetoothAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this)
         val bluetoothName = AirPlayPersistence.loadWirelessBluetoothName(this)
-        CarPlayBackgroundSession.stop(this) {
+        shutdown(false, "Open GOC firmware repair") {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
+                    E01GocFirmwareManager.requestTemporaryStop(applicationContext)
                     startActivity(
                         Intent(this, E01GocRepairActivity::class.java)
                             .putExtra(EXTRA_E01_GOC_REPAIR_START, true)
                             .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, bluetoothAddress)
                             .putExtra(EXTRA_E01_GOC_REPAIR_NAME, bluetoothName),
                     )
+                    finish()
                 }
             }
         }
@@ -1749,30 +1890,30 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun openSettingsMenu() = showGeekPlayHome("settings")
 
     private fun shutdown(terminateProcess: Boolean, reason: String, completion: () -> Unit = {}) {
-        if (!shuttingDown.compareAndSet(false, true)) { completion(); return }
+        if (shuttingDown.get()) {
+            if (CarPlayBackgroundSession.cleaning) CarPlayBackgroundSession.releaseResources(completion)
+            else completion()
+            return
+        }
+        if (!CarPlayBackgroundSession.isOwner(this)) { completion(); return }
+        shuttingDown.set(true)
         releaseNavigationAudioFocus()
         mediaButtonSession?.isActive = false
         restartGeneration += 1
         mainHandler.removeCallbacks(applyDisplaySize)
-        val oldController = controller
-        val oldSink = sink
-        CarPlayBackgroundSession.clear(oldController)
+        mainHandler.removeCallbacks(waitingPoll)
         controller = null
         sink = null
         activeLaunchMode = null
         Log.i(TAG, "shutdown reason=$reason terminateProcess=$terminateProcess")
-        teardownExecutor.execute {
-            oldController?.close()
-            val clean = oldController?.awaitClosed(CONTROLLER_CLOSE_TIMEOUT_MILLIS) ?: true
-            oldSink?.close()
+        CarPlayBackgroundSession.cancel(applicationContext) {
             airPlayCommandExecutor.shutdown()
             if (terminateProcess) {
                 applicationContext.stopService(Intent(applicationContext, CarPlayVpnService::class.java))
             }
-            Log.i(TAG, "shutdown complete clean=$clean")
-            applicationContext.stopService(Intent(applicationContext, GeekPlaySessionService::class.java))
-            teardownExecutor.shutdown()
-            mainHandler.post { completion() }
+            Log.i(TAG, "shutdown cleanup confirmed")
+            readinessExecutor.shutdown()
+            completion()
             if (terminateProcess) Process.killProcess(Process.myPid())
         }
     }
@@ -1855,7 +1996,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun onScreenStreamStateChanged(generation: Int, type: Int, active: Boolean) {
         runOnUiThread {
-            if (shuttingDown.get() || generation != restartGeneration) return@runOnUiThread
+            if (!ownsGeneration(generation)) return@runOnUiThread
             if (active) {
                 activeScreenStreamTypes.add(type)
             } else {
@@ -1868,7 +2009,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun onAudioStreamStateChanged(generation: Int, type: Int, active: Boolean) {
         if (type != AUDIO_STREAM_ALTERNATE) return
         runOnUiThread {
-            if (shuttingDown.get() || generation != restartGeneration) return@runOnUiThread
+            if (!ownsGeneration(generation)) return@runOnUiThread
             if (active) {
                 val isGkui = headUnitCapabilities.isGkui
                 val duckingEnabled = !isGkui &&
@@ -1981,6 +2122,7 @@ class CarPlayHostActivity : ComponentActivity() {
         if (status !is CarPlayStatus.Failed) {
             connectionStepIndex = status.connectionStepIndex()
         }
+        connectionRequest?.let { it.status = status; it.step = connectionStepIndex }
         connectionEyebrowView?.text = getString(
             if (status is CarPlayStatus.Failed) {
                 R.string.connection_needs_attention
@@ -2008,9 +2150,137 @@ class CarPlayHostActivity : ComponentActivity() {
             if (status is CarPlayStatus.Failed) View.VISIBLE else View.GONE
         gocFirmwareButton?.visibility =
             if (gocSppFailureDetected) View.VISIBLE else View.GONE
+        gocFirmwareButton?.text = getString(R.string.open_goc_firmware_management)
+        gocFirmwareButton?.setOnClickListener { openGocFirmwareManagement() }
+        connectionCancelButton?.visibility = View.GONE
+        styleRetryButton(primary = !gocSppFailureDetected)
         connectionModeView?.text = currentLaunchMode().displayName()
         updateConnectionSteps(failed = status is CarPlayStatus.Failed)
         updateDebugOverlays()
+    }
+
+    private fun renderConnectionWait() {
+        val request = connectionRequest ?: return
+        val cleaning = CarPlayBackgroundSession.cleaning &&
+            (request.resumeAfterCleanup || request.blocker == null)
+        val blocker = request.blocker
+        if (!cleaning && blocker == null) return
+        connectionStepIndex = request.step
+        connectionEyebrowView?.text = getString(R.string.host_waiting)
+        connectionEyebrowView?.setTextColor(ACCENT)
+        stageStatusView?.text = getString(
+            when {
+                cleaning -> R.string.host_cleanup_title
+                blocker == WirelessNetworkBlocker.WIFI_DISABLED -> R.string.host_wifi_title
+                blocker == WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE -> R.string.host_hotspot_title
+                blocker == WirelessNetworkBlocker.PERMISSION -> R.string.host_permission_title
+                else -> R.string.host_configuration_title
+            },
+        )
+        val networkWait = blocker == WirelessNetworkBlocker.WIFI_DISABLED ||
+            blocker == WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE
+        val destinations = if (networkWait && !request.settingsUnavailable) {
+            HostNetworkSettings.candidates(this, request.hotspotMode, headUnitCapabilities.legacySoftAp)
+        } else emptyList()
+        val noShortcut = networkWait && destinations.isEmpty()
+        val missing = missingConnectionPermissions()
+        connectionDescriptionView?.text = getString(
+            when {
+                cleaning -> R.string.host_cleanup_help
+                noShortcut && blocker == WirelessNetworkBlocker.WIFI_DISABLED -> R.string.host_wifi_manual_help
+                noShortcut -> R.string.host_hotspot_manual_help
+                blocker == WirelessNetworkBlocker.WIFI_DISABLED -> R.string.host_wifi_help
+                blocker == WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE -> R.string.host_hotspot_help
+                blocker == WirelessNetworkBlocker.PERMISSION && request.settingsUnavailable -> R.string.host_permission_manual_help
+                blocker == WirelessNetworkBlocker.PERMISSION && Manifest.permission.ACCESS_FINE_LOCATION in missing -> R.string.host_location_help
+                blocker == WirelessNetworkBlocker.PERMISSION -> R.string.host_nearby_help
+                blocker == WirelessNetworkBlocker.UNSUPPORTED -> R.string.host_unsupported_help
+                else -> R.string.host_configuration_help
+            },
+        )
+        connectionRecoveryView?.text = getString(
+            when {
+                cleaning -> R.string.host_cleanup_recovery
+                networkWait -> R.string.host_network_recovery
+                blocker == WirelessNetworkBlocker.PERMISSION -> R.string.host_permission_recovery
+                else -> R.string.host_configuration_recovery
+            },
+        )
+        connectionModeView?.text = request.launchMode.displayName()
+        val permanentlyDenied = request.permissionRequested &&
+            missing.any { !shouldShowRequestPermissionRationale(it) }
+        val actionLabel = when {
+            cleaning -> null
+            networkWait -> destinations.firstOrNull()?.label
+            blocker == WirelessNetworkBlocker.PERMISSION && request.settingsUnavailable -> null
+            blocker == WirelessNetworkBlocker.PERMISSION ->
+                if (permanentlyDenied || missing.isEmpty()) R.string.host_open_app_permissions else R.string.host_allow_permissions
+            else -> R.string.wireless_settings
+        }
+        gocFirmwareButton?.apply {
+            visibility = if (actionLabel == null) View.GONE else View.VISIBLE
+            isEnabled = true
+            actionLabel?.let { text = getString(it) }
+            setOnClickListener {
+                when {
+                    networkWait -> openHostNetworkSettings(destinations)
+                    blocker == WirelessNetworkBlocker.PERMISSION -> {
+                        if (permanentlyDenied || missing.isEmpty()) {
+                            openHostNetworkSettings(listOf(HostNetworkSettings.Destination(
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(android.net.Uri.parse("package:$packageName")),
+                                R.string.host_open_app_permissions,
+                            )))
+                        } else {
+                            request.permissionRequested = true
+                            connectionPermissions.launch(missing.toTypedArray())
+                        }
+                    }
+                    else -> {
+                        request.settingsOpen = true
+                        request.settingsPaused = false
+                        showGeekPlayHome("wireless_settings")
+                    }
+                }
+            }
+        }
+        connectionRetryButton?.visibility = if (networkWait && !cleaning) View.VISIBLE else View.GONE
+        styleRetryButton(primary = actionLabel == null)
+        connectionCancelButton?.visibility = View.VISIBLE
+        updateConnectionSteps(failed = false)
+        updateDebugOverlays()
+    }
+
+    private fun styleRetryButton(primary: Boolean) {
+        connectionRetryButton?.apply {
+            setTextColor(if (primary) BG else TEXT)
+            background = GradientDrawable().apply {
+                setColor(if (primary) ACCENT else BORDER)
+                cornerRadius = dp(8).toFloat()
+            }
+        }
+    }
+
+    private fun openHostNetworkSettings(destinations: List<HostNetworkSettings.Destination>) {
+        val request = connectionRequest ?: return
+        request.settingsOpen = true
+        request.settingsPaused = false
+        if (!HostNetworkSettings.open(destinations) { startActivity(it) }) {
+            request.settingsOpen = false
+            request.settingsUnavailable = true
+            renderConnectionWait()
+        }
+    }
+
+    private fun updateSessionNotification() {
+        if (!CarPlayBackgroundSession.hasSession()) return
+        try {
+            val serviceIntent = Intent(applicationContext, GeekPlaySessionService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) applicationContext.startForegroundService(serviceIntent)
+            else applicationContext.startService(serviceIntent)
+        } catch (error: RuntimeException) {
+            appendLog("Connection notification unavailable: ${error.javaClass.simpleName}")
+        }
     }
 
     private fun showConnectionUnavailable(title: String, description: String) {
@@ -2234,7 +2504,6 @@ class CarPlayHostActivity : ComponentActivity() {
         const val MEDIA_SESSION_TAG = "GeekPlayCarPlay"
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val RECONNECT_DELAY_MILLIS = 5_000L
-        const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
         const val STABLE_SESSION_THRESHOLD_MILLIS = 15_000L
         const val AUDIO_CAPTURE_MARKER = "audio-capture.enabled"
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
@@ -2259,91 +2528,4 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private data class DisplaySize(val width: Int, val height: Int)
-}
-
-/** Process-local hand-off for keeping the CarPlay session alive while no Activity is visible. */
-internal object CarPlayBackgroundSession {
-    @Volatile var active = false
-    @Volatile var projectionForeground = false
-    private var stopAction: (((() -> Unit)) -> Unit)? = null
-    private var stopping = false
-    private var owner: Any? = null
-    @Synchronized fun isOwner(candidate: Any): Boolean = owner === candidate
-    @Synchronized fun hasSession(): Boolean = stopAction != null || stopping
-    private val stopWaiters = mutableListOf<() -> Unit>()
-
-    fun stop(context: Context, completion: () -> Unit = {}) {
-        val action: (((() -> Unit)) -> Unit)?
-        synchronized(this) {
-            if (stopping) { stopWaiters.add(completion); return }
-            action = stopAction
-            if (action != null) { stopping = true; stopWaiters.add(completion) }
-        }
-        if (action == null) {
-            E01GocFirmwareManager.requestTemporaryStop(context.applicationContext)
-            completion()
-            return
-        }
-        action.invoke {
-            E01GocFirmwareManager.requestTemporaryStop(context.applicationContext)
-            val callbacks = synchronized(this) {
-                stopping = false
-                stopWaiters.toList().also { stopWaiters.clear() }
-            }
-            callbacks.forEach { it() }
-        }
-    }
-
-    data class Snapshot(
-        val controller: CarPlayController,
-        val sink: AndroidMediaSink,
-        val width: Int,
-        val height: Int,
-        val launchMode: CarPlayLaunchMode,
-    )
-
-    private var controller: CarPlayController? = null
-    private var sink: AndroidMediaSink? = null
-    private var width = 0
-    private var height = 0
-    private var launchMode = CarPlayLaunchMode.DISABLED
-
-    @Synchronized
-    fun snapshot(): Snapshot? {
-        val currentController = controller ?: return null
-        val currentSink = sink ?: return null
-        return Snapshot(currentController, currentSink, width, height, launchMode)
-    }
-
-    @Synchronized
-    fun store(
-        controller: CarPlayController,
-        sink: AndroidMediaSink,
-        width: Int,
-        height: Int,
-        launchMode: CarPlayLaunchMode,
-        owner: Any,
-        stop: (() -> Unit) -> Unit,
-    ) {
-        this.stopAction = stop
-        this.owner = owner
-        this.controller = controller
-        this.sink = sink
-        this.width = width
-        this.height = height
-        this.launchMode = launchMode
-    }
-
-    @Synchronized
-    fun clear(expected: CarPlayController? = null, keepOwner: Boolean = false) {
-        if (expected != null && controller !== expected) return
-        controller = null
-        sink = null
-        if (!keepOwner) { stopAction = null; owner = null }
-        active = false
-        projectionForeground = false
-        width = 0
-        height = 0
-        launchMode = CarPlayLaunchMode.DISABLED
-    }
 }

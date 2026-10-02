@@ -35,12 +35,13 @@ import java.util.concurrent.atomic.AtomicReference
 class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     private val appContext = context.applicationContext
     private val p2pManager = appContext.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
-        ?: throw IOException("Wi-Fi P2P service is unavailable")
+        ?: throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "Wi-Fi P2P service is unavailable")
     private var channel: WifiP2pManager.Channel? = null
     private var receiver: BroadcastReceiver? = null
     private val lock = Any()
     @Volatile private var closed = false
 
+    @Synchronized
     @SuppressLint("MissingPermission")
     override fun start(timeoutMillis: Long): WirelessHotspotInfo {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
@@ -50,7 +51,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         synchronized(lock) {
             check(!closed) { "WifiP2pGroupBackend is closed" }
             channel = p2pManager.initialize(appContext, appContext.mainLooper, null)
-                ?: throw IOException("Wi-Fi P2P initialize returned null; disabled by policy or hardware")
+                ?: throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "Wi-Fi P2P initialize returned null")
         }
         val channel = channel!!
 
@@ -70,6 +71,9 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             awaitRemoveGroup(channel, remaining(deadline))
         }
         if (lastReason != null) {
+            if (lastReason == P2P_UNSUPPORTED_REASON) {
+                throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "Wi-Fi Direct is unsupported")
+            }
             throw IOException(
                 "Wi-Fi P2P createGroup failed with ${describeReason(lastReason)}. " +
                     diagnostics(),
@@ -108,13 +112,30 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         return toInfo(group)
     }
 
+    @Synchronized
     override fun close() {
         synchronized(lock) {
-            if (closed) return
             closed = true
-            receiver?.let { runCatching { appContext.unregisterReceiver(it) } }
+            receiver?.let { appContext.unregisterReceiver(it) }
             receiver = null
-            channel?.let { runCatching { p2pManager.removeGroup(it, null) } }
+            channel?.let { current ->
+                val removed = CountDownLatch(1)
+                val success = java.util.concurrent.atomic.AtomicBoolean(false)
+                p2pManager.removeGroup(current, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() { success.set(true); removed.countDown() }
+                    override fun onFailure(reason: Int) {
+                        // ERROR can also mean no group exists (e.g. createGroup was rejected).
+                        p2pManager.requestGroupInfo(current) { group ->
+                            success.set(group == null)
+                            removed.countDown()
+                        }
+                    }
+                })
+                if (!removed.await(REMOVE_GROUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) || !success.get()) {
+                    // No completion claim until the platform acknowledges removal. Keep channel.
+                    throw IOException("Wi-Fi P2P group removal was not confirmed")
+                }
+            }
             channel = null
         }
     }
@@ -153,12 +174,10 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     }.getOrNull()
 
     private fun requireRuntimePermission() {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            appContext.checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            throw SecurityException("Nearby Wi-Fi devices permission is required")
+        if (WirelessNetworkPermissions.missing(
+                appContext, com.shilapi.xcertplay.orchestration.WirelessHotspotMode.WIFI_P2P,
+            ).isNotEmpty()) {
+            throw WirelessNetworkException(WirelessNetworkBlocker.PERMISSION, "Wi-Fi Direct permission is required")
         }
     }
 
@@ -166,7 +185,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     private fun ensureWifiEnabled(timeoutMillis: Long) {
         val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
             as? android.net.wifi.WifiManager
-            ?: throw IOException("Wi-Fi service is unavailable")
+            ?: throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "Wi-Fi service is unavailable")
         if (wifiManager.isWifiEnabled) return
         // setWifiEnabled is a no-op on Android Q+ for regular apps, but GE13 (Android 5.1) still
         // honors it with only CHANGE_WIFI_STATE (normal-protection). The framework needs Wi-Fi
@@ -174,7 +193,8 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         // returns BUSY.
         val requested = runCatching { wifiManager.setWifiEnabled(true) }.getOrDefault(false)
         if (!requested) {
-            throw IOException(
+            throw WirelessNetworkException(
+                WirelessNetworkBlocker.WIFI_DISABLED,
                 "Wi-Fi is disabled and could not be enabled automatically. " +
                     "Please turn on Wi-Fi to start wireless CarPlay.",
             )
@@ -184,6 +204,9 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             Thread.sleep(WIFI_ENABLE_POLL_MILLIS)
         }
         if (!wifiManager.isWifiEnabled) {
+            if (wifiManager.wifiState == android.net.wifi.WifiManager.WIFI_STATE_DISABLED) {
+                throw WirelessNetworkException(WirelessNetworkBlocker.WIFI_DISABLED, "Wi-Fi remains disabled")
+            }
             throw IOException("Wi-Fi did not reach the enabled state within ${timeoutMillis}ms")
         }
     }

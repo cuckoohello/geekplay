@@ -1,3 +1,12 @@
+# 0.2.28 Host network recovery — 2026-10-02
+
+- Keep connection requests visible while Wi-Fi, hotspot, permission, configuration,
+  or previous-session cleanup requires attention.
+- Put recommended settings, permission, and GOC repair actions in the Host center
+  column while keeping Retry now in the right column.
+- Serialize recovery behind confirmed cleanup, reject stale notification/automatic
+  launches after cancellation, and preserve the request across Host recreation.
+
 # 0.2.27 GKUI navigation mixing — 2026-10-02
 
 - Always request `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` for GKUI navigation

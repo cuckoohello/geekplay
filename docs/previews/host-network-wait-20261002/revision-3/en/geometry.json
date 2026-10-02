@@ -1,0 +1,2576 @@
+[
+  {
+    "id": "01-network-preparing",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/01-network-preparing.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connecting",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Preparing the CarPlay network",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "GeekPlay is preparing the private network used by CarPlay.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Connection recovery is automatic.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "02-wifi-required",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/02-wifi-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Turn on head unit Wi-Fi",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connection will resume when Wi-Fi is ready. You can also tap Retry now.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Open Wi-Fi settings",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for the head unit network",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "03-hotspot-required",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/03-hotspot-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Check the head unit hotspot",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "No usable hotspot was found. Please check that the head unit hotspot is on.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Open hotspot settings",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for the head unit network",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "04-wifi-no-shortcut",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/04-wifi-no-shortcut.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Turn on head unit Wi-Fi",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Turn on Wi-Fi from the head unit settings or quick controls, then return and retry.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for the head unit network",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "05-hotspot-no-shortcut",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/05-hotspot-no-shortcut.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Check the head unit hotspot",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Turn on the hotspot from the head unit settings or quick controls, then return and retry.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for the head unit network",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          281,
+          1892,
+          337
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "06-permission-required",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/06-permission-required.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connection permission needed",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Allow GeekPlay to use precise location for the wireless connection.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Allow permissions",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for connection permission",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "07-permission-settings",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/07-permission-settings.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connection permission needed",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Allow GeekPlay to use precise location for the wireless connection.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Open app permissions",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for connection permission",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "08-config-incomplete",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/08-config-incomplete.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Check wireless settings",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Check the selected iPhone and network configuration in GeekPlay.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Wireless settings",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for wireless configuration",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "09-mode-unsupported",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/09-mode-unsupported.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Check wireless settings",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "This head unit cannot use the selected network mode. Choose another mode in GeekPlay.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Wireless settings",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for wireless configuration",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "10-cleanup-pending",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/10-cleanup-pending.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Waiting to connect",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Ending the previous connection",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Please wait. Your connection will continue when this finishes.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Waiting for the previous connection to end",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Cancel connection",
+        "bounds": [
+          1371,
+          211,
+          1892,
+          267
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "11-transient-failure",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/11-transient-failure.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connection needs attention",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connection interrupted. Retrying…",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "The connection ended before CarPlay became ready. GeekPlay will retry automatically.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "!  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "GeekPlay will retry automatically.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "12-goc-repair",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/12-goc-repair.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connection needs attention",
+        "bounds": [
+          385,
+          228,
+          1303,
+          249
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connection interrupted. Retrying…",
+        "bounds": [
+          385,
+          249,
+          1303,
+          303
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "The connection ended before CarPlay became ready. GeekPlay will retry automatically.",
+        "bounds": [
+          385,
+          303,
+          1303,
+          366
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "!  Device",
+        "bounds": [
+          385,
+          366,
+          614,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          366,
+          843,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          366,
+          1073,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          366,
+          1303,
+          418
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "One-tap Geely head unit repair",
+        "bounds": [
+          664,
+          436,
+          1024,
+          492
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "GeekPlay will retry automatically.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Retry now",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          205
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          215,
+          1892,
+          271
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "13-wired-waiting",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/13-wired-waiting.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connecting",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connect your iPhone with a USB cable",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Connect and unlock your iPhone with a USB data cable.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wired CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Connection recovery is automatic.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "14-authenticating",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/14-authenticating.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connecting",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Authenticating the CarPlay connection",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Keep the iPhone unlocked while the secure connection is prepared.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "○  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Connection recovery is automatic.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  },
+  {
+    "id": "15-starting-video",
+    "language": "en",
+    "kind": "production-state-render",
+    "image": "en\/images\/15-starting-video.png",
+    "width": 1920,
+    "height": 720,
+    "text": [
+      {
+        "text": "GEELY",
+        "bounds": [
+          24,
+          365,
+          321,
+          410
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "left"
+      },
+      {
+        "text": "Connecting",
+        "bounds": [
+          385,
+          265,
+          1303,
+          286
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Opening CarPlay…",
+        "bounds": [
+          385,
+          286,
+          1303,
+          340
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "The connection is ready. Waiting for the first CarPlay frame.",
+        "bounds": [
+          385,
+          340,
+          1303,
+          403
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Device",
+        "bounds": [
+          385,
+          403,
+          614,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Network",
+        "bounds": [
+          614,
+          403,
+          843,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "✓  Authentication",
+        "bounds": [
+          843,
+          403,
+          1073,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "●  Start CarPlay",
+        "bounds": [
+          1073,
+          403,
+          1303,
+          455
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "center"
+      },
+      {
+        "text": "Current connection",
+        "bounds": [
+          1371,
+          24,
+          1892,
+          49
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Wireless CarPlay",
+        "bounds": [
+          1371,
+          49,
+          1892,
+          102
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Connection recovery is automatic.",
+        "bounds": [
+          1371,
+          102,
+          1892,
+          145
+        ],
+        "lines": 1,
+        "isButton": false,
+        "column": "right"
+      },
+      {
+        "text": "Back to GeekPlay",
+        "bounds": [
+          1371,
+          145,
+          1892,
+          201
+        ],
+        "lines": 1,
+        "isButton": true,
+        "column": "right"
+      }
+    ]
+  }
+]

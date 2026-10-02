@@ -3,13 +3,19 @@ package com.shilapi.xcertplay
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
+import android.content.Intent
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
 class WirelessCarPlayAutoConnectPolicyTest {
     @Test
     fun selectsTheMostRecentlySuccessfulConnectedDevice() {
@@ -149,6 +155,36 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 action = BluetoothDevice.ACTION_BOND_STATE_CHANGED,
                 profileState = BluetoothProfile.STATE_DISCONNECTED,
                 bondState = BluetoothDevice.BOND_BONDING,
+            ),
+        )
+    }
+
+    @Test
+    fun disconnectBroadcastsAreClassifiedAcrossSupportedBackends() {
+        assertTrue(
+            WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                Intent(BluetoothDevice.ACTION_ACL_DISCONNECTED),
+            ),
+        )
+        assertTrue(
+            WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                Intent(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                    .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED),
+            ),
+        )
+        assertTrue(
+            WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                Intent(EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED)
+                    .putExtra(
+                        "ecarx.bluetooth.profile.extra.STATE",
+                        BluetoothProfile.STATE_DISCONNECTED,
+                    ),
+            ),
+        )
+        assertFalse(
+            WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                Intent(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                    .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_CONNECTED),
             ),
         )
     }

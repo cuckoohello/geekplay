@@ -493,4 +493,33 @@
 
     <string name="notification_channel_carplay">CarPlay connection</string>
     <string name="notification_connection_running">CarPlay connection running</string>
+    <string name="host_cancel_connection">Cancel connection</string>
+    <string name="host_waiting">Waiting to connect</string>
+    <string name="host_wifi_title">Turn on head unit Wi-Fi</string>
+    <string name="host_wifi_help">Connection will resume when Wi-Fi is ready. You can also tap Retry now.</string>
+    <string name="host_hotspot_title">Check the head unit hotspot</string>
+    <string name="host_hotspot_help">No usable hotspot was found. Please check that the head unit hotspot is on.</string>
+    <string name="host_wifi_manual_help">Turn on Wi-Fi from the head unit settings or quick controls, then return and retry.</string>
+    <string name="host_hotspot_manual_help">Turn on the hotspot from the head unit settings or quick controls, then return and retry.</string>
+    <string name="host_permission_title">Connection permission needed</string>
+    <string name="host_location_help">Allow GeekPlay to use precise location for the wireless connection.</string>
+    <string name="host_nearby_help">Allow GeekPlay to access nearby devices for the wireless connection.</string>
+    <string name="host_permission_manual_help">Open the head unit app settings, allow GeekPlay connection permissions, then return.</string>
+    <string name="host_configuration_title">Check wireless settings</string>
+    <string name="host_configuration_help">Check the selected iPhone and network configuration in GeekPlay.</string>
+    <string name="host_unsupported_help">This head unit cannot use the selected network mode. Choose another mode in GeekPlay.</string>
+    <string name="host_cleanup_title">Ending the previous connection</string>
+    <string name="host_cleanup_help">Please wait. Your connection will continue when this finishes.</string>
+    <string name="host_cleanup_recovery">Waiting for the previous connection to end</string>
+    <string name="host_network_recovery">Waiting for the head unit network</string>
+    <string name="host_permission_recovery">Waiting for connection permission</string>
+    <string name="host_configuration_recovery">Waiting for wireless configuration</string>
+    <string name="host_open_wifi_settings">Open Wi-Fi settings</string>
+    <string name="host_open_hotspot_settings">Open hotspot settings</string>
+    <string name="host_open_network_settings">Open network settings</string>
+    <string name="host_open_car_settings">Open head unit settings</string>
+    <string name="host_allow_permissions">Allow permissions</string>
+    <string name="host_open_app_permissions">Open app permissions</string>
+    <string name="host_connected_notification">CarPlay connected</string>
+    <string name="host_connecting_notification">Connecting to CarPlay</string>
 </resources>

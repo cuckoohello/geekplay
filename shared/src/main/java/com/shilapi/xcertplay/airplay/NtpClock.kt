@@ -64,6 +64,12 @@ class NtpClock : Closeable {
         }
         sender?.interrupt()
         receiver?.interrupt()
+        listOfNotNull(sender, receiver).forEach { worker ->
+            if (worker !== Thread.currentThread()) {
+                worker.join(2_000)
+                check(!worker.isAlive) { "NTP worker shutdown is incomplete" }
+            }
+        }
     }
 
     private fun runSender() {

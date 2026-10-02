@@ -1,0 +1,49 @@
+{
+  "branch": "feat/e01-wireless-on-7b3667c",
+  "head": "f021b4c6357b1f10d55e6ac5ffc4e311d96d6b0d",
+  "basis": "working-tree source including pre-existing uncommitted changes",
+  "renderer": "Robolectric 4.17 native graphics; Android API 28; mdpi; zh-CN",
+  "productionCodeModifiedByThisTask": false,
+  "behaviorVerified": false,
+  "screens": 17,
+  "textBlocksChecked": 262,
+  "checks": [
+    "1920x720 dimensions",
+    "text fully inside viewport",
+    "text not ellipsized or clipped",
+    "text rectangles do not overlap",
+    "left column pixel-identical across all scenarios",
+    "return button always present",
+    "no generic duplicate settings button",
+    "waiting states do not claim scheduled retry or show failure red",
+    "resume starts from device discovery",
+    "cleanup has no retry action",
+    "existing native connection panel hides when video becomes active"
+  ],
+  "sourceSha256": {
+    "common/src/main/java/com/shilapi/xcertplay/CarPlayHostActivity.kt": "0106c566e226defed96cf0f52e069896f235e2c2d30edae3815e0873c0e40664",
+    "common/src/main/res/values/themes.xml": "6111fc533c439d2fec686feb7f3d2932198d77d9bd323c26d74b22a97b887c28",
+    "common/src/main/res/values-v23/themes.xml": "0702dc8cf5fe56dcb81e7a57ceee6e9f7ca8350410f782e1c7551a05858f3e7b",
+    "common/src/main/res/values-zh-rCN/strings.xml": "400cfc03261fe5c89ef666217645ab9dc597706a1eea5b03f99be6cdd1a40793",
+    "docs/HOST-NETWORK-WAIT-DESIGN-20261002.zh-CN.md": "4ee9615533ffc726fd0ab1a2613808ef7d63b66fd3ce56475857a106033858f5"
+  },
+  "imageSha256": {
+    "images/00-current-layout.png": "0dddb711e502c74b5d10cb085d2adefb956b6929f8b447d8707ad0329f76c632",
+    "images/01-network-preparing.png": "b3404e1d22504a021695b320041b498328d5d0d4b032540d8a070c7014ff9b90",
+    "images/02-wifi-required.png": "5dcb9a49da3d91e447690f43b5d90d528989a294f2e5da9cff22594023324d12",
+    "images/03-hotspot-required.png": "06f9a85065ccd2b4e69e8a694d8ca75e977d9beb64b2ec87957dbceaf90b3897",
+    "images/04-wifi-no-shortcut.png": "f25edee5634fe81c54ae6cb1f283218f400bcabb53ac5c2b6e716397694fc43e",
+    "images/05-hotspot-no-shortcut.png": "b2c289f72168a7f4c14d51eef1b3d1c834ef490bdb9bd1968e6e6396c0d1af1a",
+    "images/06-oem-settings-home.png": "695b842af3b87c6d66181b63e1e6da5805c004fe0e0f12b1a3d9179b29c333d4",
+    "images/07-return-and-reconnect.png": "77a3c6d728101785e413e79e33bcaef199db3225789b38de39e06b5865f86de8",
+    "images/08-transient-failure.png": "c7fc6ca26154fcdb826eacd6a68732b54e1e1c0b35dae3cb755fc10a2da66774",
+    "images/09-cleanup-pending.png": "e20342354cf73bb7d0393d348f1f5dd8efe4c9c0f4b65b07b4231794a00edeee",
+    "images/10-permission-required.png": "9f21872f5f622f722904d02c8a8312ebade3493270fd8c2df64e60da2d76d39a",
+    "images/11-permission-settings.png": "5a36c34d8033a8de76a98e3084be29aa38b2bef3629b86acdb59b0db85848f8d",
+    "images/12-config-incomplete.png": "8d15ddb8b35effa05913abade8eb1c1fe17d447fe7a3098e12a025cc9949a42f",
+    "images/13-mode-unsupported.png": "e241962c49327f26398209bcf4a760983a61f76348ad9e4172ea526ccc940b60",
+    "images/14-wired-waiting.png": "5d4fa3a5b6249a96ce0bfd039f9c4a82d558e986117fbf438e2a2d5d629d8662",
+    "images/15-authenticating.png": "deee562bb78ee4854bc0fbfc76ebd99d33596754bd9463786e26aff6ea249637",
+    "images/16-starting-video.png": "c4e928cfad47395cc8e99c965d476517717470ce4981dc16467649ca24c8a242"
+  }
+}
