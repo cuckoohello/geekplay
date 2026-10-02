@@ -44,6 +44,7 @@ import com.shilapi.xcertplay.location.GpsStatusMonitor
 import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
+import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
@@ -107,7 +108,7 @@ class GeekPlayActivity : ComponentActivity() {
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
     private var navigationTestTrack: AudioTrack? = null
-    private var mediaChannelPreview: AudioChannelPreview? = null
+    private var audioChannelPreview: AudioChannelPreview? = null
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
     private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
@@ -312,7 +313,7 @@ class GeekPlayActivity : ComponentActivity() {
         handler.removeCallbacks(refreshWirelessCandidates)
         stopGpsStatusUpdates()
         stopNavigationAudioTest()
-        stopMediaAudioPreview()
+        stopAudioChannelPreview()
         unregisterWirelessBluetoothReceiver()
         super.onPause()
     }
@@ -1085,30 +1086,25 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_audio))
-        wideSection(parent, getString(R.string.media_output_channel)) {
-            val channels = com.shilapi.xcertplay.media.MediaAudioRoute.selectableChannels
-            choice(it, getString(R.string.media_output_channel),
-                channels.map { channel ->
-                    if (channel == 0) getString(R.string.audio_output_automatic) else channel.toString()
-                },
-                channels.indexOf(AirPlayPersistence.loadMediaAudioChannel(this)),
-            ) { index ->
-                AirPlayPersistence.saveMediaAudioChannel(this, channels[index])
-            }
-            it.addView(button(getString(R.string.media_output_preview), false) {
-                stopNavigationAudioTest()
-                stopMediaAudioPreview()
-                if (CarPlayBackgroundSession.hasSession()) {
-                    toast(getString(R.string.navigation_test_disconnect))
-                } else {
-                    mediaChannelPreview = AudioChannelPreview(this) { channel ->
-                        toast(getString(R.string.media_output_unavailable, channel))
-                    }.also { preview ->
-                        preview.play(AirPlayPersistence.loadMediaAudioChannel(this),
-                            AirPlayPersistence.loadAudioFocusEnabled(this))
-                    }
-                }
-            }, matchButton(0, 60))
+        audioOutputSection(
+            parent,
+            R.string.media_output_channel,
+            loadStreamType = { AirPlayPersistence.loadMediaAudioStreamType(this) },
+            saveStreamType = { AirPlayPersistence.saveMediaAudioStreamType(this, it) },
+        )
+        audioOutputSection(
+            parent,
+            R.string.phone_output_channel,
+            loadStreamType = { AirPlayPersistence.loadPhoneAudioStreamType(this) },
+            saveStreamType = { AirPlayPersistence.savePhoneAudioStreamType(this, it) },
+        )
+        audioOutputSection(
+            parent,
+            R.string.assistant_output_channel,
+            loadStreamType = { AirPlayPersistence.loadAssistantAudioStreamType(this) },
+            saveStreamType = { AirPlayPersistence.saveAssistantAudioStreamType(this, it) },
+        )
+        wideSection(parent, getString(R.string.shared_audio_focus)) {
             toggle(it, getString(R.string.shared_audio_focus),
                 getString(R.string.shared_audio_focus_description),
                 AirPlayPersistence.loadAudioFocusEnabled(this),
@@ -1126,7 +1122,7 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(label(getString(R.string.main_media_audio_buffer_description), 14, MUTED))
         }
-        wideSection(parent, getString(R.string.navigation_audio)) {
+        wideSection(parent, getString(R.string.navigation_channel)) {
             navigationAudioControl(it)
         }
         if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
@@ -2396,11 +2392,27 @@ class GeekPlayActivity : ComponentActivity() {
         })
     }
 
-    private fun navigationAudioControl(parent: LinearLayout) {
-        val streamTypes = NavigationAudioRoute.selectableStreamTypes
-        parent.addView(label(getString(R.string.navigation_channel), 18, TEXT, true).apply {
-            setPadding(0, dp(4), 0, dp(8))
-        })
+    private fun audioOutputSection(
+        parent: LinearLayout,
+        titleResource: Int,
+        loadStreamType: () -> Int,
+        saveStreamType: (Int) -> Unit,
+    ) {
+        val title = getString(titleResource)
+        wideSection(parent, title) { content ->
+            audioStreamControl(content, title, loadStreamType(), saveStreamType)
+            content.addView(button(getString(R.string.audio_output_preview), false) {
+                previewAudioStream(loadStreamType())
+            }, matchButton(0, 60))
+        }
+    }
+
+    private fun audioStreamControl(
+        parent: LinearLayout,
+        title: String,
+        selectedStreamType: Int,
+        saveStreamType: (Int) -> Unit,
+    ) {
         val streamButtons = mutableMapOf<Int, TextView>()
         fun applySelection(streamType: Int) {
             streamButtons.forEach { (candidate, view) ->
@@ -2413,7 +2425,7 @@ class GeekPlayActivity : ComponentActivity() {
             }
         }
         val perRow = 10
-        streamTypes.chunked(perRow).forEach { rowTypes ->
+        AudioOutputRoute.selectableStreamTypes.chunked(perRow).forEach { rowTypes ->
             val row = row().apply { setPadding(0, 0, 0, dp(8)) }
             rowTypes.forEachIndexed { index, streamType ->
                 val cell = TextView(this).apply {
@@ -2426,12 +2438,9 @@ class GeekPlayActivity : ComponentActivity() {
                     isClickable = true
                     isFocusable = true
                     contentDescription =
-                        getString(R.string.navigation_stream_option, streamType)
+                        "$title, ${getString(R.string.navigation_stream_option, streamType)}"
                     setOnClickListener {
-                        AirPlayPersistence.saveNavigationAudioStreamType(
-                            this@GeekPlayActivity,
-                            streamType,
-                        )
+                        saveStreamType(streamType)
                         applySelection(streamType)
                     }
                 }
@@ -2448,7 +2457,17 @@ class GeekPlayActivity : ComponentActivity() {
             }
             parent.addView(row)
         }
-        applySelection(AirPlayPersistence.loadNavigationAudioStreamType(this))
+        applySelection(selectedStreamType)
+    }
+
+    private fun navigationAudioControl(parent: LinearLayout) {
+        audioStreamControl(
+            parent,
+            getString(R.string.navigation_channel),
+            AirPlayPersistence.loadNavigationAudioStreamType(this),
+        ) { streamType ->
+            AirPlayPersistence.saveNavigationAudioStreamType(this, streamType)
+        }
         toggle(
             parent,
             getString(R.string.navigation_ducking),
@@ -2630,7 +2649,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun testNavigationAudio() {
-        stopMediaAudioPreview()
+        stopAudioChannelPreview()
         stopNavigationAudioTest()
         if (CarPlayBackgroundSession.hasSession()) {
             toast(getString(R.string.navigation_test_disconnect))
@@ -2720,9 +2739,23 @@ class GeekPlayActivity : ComponentActivity() {
         toast(getString(R.string.navigation_test_running, streamType))
     }
 
-    private fun stopMediaAudioPreview() {
-        mediaChannelPreview?.close()
-        mediaChannelPreview = null
+    private fun previewAudioStream(streamType: Int) {
+        stopNavigationAudioTest()
+        stopAudioChannelPreview()
+        if (CarPlayBackgroundSession.hasSession()) {
+            toast(getString(R.string.audio_test_disconnect))
+            return
+        }
+        audioChannelPreview = AudioChannelPreview(this) { unavailableStreamType ->
+            toast(getString(R.string.audio_output_unavailable, unavailableStreamType))
+        }.also { preview ->
+            preview.play(streamType, AirPlayPersistence.loadAudioFocusEnabled(this))
+        }
+    }
+
+    private fun stopAudioChannelPreview() {
+        audioChannelPreview?.close()
+        audioChannelPreview = null
     }
 
     private fun stopNavigationAudioTest() {

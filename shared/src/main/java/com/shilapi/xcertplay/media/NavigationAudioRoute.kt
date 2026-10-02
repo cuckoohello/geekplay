@@ -2,18 +2,18 @@ package com.shilapi.xcertplay.media
 
 /** Android stream types exposed for navigation-audio routing. */
 object NavigationAudioRoute {
-    const val FIRST_SELECTABLE_STREAM_TYPE = 0
-    const val LAST_SELECTABLE_STREAM_TYPE = 18
+    const val FIRST_SELECTABLE_STREAM_TYPE = AudioOutputRoute.FIRST_SELECTABLE_STREAM_TYPE
+    const val LAST_SELECTABLE_STREAM_TYPE = AudioOutputRoute.LAST_SELECTABLE_STREAM_TYPE
     const val STREAM_MUSIC = 3
     const val STREAM_ALARM = 4
     const val STREAM_NAVI_TTS = 10
     const val STREAM_NAVI_ALERT = 16
-    const val DEFAULT_STREAM_TYPE = STREAM_NAVI_TTS
+    const val DEFAULT_STREAM_TYPE = AudioOutputRoute.DEFAULT_NAVIGATION_STREAM_TYPE
 
-    val selectableStreamTypes = (FIRST_SELECTABLE_STREAM_TYPE..LAST_SELECTABLE_STREAM_TYPE).toList()
+    val selectableStreamTypes = AudioOutputRoute.selectableStreamTypes
 
     fun sanitize(streamType: Int): Int =
-        streamType.takeIf(selectableStreamTypes::contains) ?: DEFAULT_STREAM_TYPE
+        AudioOutputRoute.sanitize(streamType, DEFAULT_STREAM_TYPE)
 
     fun legacyNavigationStreamType(selectedStreamType: Int): Int = sanitize(selectedStreamType)
 }

@@ -37,6 +37,9 @@ class AndroidMediaSink(
     private val videoHeight: Int = 720,
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
+    mediaAudioStreamType: Int = AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+    phoneAudioStreamType: Int = AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+    assistantAudioStreamType: Int = AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
     navigationAudioStreamType: Int = NavigationAudioRoute.DEFAULT_STREAM_TYPE,
     onScreenStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
     onAudioStreamActiveChanged: ((Int, Boolean) -> Unit)? = null,
@@ -44,14 +47,24 @@ class AndroidMediaSink(
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     audioDiagnostic: ((String) -> Unit)? = null,
     audioFocusEnabled: Boolean = false,
-    mediaAudioChannel: Int = MediaAudioRoute.AUTOMATIC,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
     private val appContext = appContext?.applicationContext ?: appContext
     private val audioFocus = AudioFocusCoordinator(this.appContext, audioFocusEnabled)
-    private val mediaAudioChannel = MediaAudioRoute.sanitize(mediaAudioChannel)
+    private val mediaAudioStreamType = AudioOutputRoute.sanitize(
+        mediaAudioStreamType,
+        AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+    )
+    private val phoneAudioStreamType = AudioOutputRoute.sanitize(
+        phoneAudioStreamType,
+        AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+    )
+    private val assistantAudioStreamType = AudioOutputRoute.sanitize(
+        assistantAudioStreamType,
+        AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+    )
     private var closed = false
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
@@ -220,8 +233,10 @@ class AndroidMediaSink(
         return AudioRenderer(
             format,
             advancedAudioChannelMapping,
+            mediaAudioStreamType,
+            phoneAudioStreamType,
+            assistantAudioStreamType,
             navigationAudioStreamType,
-            mediaAudioChannel,
             audioFocus,
             mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor,
@@ -609,8 +624,10 @@ private const val MEDIA_FORMAT_KEY_SLICE_HEIGHT = "slice-height"
 private class AudioRenderer(
     val format: AudioFormat,
     private val advancedAudioChannelMapping: Boolean,
+    private val mediaAudioStreamType: Int,
+    private val phoneAudioStreamType: Int,
+    private val assistantAudioStreamType: Int,
     private val navigationAudioStreamType: Int,
-    private val mediaAudioChannel: Int,
     private val audioFocus: AudioFocusCoordinator,
     private val mainMediaAudioBufferDurationMs: Int,
     @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
@@ -675,10 +692,12 @@ private class AudioRenderer(
                 AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
                 AudioCodecKind.LPCM -> Unit
             }
-            createTrack()
+            val focusStreamType = createTrack()
             track?.let { output ->
-                audioFocus.acquire(output, mappedSelection().channel, legacyStreamType()) {
-                    output.setVolume(it)
+                focusStreamType?.let { streamType ->
+                    audioFocus.acquire(output, mappedSelection().channel, streamType) {
+                        output.setVolume(it)
+                    }
                 }
             }
             while (running) {
@@ -725,26 +744,22 @@ private class AudioRenderer(
         }
     }
 
-    private fun createTrack() {
+    private fun createTrack(): Int? {
         val encoding = AndroidAudioFormat.ENCODING_PCM_16BIT
         val channelMask = if (format.channels >= 2) AndroidAudioFormat.CHANNEL_OUT_STEREO
         else AndroidAudioFormat.CHANNEL_OUT_MONO
         val minBuffer = AudioTrack.getMinBufferSize(format.sampleRate, channelMask, encoding)
         if (minBuffer <= 0) {
             Log.e(TAG, "AudioTrack buffer size unavailable rate=${format.sampleRate} channels=${format.channels}")
-            return
+            return null
         }
         val plan = MainMediaAudioBuffer.plan(bufferedMainMedia, mainMediaAudioBufferDurationMs,
             format.sampleRate, frameBytes / 2, minBuffer)
         val bufferBytes = plan.trackBufferBytes
         startThresholdBytes = plan.startBytes
         val channel = mappedSelection().channel
-        val explicitStream = when (channel) {
-            AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
-            AudioChannel.NAVIGATION -> navigationAudioStreamType
-            else -> null
-        }
-        // Explicit navigation stream selection uses the public legacy constructor on API 21+.
+        val explicitStream = configuredStreamType(channel)
+        // Explicit stream selection uses the public legacy constructor on API 21+.
         fun usageTrack() = AudioTrack(
             audioAttributes(),
             AndroidAudioFormat.Builder()
@@ -756,7 +771,8 @@ private class AudioRenderer(
             AudioTrack.MODE_STREAM,
             AudioManager.AUDIO_SESSION_ID_GENERATE,
         )
-        val built = if (explicitStream == null) usageTrack() else try {
+        var focusStreamType = explicitStream
+        val built = try {
             @Suppress("DEPRECATION")
             AudioTrack(
                 explicitStream,
@@ -773,6 +789,7 @@ private class AudioRenderer(
             }
         } catch (error: Exception) {
             Log.w(TAG, "stream=$explicitStream unavailable; falling back to usage routing", error)
+            focusStreamType = usageFallbackStreamType(channel)
             usageTrack()
         }
         if (built.state != AudioTrack.STATE_INITIALIZED) {
@@ -790,6 +807,7 @@ private class AudioRenderer(
             report("Audio: ready type=${format.payloadType} audioType=${format.audioType} " +
                 "mainMedia=$bufferedMainMedia capacityBytes=$bufferBytes startBytes=$startThresholdBytes")
         }
+        return focusStreamType
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {
@@ -842,14 +860,19 @@ private class AudioRenderer(
         AudioChannel.NAVIGATION -> AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
     }
 
-    private fun legacyStreamType(): Int {
-        return when (mappedSelection().channel) {
-            AudioChannel.MEDIA -> mediaAudioChannel.takeIf { it != MediaAudioRoute.AUTOMATIC }
-                ?: AudioManager.STREAM_MUSIC
-            AudioChannel.PHONE, AudioChannel.ASSISTANT -> AudioManager.STREAM_VOICE_CALL
-            AudioChannel.NAVIGATION ->
-                NavigationAudioRoute.legacyNavigationStreamType(navigationAudioStreamType)
-        }
+    private fun configuredStreamType(channel: AudioChannel): Int {
+        return audioOutputStreamType(
+            channel,
+            mediaAudioStreamType,
+            phoneAudioStreamType,
+            assistantAudioStreamType,
+            navigationAudioStreamType,
+        )
+    }
+
+    private fun usageFallbackStreamType(channel: AudioChannel): Int = when (channel) {
+        AudioChannel.MEDIA, AudioChannel.NAVIGATION -> AudioManager.STREAM_MUSIC
+        AudioChannel.PHONE, AudioChannel.ASSISTANT -> AudioManager.STREAM_VOICE_CALL
     }
 
     private fun contentTypeFor(contentType: AudioContentType): Int = when (contentType) {

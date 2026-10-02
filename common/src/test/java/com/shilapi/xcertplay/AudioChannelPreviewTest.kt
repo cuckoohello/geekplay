@@ -1,7 +1,6 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Looper
@@ -20,10 +19,10 @@ import org.robolectric.shadows.ShadowAudioTrack
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], manifest = Config.NONE)
 class AudioChannelPreviewTest {
-    @Test fun cancellingAutomaticAndLegacyPreviewsReleasesTrackAndFocus() {
+    @Test fun cancellingLowestAndHighestStreamPreviewsReleasesTrackAndFocus() {
         val context = RuntimeEnvironment.getApplication()
         val manager = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-        for (channel in listOf(0, 1)) {
+        for (streamType in listOf(0, 18)) {
             val written = CountDownLatch(1)
             val output = AtomicReference<AudioTrack>()
             val samples = AtomicReference<ByteArray>()
@@ -36,11 +35,9 @@ class AudioChannelPreviewTest {
             ShadowAudioTrack.addAudioDataListener(listener)
             val preview = AudioChannelPreview(context) { fail("Output $it is available") }
             try {
-                preview.play(channel, true)
+                preview.play(streamType, true)
                 assertTrue("PCM reached the selected output", written.await(2, TimeUnit.SECONDS))
                 val track = output.get()
-                if (channel == 0) assertEquals(AudioAttributes.USAGE_MEDIA, track.audioAttributes.usage)
-                else assertEquals(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, track.audioAttributes.usage)
                 assertTrue(samples.get().any { it.toInt() != 0 })
                 assertNotNull(manager.lastAudioFocusRequest)
                 val focusListener = manager.lastAudioFocusRequest.listener

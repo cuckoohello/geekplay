@@ -39,6 +39,27 @@ class AndroidMediaSinkAudioTest {
         }
     }
 
+    @Test fun eachCarPlayAudioCategoryUsesItsConfiguredLegacyStream() {
+        val expectedRoutes = mapOf(
+            AudioChannel.MEDIA to 4,
+            AudioChannel.PHONE to 5,
+            AudioChannel.ASSISTANT to 6,
+            AudioChannel.NAVIGATION to 7,
+        )
+        expectedRoutes.forEach { (channel, expectedStreamType) ->
+            assertEquals(
+                expectedStreamType,
+                audioOutputStreamType(
+                    channel,
+                    mediaStreamType = 4,
+                    phoneStreamType = 5,
+                    assistantStreamType = 6,
+                    navigationStreamType = 7,
+                ),
+            )
+        }
+    }
+
     private fun withPcmOutput(purpose: String, type: Int, millis: Int,
         block: (AndroidMediaSink, AudioStreamId, AudioFormat,
             AtomicReference<AudioTrack>, AtomicInteger) -> Unit) {
@@ -57,7 +78,9 @@ class AndroidMediaSinkAudioTest {
             written.addAndGet(bytes.size)
         }
         ShadowAudioTrack.addAudioDataListener(listener)
-        val sink = AndroidMediaSink(mainMediaAudioBufferDurationMs = millis, navigationAudioStreamType = 3)
+        val sink = AndroidMediaSink(
+            mainMediaAudioBufferDurationMs = millis,
+        )
         try {
             sink.onAudioStarted(id, format, 0)
             block(sink, id, format, output, written)

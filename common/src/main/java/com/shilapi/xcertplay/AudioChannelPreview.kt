@@ -1,19 +1,18 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
-import com.shilapi.xcertplay.media.MediaAudioRoute
+import com.shilapi.xcertplay.media.AudioOutputRoute
 import java.io.Closeable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sin
 
-/** One cancellable media preview. Navigation uses the existing E01 routing/focus test. */
+/** One cancellable output-stream preview. Navigation uses its dedicated routing/focus test. */
 internal class AudioChannelPreview(
     context: Context,
     private val onUnavailable: (Int) -> Unit,
@@ -27,8 +26,8 @@ internal class AudioChannelPreview(
     @Volatile private var closed = false
 
     @Suppress("DEPRECATION")
-    fun play(channel: Int, focusEnabled: Boolean) {
-        require(channel in MediaAudioRoute.selectableChannels)
+    fun play(streamType: Int, focusEnabled: Boolean) {
+        require(streamType in AudioOutputRoute.selectableStreamTypes)
         if (closed) return
         worker.execute {
             var track: AudioTrack? = null
@@ -41,19 +40,14 @@ internal class AudioChannelPreview(
                 )
                 check(minimum > 0)
                 val bufferBytes = maxOf(minimum, SAMPLE_RATE / 10 * 2)
-                val built = if (channel == MediaAudioRoute.AUTOMATIC) {
-                    AudioTrack(
-                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
-                        AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                        bufferBytes, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE,
-                    )
-                } else {
-                    AudioTrack(channel, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, bufferBytes, AudioTrack.MODE_STREAM)
-                }
+                val built = AudioTrack(
+                    streamType,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes,
+                    AudioTrack.MODE_STREAM,
+                )
                 track = built
                 check(built.state == AudioTrack.STATE_INITIALIZED)
                 activeTrack.set(built)
@@ -61,7 +55,7 @@ internal class AudioChannelPreview(
                 if (focusEnabled && manager != null) {
                     requestedFocus = true
                     check(manager.requestAudioFocus(listener,
-                        channel.takeIf { it != 0 } ?: AudioManager.STREAM_MUSIC,
+                        streamType,
                         AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
                 }
                 built.setVolume(0.5f)
@@ -81,8 +75,12 @@ internal class AudioChannelPreview(
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } catch (error: Exception) {
-                android.util.Log.w("GeekPlayAudioPreview", "Preview unavailable channel=$channel", error)
-                handler.post { if (!closed) onUnavailable(channel) }
+                android.util.Log.w(
+                    "GeekPlayAudioPreview",
+                    "Preview unavailable stream=$streamType",
+                    error,
+                )
+                handler.post { if (!closed) onUnavailable(streamType) }
             } finally {
                 activeTrack.compareAndSet(track, null)
                 track?.let {

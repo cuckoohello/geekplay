@@ -362,10 +362,13 @@ class GeekPlayWideSettingsLayoutTest {
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.navigation_test_channel)))
-        assertTrue(audioText.contains("0"))
-        assertTrue(audioText.contains("18"))
+        assertTrue(audioText.count { it == "0" } >= 4)
+        assertTrue(audioText.count { it == "18" } >= 4)
         saveScreenshot(layoutRoot(activity), "audio-standard-android")
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
@@ -395,9 +398,12 @@ class GeekPlayWideSettingsLayoutTest {
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
+        assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
-        assertTrue(audioText.contains("0"))
-        assertTrue(audioText.contains("18"))
+        assertTrue(audioText.count { it == "0" } >= 4)
+        assertTrue(audioText.count { it == "18" } >= 4)
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
         assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))
@@ -520,7 +526,9 @@ class GeekPlayWideSettingsLayoutTest {
             activity,
             openCategory(activity, R.string.settings_category_audio),
             R.string.media_output_channel,
-            R.string.media_output_preview,
+            R.string.phone_output_channel,
+            R.string.assistant_output_channel,
+            R.string.audio_output_preview,
             R.string.shared_audio_focus,
             R.string.main_media_audio_buffer,
             R.string.navigation_channel,

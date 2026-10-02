@@ -1061,6 +1061,9 @@ class CarPlayHostActivity : ComponentActivity() {
         videoHeight = videoHeight,
         preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
         advancedAudioChannelMapping = advancedAudioChannelMapping,
+        mediaAudioStreamType = AirPlayPersistence.loadMediaAudioStreamType(this),
+        phoneAudioStreamType = AirPlayPersistence.loadPhoneAudioStreamType(this),
+        assistantAudioStreamType = AirPlayPersistence.loadAssistantAudioStreamType(this),
         navigationAudioStreamType = navigationAudioStreamType,
         onScreenStreamActiveChanged = { type, active ->
             onScreenStreamStateChanged(controllerGeneration, type, active)
@@ -1072,7 +1075,6 @@ class CarPlayHostActivity : ComponentActivity() {
         mediaMetricsMonitor = mediaMetricsMonitor,
         audioDiagnostic = createAudioDiagnosticLogger(),
         audioFocusEnabled = AirPlayPersistence.loadAudioFocusEnabled(this),
-        mediaAudioChannel = AirPlayPersistence.loadMediaAudioChannel(this),
         mainMediaAudioBufferDurationMs = AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
     )
 

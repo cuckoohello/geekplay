@@ -1,11 +1,13 @@
 <resources>
-    <string name="media_output_channel">Media output</string>
-    <string name="audio_output_automatic">Automatic</string>
-    <string name="media_output_preview">Preview media output</string>
-    <string name="media_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
+    <string name="media_output_channel">Media channel</string>
+    <string name="phone_output_channel">Call channel</string>
+    <string name="assistant_output_channel">Siri channel</string>
+    <string name="audio_output_preview">Test selected channel</string>
+    <string name="audio_test_disconnect">Disconnect CarPlay before testing an output channel.</string>
+    <string name="audio_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
     <string name="shared_audio_focus">Shared audio focus</string>
     <string name="shared_audio_focus_description">Share one focus request across music, calls and Siri. Navigation keeps its own mixing setting.</string>
-    <string name="audio_output_reconnect">Output and focus changes apply on the next connection. Preview plays a short tone on the selected output.</string>
+    <string name="audio_output_reconnect">Channel and focus changes apply on the next connection. Tests play a short tone on the selected channel.</string>
     <string name="main_media_audio_buffer">Main media buffer</string>
     <string name="main_media_audio_buffer_description">A larger buffer tolerates longer audio gaps but delays music playback. Calls, Siri and navigation are unchanged. Applies on the next connection.</string>
 </resources>

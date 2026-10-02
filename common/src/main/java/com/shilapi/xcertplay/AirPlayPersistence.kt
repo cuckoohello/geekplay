@@ -9,8 +9,8 @@ import com.shilapi.xcertplay.airplay.AirPlayIdentity
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.airplay.SafeAreaCodec
 import com.shilapi.xcertplay.airplay.SafeAreaRect
+import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
-import com.shilapi.xcertplay.media.MediaAudioRoute
 import com.shilapi.xcertplay.media.MainMediaAudioBuffer
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
@@ -50,7 +50,10 @@ object AirPlayPersistence {
     private const val KEY_HEVC_SOFTWARE_DECODER = "hevc_software_decoder"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_AUDIO_FOCUS_ENABLED = "audio_focus_enabled"
-    private const val KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
+    private const val LEGACY_KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
+    private const val KEY_MEDIA_AUDIO_STREAM_TYPE = "media_audio_stream_type"
+    private const val KEY_PHONE_AUDIO_STREAM_TYPE = "phone_audio_stream_type"
+    private const val KEY_ASSISTANT_AUDIO_STREAM_TYPE = "assistant_audio_stream_type"
     private const val KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = "main_media_audio_buffer_duration_ms"
     private const val KEY_NAVIGATION_AUDIO_STREAM_TYPE = "navigation_audio_stream_type"
     private const val KEY_NAVIGATION_AUDIO_DUCKING_ENABLED = "navigation_audio_ducking_enabled"
@@ -179,19 +182,93 @@ object AirPlayPersistence {
             .putBoolean(KEY_AUDIO_FOCUS_ENABLED, enabled).apply()
     }
 
-    fun loadMediaAudioChannel(context: Context): Int = MediaAudioRoute.sanitize(
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_MEDIA_AUDIO_CHANNEL, MediaAudioRoute.AUTOMATIC),
+    fun loadMediaAudioStreamType(context: Context): Int {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (preferences.contains(KEY_MEDIA_AUDIO_STREAM_TYPE)) {
+            return AudioOutputRoute.sanitize(
+                preferences.getInt(
+                    KEY_MEDIA_AUDIO_STREAM_TYPE,
+                    AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+                ),
+                AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+            )
+        }
+        val legacyChannel = preferences.getInt(LEGACY_KEY_MEDIA_AUDIO_CHANNEL, 0)
+        val migratedStreamType = if (legacyChannel in 1..10) {
+            legacyChannel
+        } else {
+            AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE
+        }
+        preferences.edit().putInt(KEY_MEDIA_AUDIO_STREAM_TYPE, migratedStreamType).apply()
+        return migratedStreamType
+    }
+
+    fun saveMediaAudioStreamType(context: Context, streamType: Int) {
+        val sanitizedStreamType = AudioOutputRoute.sanitize(
+            streamType,
+            AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+        )
+        val legacyChannel = sanitizedStreamType.takeIf { it in 1..10 } ?: 0
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_MEDIA_AUDIO_STREAM_TYPE, sanitizedStreamType)
+            .putInt(LEGACY_KEY_MEDIA_AUDIO_CHANNEL, legacyChannel)
+            .apply()
+    }
+
+    fun loadPhoneAudioStreamType(context: Context): Int = loadAudioStreamType(
+        context,
+        KEY_PHONE_AUDIO_STREAM_TYPE,
+        AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
     )
 
-    fun saveMediaAudioChannel(context: Context, channel: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putInt(KEY_MEDIA_AUDIO_CHANNEL, MediaAudioRoute.sanitize(channel)).apply()
+    fun savePhoneAudioStreamType(context: Context, streamType: Int) {
+        saveAudioStreamType(
+            context,
+            KEY_PHONE_AUDIO_STREAM_TYPE,
+            streamType,
+            AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+        )
+    }
+
+    fun loadAssistantAudioStreamType(context: Context): Int = loadAudioStreamType(
+        context,
+        KEY_ASSISTANT_AUDIO_STREAM_TYPE,
+        AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+    )
+
+    fun saveAssistantAudioStreamType(context: Context, streamType: Int) {
+        saveAudioStreamType(
+            context,
+            KEY_ASSISTANT_AUDIO_STREAM_TYPE,
+            streamType,
+            AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+        )
     }
 
     fun saveNavigationAudioStreamType(context: Context, streamType: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_NAVIGATION_AUDIO_STREAM_TYPE, NavigationAudioRoute.sanitize(streamType))
+            .apply()
+    }
+
+    private fun loadAudioStreamType(
+        context: Context,
+        key: String,
+        defaultStreamType: Int,
+    ): Int = AudioOutputRoute.sanitize(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(key, defaultStreamType),
+        defaultStreamType,
+    )
+
+    private fun saveAudioStreamType(
+        context: Context,
+        key: String,
+        streamType: Int,
+        defaultStreamType: Int,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(key, AudioOutputRoute.sanitize(streamType, defaultStreamType))
             .apply()
     }
 

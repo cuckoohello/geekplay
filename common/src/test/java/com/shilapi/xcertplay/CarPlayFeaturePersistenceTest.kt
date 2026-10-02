@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
@@ -46,6 +47,9 @@ class CarPlayFeaturePersistenceTest {
             .remove("audio_diagnostics_enabled")
             .remove("audio_focus_enabled")
             .remove("media_audio_channel")
+            .remove("media_audio_stream_type")
+            .remove("phone_audio_stream_type")
+            .remove("assistant_audio_stream_type")
             .remove("main_media_audio_buffer_duration_ms")
             .commit()
     }
@@ -67,22 +71,50 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun mediaRouteAndFocusDefaultsBoundariesAndPersistenceAreIndependent() {
-        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+    fun audioRoutesAndFocusDefaultsBoundariesAndPersistenceAreIndependent() {
+        assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
+        assertEquals(6, AirPlayPersistence.loadPhoneAudioStreamType(context))
+        assertEquals(9, AirPlayPersistence.loadAssistantAudioStreamType(context))
         assertFalse(AirPlayPersistence.loadAudioFocusEnabled(context))
-        for (channel in 0..10) {
-            AirPlayPersistence.saveMediaAudioChannel(context, channel)
-            assertEquals(channel, AirPlayPersistence.loadMediaAudioChannel(context))
+        for (streamType in AudioOutputRoute.selectableStreamTypes) {
+            AirPlayPersistence.saveMediaAudioStreamType(context, streamType)
+            AirPlayPersistence.savePhoneAudioStreamType(context, streamType)
+            AirPlayPersistence.saveAssistantAudioStreamType(context, streamType)
+            assertEquals(streamType, AirPlayPersistence.loadMediaAudioStreamType(context))
+            assertEquals(streamType, AirPlayPersistence.loadPhoneAudioStreamType(context))
+            assertEquals(streamType, AirPlayPersistence.loadAssistantAudioStreamType(context))
         }
-        for (channel in listOf(-1, 11, Int.MAX_VALUE)) {
-            AirPlayPersistence.saveMediaAudioChannel(context, channel)
-            assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+        for (streamType in listOf(-1, 19, Int.MAX_VALUE)) {
+            AirPlayPersistence.saveMediaAudioStreamType(context, streamType)
+            AirPlayPersistence.savePhoneAudioStreamType(context, streamType)
+            AirPlayPersistence.saveAssistantAudioStreamType(context, streamType)
+            assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
+            assertEquals(6, AirPlayPersistence.loadPhoneAudioStreamType(context))
+            assertEquals(9, AirPlayPersistence.loadAssistantAudioStreamType(context))
         }
-        preferences.edit().putInt("media_audio_channel", 18).commit()
-        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
         AirPlayPersistence.saveAudioFocusEnabled(context, true)
         assertTrue(AirPlayPersistence.loadAudioFocusEnabled(context))
-        assertEquals(0, AirPlayPersistence.loadMediaAudioChannel(context))
+        assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
+    }
+
+    @Test
+    fun legacyMediaRouteMigratesAutomaticToMusicAndPreservesExplicitChannels() {
+        preferences.edit().putInt("media_audio_channel", 0).commit()
+        assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
+        assertEquals(3, preferences.getInt("media_audio_stream_type", -1))
+
+        for (legacyChannel in 1..10) {
+            preferences.edit()
+                .remove("media_audio_stream_type")
+                .putInt("media_audio_channel", legacyChannel)
+                .commit()
+            assertEquals(legacyChannel, AirPlayPersistence.loadMediaAudioStreamType(context))
+        }
+
+        AirPlayPersistence.saveMediaAudioStreamType(context, 8)
+        assertEquals(8, preferences.getInt("media_audio_channel", -1))
+        AirPlayPersistence.saveMediaAudioStreamType(context, 18)
+        assertEquals(0, preferences.getInt("media_audio_channel", -1))
     }
 
     @Test
