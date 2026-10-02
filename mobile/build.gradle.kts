@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 31
-        versionName = "0.2.21"
+        versionCode = 32
+        versionName = "0.2.22"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "amap-hud-broadcast"
+val releaseTag = "audio-stream-routing"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
