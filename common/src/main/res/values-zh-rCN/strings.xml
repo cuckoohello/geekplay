@@ -368,8 +368,7 @@
     <string name="navigation_channel">导航声道</string>
     <string name="navigation_stream_option">声道 %1$d</string>
     <string name="navigation_ducking">导航播报时压低音乐</string>
-    <string name="navigation_ducking_description">导航始终使用车机的可混音焦点以正确选流；此开关仅控制 E01 DSP 是否压低背景声音。</string>
-    <string name="navigation_ducking_description_standard">开启时，导航播报期间申请可混音音频焦点；关闭时播放导航但不申请焦点。</string>
+    <string name="navigation_ducking_description">开启时，导航播报期间申请可压低音频焦点；关闭时播放导航但不申请焦点。</string>
     <string name="navigation_test_disconnect">测试导航声道前请先断开 CarPlay。</string>
     <string name="navigation_test_audio_unavailable">音频服务不可用。</string>
     <string name="navigation_test_focus_denied">stream %1$d 未获得导航音频焦点。</string>

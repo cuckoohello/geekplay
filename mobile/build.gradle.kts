@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 33
-        versionName = "0.2.23"
+        versionCode = 34
+        versionName = "0.2.24"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "gkui-audio-policy"
+val releaseTag = "navigation-focus-policy"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

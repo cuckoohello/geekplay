@@ -1,3 +1,12 @@
+# 0.2.24 navigation focus policy — 2026-10-02
+
+- Match the GE13 AMap two-mode behavior exposed by GeekPlay: direct mode uses
+  original mode 1 semantics without requesting Android audio focus, while
+  ducking mode uses `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (3).
+- Remove the unused transient-pause mode from navigation policy.
+- Stop reading or writing the GKUI `NAVI_MIX_SWITCH` system setting and remove
+  the associated privileged permission and OEM-only diagnostics.
+
 # 0.2.21 platform-independent AMap HUD broadcast — 2026-10-02
 
 - Renamed the HUD output adapter to `AmapHudBroadcastBridge`.

@@ -111,7 +111,6 @@ class GeekPlayActivity : ComponentActivity() {
     private var audioChannelPreview: AudioChannelPreview? = null
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
-    private val e01NavigationAudioPolicy by lazy { E01NavigationAudioPolicy(this) }
     private val headUnitCapabilities by lazy {
         HeadUnitCapabilityResolver.read(applicationContext)
     }
@@ -204,11 +203,6 @@ class GeekPlayActivity : ComponentActivity() {
             getString(R.string.setup_error)
         }
         E01GocFirmwareManager.clearStateIfUnsupported(this)
-        if (headUnitCapabilities.e01NavigationAudioPolicy) {
-            e01NavigationAudioPolicy.apply(
-                AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
-            )
-        }
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "settings"
         if (page == "home" || page == "goc_firmware" || page == "goc_operation") {
             page = "settings"
@@ -2599,19 +2593,10 @@ class GeekPlayActivity : ComponentActivity() {
         toggle(
             parent,
             getString(R.string.navigation_ducking),
-            getString(
-                if (headUnitCapabilities.e01NavigationAudioPolicy) {
-                    R.string.navigation_ducking_description
-                } else {
-                    R.string.navigation_ducking_description_standard
-                },
-            ),
+            getString(R.string.navigation_ducking_description),
             AirPlayPersistence.loadNavigationAudioDuckingEnabled(this),
         ) { enabled ->
             AirPlayPersistence.saveNavigationAudioDuckingEnabled(this, enabled)
-            if (headUnitCapabilities.e01NavigationAudioPolicy) {
-                e01NavigationAudioPolicy.apply(enabled)
-            }
         }
     }
 
@@ -2781,22 +2766,7 @@ class GeekPlayActivity : ComponentActivity() {
             return
         }
         val duckingEnabled = AirPlayPersistence.loadNavigationAudioDuckingEnabled(this)
-        val mixResult = if (headUnitCapabilities.e01NavigationAudioPolicy) {
-            e01NavigationAudioPolicy.apply(duckingEnabled)
-        } else {
-            E01NavigationMixResult(
-                status = E01NavigationMixStatus.UNSUPPORTED,
-                requestedValue = null,
-                actualValue = null,
-            )
-        }
-        val focusGain = navigationAudioFocusGain(
-            duckingEnabled = duckingEnabled,
-            keepGkuiNavigationFocusWithoutDucking =
-                headUnitCapabilities.e01NavigationAudioPolicy &&
-                    streamType == NavigationAudioRoute.STREAM_NAVI_TTS &&
-                    mixResult.suppressesDucking,
-        )
+        val focusGain = navigationMixingStyle(duckingEnabled).focusGain
         if (focusGain != null) {
             val focus = NavigationAudioFocusController(
                 requestFocus = { stream, gain ->

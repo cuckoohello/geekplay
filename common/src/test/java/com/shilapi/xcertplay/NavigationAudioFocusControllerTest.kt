@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import android.media.AudioManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -80,25 +81,31 @@ class NavigationAudioFocusControllerTest {
     }
 
     @Test
-    fun focusPolicyUsesDuckableFocusForDuckingOrSafeGkuiVolumeRouting() {
-        assertNull(navigationAudioFocusGain(duckingEnabled = false))
+    fun directMixingUsesOriginalModeOneWithoutRequestingAndroidFocus() {
+        val style = navigationMixingStyle(duckingEnabled = false)
+
+        assertEquals(NavigationMixingStyle.DIRECT, style)
+        assertEquals(1, style.originalMode)
+        assertNull(style.focusGain)
+    }
+
+    @Test
+    fun duckingUsesOriginalModeThreeAndMayDuckFocus() {
+        val style = navigationMixingStyle(duckingEnabled = true)
+
+        assertEquals(NavigationMixingStyle.DUCK, style)
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, style.originalMode)
         assertEquals(
             NavigationAudioFocusGain.MAY_DUCK,
-            navigationAudioFocusGain(duckingEnabled = true),
+            style.focusGain,
         )
+    }
+
+    @Test
+    fun navigationMixingStylesExcludeTransientPauseMode() {
         assertEquals(
-            NavigationAudioFocusGain.MAY_DUCK,
-            navigationAudioFocusGain(
-                duckingEnabled = false,
-                keepGkuiNavigationFocusWithoutDucking = true,
-            ),
-        )
-        assertEquals(
-            NavigationAudioFocusGain.MAY_DUCK,
-            navigationAudioFocusGain(
-                duckingEnabled = true,
-                keepGkuiNavigationFocusWithoutDucking = true,
-            ),
+            setOf(1, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK),
+            NavigationMixingStyle.entries.map { it.originalMode }.toSet(),
         )
     }
 }

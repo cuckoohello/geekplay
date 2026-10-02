@@ -6,16 +6,18 @@ Baseline: `feat/android-5.1-wired-carplay` at `afc4df6`
 
 - Status: Pending E01 vehicle test.
 - Current behavior to verify: with navigation stream 10 selected and music
-  ducking disabled, a Type-101 prompt should retain the Alfus routing focus
-  without reducing media volume.
+  ducking disabled, a Type-101 prompt should play directly without requesting
+  Android audio focus or reducing media volume.
 - Evidence to collect:
-  - `NAVI_MIX_SWITCH=0`
-  - focus request granted with `MAY_DUCK`
-  - `alfusActiveStream=10` during the prompt
+  - GeekPlay log reports `mixingMode=1`
+  - GeekPlay log reports `focusGain=NONE` and `focus=not requested`
+  - `dumpsys audio` contains no GeekPlay navigation focus owner
   - media and navigation volume values before and after a physical key press
 - Acceptance:
   - Music level does not drop during the prompt.
-  - Physical volume keys change stream 10 while the prompt is active.
+  - The selected stream still carries the navigation PCM.
+  - Record the physical volume-key target; direct mode intentionally does not
+    influence the OEM focus owner.
   - Physical volume keys return to media stream 3 after the prompt.
 
 ## 2. Fix GPS state remaining at locating when coordinates exist
