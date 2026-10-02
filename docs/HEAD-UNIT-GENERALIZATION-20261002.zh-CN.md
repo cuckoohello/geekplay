@@ -7,19 +7,18 @@
 - 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
 - 原始通用化基线：`7ada23882ab0952f10c12ac43a6bc16d0161cf67`
-- 本轮基准提交：`3eb29dfea6bad2a5f1b5a4277c0c584d3822729d`
-- 本轮基准版本：`0.2.19` / `versionCode 29`
-- 目标版本：`0.2.20` / `versionCode 30`
-- 目标产物：`geekplay-0.2.20-hotspot-credentials.apk`
-- 本轮基线验证：385 个 JVM/Robolectric 测试通过，Lint 0 error
+- 本轮基准提交：`231199fa054daa9e5a984f6ded7e4165ed6d453e`
+- 本轮基准版本：`0.2.20` / `versionCode 30`
+- 目标版本：`0.2.21` / `versionCode 31`
+- 目标产物：`geekplay-0.2.21-amap-hud-broadcast.apk`
+- 本轮基线验证：390 个 JVM/Robolectric 测试通过，Lint 0 error
 
 本次目标是在同一个 APK 中自动识别 GKUI 与普通 Android 车机。GKUI 保留已有
 GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android API 路径。
 
 明确不在本次范围：
 
-- 不修改 E01 HUD 的实现、页面、开关、协议或数据字段。
-- 不开发通用 HUD。
+- 不接入高德广播协议之外的厂商私有 HUD SDK、Binder 或 CAN 协议。
 - 不增加通用 CAN、车辆状态或 Root 适配器。
 - 不修改系统分区、系统应用、固件、SELinux 或车机配置。
 
@@ -37,7 +36,7 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 | Root 探针/接管 | 仅 GOC 固件流程按需执行 | 不探测、不执行 |
 | 车辆状态 | 保留 E01 实现 | 禁用 |
 | 诊断 | 通用项 + GKUI 专项 | 仅通用项 |
-| HUD | 保持现状 | 不开发 |
+| HUD | 高德兼容隐式广播 | 高德兼容隐式广播 |
 
 ## 3. 变更矩阵
 
@@ -55,6 +54,7 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 | 普通 Android 热点选择 | 模式立即切换，凭据在无线详情页逐字段即时保存 | 选择车机热点时弹出预填的名称/密码框；确认后一次保存并切换，取消不改动 | 选择网络模式时应完成必要配置，避免半配置状态 | 首次配置和后续修改使用同一入口 |
 | GKUI 热点选择 | 详情页同时显示自动读取值和人工编辑框 | 直接选择并由系统自动读取/开关，不显示人工凭据框 | GKUI 已拥有完整系统热点能力 | 不要求用户重复输入系统已有信息 |
 | 热点频段/信道 | 详情页可见并可手工输入信道，诊断页显示信道 | 普通 Android 固定内部 `AUTO/0`；GKUI 保留自动探测；所有用户界面不显示信道 | 用户无法可靠判断运行信道，运行时可自动观测 | 不删除旧偏好键，不影响升级兼容 |
+| HUD 广播 | 仅 GKUI 创建并定向发送给 Neusoft Receiver | 全平台按开关发送高德兼容隐式广播 | 高德 9.1 原版不查询或绑定 Receiver | 支持所有注册兼容 Action 的仪表服务 |
 | 诊断导出 | 含 GOC/MTK/系统属性/隐藏热点项 | 非 GKUI 省略全部 OEM 项 | 防止无意义探测与噪声 | 报告按平台聚焦 |
 | CarPlay 身份 | 固定 GEELY 设备信息 | 普通 Android 默认 GeekPlay；GKUI 保留 GEELY 默认值 | 去除非 GKUI 伪装 | 已保存用户值不覆盖 |
 | 品牌界面 | 全平台显示 Geely 默认身份/标识 | GKUI 保留；普通 Android 使用 GeekPlay 中性默认值 | 与实际车机一致 | 用户自定义内容保持 |
@@ -71,8 +71,9 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 7. 从设置页和诊断页移除信道输入与显示，保留 GKUI 内部自动探测值。
 8. 按平台裁剪诊断内容和设置页面。
 9. 将非 GKUI 默认品牌与 CarPlay 身份改为 GeekPlay，同时保留现有用户设置。
-10. 执行专项测试、全量测试、Lint、API 兼容、UI 和 APK 校验。
-11. 功能提交后再递增版本并生成独立发布提交。
+10. 将 HUD 输出改为高德兼容隐式广播，并解除 GKUI 身份门禁。
+11. 执行专项测试、全量测试、Lint、API 兼容、UI 和 APK 校验。
+12. 功能提交后再递增版本并生成独立发布提交。
 
 ## 5. 注意事项
 
@@ -85,7 +86,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - GKUI 仍可在内部保存系统自动读取的频段/信道，但不得在用户界面展示或要求填写。
 - Wi-Fi Direct 可用性和厂商实现存在差异，失败必须给出人工热点入口。
 - 不删除或重写既有用户偏好；只对未设置值使用平台默认值。
-- 本次不改任何 HUD 文件；最终以 `git diff --name-only` 复核。
+- HUD 广播不返回接收结果；无兼容 Receiver 时必须静默降级且不得中断 CarPlay。
+- 隐式广播会被所有匹配该 Action 的 Receiver 接收，不包含本次未实现的坐标等字段。
 
 ## 6. 回滚方案
 
@@ -114,7 +116,8 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - [x] 普通 Android 音频路径不调用 Alfus、`NAVI_MIX_SWITCH` 或隐藏音量 API。
 - [x] Geely VR Receiver 在非 GKUI 上无副作用。
 - [x] 既有 GKUI GOC、E01 音频、车辆状态能力保持。
-- [x] HUD 源码和资源无 diff。
+- [x] HUD Bridge 不查询 Receiver，不设置 package/component，不依赖 GKUI SDK。
+- [x] 普通 Android 与 GKUI 都只由 HUD 用户开关决定是否启用广播。
 - [x] `./gradlew :shared:test :common:test` 全部通过。
 - [x] `./gradlew :mobile:lintRelease` 为 0 error。
 - [x] `python3 scripts/check_public_tree.py` 通过。
@@ -130,16 +133,17 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - [x] 两类车机：无线设置页及只读诊断页均无热点信道输入或显示。
 - [x] API 23 普通 Android：导航音频显示并保存 0..18 stream。
 - [x] GKUI 样例：GOC 固件、E01 导航混音和 Geely VR 设置仍显示。
+- [x] 普通 Android 与 GKUI：HUD 开关说明均为高德车机广播协议。
 - [x] 1920x720 设置页各分类无重叠、截断或不可达控件。
 - [x] 现有用户已保存的名称、制造商、型号、图标设置升级后不变化。
 
 ### 7.3 APK
 
-- [x] APK 为 `versionCode 30` / `versionName 0.2.20` / `minSdk 21`。
-- [x] APK 文件名为 `geekplay-0.2.20-hotspot-credentials.apk`，不覆盖旧产物。
-- [x] v1/v2 签名有效且 signer 唯一。
-- [x] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
-- [x] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+- [ ] APK 为 `versionCode 31` / `versionName 0.2.21` / `minSdk 21`。
+- [ ] APK 文件名为 `geekplay-0.2.21-amap-hud-broadcast.apk`，不覆盖旧产物。
+- [ ] v1/v2 签名有效且 signer 唯一。
+- [ ] APK 内仅含预期的两项本地 MFi 资产且与输入逐字节一致。
+- [ ] GOC payload SHA-256 保持 `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
 
 ### 7.4 真车待验
 
@@ -153,28 +157,24 @@ GOC、E01 音频和车辆定制能力；普通 Android 只进入公开 Android A
 - 功能提交：`0535476 feat(platform): isolate GKUI-specific integrations`。
 - 语义修正提交：`bf42b31 fix(platform): align hotspot and audio routing`。
 - 热点交互修正提交：`b17973d fix(wireless): confirm manual hotspot credentials`。
-- `0.2.20` 发布提交：本提交（`chore(release): prepare GeekPlay 0.2.20`）。
-- 自动化：390 个 JVM/Robolectric 测试通过，0 failure / 0 error。
+- `0.2.20` 发布提交：`231199f chore(release): prepare GeekPlay 0.2.20`。
+- 高德 HUD 广播通用化提交：本提交（`refactor(hud): use implicit AMap broadcasts`）。
+- `0.2.21` 发布提交：待生成。
+- 自动化：391 个 JVM/Robolectric 测试通过，0 failure / 0 error。
 - Lint：0 error；保留 3 条与本轮无关的既有 warning。
 - 公开树：`python3 scripts/check_public_tree.py` 通过。
 - UI：已人工检查 `connection-android-rfcomm.png`、`connection-no-bluetooth-iphone.png`、
   `wireless-manual-head-unit-hotspot.png`、`audio-standard-android.png`、
-  `migration-audio-navigation.png` 和
+  `driving-standard-android.png`、`migration-audio-navigation.png` 和
   `migration-diagnostics.png`，均为 1920x720，无重叠或文字截断。
-- HUD：`git diff --name-only` 未包含 HUD 源码、资源或文档。
+- HUD：仅修改广播输出适配、平台门禁和开关说明；iAP2 解析及字段映射保持不变。
 - `0.2.18` 已因热点展示为三模式且错误限制通用导航 stream 而停止交付；文件保留，
   不覆盖、不作为最终产物。
 - `0.2.19` 已完成双模式和导航路由修正，但普通 Android 热点仍为详情页内联配置；
-  `0.2.20` 取代其作为本轮最终交付。
-- APK：`geekplay-0.2.20-hotspot-credentials.apk`，8,864,583 bytes，
-  SHA-256 `93770bab80677506e18a817409feebbc9208db0863f6be3a0904e284a5bba343`。
-- Manifest：`com.shihab.geekplay`，`versionCode 30`，`versionName 0.2.20`，
-  `minSdk 21`，`targetSdk 37`。
-- 签名：v1=true、v2=true、单一 Android Debug signer；本机未配置独立 release keystore。
-- 资产：APK 内仅有 `assets/offline-mfi/identity.pk8` 和
-  `assets/offline-mfi/certificate.p7b`，均与 `.private/auth-assets` 逐字节一致。
-- GOC payload SHA-256：
-  `e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c`。
+  `0.2.20` 取代其作为当时交付。
+- `0.2.20` 完成热点凭据交互修正；`0.2.21` 将 HUD 改为高德兼容隐式广播，
+  并取代其作为本轮最终交付。
+- `0.2.21` APK、Manifest、签名、私有资产和 GOC payload 结果待构建后回填。
 - 真车项目保持未勾选，不以 Robolectric 或静态结果代替。
 
 ## 9. 本轮复盘

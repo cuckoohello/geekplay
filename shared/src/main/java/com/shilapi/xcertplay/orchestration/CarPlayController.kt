@@ -19,7 +19,7 @@ import com.shilapi.xcertplay.airplay.AirPlayMediaHandler
 import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.PairingStore
-import com.shilapi.xcertplay.hud.EcarxHudBridge
+import com.shilapi.xcertplay.hud.AmapHudBroadcastBridge
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
@@ -135,8 +135,8 @@ class CarPlayController(
     private val touchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val hudBridge =
-        if (config.hudEnabled && isGkui) {
-            EcarxHudBridge(appContext) { message -> debugLog(message) }
+        if (config.hudEnabled) {
+            AmapHudBroadcastBridge(appContext) { message -> debugLog(message) }
         } else {
             null
         }

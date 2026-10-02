@@ -1,3 +1,10 @@
+# 0.2.21 platform-independent AMap HUD broadcast — 2026-10-02
+
+- Renamed the HUD output adapter to `AmapHudBroadcastBridge`.
+- Matched AMap Auto by sending `AUTONAVI_STANDARD_BROADCAST_SEND` as an implicit broadcast.
+- Removed the GKUI runtime gate so the HUD switch works on any compatible Android head unit.
+- Updated the HUD setting copy to describe the AMap in-car broadcast protocol.
+
 # 0.2.20 head-unit hotspot credential interaction — 2026-10-02
 
 - Open a prefilled hotspot name/password dialog when standard Android users select the head-unit hotspot, including when it is already selected.

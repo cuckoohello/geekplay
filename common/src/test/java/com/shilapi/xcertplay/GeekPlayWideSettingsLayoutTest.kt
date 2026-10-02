@@ -370,11 +370,18 @@ class GeekPlayWideSettingsLayoutTest {
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
         assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))
+        assertContains(
+            activity,
+            drivingText,
+            R.string.hud_navigation,
+            R.string.hud_navigation_description,
+        )
         assertTrue(
             drivingText.any {
                 it.contains(activity.getString(R.string.steering_wheel_siri_command))
             },
         )
+        saveScreenshot(layoutRoot(activity), "driving-standard-android")
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))

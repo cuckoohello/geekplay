@@ -49,7 +49,7 @@ group SSID is inserted into iAP2 Identification after group creation.
 
 ## Vehicle integration switches
 
-- `hud_enabled`, default `true`: controls creation of `EcarxHudBridge` for both transports.
+- `hud_enabled`, default `true`: controls creation of `AmapHudBroadcastBridge` for both transports.
 - `steering_wheel_siri_enabled`, default `true`: controls whether the ordered GE13 voice-key
   broadcast is intercepted. When disabled, the broadcast is left for the OEM voice assistant.
 - Standard `KEYCODE_BACK` returns from `CarPlayHostActivity` through `OnBackPressedDispatcher`.

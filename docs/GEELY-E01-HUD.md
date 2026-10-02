@@ -1,17 +1,17 @@
-# Geely E01 HUD integration
+# AMap-compatible HUD integration
 
 ## Scope and baseline
 
-This change adds automatic CarPlay route-guidance output for the Geely E01 / GE13 head unit.
-It does not add a setting, modify the system partition, send raw CAN frames, or add an ECarX SDK
-dependency.
+This integration was first validated on the Geely E01 / GE13 head unit and now emits the same
+implicit AMap Auto broadcast on every Android platform when the HUD setting is enabled. It does not
+modify the system partition, send raw CAN frames, or add an ECarX SDK dependency.
 
 | Item | Value |
 | --- | --- |
-| GeekPlay branch | `feat/android-5.1-wired-carplay` |
+| GeekPlay branch | `feat/e01-wireless-on-7b3667c` |
 | Baseline commit | `4eef78a4b3c12b08a9b890a25457d65f8449b2a5` |
 | Maneuver mapping correction baseline | `39bfa900f2145983eb33d4d7bfb460874d969802` |
-| Target | Geely E01, Android 5.1 / API 22 |
+| Validated target | Geely E01, Android 5.1 / API 22 |
 | AMap sample | `Auto_9.1.0.600087_release_signed.apk` |
 | AMap SHA-256 | `2418635818cd3e3294cfaa66a1fcb2d94d3a903dee81956e399a960e67f07d9f` |
 
@@ -72,7 +72,8 @@ Binder transport.
 iPhone iAP2 0x5201 / 0x5202
   -> RouteGuidanceState
   -> AmapNavigationInfo
-  -> explicit Extraservice AutoNaviReceiver
+  -> implicit AUTONAVI_STANDARD_BROADCAST_SEND
+  -> every compatible Android broadcast receiver
   -> KEY_TYPE 10019 state 8 / KEY_TYPE 10001 / state 39 / state 9
   -> AutoNaviRpc.setHud_E01
   -> RPC 1886 / 1898
@@ -111,14 +112,14 @@ precisely; exits `11..19` retain the roundabout direction but degrade to the gen
 | Identification field `30` | Missing | Component `42`, name `RouteGuidance`, road limits `64`, capacity `8` | Makes the iPhone publish route guidance | Adds only the declared iAP2 navigation capability |
 | `0x5200` body | Empty | Component `42`, current-road and destination-road flags | Selects the declared display component and text fields | Enables `0x5201` / `0x5202` content |
 | Incoming control frames | Discarded | Route frames queued to `RouteGuidanceState` | Existing control loop never consumed navigation | Other message IDs remain untouched |
-| E01 output | Unresolvable historical Binder action | Explicit `Extraservice.AutoNaviReceiver` broadcast | Actual E01 transport and fields are verified | No vendor JAR or signature-verification dependency |
+| HUD output | Unresolvable historical Binder action | Implicit `AUTONAVI_STANDARD_BROADCAST_SEND` | Matches AMap Auto 9.1 sender behavior | No vendor JAR, fixed package, or receiver class |
 | Maneuver icon mapping | Apple values treated as approximate AMap icon IDs | Explicit Apple `0..53` to AMap legacy icon table | The vocabularies have different numbering and semantics | Fixes left/right, straight, U-turn, roundabout, sharp-turn, and highway guidance |
 | Roundabout exit ordinal | Only Apple exits `1..10` forwarded | Apple exits `1..19` forwarded | Apple defines nineteen exit values | E01 renders `1..10` exactly and degrades `11..19` safely |
 | AMap waypoint icon `10` | Incorrectly used for an LHT U-turn | Not emitted by maneuver mapping | Apple has no waypoint-reached maneuver type | LHT U-turn now uses AMap right-U-turn icon `19` |
 | Route start/update | Binder start/update | `10019/8`, then `10001` with AMap fields | Receiver requires AMap-compatible lifecycle | HUD shows turn, distance, road, and ETA |
 | Route arrival | iAP2 state `2` collapsed into generic clear | Dedicated `ARRIVED`, then `10019/39` with a five-second hold | E01 enables its destination indication only for state `39` | Arrival remains visible instead of being immediately cleared |
 | Route end / disconnect | Binder stop | `10019/9` | Prevents stale guidance | Clear is best effort and cannot break CarPlay |
-| Non-E01 device | No HUD | Receiver lookup fails closed | Preserve portability | CarPlay continues without HUD output |
+| Non-E01 device | HUD disabled by GKUI identity gate | Same implicit broadcast when the HUD switch is enabled | Compatibility depends on protocol support, not platform identity | Unsupported systems silently ignore it |
 
 ## Runtime behavior
 
@@ -131,7 +132,8 @@ precisely; exits `11..19` retain the roundabout direction but degrade to the gen
   immediately; a new route clears state `39` with state `9` before sending a fresh state `8`.
 - Route end sends `KEY_TYPE=10019, EXTRA_STATE=9`.
 - A route is hidden after a three-second empty maneuver list or 30 seconds without a route update.
-- Receiver resolution or broadcast failures are logged by type only and do not fail CarPlay.
+- Broadcast failures are logged by type only and do not fail CarPlay; no matching receiver is a
+  normal silent no-op.
 - Unknown Apple maneuver types use neutral AMap icon `1` instead of inventing an arrow.
 - Destination maneuver icon `15` does not trigger arrival by itself; route state `2` is the
   authoritative arrival signal.
@@ -176,7 +178,6 @@ shasum -a 256 mobile/build/outputs/apk/debug/mobile-debug.apk
 4. Drive or simulate straight, left, right, U-turn, and roundabout guidance where practical.
 5. End navigation, disconnect the iPhone, and reconnect once.
 
-- [ ] GeekPlay logs `HUD broadcast receiver available`.
 - [ ] GeekPlay logs `HUD guidance broadcast started`.
 - [ ] The HUD arrow matches each tested maneuver.
 - [ ] The next-turn distance decreases without implausible jumps.
@@ -193,9 +194,9 @@ shasum -a 256 mobile/build/outputs/apk/debug/mobile-debug.apk
 
 ### Failure isolation
 
-- [ ] On a device without the Extraservice receiver, the app logs `HUD broadcast receiver unavailable`.
+- [ ] On a device without a compatible receiver, no HUD appears and no exception is raised.
 - [ ] CarPlay still authenticates, starts video/audio, and accepts input.
-- [ ] An Extraservice restart causes a clean no-HUD fallback without app crash.
+- [ ] A compatible receiver restart does not require restarting GeekPlay.
 
 ## Rollback
 

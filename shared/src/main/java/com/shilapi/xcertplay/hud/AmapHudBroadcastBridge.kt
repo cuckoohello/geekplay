@@ -29,7 +29,7 @@ internal data class AmapNavigationInfo(
     }
 }
 
-/** Apple maneuver values mapped to the AMap broadcast icon vocabulary used by E01. */
+/** Apple maneuver values mapped to the AMap in-car broadcast icon vocabulary. */
 internal object AmapManeuverIcons {
     fun icon(appleType: Int, drivingSide: Int): Int {
         val leftHandTraffic = drivingSide == 1
@@ -42,10 +42,10 @@ internal object AmapManeuverIcons {
             2, 21 -> ICON_TURN_RIGHT // Right turn, right turn at road end
             3 -> ICON_FORWARD // Straight
             4, 18, 26 -> if (leftHandTraffic) ICON_RIGHT_UTURN else ICON_LEFT_UTURN
-            5, 8, 9, 15, 16, 17, 51 -> ICON_KEEP_DIRECTION // No exact E01 icon
+            5, 8, 9, 15, 16, 17, 51 -> ICON_KEEP_DIRECTION // No exact AMap legacy icon
             6, 19 -> if (leftHandTraffic) ICON_ENTER_LEFT_ROUNDABOUT else ICON_ENTER_ROUNDABOUT
             7 -> if (leftHandTraffic) ICON_EXIT_LEFT_ROUNDABOUT else ICON_EXIT_ROUNDABOUT
-            10, 12, 24, 25, 27 -> ICON_DESTINATION // State 39 requires separate lifecycle handling
+            10, 12, 24, 25, 27 -> ICON_DESTINATION // Arrival state is sent separately.
             13, 22, 49, 52 -> ICON_LEFT_FRONT
             14, 23, 50, 53 -> ICON_RIGHT_FRONT
             47 -> ICON_LEFT_REAR // Sharp left
@@ -75,13 +75,8 @@ internal object AmapManeuverIcons {
     private const val ICON_KEEP_DIRECTION = 20
 }
 
-/**
- * Sends CarPlay route guidance through E01's exported AMap-compatible Extraservice receiver.
- *
- * No vendor SDK is linked: the receiver is resolved before each output lifecycle and all
- * broadcasts are explicit, so unrelated AMap-compatible apps cannot consume navigation state.
- */
-internal class EcarxHudBridge(
+/** Sends CarPlay route guidance through the implicit broadcast contract used by AMap Auto. */
+internal class AmapHudBroadcastBridge(
     context: Context,
     private val log: (String) -> Unit,
 ) : Closeable {
@@ -90,18 +85,15 @@ internal class EcarxHudBridge(
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val worker = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "geekplay-ecarx-hud").apply { isDaemon = true }
+        Thread(task, "geekplay-amap-hud").apply { isDaemon = true }
     }
 
-    private var receiverAvailable = false
     private var showing = false
     private var arrivalShowing = false
     private var lastSent: AmapNavigationInfo? = null
-    private var unavailableLogged = false
 
     fun start() {
         if (!started.compareAndSet(false, true) || closed.get()) return
-        dispatch("start") { resolveReceiverIfAvailable() }
         try {
             worker.scheduleWithFixedDelay(
                 { runSafely("stale check") { tick() } },
@@ -159,7 +151,6 @@ internal class EcarxHudBridge(
             if (!arrivalShowing) publishArrival()
             return
         }
-        if (!receiverAvailable && !resolveReceiverIfAvailable()) return
         if (route.current() == null) {
             clearOutput()
         } else {
@@ -168,7 +159,6 @@ internal class EcarxHudBridge(
     }
 
     private fun publishCurrent() {
-        if (!receiverAvailable && !resolveReceiverIfAvailable()) return
         val guidance = route.current() ?: run {
             clearOutput()
             return
@@ -180,12 +170,10 @@ internal class EcarxHudBridge(
         val previousIcon = lastSent?.icon
 
         if (!showing && !sendNavigationState(NAVIGATION_STARTED)) {
-            receiverAvailable = false
             return
         }
         if (!sendNavigationInfo(info)) {
             if (!showing) sendNavigationState(NAVIGATION_ENDED)
-            receiverAvailable = false
             return
         }
         if (firstUpdate) {
@@ -202,15 +190,12 @@ internal class EcarxHudBridge(
 
     private fun publishArrival() {
         if (arrivalShowing) return
-        if (!receiverAvailable && !resolveReceiverIfAvailable()) return
         val needsStart = !showing
         if (needsStart && !sendNavigationState(NAVIGATION_STARTED)) {
-            receiverAvailable = false
             return
         }
         if (!sendNavigationState(NAVIGATION_ARRIVED)) {
             if (needsStart) sendNavigationState(NAVIGATION_ENDED)
-            receiverAvailable = false
             return
         }
         showing = true
@@ -221,7 +206,6 @@ internal class EcarxHudBridge(
 
     private fun clearArrivalForNewRoute(): Boolean {
         if (!sendNavigationState(NAVIGATION_ENDED)) {
-            receiverAvailable = false
             return false
         }
         showing = false
@@ -244,32 +228,6 @@ internal class EcarxHudBridge(
         if (stopped) log("HUD guidance broadcast cleared")
     }
 
-    private fun resolveReceiverIfAvailable(): Boolean {
-        if (closed.get()) return false
-        val receiverInfo = try {
-            appContext.packageManager
-                .queryBroadcastReceivers(newHudIntent(), 0)
-                .firstOrNull()
-                ?.activityInfo
-        } catch (error: Throwable) {
-            logFailure("HUD broadcast receiver resolution", error)
-            null
-        }
-        val resolved = receiverInfo?.packageName == EXTRASERVICE_PACKAGE &&
-            receiverInfo.name == EXTRASERVICE_RECEIVER
-        receiverAvailable = resolved
-        if (!resolved) {
-            if (!unavailableLogged) {
-                unavailableLogged = true
-                log("HUD broadcast receiver unavailable; CarPlay continues without HUD output")
-            }
-            return false
-        }
-        unavailableLogged = false
-        log("HUD broadcast receiver available component=$EXTRASERVICE_PACKAGE/$EXTRASERVICE_RECEIVER")
-        return true
-    }
-
     private fun sendNavigationState(state: Int): Boolean =
         sendHudBroadcast(
             point = "broadcast-state",
@@ -283,7 +241,7 @@ internal class EcarxHudBridge(
             point = "broadcast-guidance",
             intent = newHudIntent()
                 .putExtra(EXTRA_KEY_TYPE, GUIDANCE_KEY_TYPE)
-                // RouteGuidance does not include vehicle heading; -1 preserves the E01 default.
+                // RouteGuidance does not include vehicle heading; -1 preserves the protocol default.
                 .putExtra(EXTRA_CAR_DIRECTION, -1)
                 .putExtra(EXTRA_ICON, info.icon)
                 .putExtra(EXTRA_SEG_REMAIN_DISTANCE, info.nextDistanceMeters.asHudInt())
@@ -317,7 +275,6 @@ internal class EcarxHudBridge(
 
     private fun newHudIntent(): Intent =
         Intent(AUTONAVI_STANDARD_BROADCAST_SEND)
-            .setClassName(EXTRASERVICE_PACKAGE, EXTRASERVICE_RECEIVER)
 
     private fun Long.asHudInt(): Int = coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
@@ -344,9 +301,6 @@ internal class EcarxHudBridge(
 
     companion object {
         private const val AUTONAVI_STANDARD_BROADCAST_SEND = "AUTONAVI_STANDARD_BROADCAST_SEND"
-        private const val EXTRASERVICE_PACKAGE = "com.neusoft.extraservice"
-        private const val EXTRASERVICE_RECEIVER =
-            "com.neusoft.extraservice.receiver.AutoNaviReceiver"
         private const val EXTRA_KEY_TYPE = "KEY_TYPE"
         private const val EXTRA_STATE = "EXTRA_STATE"
         private const val EXTRA_CAR_DIRECTION = "CAR_DIRECTION"

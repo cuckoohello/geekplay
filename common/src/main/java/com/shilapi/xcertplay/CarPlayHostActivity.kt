@@ -173,7 +173,7 @@ class CarPlayHostActivity : ComponentActivity() {
             manualHotspotBand = AirPlayPersistence.loadManualHotspotBand(this),
             manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this),
             manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
-            hudEnabled = isGkui && AirPlayPersistence.loadHudEnabled(this),
+            hudEnabled = AirPlayPersistence.loadHudEnabled(this),
         )
     }
 

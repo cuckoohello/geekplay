@@ -3,7 +3,7 @@ package com.shilapi.xcertplay.hud
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class EcarxHudModelTest {
+class AmapHudBroadcastModelTest {
     @Test
     fun mapsEveryAppleManeuverForRightHandTraffic() {
         assertMappings(

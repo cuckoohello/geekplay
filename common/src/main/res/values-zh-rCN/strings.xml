@@ -58,7 +58,7 @@
     <string name="central_display">中控画面</string>
     <string name="instrument_and_hud">仪表与 HUD</string>
     <string name="hud_navigation">HUD 导航提示</string>
-    <string name="hud_navigation_description">将兼容的 CarPlay 转向提示发送到 E01 HUD。</string>
+    <string name="hud_navigation_description">通过高德车机广播协议显示 CarPlay 导航提示。</string>
     <string name="audio_advanced">高级音频</string>
     <string name="display_calibration">显示校准</string>
     <string name="advanced_tools">高级工具</string>
