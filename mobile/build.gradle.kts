@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 38
-        versionName = "0.2.28"
+        versionCode = 40
+        versionName = "0.2.30"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "host-network-recovery"
+val releaseTag = "now-playing-artwork"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

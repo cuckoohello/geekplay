@@ -29,6 +29,7 @@ class Iap2WirelessControlClient(
         locationRequest: Iap2LocationRequest? = null,
         continueLocationRequest: Boolean = false,
         onReady: () -> Unit = {},
+        onStopped: () -> Unit = {},
         onIncoming: (Iap2Frame) -> Unit = {},
         onProgress: (String) -> Unit = {},
     ): Iap2WirelessControlResult {
@@ -60,7 +61,6 @@ class Iap2WirelessControlClient(
         }
         stage = Iap2WirelessControlStage.SUBSCRIBED
         onProgress("iap2 subscriptions sent")
-        onReady()
 
         var forwardedFrames = 0
         var wifiConfigurationsSent = 0
@@ -74,7 +74,9 @@ class Iap2WirelessControlClient(
         )
         val vehicleStatus = Iap2VehicleStatusReporter(vehicleStatusProvider, onProgress)
         // Only bring-up uses the total deadline. Idle polls never terminate a ready session.
-        while (true) {
+        try {
+            onReady()
+            while (true) {
                 location.tick(::sendDuringControl)
                 vehicleStatus.tick(::sendDuringControl)
                 val pollTimeout = vehicleStatus.pollTimeout(
@@ -195,6 +197,9 @@ class Iap2WirelessControlClient(
                         forwardedFrames++
                     }
                 }
+            }
+        } finally {
+            onStopped()
         }
     }
 

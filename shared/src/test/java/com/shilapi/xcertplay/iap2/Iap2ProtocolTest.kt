@@ -6,8 +6,11 @@ import com.shilapi.xcertplay.iap2.message.Iap2CarPlayMessages
 import com.shilapi.xcertplay.iap2.message.Iap2ClusterAsset
 import com.shilapi.xcertplay.iap2.message.Iap2ControlMessages
 import com.shilapi.xcertplay.iap2.message.Iap2Messages
+import com.shilapi.xcertplay.iap2.message.Iap2NowPlayingAccumulator
+import com.shilapi.xcertplay.iap2.message.Iap2PlaybackStatus
 import com.shilapi.xcertplay.iap2.message.Iap2WirelessMessages
 import com.shilapi.xcertplay.iap2.message.Iap2WirelessSessionParameters
+import com.shilapi.xcertplay.iap2.session.Iap2FileTransferHandler
 import com.shilapi.xcertplay.iap2.trace.Iap2FrameFormatter
 import com.shilapi.xcertplay.iap2.trace.Iap2TraceDirection
 import com.shilapi.xcertplay.iap2.wire.Iap2CsmFramer
@@ -15,6 +18,7 @@ import com.shilapi.xcertplay.iap2.wire.Iap2Frame
 import com.shilapi.xcertplay.iap2.wire.Iap2Parameter
 import com.shilapi.xcertplay.iap2.wire.Iap2ParameterList
 import com.shilapi.xcertplay.iap2.wire.Iap2ProtocolException
+import com.shilapi.xcertplay.transport.Iap2LinkEngine
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,4 +190,141 @@ class Iap2ProtocolTest {
 
         assertTrue(formatted.contains("\\r\\n"))
     }
+
+    @Test
+    fun nowPlayingUpdatesMergeFieldsAndFreezeElapsedTimeWhenPaused() {
+        var now = 1_000L
+        val accumulator = Iap2NowPlayingAccumulator { now }
+        val playing = accumulator.update(
+            Iap2Messages.buildRaw(0x5001) {
+                group(0) {
+                    string(1, "Track")
+                    u32(4, 180_000)
+                    string(6, "Album")
+                    string(12, "Artist")
+                    u8(26, 7)
+                }
+                group(1) {
+                    u8(0, 1)
+                    u32(1, 12_000)
+                    u32(2, 2)
+                    u32(3, 10)
+                    string(7, "Music")
+                }
+            },
+        )
+        now = 4_000L
+        val paused = accumulator.update(
+            Iap2Messages.buildRaw(0x5001) {
+                group(1) { u8(0, 2) }
+            },
+        )
+
+        assertEquals("Track", playing.title)
+        assertEquals("Artist", paused.artist)
+        assertEquals("Album", paused.album)
+        assertEquals(180_000L, paused.durationMillis)
+        assertEquals(2L, paused.queueIndex)
+        assertEquals(10L, paused.queueCount)
+        assertEquals("Music", paused.appName)
+        assertEquals(7, paused.artworkFileTransferId)
+        assertEquals(Iap2PlaybackStatus.PAUSED, paused.status)
+        assertEquals(15_000L, paused.elapsedMillis)
+        assertEquals(4_000L, paused.positionUpdateRealtimeMillis)
+    }
+
+    @Test
+    fun linkAndSubscriptionDeclareArtworkTransferSupport() {
+        val sessions = Iap2LinkEngine().peerSynchronization().sessions
+        val nowPlaying = Iap2ControlMessages.subscriptions().first()
+
+        assertTrue(
+            sessions.any {
+                it.id == Iap2LinkEngine.FILE_TRANSFER_SESSION_ID &&
+                    it.kind == 1 &&
+                    it.version == 2
+            },
+        )
+        assertTrue(Iap2BodyReader.of(nowPlaying).group(0).has(26))
+        assertTrue(Iap2BodyReader.of(nowPlaying).group(1).has(2))
+        assertTrue(Iap2BodyReader.of(nowPlaying).group(1).has(3))
+    }
+
+    @Test
+    fun fileTransferAssemblesArtworkAndReusesCachedIdentifier() {
+        val handler = Iap2FileTransferHandler()
+        val setup = artworkSetup(transferId = 7, size = 5)
+
+        assertArrayEquals(byteArrayOf(7, 0x01), handler.handle(setup).response)
+        assertNull(handler.handle(byteArrayOf(7, 0x80.toByte(), 1, 2)).response)
+        assertNull(handler.handle(byteArrayOf(7, 0x00, 3)).response)
+        val completed = handler.handle(byteArrayOf(7, 0x40, 4, 5))
+        assertArrayEquals(byteArrayOf(7, 0x05), completed.response)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5), completed.artwork?.bytes)
+
+        val cached = handler.handle(setup) { it == 7 }
+        assertArrayEquals(byteArrayOf(7, 0x05), cached.response)
+        assertNull(cached.artwork)
+    }
+
+    @Test
+    fun fileTransferRejectsWrongTypeLengthOrderAndResourceOverflow() {
+        val handler = Iap2FileTransferHandler()
+
+        assertArrayEquals(
+            byteArrayOf(1, 0x06),
+            handler.handle(artworkSetup(1, 1, fileType = 3)).response,
+        )
+        assertArrayEquals(
+            byteArrayOf(2, 0x06),
+            handler.handle(artworkSetup(2, 8 * 1_048_576 + 1)).response,
+        )
+        assertArrayEquals(byteArrayOf(3, 0x01), handler.handle(artworkSetup(3, 2)).response)
+        assertArrayEquals(
+            byteArrayOf(3, 0x06),
+            handler.handle(byteArrayOf(3, 0x40, 1, 2)).response,
+        )
+
+        repeat(4) { index ->
+            assertArrayEquals(
+                byteArrayOf((10 + index).toByte(), 0x01),
+                handler.handle(artworkSetup(10 + index, 1)).response,
+            )
+        }
+        assertArrayEquals(
+            byteArrayOf(20, 0x06),
+            handler.handle(artworkSetup(20, 1)).response,
+        )
+    }
+
+    @Test
+    fun fileTransferExpiresIncompleteArtwork() {
+        var now = 0L
+        val handler = Iap2FileTransferHandler { now }
+        assertArrayEquals(byteArrayOf(9, 0x01), handler.handle(artworkSetup(9, 2)).response)
+
+        now = 30_000L
+
+        assertEquals(listOf(9), handler.expire())
+        assertTrue(handler.expire().isEmpty())
+    }
+
+    private fun artworkSetup(
+        transferId: Int,
+        size: Int,
+        fileType: Int = 2,
+    ): ByteArray = byteArrayOf(
+        transferId.toByte(),
+        0x04,
+        0,
+        0,
+        0,
+        0,
+        (size.toLong() ushr 24).toByte(),
+        (size.toLong() ushr 16).toByte(),
+        (size.toLong() ushr 8).toByte(),
+        size.toByte(),
+        (fileType ushr 8).toByte(),
+        fileType.toByte(),
+    )
 }

@@ -28,6 +28,8 @@ class Iap2WiredControlClient(
         timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
         locationProvider: Iap2LocationProvider? = null,
         vehicleStatusProvider: VehicleStatusProvider? = null,
+        onReady: () -> Unit = {},
+        onStopped: () -> Unit = {},
         onIncoming: (Iap2Frame) -> Unit = {},
         onProgress: (String) -> Unit = {},
     ): Iap2WiredControlResult {
@@ -62,6 +64,7 @@ class Iap2WiredControlClient(
         for (subscription in subscriptions()) send(subscription, deadlineNanos)
         stage = Iap2WiredControlStage.SUBSCRIBED
         onProgress("iap2 power/subscriptions sent")
+        onReady()
 
         var forwardedFrames = 0
         var carPlayStartSessions = 0
@@ -128,6 +131,7 @@ class Iap2WiredControlClient(
             }
         } finally {
             locationProvider?.stop()
+            onStopped()
         }
     }
 

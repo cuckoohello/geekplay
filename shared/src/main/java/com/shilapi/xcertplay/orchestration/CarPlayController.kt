@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.shilapi.xcertplay.airplay.AirPlayConfig
 import com.shilapi.xcertplay.airplay.AirPlayContact
@@ -20,7 +21,13 @@ import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.hud.AmapHudBroadcastBridge
+import com.shilapi.xcertplay.iap2.message.Iap2NowPlayingAccumulator
+import com.shilapi.xcertplay.iap2.session.Iap2FileTransferReceiver
 import com.shilapi.xcertplay.iap2.session.Iap2Session
+import com.shilapi.xcertplay.iap2.session.Iap2TransferredArtwork
+import com.shilapi.xcertplay.iap2.wire.Iap2Frame
+import com.shilapi.xcertplay.media.CarPlayArtwork
+import com.shilapi.xcertplay.media.CarPlayNowPlayingSnapshot
 import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.mfi.LocalMfiAuthenticationClient
 import com.shilapi.xcertplay.network.CarPlayBonjour
@@ -56,6 +63,7 @@ import com.shilapi.xcertplay.transport.NcmFunctionDiscovery
 import com.shilapi.xcertplay.transport.NcmUsbBridge
 import com.shilapi.xcertplay.vehicle.E01VehicleStatusProvider
 import java.io.Closeable
+import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -179,6 +187,10 @@ class CarPlayController(
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
     private var vehicleStatusProvider: E01VehicleStatusProvider? = null
+    private val nowPlaying = Iap2NowPlayingAccumulator(SystemClock::elapsedRealtime)
+    private val nowPlayingLock = Any()
+    private var nowPlayingSnapshot = CarPlayNowPlayingSnapshot()
+    private val fileTransferReceivers = IdentityHashMap<Iap2Session, Iap2FileTransferReceiver>()
     private var vpnLatch = CountDownLatch(1)
     private val teardownComplete = CountDownLatch(1)
     private val cleanupFailed = AtomicBoolean(false)
@@ -259,7 +271,10 @@ class CarPlayController(
         uiListener = listener
         uiStatusReporter = reportStatus
         mainHandler.post {
-            if (uiListener === listener) lastReportedStatus?.let(reportStatus)
+            if (uiListener === listener) {
+                lastReportedStatus?.let(reportStatus)
+                listener.onNowPlaying(synchronized(nowPlayingLock) { nowPlayingSnapshot })
+            }
         }
     }
 
@@ -342,12 +357,87 @@ class CarPlayController(
         }
     }
 
+    private fun onIap2Incoming(frame: Iap2Frame) {
+        if (closed) return
+        hudBridge?.onFrame(frame)
+        if (frame.messageId != NOW_PLAYING_UPDATE) return
+        try {
+            val state = nowPlaying.update(frame)
+            val snapshot = synchronized(nowPlayingLock) {
+                CarPlayNowPlayingSnapshot(
+                    state = state,
+                    artwork = nowPlayingSnapshot.artwork?.takeIf {
+                        it.fileTransferId == state.artworkFileTransferId
+                    },
+                ).also { nowPlayingSnapshot = it }
+            }
+            publishNowPlaying(snapshot)
+        } catch (error: RuntimeException) {
+            debugLog("Could not decode iAP2 NowPlayingUpdate", error)
+        }
+    }
+
+    private fun startFileTransferReceiver(session: Iap2Session) {
+        val receiver = synchronized(fileTransferReceivers) {
+            if (closed || fileTransferReceivers.containsKey(session)) return
+            Iap2FileTransferReceiver(
+                session = session,
+                isArtworkCached = { fileTransferId ->
+                    synchronized(nowPlayingLock) {
+                        nowPlayingSnapshot.state?.artworkFileTransferId == fileTransferId &&
+                            nowPlayingSnapshot.artwork?.fileTransferId == fileTransferId
+                    }
+                },
+                onArtwork = ::onArtwork,
+                onLog = ::debugLog,
+            ).also { fileTransferReceivers[session] = it }
+        }
+        receiver.start()
+    }
+
+    private fun stopFileTransferReceiver(session: Iap2Session) {
+        val receiver = synchronized(fileTransferReceivers) {
+            fileTransferReceivers.remove(session)
+        }
+        receiver?.close()
+    }
+
+    private fun stopFileTransferReceivers() {
+        val receivers = synchronized(fileTransferReceivers) {
+            fileTransferReceivers.values.toList().also { fileTransferReceivers.clear() }
+        }
+        receivers.forEach(Iap2FileTransferReceiver::close)
+    }
+
+    private fun onArtwork(artwork: Iap2TransferredArtwork) {
+        if (closed) return
+        val snapshot = synchronized(nowPlayingLock) {
+            val state = nowPlayingSnapshot.state
+            if (state?.artworkFileTransferId != artwork.fileTransferId) return
+            CarPlayNowPlayingSnapshot(
+                state = state,
+                artwork = CarPlayArtwork(artwork.fileTransferId, artwork.bytes),
+            ).also { nowPlayingSnapshot = it }
+        }
+        publishNowPlaying(snapshot)
+    }
+
+    private fun publishNowPlaying(snapshot: CarPlayNowPlayingSnapshot) {
+        try {
+            uiListener?.onNowPlaying(snapshot)
+        } catch (error: Exception) {
+            Log.w(IphoneCarPlayConfiguration.TAG, "now playing callback failed", error)
+        }
+    }
+
     override fun close() {
         synchronized(this) {
             if (closed) return
             closed = true
         }
         closeReceivers()
+        stopFileTransferReceivers()
+        publishNowPlaying(CarPlayNowPlayingSnapshot())
         mainHandler.removeCallbacksAndMessages(null)
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
@@ -615,7 +705,9 @@ class CarPlayController(
                     locationProvider = if (config.locationReportingEnabled) locationProvider else null,
                     locationRequest = run.locationRequest,
                     vehicleStatusProvider = vehicleStatusProvider,
-                    onIncoming = { frame -> hudBridge?.onFrame(frame) },
+                    onReady = { startFileTransferReceiver(session) },
+                    onStopped = { stopFileTransferReceiver(session) },
+                    onIncoming = ::onIap2Incoming,
                     onProgress = { message ->
                         debugLog(message)
                         if (message == "iap2 authentication accepted") {
@@ -750,11 +842,15 @@ class CarPlayController(
                         vehicleStatusProvider = vehicleStatusProvider,
                         onReady = {
                             if (isCurrentWirelessRun(run) && run.proof.tunnelReady(owner)) {
+                                startFileTransferReceiver(channel)
                                 debugLog("wireless Type-130 iAP2 ready")
                                 maybeReleaseWirelessBootstrap(run)
                             }
                         },
-                        onIncoming = { if (isCurrentWirelessRun(run)) hudBridge?.onFrame(it) },
+                        onStopped = { stopFileTransferReceiver(channel) },
+                        onIncoming = {
+                            if (isCurrentWirelessRun(run)) onIap2Incoming(it)
+                        },
                         onProgress = { if (isCurrentWirelessRun(run)) debugLog("iAP tunnel $it") },
                     )
                     stopWirelessRun(run, "Wireless iAP2 tunnel ended")
@@ -1149,7 +1245,9 @@ class CarPlayController(
                 timeoutMillis = Iap2WiredControlClient.NO_TIMEOUT_MILLIS,
                 locationProvider = locationProvider,
                 vehicleStatusProvider = vehicleStatusProvider,
-                onIncoming = { frame -> hudBridge?.onFrame(frame) },
+                onReady = { startFileTransferReceiver(csm) },
+                onStopped = { stopFileTransferReceiver(csm) },
+                onIncoming = ::onIap2Incoming,
                 onProgress = { message -> debugLog("wired $message") },
             )
             onStatus(
@@ -1397,6 +1495,7 @@ class CarPlayController(
     }
 
     companion object {
+        private const val NOW_PLAYING_UPDATE = 0x5001
         private const val PAIR_TIMEOUT_MILLIS = 5 * 60_000L
         private const val VPN_CONNECT_TIMEOUT_MILLIS = 10_000L
         private const val PERMISSION_POLL_INTERVAL_MILLIS = 500L

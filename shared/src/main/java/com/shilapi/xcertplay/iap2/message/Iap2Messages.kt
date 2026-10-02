@@ -281,7 +281,7 @@ object Iap2ControlMessages {
                 listOf(1, 4, 6, 12, 26).forEach(::void)
             }
             group(1) {
-                listOf(0, 1, 7).forEach(::void)
+                listOf(0, 1, 2, 3, 7).forEach(::void)
             }
         },
         Iap2Messages.build(Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES) {
@@ -314,5 +314,130 @@ object Iap2ControlMessages {
         return Iap2Messages.build(Iap2Endpoints.LOCATION_INFORMATION) {
             string(0, nmeaSentence)
         }
+    }
+}
+
+enum class Iap2PlaybackStatus(val wireValue: Int) {
+    STOPPED(0),
+    PLAYING(1),
+    PAUSED(2),
+    SEEKING_FORWARD(3),
+    SEEKING_BACKWARD(4),
+    UNKNOWN(-1),
+    ;
+
+    companion object {
+        fun fromWire(value: Int): Iap2PlaybackStatus =
+            entries.firstOrNull { it.wireValue == value } ?: UNKNOWN
+    }
+}
+
+/** Last complete Now Playing state reconstructed from incremental 0x5001 updates. */
+data class Iap2NowPlayingState(
+    val title: String? = null,
+    val durationMillis: Long? = null,
+    val album: String? = null,
+    val artist: String? = null,
+    val status: Iap2PlaybackStatus = Iap2PlaybackStatus.STOPPED,
+    val elapsedMillis: Long = 0,
+    val queueIndex: Long? = null,
+    val queueCount: Long? = null,
+    val appName: String? = null,
+    val positionUpdateRealtimeMillis: Long = 0,
+    val artworkFileTransferId: Int? = null,
+)
+
+/** Merges fields because iAP2 omits attributes whose value did not change. */
+class Iap2NowPlayingAccumulator(
+    private val realtimeMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+) {
+    private var current = Iap2NowPlayingState()
+
+    @Synchronized
+    fun update(frame: Iap2Frame): Iap2NowPlayingState {
+        require(frame.messageId == NOW_PLAYING_UPDATE) {
+            "Expected NowPlayingUpdate, got 0x${frame.messageId.toString(16)}"
+        }
+        val body = Iap2Messages.reader(frame)
+        body.optionalGroup(MEDIA_ITEM_ATTRIBUTES)?.let { media ->
+            current = current.copy(
+                title = if (media.has(TITLE)) media.string(TITLE) else current.title,
+                durationMillis = if (media.has(DURATION)) {
+                    media.u32(DURATION)
+                } else {
+                    current.durationMillis
+                },
+                album = if (media.has(ALBUM)) media.string(ALBUM) else current.album,
+                artist = if (media.has(ARTIST)) media.string(ARTIST) else current.artist,
+                artworkFileTransferId = if (media.has(ARTWORK_FILE_TRANSFER_ID)) {
+                    media.u8(ARTWORK_FILE_TRANSFER_ID)
+                } else {
+                    current.artworkFileTransferId
+                },
+            )
+        }
+        body.optionalGroup(PLAYBACK_ATTRIBUTES)?.let { playback ->
+            val statusChanged = playback.has(PLAYBACK_STATUS)
+            val elapsedChanged = playback.has(ELAPSED_TIME)
+            val updateTime = if (statusChanged || elapsedChanged) realtimeMillis() else null
+            val elapsedAtUpdate = if (
+                statusChanged &&
+                !elapsedChanged &&
+                current.status == Iap2PlaybackStatus.PLAYING &&
+                current.positionUpdateRealtimeMillis > 0
+            ) {
+                current.elapsedMillis +
+                    (checkNotNull(updateTime) - current.positionUpdateRealtimeMillis)
+                        .coerceAtLeast(0)
+            } else {
+                current.elapsedMillis
+            }
+            current = current.copy(
+                status = if (statusChanged) {
+                    Iap2PlaybackStatus.fromWire(playback.u8(PLAYBACK_STATUS))
+                } else {
+                    current.status
+                },
+                elapsedMillis = if (elapsedChanged) {
+                    playback.u32(ELAPSED_TIME)
+                } else {
+                    elapsedAtUpdate
+                },
+                queueIndex = if (playback.has(QUEUE_INDEX)) {
+                    playback.u32(QUEUE_INDEX)
+                } else {
+                    current.queueIndex
+                },
+                queueCount = if (playback.has(QUEUE_COUNT)) {
+                    playback.u32(QUEUE_COUNT)
+                } else {
+                    current.queueCount
+                },
+                appName = if (playback.has(APP_NAME)) {
+                    playback.string(APP_NAME)
+                } else {
+                    current.appName
+                },
+                positionUpdateRealtimeMillis =
+                    updateTime ?: current.positionUpdateRealtimeMillis,
+            )
+        }
+        return current
+    }
+
+    private companion object {
+        const val NOW_PLAYING_UPDATE = 0x5001
+        const val MEDIA_ITEM_ATTRIBUTES = 0
+        const val PLAYBACK_ATTRIBUTES = 1
+        const val TITLE = 1
+        const val DURATION = 4
+        const val ALBUM = 6
+        const val ARTIST = 12
+        const val ARTWORK_FILE_TRANSFER_ID = 26
+        const val PLAYBACK_STATUS = 0
+        const val ELAPSED_TIME = 1
+        const val QUEUE_INDEX = 2
+        const val QUEUE_COUNT = 3
+        const val APP_NAME = 7
     }
 }

@@ -20,7 +20,6 @@ import android.media.AudioManager
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -62,6 +61,7 @@ import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
 import com.shilapi.xcertplay.media.AndroidMediaSink
+import com.shilapi.xcertplay.media.CarPlayNowPlayingSnapshot
 import com.shilapi.xcertplay.media.MediaMetricsMonitor
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
 import com.shilapi.xcertplay.media.NavigationAudioRoute
@@ -324,6 +324,9 @@ class CarPlayHostActivity : ComponentActivity() {
     private var activeLaunchMode: CarPlayLaunchMode? = null
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
+    private var mediaNowPlayingRevision = 0
+    private var mediaArtworkTransferId: Int? = null
+    private var mediaArtworkBitmap: Bitmap? = null
     private var lastSteeringKeyCode = KeyEvent.KEYCODE_UNKNOWN
     private var lastSteeringKeyEventTime = Long.MIN_VALUE
     private var navigationAudioFocus: NavigationAudioFocusController? = null
@@ -636,6 +639,9 @@ class CarPlayHostActivity : ComponentActivity() {
         connectionStepViews = emptyList()
         releaseNavigationAudioFocus()
         navigationAudioFocus = null
+        mediaNowPlayingRevision++
+        mediaArtworkTransferId = null
+        mediaArtworkBitmap = null
         mediaButtonSession?.release()
         mediaButtonSession = null
         currentSurface?.let { surface ->
@@ -1185,6 +1191,38 @@ class CarPlayHostActivity : ComponentActivity() {
                 }
             }
 
+            override fun onNowPlaying(snapshot: CarPlayNowPlayingSnapshot) {
+                runOnUiThread {
+                    if (!ownsGeneration(controllerGeneration)) return@runOnUiThread
+                    val revision = ++mediaNowPlayingRevision
+                    val artwork = snapshot.artwork
+                    if (
+                        artwork == null ||
+                        artwork.fileTransferId != mediaArtworkTransferId
+                    ) {
+                        mediaArtworkTransferId = null
+                        mediaArtworkBitmap = null
+                    }
+                    updateMediaSession(snapshot, mediaArtworkBitmap)
+                    if (artwork == null || mediaArtworkBitmap != null) return@runOnUiThread
+                    val artworkBytes = artwork.bytes()
+                    airPlayCommandExecutor.execute {
+                        val bitmap = decodeNowPlayingArtwork(artworkBytes)
+                        runOnUiThread {
+                            if (
+                                !ownsGeneration(controllerGeneration) ||
+                                revision != mediaNowPlayingRevision
+                            ) {
+                                return@runOnUiThread
+                            }
+                            mediaArtworkTransferId = artwork.fileTransferId
+                            mediaArtworkBitmap = bitmap
+                            updateMediaSession(snapshot, bitmap)
+                        }
+                    }
+                }
+            }
+
             override fun onDebugLog(message: String) {
                 if (DiagnosticRedactor.redact(message) == null) return
                 runOnUiThread {
@@ -1493,20 +1531,12 @@ class CarPlayHostActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun initializeMediaButtonSession() {
-        val actions = PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackState.ACTION_SKIP_TO_NEXT or
-            PlaybackState.ACTION_REWIND
         mediaButtonSession = MediaSession(this, MEDIA_SESSION_TAG).apply {
             setFlags(
                 MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
                     MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS,
             )
-            setPlaybackState(
-                PlaybackState.Builder()
-                    .setActions(actions)
-                    .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
-                    .build(),
-            )
+            setPlaybackState(CarPlayMediaSessionState.playbackState(CarPlayNowPlayingSnapshot()))
             setCallback(
                 object : MediaSession.Callback() {
                     override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
@@ -1524,6 +1554,24 @@ class CarPlayHostActivity : ComponentActivity() {
             )
         }
     }
+
+    private fun updateMediaSession(
+        snapshot: CarPlayNowPlayingSnapshot,
+        artwork: Bitmap?,
+    ) {
+        mediaButtonSession?.apply {
+            setMetadata(CarPlayMediaSessionState.metadata(snapshot, artwork))
+            setPlaybackState(CarPlayMediaSessionState.playbackState(snapshot))
+        }
+    }
+
+    private fun decodeNowPlayingArtwork(encoded: ByteArray): Bitmap? =
+        try {
+            CarPlayMediaSessionState.decodeArtwork(encoded)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not decode Now Playing artwork", error)
+            null
+        }
 
     @Synchronized
     private fun handleSteeringWheelKeyEvent(
