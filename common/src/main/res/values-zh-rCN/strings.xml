@@ -370,8 +370,6 @@
     <string name="navigation_ducking">导航播报时压低音乐</string>
     <string name="navigation_ducking_description">开启时按车机策略压低音乐；关闭时 E01 仅保留实体音量键选流所需的导航焦点，并关闭车机混音压低。</string>
     <string name="navigation_ducking_description_standard">开启时，导航播报期间申请短暂音频焦点；关闭时使用 Android 标准混音且不占用焦点。</string>
-    <string name="navigation_test_channel">测试所选声道</string>
-    <string name="navigation_test_description">使用所选声道播放 5 秒测试提示音；实体音量键、音频焦点和混音策略与实际导航播报一致。</string>
     <string name="navigation_test_disconnect">测试导航声道前请先断开 CarPlay。</string>
     <string name="navigation_test_audio_unavailable">音频服务不可用。</string>
     <string name="navigation_test_focus_denied">stream %1$d 未获得导航音频焦点。</string>

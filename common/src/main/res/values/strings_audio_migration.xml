@@ -1,8 +1,10 @@
 <resources>
+    <string name="audio_output_channels">Output channels</string>
     <string name="media_output_channel">Media channel</string>
     <string name="phone_output_channel">Call channel</string>
     <string name="assistant_output_channel">Siri channel</string>
     <string name="audio_output_preview">Test selected channel</string>
+    <string name="audio_output_restore_default">Restore default</string>
     <string name="audio_test_disconnect">Disconnect CarPlay before testing an output channel.</string>
     <string name="audio_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
     <string name="shared_audio_focus">Shared audio focus</string>

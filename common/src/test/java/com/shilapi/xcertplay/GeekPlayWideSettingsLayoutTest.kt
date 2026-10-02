@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
@@ -357,18 +358,31 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
-    fun nonGkuiSettingsExposeNavigationStreamsWithoutOemControls() {
+    fun nonGkuiSettingsUseCompactAudioRowsWithoutOemControls() {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
-        assertTrue(audioText.contains(activity.getString(R.string.navigation_test_channel)))
-        assertTrue(audioText.count { it == "0" } >= 4)
-        assertTrue(audioText.count { it == "18" } >= 4)
+        assertTrue(
+            listOf(
+                AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+                AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+                AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+                AudioOutputRoute.DEFAULT_NAVIGATION_STREAM_TYPE,
+            ).all { streamType ->
+                audioText.contains(
+                    activity.getString(R.string.navigation_stream_option, streamType),
+                )
+            },
+        )
+        assertFalse(audioText.contains("0"))
+        assertFalse(audioText.contains("18"))
+        assertFalse(audioText.contains(activity.getString(R.string.audio_output_preview)))
         saveScreenshot(layoutRoot(activity), "audio-standard-android")
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
@@ -393,23 +407,147 @@ class GeekPlayWideSettingsLayoutTest {
 
     @Test
     @Config(sdk = [23], qualifiers = "w1920dp-h720dp-land")
-    fun api23NonGkuiSettingsExposeNavigationStreamsWithoutOemControls() {
+    fun api23NonGkuiSettingsUseCompactAudioRowsWithoutOemControls() {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         val audioText = openCategory(activity, R.string.settings_category_audio)
+        assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.navigation_channel)))
-        assertTrue(audioText.count { it == "0" } >= 4)
-        assertTrue(audioText.count { it == "18" } >= 4)
+        assertFalse(audioText.contains("0"))
+        assertFalse(audioText.contains("18"))
 
         val drivingText = openCategory(activity, R.string.settings_category_advanced)
         assertFalse(drivingText.contains(activity.getString(R.string.steering_wheel_siri)))
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
+        activity.finish()
+    }
+
+    @Test
+    fun audioStreamDialogsRequireSaveAndRestoreEachDefault() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveMediaAudioStreamType(
+            application,
+            AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+        )
+        AirPlayPersistence.savePhoneAudioStreamType(
+            application,
+            AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+        )
+        AirPlayPersistence.saveAssistantAudioStreamType(
+            application,
+            AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+        )
+        AirPlayPersistence.saveNavigationAudioStreamType(
+            application,
+            AudioOutputRoute.DEFAULT_NAVIGATION_STREAM_TYPE,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        openCategory(activity, R.string.settings_category_audio)
+
+        data class Route(
+            val title: Int,
+            val selectedStreamType: Int,
+            val defaultStreamType: Int,
+            val load: () -> Int,
+        )
+
+        val routes = listOf(
+            Route(
+                R.string.media_output_channel,
+                4,
+                AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+            ) { AirPlayPersistence.loadMediaAudioStreamType(application) },
+            Route(
+                R.string.phone_output_channel,
+                7,
+                AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+            ) { AirPlayPersistence.loadPhoneAudioStreamType(application) },
+            Route(
+                R.string.assistant_output_channel,
+                8,
+                AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+            ) { AirPlayPersistence.loadAssistantAudioStreamType(application) },
+            Route(
+                R.string.navigation_channel,
+                11,
+                AudioOutputRoute.DEFAULT_NAVIGATION_STREAM_TYPE,
+            ) { AirPlayPersistence.loadNavigationAudioStreamType(application) },
+        )
+
+        routes.forEachIndexed { index, route ->
+            clickSettingRow(layoutRoot(activity), activity.getString(route.title))
+            val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+            val dialogRoot = requireNotNull(dialog.window).decorView
+            AudioOutputRoute.selectableStreamTypes.forEach { streamType ->
+                requireNotNull(findText(dialogRoot, streamType.toString()))
+            }
+            val previewButton = requireNotNull(
+                findText(dialogRoot, activity.getString(R.string.audio_output_preview)),
+            )
+            requireNotNull(
+                findText(dialogRoot, activity.getString(R.string.audio_output_restore_default)),
+            )
+            val selectedButton =
+                requireNotNull(findText(dialogRoot, route.selectedStreamType.toString()))
+            selectedButton.performClick()
+            assertEquals(route.defaultStreamType, route.load())
+            if (index == 0) {
+                val dialogContent = requireNotNull(selectedButton.parent?.parent as? View)
+                dialogContent.measure(
+                    View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.AT_MOST),
+                )
+                dialogContent.layout(0, 0, 720, dialogContent.measuredHeight)
+                saveScreenshot(
+                    dialogContent,
+                    "audio-stream-dialog",
+                    width = 720,
+                    height = dialogContent.measuredHeight,
+                )
+                previewButton.performClick()
+                assertTrue(dialog.isShowing)
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+
+            assertEquals(route.selectedStreamType, route.load())
+            assertTrue(
+                visibleText(layoutRoot(activity)).contains(
+                    activity.getString(
+                        R.string.navigation_stream_option,
+                        route.selectedStreamType,
+                    ),
+                ),
+            )
+        }
+
+        val phone = routes[1]
+        clickSettingRow(layoutRoot(activity), activity.getString(phone.title))
+        val cancelDialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        requireNotNull(
+            findText(requireNotNull(cancelDialog.window).decorView, "12"),
+        ).performClick()
+        cancelDialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        assertEquals(phone.selectedStreamType, phone.load())
+
+        routes.forEach { route ->
+            clickSettingRow(layoutRoot(activity), activity.getString(route.title))
+            val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+            requireNotNull(
+                findText(
+                    requireNotNull(dialog.window).decorView,
+                    activity.getString(R.string.audio_output_restore_default),
+                ),
+            ).performClick()
+            assertEquals(route.selectedStreamType, route.load())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            assertEquals(route.defaultStreamType, route.load())
+        }
         activity.finish()
     }
 
@@ -525,15 +663,15 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_audio),
+            R.string.audio_output_channels,
             R.string.media_output_channel,
             R.string.phone_output_channel,
             R.string.assistant_output_channel,
-            R.string.audio_output_preview,
+            R.string.navigation_channel,
             R.string.shared_audio_focus,
             R.string.main_media_audio_buffer,
-            R.string.navigation_channel,
+            R.string.navigation_audio,
             R.string.navigation_ducking,
-            R.string.navigation_test_channel,
         )
         assertContains(
             activity,
@@ -692,6 +830,14 @@ class GeekPlayWideSettingsLayoutTest {
         return null
     }
 
+    private fun clickSettingRow(root: View, title: String) {
+        var target: View? = requireNotNull(findText(root, title))
+        while (target != null && !target.isClickable) {
+            target = target.parent as? View
+        }
+        requireNotNull(target).performClick()
+    }
+
     private fun findSwitch(view: View, description: String): Switch? {
         if (view is Switch && view.contentDescription == description) return view
         if (view is ViewGroup) {
@@ -715,8 +861,13 @@ class GeekPlayWideSettingsLayoutTest {
     private fun globalBounds(view: View): Rect =
         Rect().also { assertTrue(view.getGlobalVisibleRect(it)) }
 
-    private fun saveScreenshot(root: View, name: String) {
-        val bitmap = Bitmap.createBitmap(1920, 720, Bitmap.Config.ARGB_8888)
+    private fun saveScreenshot(
+        root: View,
+        name: String,
+        width: Int = 1920,
+        height: Int = 720,
+    ) {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bitmap))
         val sampledColors = mutableSetOf<Int>()
         for (y in 0 until bitmap.height step 24) {

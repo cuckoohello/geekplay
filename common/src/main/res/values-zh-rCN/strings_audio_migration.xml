@@ -1,8 +1,10 @@
 <resources>
+    <string name="audio_output_channels">输出声道</string>
     <string name="media_output_channel">媒体声道</string>
     <string name="phone_output_channel">电话声道</string>
     <string name="assistant_output_channel">Siri 声道</string>
     <string name="audio_output_preview">测试所选声道</string>
+    <string name="audio_output_restore_default">恢复默认</string>
     <string name="audio_test_disconnect">测试输出声道前请先断开 CarPlay。</string>
     <string name="audio_output_unavailable">输出 %1$d 不可用，或音频焦点被拒绝</string>
     <string name="shared_audio_focus">共享音频焦点</string>

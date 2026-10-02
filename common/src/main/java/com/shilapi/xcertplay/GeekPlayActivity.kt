@@ -1086,24 +1086,49 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_audio))
-        audioOutputSection(
-            parent,
-            R.string.media_output_channel,
-            loadStreamType = { AirPlayPersistence.loadMediaAudioStreamType(this) },
-            saveStreamType = { AirPlayPersistence.saveMediaAudioStreamType(this, it) },
-        )
-        audioOutputSection(
-            parent,
-            R.string.phone_output_channel,
-            loadStreamType = { AirPlayPersistence.loadPhoneAudioStreamType(this) },
-            saveStreamType = { AirPlayPersistence.savePhoneAudioStreamType(this, it) },
-        )
-        audioOutputSection(
-            parent,
-            R.string.assistant_output_channel,
-            loadStreamType = { AirPlayPersistence.loadAssistantAudioStreamType(this) },
-            saveStreamType = { AirPlayPersistence.saveAssistantAudioStreamType(this, it) },
-        )
+        wideSection(parent, getString(R.string.audio_output_channels)) {
+            audioOutputSetting(
+                it,
+                R.string.media_output_channel,
+                AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+                loadStreamType = { AirPlayPersistence.loadMediaAudioStreamType(this) },
+                saveStreamType = { streamType ->
+                    AirPlayPersistence.saveMediaAudioStreamType(this, streamType)
+                },
+                previewStream = ::previewAudioStream,
+            )
+            audioOutputSetting(
+                it,
+                R.string.phone_output_channel,
+                AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+                loadStreamType = { AirPlayPersistence.loadPhoneAudioStreamType(this) },
+                saveStreamType = { streamType ->
+                    AirPlayPersistence.savePhoneAudioStreamType(this, streamType)
+                },
+                previewStream = ::previewAudioStream,
+            )
+            audioOutputSetting(
+                it,
+                R.string.assistant_output_channel,
+                AudioOutputRoute.DEFAULT_ASSISTANT_STREAM_TYPE,
+                loadStreamType = { AirPlayPersistence.loadAssistantAudioStreamType(this) },
+                saveStreamType = { streamType ->
+                    AirPlayPersistence.saveAssistantAudioStreamType(this, streamType)
+                },
+                previewStream = ::previewAudioStream,
+            )
+            audioOutputSetting(
+                it,
+                R.string.navigation_channel,
+                AudioOutputRoute.DEFAULT_NAVIGATION_STREAM_TYPE,
+                loadStreamType = { AirPlayPersistence.loadNavigationAudioStreamType(this) },
+                saveStreamType = { streamType ->
+                    AirPlayPersistence.saveNavigationAudioStreamType(this, streamType)
+                },
+                previewStream = ::testNavigationAudio,
+                showDivider = false,
+            )
+        }
         wideSection(parent, getString(R.string.shared_audio_focus)) {
             toggle(it, getString(R.string.shared_audio_focus),
                 getString(R.string.shared_audio_focus_description),
@@ -1122,8 +1147,8 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(label(getString(R.string.main_media_audio_buffer_description), 14, MUTED))
         }
-        wideSection(parent, getString(R.string.navigation_channel)) {
-            navigationAudioControl(it)
+        wideSection(parent, getString(R.string.navigation_audio)) {
+            navigationAudioPolicyControl(it)
         }
         if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
             wideSection(parent, getString(R.string.audio_advanced)) {
@@ -2392,39 +2417,92 @@ class GeekPlayActivity : ComponentActivity() {
         })
     }
 
-    private fun audioOutputSection(
+    private fun audioOutputSetting(
         parent: LinearLayout,
         titleResource: Int,
+        defaultStreamType: Int,
         loadStreamType: () -> Int,
         saveStreamType: (Int) -> Unit,
+        previewStream: (Int) -> Unit,
+        showDivider: Boolean = true,
     ) {
         val title = getString(titleResource)
-        wideSection(parent, title) { content ->
-            audioStreamControl(content, title, loadStreamType(), saveStreamType)
-            content.addView(button(getString(R.string.audio_output_preview), false) {
-                previewAudioStream(loadStreamType())
-            }, matchButton(0, 60))
+        val currentValue = label("", 17, ACCENT, true)
+        val control = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(68)
+            setPadding(dp(16), 0, dp(10), 0)
+            background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x335CD692),
+                rounded(SURFACE, SURFACE, radiusDp = 8),
+                null,
+            )
+            isClickable = true
+            isFocusable = true
         }
+        fun updateSummary(streamType: Int) {
+            val streamLabel = getString(R.string.navigation_stream_option, streamType)
+            currentValue.text = streamLabel
+            control.contentDescription = "$title, $streamLabel"
+        }
+        control.addView(
+            label(title, 18, TEXT, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        control.addView(currentValue)
+        control.addView(
+            label("\u203a", 30, MUTED, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(dp(32), dp(56)).apply { marginStart = dp(8) },
+        )
+        updateSummary(loadStreamType())
+        control.setOnClickListener {
+            showAudioStreamDialog(
+                title = title,
+                selectedStreamType = loadStreamType(),
+                defaultStreamType = defaultStreamType,
+                saveStreamType = saveStreamType,
+                updateSummary = ::updateSummary,
+                previewStream = previewStream,
+            )
+        }
+        parent.addView(
+            control,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(68),
+            ).apply { bottomMargin = if (showDivider) dp(8) else 0 },
+        )
     }
 
-    private fun audioStreamControl(
-        parent: LinearLayout,
+    private fun showAudioStreamDialog(
         title: String,
         selectedStreamType: Int,
+        defaultStreamType: Int,
         saveStreamType: (Int) -> Unit,
+        updateSummary: (Int) -> Unit,
+        previewStream: (Int) -> Unit,
     ) {
+        var pendingStreamType = selectedStreamType
         val streamButtons = mutableMapOf<Int, TextView>()
         fun applySelection(streamType: Int) {
             streamButtons.forEach { (candidate, view) ->
                 val selected = candidate == streamType
                 view.setTextColor(if (selected) BG else TEXT)
-                view.background = rounded(
-                    if (selected) ACCENT else SURFACE,
-                    if (selected) ACCENT else BORDER,
+                view.background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(0x335CD692),
+                    rounded(
+                        if (selected) ACCENT else SURFACE,
+                        if (selected) ACCENT else BORDER,
+                        radiusDp = 8,
+                    ),
+                    null,
                 )
             }
         }
-        val perRow = 10
+        val content = column().apply {
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val perRow = if (resources.configuration.screenWidthDp >= 900) 5 else 4
         AudioOutputRoute.selectableStreamTypes.chunked(perRow).forEach { rowTypes ->
             val row = row().apply { setPadding(0, 0, 0, dp(8)) }
             rowTypes.forEachIndexed { index, streamType ->
@@ -2440,34 +2518,74 @@ class GeekPlayActivity : ComponentActivity() {
                     contentDescription =
                         "$title, ${getString(R.string.navigation_stream_option, streamType)}"
                     setOnClickListener {
-                        saveStreamType(streamType)
+                        pendingStreamType = streamType
                         applySelection(streamType)
                     }
                 }
                 streamButtons[streamType] = cell
-                val params = LinearLayout.LayoutParams(0, dp(56), 1f)
-                if (index > 0) params.leftMargin = dp(8)
+                val params = LinearLayout.LayoutParams(0, dp(58), 1f)
+                if (index > 0) params.marginStart = dp(8)
                 row.addView(cell, params)
             }
             repeat(perRow - rowTypes.size) {
                 row.addView(
                     View(this),
-                    LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(8) },
+                    LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                        marginStart = dp(8)
+                    },
                 )
             }
-            parent.addView(row)
+            content.addView(row)
         }
-        applySelection(selectedStreamType)
+        val actions = row()
+        actions.addView(
+            button(getString(R.string.audio_output_restore_default), false) {
+                pendingStreamType = defaultStreamType
+                applySelection(pendingStreamType)
+            },
+            LinearLayout.LayoutParams(0, dp(60), 1f),
+        )
+        actions.addView(
+            button(getString(R.string.audio_output_preview), true) {
+                previewStream(pendingStreamType)
+            },
+            LinearLayout.LayoutParams(0, dp(60), 1f).apply { marginStart = dp(10) },
+        )
+        content.addView(
+            actions,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(60),
+            ).apply { topMargin = dp(4) },
+        )
+        applySelection(pendingStreamType)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(content)
+            .setPositiveButton(R.string.common_save, null)
+            .setNegativeButton(R.string.common_cancel, null)
+            .create()
+        dialog.setOnDismissListener {
+            stopAudioChannelPreview()
+            stopNavigationAudioTest()
+        }
+        dialog.show()
+        val maximumWidth = (resources.displayMetrics.widthPixels - dp(64)).coerceAtLeast(1)
+        dialog.window?.setLayout(
+            minOf(dp(760), maximumWidth),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (pendingStreamType != selectedStreamType) {
+                saveStreamType(pendingStreamType)
+                updateSummary(pendingStreamType)
+            }
+            dialog.dismiss()
+        }
     }
 
-    private fun navigationAudioControl(parent: LinearLayout) {
-        audioStreamControl(
-            parent,
-            getString(R.string.navigation_channel),
-            AirPlayPersistence.loadNavigationAudioStreamType(this),
-        ) { streamType ->
-            AirPlayPersistence.saveNavigationAudioStreamType(this, streamType)
-        }
+    private fun navigationAudioPolicyControl(parent: LinearLayout) {
         toggle(
             parent,
             getString(R.string.navigation_ducking),
@@ -2485,14 +2603,6 @@ class GeekPlayActivity : ComponentActivity() {
                 e01NavigationAudioPolicy.apply(enabled)
             }
         }
-        parent.addView(button(getString(R.string.navigation_test_channel), false) {
-            testNavigationAudio()
-        }, matchButton(0, 60))
-        parent.addView(label(
-            getString(R.string.navigation_test_description),
-            14,
-            MUTED,
-        ).apply { setPadding(0, dp(12), 0, 0) })
     }
 
     private fun steeringWheelControls(parent: LinearLayout) {
@@ -2648,14 +2758,13 @@ class GeekPlayActivity : ComponentActivity() {
 
 
     @Suppress("DEPRECATION")
-    private fun testNavigationAudio() {
+    private fun testNavigationAudio(streamType: Int) {
         stopAudioChannelPreview()
         stopNavigationAudioTest()
         if (CarPlayBackgroundSession.hasSession()) {
             toast(getString(R.string.navigation_test_disconnect))
             return
         }
-        val streamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (audioManager == null) {
             toast(getString(R.string.navigation_test_audio_unavailable))
