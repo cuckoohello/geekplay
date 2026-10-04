@@ -61,6 +61,29 @@ class AndroidWirelessBluetoothBackend internal constructor(
         }.let(::selectPhoneCandidates)
     }
 
+    override fun audioProfiles(timeoutMillis: Long): BluetoothAudioProfileSnapshot {
+        require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        requireAccess()
+        requireEnabled()
+        val profileTimeoutMillis =
+            if (timeoutMillis == 0L) 0L else {
+                (timeoutMillis / 2L + timeoutMillis % 2L).coerceAtLeast(1L)
+            }
+        val mediaAddresses = connectedProfileDevices(
+            A2DP_SINK_PROFILE,
+            profileTimeoutMillis,
+        ).mapNotNullTo(linkedSetOf(), ::readDeviceAddress)
+        val phoneAddresses = connectedProfileDevices(
+            HEADSET_CLIENT_PROFILE,
+            profileTimeoutMillis,
+        ).mapNotNullTo(linkedSetOf(), ::readDeviceAddress)
+        return BluetoothAudioProfileSnapshot(
+            backend = type,
+            mediaAddresses = mediaAddresses,
+            phoneAddresses = phoneAddresses,
+        )
+    }
+
     override fun connect(
         bluetoothAddress: String,
         fallbackAccessoryBluetoothMac: String,
@@ -141,6 +164,8 @@ class AndroidWirelessBluetoothBackend internal constructor(
                     result.set(proxy.connectedDevices.orEmpty().toSet())
                 } catch (error: SecurityException) {
                     Log.w(TAG, "Could not read connected Bluetooth profile $profileId", error)
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "Bluetooth profile $profileId is unavailable", error)
                 } finally {
                     runCatching { adapter.closeProfileProxy(profileId, proxy) }
                     ready.countDown()
@@ -155,6 +180,9 @@ class AndroidWirelessBluetoothBackend internal constructor(
             adapter.getProfileProxy(appContext, listener, profile)
         } catch (error: SecurityException) {
             throw permissionFailure(error)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not request Bluetooth profile $profile", error)
+            false
         }
         if (!requested) return emptySet()
         try {
@@ -221,6 +249,9 @@ class AndroidWirelessBluetoothBackend internal constructor(
     internal companion object {
         const val TAG = "geekplay-bluetooth"
         const val RFCOMM_CONNECT_TIMEOUT_MILLIS = 15_000L
+        // AOSP keeps the head-unit roles hidden, but these profile IDs are stable.
+        const val A2DP_SINK_PROFILE = 11
+        const val HEADSET_CLIENT_PROFILE = 16
         val IAP2_IPHONE_UUID: UUID =
             UUID.fromString("00000000-deca-fade-deca-deafdecacafe")
     }

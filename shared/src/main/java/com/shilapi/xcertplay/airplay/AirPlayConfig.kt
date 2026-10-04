@@ -29,6 +29,16 @@ data class AirPlayIcon(
     val data: ByteArray,
 )
 
+enum class AudioTransportMode {
+    CARPLAY,
+    BLUETOOTH;
+
+    companion object {
+        fun fromPersistedValue(value: String?): AudioTransportMode =
+            entries.firstOrNull { it.name == value } ?: CARPLAY
+    }
+}
+
 /** Immutable accessory configuration consumed by the AirPlay session server. */
 data class AirPlayConfig(
     val deviceName: String,
@@ -43,6 +53,8 @@ data class AirPlayConfig(
     val hevc: Boolean = false,
     val disableAudioOutput: Boolean = false,
     val microphone: Boolean = false,
+    val mediaAudioTransport: AudioTransportMode = AudioTransportMode.CARPLAY,
+    val phoneAudioTransport: AudioTransportMode = AudioTransportMode.CARPLAY,
     val manufacturer: String = "xcertplay",
     val model: String = "xcertplay",
     val oemLabel: String = "xcertplay",

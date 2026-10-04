@@ -1,4 +1,10 @@
 <resources>
+    <string name="audio_transport">音频传输</string>
+    <string name="media_audio_transport">媒体音频</string>
+    <string name="phone_audio_transport">电话音频</string>
+    <string name="audio_transport_carplay">CarPlay</string>
+    <string name="audio_transport_bluetooth">蓝牙</string>
+    <string name="audio_transport_description">蓝牙模式要求所选 iPhone 的对应蓝牙服务已连接；Siri 仍通过 CarPlay。</string>
     <string name="audio_output_channels">输出声道</string>
     <string name="media_output_channel">媒体声道</string>
     <string name="phone_output_channel">电话声道</string>

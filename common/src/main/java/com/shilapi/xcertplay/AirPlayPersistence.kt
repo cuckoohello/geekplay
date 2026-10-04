@@ -7,6 +7,7 @@ import com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis
 import com.shilapi.xcertplay.airplay.CarPlayDisplayScale
 import com.shilapi.xcertplay.airplay.CarPlayUiScale
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.airplay.SafeAreaCodec
 import com.shilapi.xcertplay.airplay.SafeAreaRect
@@ -51,6 +52,8 @@ object AirPlayPersistence {
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER = "hevc_software_decoder"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
+    private const val KEY_MEDIA_AUDIO_TRANSPORT = "media_audio_transport"
+    private const val KEY_PHONE_AUDIO_TRANSPORT = "phone_audio_transport"
     private const val LEGACY_KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
     private const val KEY_MEDIA_AUDIO_STREAM_TYPE = "media_audio_stream_type"
     private const val KEY_PHONE_AUDIO_STREAM_TYPE = "phone_audio_stream_type"
@@ -184,6 +187,35 @@ object AirPlayPersistence {
     fun saveAdvancedAudioChannelMapping(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ADVANCED_AUDIO_CHANNEL_MAPPING, enabled)
+            .apply()
+    }
+
+    fun loadMediaAudioTransport(context: Context): AudioTransportMode =
+        loadAudioTransport(context, KEY_MEDIA_AUDIO_TRANSPORT)
+
+    fun saveMediaAudioTransport(context: Context, transport: AudioTransportMode) {
+        saveAudioTransport(context, KEY_MEDIA_AUDIO_TRANSPORT, transport)
+    }
+
+    fun loadPhoneAudioTransport(context: Context): AudioTransportMode =
+        loadAudioTransport(context, KEY_PHONE_AUDIO_TRANSPORT)
+
+    fun savePhoneAudioTransport(context: Context, transport: AudioTransportMode) {
+        saveAudioTransport(context, KEY_PHONE_AUDIO_TRANSPORT, transport)
+    }
+
+    private fun loadAudioTransport(context: Context, key: String): AudioTransportMode =
+        AudioTransportMode.fromPersistedValue(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, null),
+        )
+
+    private fun saveAudioTransport(
+        context: Context,
+        key: String,
+        transport: AudioTransportMode,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(key, transport.name)
             .apply()
     }
 

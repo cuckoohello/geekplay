@@ -125,5 +125,7 @@ class WirelessBluetoothBackendTest {
             15_000L,
             AndroidWirelessBluetoothBackend.RFCOMM_CONNECT_TIMEOUT_MILLIS,
         )
+        assertEquals(11, AndroidWirelessBluetoothBackend.A2DP_SINK_PROFILE)
+        assertEquals(16, AndroidWirelessBluetoothBackend.HEADSET_CLIENT_PROFILE)
     }
 }

@@ -214,6 +214,56 @@ class AirPlayInfoPlistTest {
     }
 
     @Test
+    fun bluetoothMediaKeepsOnlyCarPlayPhoneAndSiriAudio() {
+        val info = audioInfo(
+            media = AudioTransportMode.BLUETOOTH,
+            phone = AudioTransportMode.CARPLAY,
+        )
+
+        assertEquals(
+            setOf("telephony", "speechRecognition"),
+            audioTypes(info, "audioFormats"),
+        )
+        assertEquals(
+            setOf("telephony", "speechRecognition"),
+            audioTypes(info, "audioLatencies"),
+        )
+        assertEquals(
+            setOf(100),
+            audioEntries(info, "audioFormats").map { it["type"] }.toSet(),
+        )
+    }
+
+    @Test
+    fun bluetoothPhoneRemovesOnlyCarPlayTelephonyAudio() {
+        val info = audioInfo(
+            media = AudioTransportMode.CARPLAY,
+            phone = AudioTransportMode.BLUETOOTH,
+        )
+
+        assertFalse(audioTypes(info, "audioFormats").contains("telephony"))
+        assertFalse(audioTypes(info, "audioLatencies").contains("telephony"))
+        assertTrue(audioTypes(info, "audioFormats").contains("speechRecognition"))
+        assertEquals(
+            setOf(100, 101, 102),
+            audioEntries(info, "audioFormats").map { it["type"] }.toSet(),
+        )
+    }
+
+    @Test
+    fun bluetoothMediaAndPhoneStillKeepSiriOnCarPlay() {
+        val info = audioInfo(
+            media = AudioTransportMode.BLUETOOTH,
+            phone = AudioTransportMode.BLUETOOTH,
+        )
+
+        assertEquals(setOf("speechRecognition"), audioTypes(info, "audioFormats"))
+        assertEquals(setOf("speechRecognition"), audioTypes(info, "audioLatencies"))
+        assertEquals(100, audioEntries(info, "audioFormats").single()["type"])
+        assertTrue(info.containsKey("audioFormats"))
+    }
+
+    @Test
     fun alternateAudioIncludesUnqualifiedWiredCapability() {
         val info = AirPlayInfoPlist.build(
             AirPlayConfig(
@@ -252,4 +302,32 @@ class AirPlayInfoPlistTest {
             .toSet()
         assertEquals(setOf(100, 101, 102), types)
     }
+
+    private fun audioInfo(
+        media: AudioTransportMode,
+        phone: AudioTransportMode,
+    ): Map<String, Any?> = AirPlayInfoPlist.build(
+        AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "366.0",
+            main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+            microphone = true,
+            mediaAudioTransport = media,
+            phoneAudioTransport = phone,
+        ),
+    )
+
+    private fun audioEntries(
+        info: Map<String, Any?>,
+        key: String,
+    ): List<Map<*, *>> = (info[key] as List<*>).map { it as Map<*, *> }
+
+    private fun audioTypes(
+        info: Map<String, Any?>,
+        key: String,
+    ): Set<String> = audioEntries(info, key)
+        .mapNotNull { it["audioType"]?.toString() }
+        .toSet()
 }

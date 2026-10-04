@@ -58,6 +58,7 @@ import com.shilapi.xcertplay.airplay.AirPlayIcon
 import com.shilapi.xcertplay.airplay.AirPlaySafeArea
 import com.shilapi.xcertplay.airplay.AirPlaySession
 import com.shilapi.xcertplay.airplay.AirPlaySessionListener
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.airplay.CarPlayMediaEngine
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.location.AndroidCarPlayLocationProvider
@@ -67,6 +68,9 @@ import com.shilapi.xcertplay.media.MediaMetricsMonitor
 import com.shilapi.xcertplay.media.CarPlayTouchMapper
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.network.CarPlayVpnService
+import com.shilapi.xcertplay.network.BluetoothAudioProfileSnapshot
+import com.shilapi.xcertplay.network.BluetoothAudioTransportPolicy
+import com.shilapi.xcertplay.network.BluetoothAudioTransportResolution
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothFailureKind
@@ -124,6 +128,9 @@ class CarPlayHostActivity : ComponentActivity() {
     private var foreground = false
     private var connectionCancelButton: Button? = null
     private val readinessExecutor = Executors.newSingleThreadExecutor()
+    private var audioTransportResolution: BluetoothAudioTransportResolution? = null
+    private var audioTransportResolutionInProgress = false
+    private var audioTransportProbeId = 0
     private val waitingPoll = object : Runnable {
         override fun run() {
             if (!foreground || !CarPlayBackgroundSession.isOwner(this)) return
@@ -954,7 +961,10 @@ class CarPlayHostActivity : ComponentActivity() {
             "Decoder capability query failed error=${error.javaClass.simpleName}")
     }
 
-    private fun createAirPlayConfig(size: DisplaySize): AirPlayConfig {
+    private fun createAirPlayConfig(
+        size: DisplaySize,
+        audioTransport: BluetoothAudioTransportResolution,
+    ): AirPlayConfig {
         val physical = resolvePhysicalSize(size)
         val baseDisplay = AirPlayDisplayConfig(
             widthPixels = size.width,
@@ -1016,6 +1026,8 @@ class CarPlayHostActivity : ComponentActivity() {
             rightHandDrive = rightHandDrive,
             hevc = hevcEnabled,
             microphone = microphoneAvailable,
+            mediaAudioTransport = audioTransport.effectiveMedia,
+            phoneAudioTransport = audioTransport.effectivePhone,
             manufacturer = normalizedManufacturer(),
             model = normalizedModel(),
             oemLabel = oemLabel,
@@ -1444,7 +1456,10 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         val config = createRuntimeConfig(launchMode)
         activeLaunchMode = launchMode
-        val airPlayConfig = createAirPlayConfig(size)
+        val audioTransport = checkNotNull(audioTransportResolution) {
+            "Audio transport must be resolved before starting CarPlay"
+        }
+        val airPlayConfig = createAirPlayConfig(size, audioTransport)
         val locationProvider: Iap2LocationProvider? =
             if (config.locationReportingEnabled) {
                 AndroidCarPlayLocationProvider(this)
@@ -1460,6 +1475,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 "video=${if (airPlayConfig.hevc) "HEVC" else "H.264"} " +
                 "decoder=${if (airPlayConfig.hevc && hevcSoftwareDecoderEnabled) "software" else "hardware"} " +
                 "microphone=${airPlayConfig.microphone} " +
+                "mediaAudio=${airPlayConfig.mediaAudioTransport.name.lowercase(Locale.US)} " +
+                "phoneAudio=${airPlayConfig.phoneAudioTransport.name.lowercase(Locale.US)} " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"} " +
                 "transport=${config.transport.name.lowercase(Locale.US)} " +
                 "hud=${if (config.hudEnabled) "enabled" else "disabled"} " +
@@ -1473,6 +1490,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 "hevc=${airPlayConfig.hevc} " +
                 "softwareHevc=${airPlayConfig.hevc && hevcSoftwareDecoderEnabled} " +
                 "microphone=${airPlayConfig.microphone} " +
+                "mediaAudio=${airPlayConfig.mediaAudioTransport.name.lowercase(Locale.US)} " +
+                "phoneAudio=${airPlayConfig.phoneAudioTransport.name.lowercase(Locale.US)} " +
                 "location=${config.locationReportingEnabled} " +
                 "transport=${config.transport.name.lowercase(Locale.US)} " +
                 "hud=${config.hudEnabled} " +
@@ -1819,15 +1838,104 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun missingConnectionPermissions(): List<String> {
-        if (currentLaunchMode() != CarPlayLaunchMode.WIRELESS) return emptyList()
+        val wirelessRequested = currentLaunchMode() == CarPlayLaunchMode.WIRELESS
+        val bluetoothAudioRequested =
+            AirPlayPersistence.loadMediaAudioTransport(this) == AudioTransportMode.BLUETOOTH ||
+                AirPlayPersistence.loadPhoneAudioTransport(this) == AudioTransportMode.BLUETOOTH
+        if (!wirelessRequested && !bluetoothAudioRequested) return emptyList()
         val required = buildList {
-            if (!isOneClickRepairTest()) addAll(WirelessWifiPermissions.required(AirPlayPersistence.loadWirelessHotspotMode(this@CarPlayHostActivity)))
+            if (wirelessRequested && !isOneClickRepairTest()) {
+                addAll(
+                    WirelessWifiPermissions.required(
+                        AirPlayPersistence.loadWirelessHotspotMode(this@CarPlayHostActivity),
+                    ),
+                )
+            }
             if (Build.VERSION.SDK_INT >= 31 &&
                 WirelessBluetoothBackendResolver.type(this@CarPlayHostActivity) == WirelessBluetoothBackendType.ANDROID_RFCOMM) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
             }
         }
         return required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+    }
+
+    private fun ensureAudioTransportResolution(request: HostConnectionRequest): Boolean {
+        if (audioTransportResolution != null) return true
+        if (audioTransportResolutionInProgress) return false
+
+        val requestedMedia = AirPlayPersistence.loadMediaAudioTransport(this)
+        val requestedPhone = AirPlayPersistence.loadPhoneAudioTransport(this)
+        val backendType = WirelessBluetoothBackendResolver.type(this)
+        if (
+            requestedMedia == AudioTransportMode.CARPLAY &&
+            requestedPhone == AudioTransportMode.CARPLAY
+        ) {
+            audioTransportResolution = BluetoothAudioTransportPolicy.resolve(
+                requestedMedia = requestedMedia,
+                requestedPhone = requestedPhone,
+                preferredAddress = null,
+                snapshot = BluetoothAudioProfileSnapshot(backendType),
+            ).also { logAudioTransportResolution(it) }
+            return true
+        }
+
+        audioTransportResolutionInProgress = true
+        val probeId = ++audioTransportProbeId
+        val requestGeneration = request.generation
+        val preferredAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this)
+            .trim()
+            .takeIf(String::isNotEmpty)
+        readinessExecutor.execute {
+            var failure: String? = null
+            val snapshot = try {
+                WirelessBluetoothBackendResolver.resolve(applicationContext).use { backend ->
+                    backend.audioProfiles()
+                }
+            } catch (error: Throwable) {
+                if (error is Error) throw error
+                failure = error.javaClass.simpleName
+                BluetoothAudioProfileSnapshot(backendType)
+            }
+            val resolution = BluetoothAudioTransportPolicy.resolve(
+                requestedMedia = requestedMedia,
+                requestedPhone = requestedPhone,
+                preferredAddress = preferredAddress,
+                snapshot = snapshot,
+            )
+            mainHandler.post {
+                if (
+                    probeId != audioTransportProbeId ||
+                    connectionRequest !== request ||
+                    request.generation != requestGeneration ||
+                    shuttingDown.get()
+                ) {
+                    return@post
+                }
+                audioTransportResolutionInProgress = false
+                audioTransportResolution = resolution
+                logAudioTransportResolution(resolution, failure)
+                maybeStartCarPlay()
+            }
+        }
+        return false
+    }
+
+    private fun logAudioTransportResolution(
+        resolution: BluetoothAudioTransportResolution,
+        probeFailure: String? = null,
+    ) {
+        appendLog(
+            "Audio transport requestedMedia=${resolution.requestedMedia.name.lowercase(Locale.US)} " +
+                "requestedPhone=${resolution.requestedPhone.name.lowercase(Locale.US)} " +
+                "backend=${resolution.backend.label} " +
+                "target=${resolution.targetSelection.name.lowercase(Locale.US)} " +
+                "profiles(media=${resolution.mediaProfileConnected}," +
+                "phone=${resolution.phoneProfileConnected}) " +
+                "effectiveMedia=${resolution.effectiveMedia.name.lowercase(Locale.US)} " +
+                "effectivePhone=${resolution.effectivePhone.name.lowercase(Locale.US)} " +
+                "fallback(media=${resolution.mediaFellBack},phone=${resolution.phoneFellBack})" +
+                (probeFailure?.let { " probeFailure=$it" } ?: ""),
+        )
     }
 
     private fun evaluateConnection(request: HostConnectionRequest, observation: WirelessNetworkObservation) {
@@ -1869,6 +1977,7 @@ class CarPlayHostActivity : ComponentActivity() {
             return
         }
         if (!microphonePermissionResolved || (locationReportingEnabled && !locationPermissionAvailable)) return
+        if (!ensureAudioTransportResolution(request)) return
         request.vpnReady = vpnReady
         request.microphoneResolved = microphonePermissionResolved
         request.begin(observation, missing)
@@ -1906,6 +2015,9 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun retireConnection() {
         val request = connectionRequest ?: return
         restartGeneration = ++request.generation
+        audioTransportProbeId += 1
+        audioTransportResolutionInProgress = false
+        audioTransportResolution = null
         releaseNavigationAudioFocus()
         activeAirPlaySession = null
         activeScreenStreamTypes.clear()

@@ -48,6 +48,8 @@ interface WirelessBluetoothBackend : Closeable {
 
     fun devices(timeoutMillis: Long = 3_000L): List<WirelessBluetoothDevice>
 
+    fun audioProfiles(timeoutMillis: Long = 3_000L): BluetoothAudioProfileSnapshot
+
     @Throws(WirelessBluetoothException::class)
     fun connect(
         bluetoothAddress: String,
@@ -108,6 +110,9 @@ private class GocWirelessBluetoothBackend(
     override fun devices(timeoutMillis: Long): List<WirelessBluetoothDevice> =
         lookup.connectedDevices(timeoutMillis)
 
+    override fun audioProfiles(timeoutMillis: Long): BluetoothAudioProfileSnapshot =
+        lookup.connectedAudioProfiles(timeoutMillis)
+
     override fun connect(
         bluetoothAddress: String,
         fallbackAccessoryBluetoothMac: String,
@@ -145,6 +150,9 @@ private object UnavailableWirelessBluetoothBackend : WirelessBluetoothBackend {
     override val type = WirelessBluetoothBackendType.UNAVAILABLE
 
     override fun devices(timeoutMillis: Long): List<WirelessBluetoothDevice> = emptyList()
+
+    override fun audioProfiles(timeoutMillis: Long): BluetoothAudioProfileSnapshot =
+        BluetoothAudioProfileSnapshot(type)
 
     override fun connect(
         bluetoothAddress: String,

@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
@@ -49,6 +50,8 @@ class CarPlayFeaturePersistenceTest {
             .remove("media_audio_stream_type")
             .remove("phone_audio_stream_type")
             .remove("assistant_audio_stream_type")
+            .remove("media_audio_transport")
+            .remove("phone_audio_transport")
             .remove("main_media_audio_buffer_duration_ms")
             .commit()
     }
@@ -91,6 +94,38 @@ class CarPlayFeaturePersistenceTest {
             assertEquals(9, AirPlayPersistence.loadAssistantAudioStreamType(context))
         }
         assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
+    }
+
+    @Test
+    fun mediaAndPhoneAudioTransportsDefaultToCarPlayAndPersistIndependently() {
+        assertEquals(
+            AudioTransportMode.CARPLAY,
+            AirPlayPersistence.loadMediaAudioTransport(context),
+        )
+        assertEquals(
+            AudioTransportMode.CARPLAY,
+            AirPlayPersistence.loadPhoneAudioTransport(context),
+        )
+
+        AirPlayPersistence.saveMediaAudioTransport(context, AudioTransportMode.BLUETOOTH)
+        assertEquals(
+            AudioTransportMode.BLUETOOTH,
+            AirPlayPersistence.loadMediaAudioTransport(context),
+        )
+        assertEquals(
+            AudioTransportMode.CARPLAY,
+            AirPlayPersistence.loadPhoneAudioTransport(context),
+        )
+
+        AirPlayPersistence.savePhoneAudioTransport(context, AudioTransportMode.BLUETOOTH)
+        assertEquals(
+            AudioTransportMode.BLUETOOTH,
+            AirPlayPersistence.loadMediaAudioTransport(context),
+        )
+        assertEquals(
+            AudioTransportMode.BLUETOOTH,
+            AirPlayPersistence.loadPhoneAudioTransport(context),
+        )
     }
 
     @Test

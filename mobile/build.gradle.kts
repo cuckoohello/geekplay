@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 45
-        versionName = "0.2.35"
+        versionCode = 47
+        versionName = "0.2.37"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "e01-center-play-pause"
+val releaseTag = "audio-transport-routing"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

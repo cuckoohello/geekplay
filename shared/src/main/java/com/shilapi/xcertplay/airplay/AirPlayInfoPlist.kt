@@ -29,10 +29,25 @@ object AirPlayInfoPlist {
             displayEntry(config.main, STREAM_TYPE_MAIN_SCREEN, MAIN_UUID),
         )
         config.cluster?.let { displays.add(displayEntry(it, STREAM_TYPE_ALT_SCREEN, ALT_UUID)) }
+        val advertisedAudioFormats = if (config.disableAudioOutput) {
+            emptyList()
+        } else {
+            audioFormats(config.entertainmentSampleRate, config.microphone)
+                .filter { shouldAdvertiseAudio(it, config) }
+        }
+        val advertisedAudioLatencies = if (config.disableAudioOutput) {
+            emptyList()
+        } else {
+            audioLatencies().filter { shouldAdvertiseAudio(it, config) }
+        }
 
         val info = linkedMapOf<String, Any?>(
             "sourceVersion" to config.sourceVersion,
-            "features" to if (config.disableAudioOutput) CARPLAY_FEATURES_NO_AUDIO else CARPLAY_FEATURES,
+            "features" to if (advertisedAudioFormats.isEmpty()) {
+                CARPLAY_FEATURES_NO_AUDIO
+            } else {
+                CARPLAY_FEATURES
+            },
             "statusFlags" to 4L,
             "model" to config.model,
             "manufacturer" to config.manufacturer,
@@ -44,9 +59,9 @@ object AirPlayInfoPlist {
             "keepAliveSendStatsAsBody" to false,
             "modes" to modes(),
         )
-        if (!config.disableAudioOutput) {
-            info["audioLatencies"] = audioLatencies()
-            info["audioFormats"] = audioFormats(config.entertainmentSampleRate, config.microphone)
+        if (advertisedAudioFormats.isNotEmpty()) {
+            info["audioLatencies"] = advertisedAudioLatencies
+            info["audioFormats"] = advertisedAudioFormats
         }
         info["extendedFeatures"] = listOf("vocoderInfo", "enhancedRequestCarUI")
         info["displays"] = displays
@@ -70,6 +85,15 @@ object AirPlayInfoPlist {
         }
         if (config.hevc) info["hevcInfo"] = emptyMap<String, Any?>()
         return info
+    }
+
+    private fun shouldAdvertiseAudio(
+        entry: Map<String, Any?>,
+        config: AirPlayConfig,
+    ): Boolean = when (entry["audioType"]?.toString()?.lowercase()) {
+        "telephony" -> config.phoneAudioTransport == AudioTransportMode.CARPLAY
+        "speechrecognition" -> true
+        else -> config.mediaAudioTransport == AudioTransportMode.CARPLAY
     }
 
     private fun resource(resourceId: Int): Map<String, Any?> = linkedMapOf(

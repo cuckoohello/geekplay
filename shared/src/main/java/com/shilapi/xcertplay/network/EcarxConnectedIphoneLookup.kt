@@ -55,6 +55,17 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         }
     }
 
+    fun connectedAudioProfiles(
+        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    ): BluetoothAudioProfileSnapshot {
+        require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        ensureBound()
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        val hfpApi = hfpConnection.awaitApi(remaining(deadline))
+        val a2dpApi = a2dpConnection.awaitApi(remaining(deadline))
+        return connectedAudioProfilesFromApis(hfpApi, a2dpApi)
+    }
+
     fun connectedAddress(timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS): String? =
         connectedDevices(timeoutMillis).singleOrNull()?.address
 
@@ -118,6 +129,20 @@ class EcarxConnectedIphoneLookup(context: Context) : Closeable {
         }
     }
 }
+
+private fun Any?.connectedAddresses(): Set<String> =
+    this?.let(::queryConnectedDevices)
+        ?.mapTo(linkedSetOf(), WirelessBluetoothDevice::address)
+        .orEmpty()
+
+internal fun connectedAudioProfilesFromApis(
+    hfpApi: Any?,
+    a2dpApi: Any?,
+): BluetoothAudioProfileSnapshot = BluetoothAudioProfileSnapshot(
+    backend = WirelessBluetoothBackendType.GOC,
+    mediaAddresses = a2dpApi.connectedAddresses(),
+    phoneAddresses = hfpApi.connectedAddresses(),
+)
 
 internal fun connectedDevicesFromProfileApis(
     hfpApi: Any,

@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
@@ -526,6 +527,50 @@ class GeekPlayWideSettingsLayoutTest {
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
+        activity.finish()
+    }
+
+    @Test
+    fun mediaAndPhoneAudioTransportChoicesAreExposed() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveMediaAudioTransport(application, AudioTransportMode.CARPLAY)
+        AirPlayPersistence.savePhoneAudioTransport(application, AudioTransportMode.CARPLAY)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        val audioText = openCategory(activity, R.string.settings_category_audio)
+
+        assertTrue(audioText.contains(activity.getString(R.string.audio_transport)))
+        assertTrue(
+            audioText.any {
+                it.contains(activity.getString(R.string.media_audio_transport))
+            },
+        )
+        assertTrue(
+            audioText.any {
+                it.contains(activity.getString(R.string.phone_audio_transport))
+            },
+        )
+        assertTrue(audioText.contains(activity.getString(R.string.audio_transport_description)))
+        saveScreenshot(layoutRoot(activity), "audio-transport-settings")
+
+        clickSettingRow(
+            layoutRoot(activity),
+            activity.getString(
+                R.string.choice_summary,
+                activity.getString(R.string.media_audio_transport),
+                activity.getString(R.string.audio_transport_carplay),
+            ),
+        )
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        assertEquals(
+            listOf(
+                activity.getString(R.string.audio_transport_carplay),
+                activity.getString(R.string.audio_transport_bluetooth),
+            ),
+            (0 until dialog.listView.adapter.count).map { index ->
+                dialog.listView.adapter.getItem(index).toString()
+            },
+        )
+        dialog.dismiss()
         activity.finish()
     }
 

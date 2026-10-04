@@ -5,6 +5,24 @@ import org.junit.Test
 
 class EcarxConnectedIphoneLookupTest {
     @Test
+    fun reportsA2dpAndHfpConnectionsIndependently() {
+        val profiles = connectedAudioProfilesFromApis(
+            hfpApi = FakeProfile(FakeDevice("AA:BB:CC:DD:EE:01", "Calls")),
+            a2dpApi = FakeProfile(FakeDevice("AA:BB:CC:DD:EE:02", "Music")),
+        )
+
+        assertEquals(
+            setOf("AA:BB:CC:DD:EE:02"),
+            profiles.mediaAddresses,
+        )
+        assertEquals(
+            setOf("AA:BB:CC:DD:EE:01"),
+            profiles.phoneAddresses,
+        )
+        assertEquals(WirelessBluetoothBackendType.GOC, profiles.backend)
+    }
+
+    @Test
     fun returnsOnlyDevicesConnectedToBothPhoneProfiles() {
         val candidates = connectedDevicesFromProfileApis(
             hfpApi = FakeProfile(

@@ -46,6 +46,7 @@ import com.shilapi.xcertplay.location.GpsStatusState
 import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
@@ -1233,6 +1234,34 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_audio))
+        wideSection(parent, getString(R.string.audio_transport)) {
+            val transports = AudioTransportMode.entries
+            val transportLabels = transports.map { transport ->
+                getString(
+                    when (transport) {
+                        AudioTransportMode.CARPLAY -> R.string.audio_transport_carplay
+                        AudioTransportMode.BLUETOOTH -> R.string.audio_transport_bluetooth
+                    },
+                )
+            }
+            choice(
+                it,
+                getString(R.string.media_audio_transport),
+                transportLabels,
+                transports.indexOf(AirPlayPersistence.loadMediaAudioTransport(this)),
+            ) { selection ->
+                AirPlayPersistence.saveMediaAudioTransport(this, transports[selection])
+            }
+            choice(
+                it,
+                getString(R.string.phone_audio_transport),
+                transportLabels,
+                transports.indexOf(AirPlayPersistence.loadPhoneAudioTransport(this)),
+            ) { selection ->
+                AirPlayPersistence.savePhoneAudioTransport(this, transports[selection])
+            }
+            it.addView(label(getString(R.string.audio_transport_description), 14, MUTED))
+        }
         wideSection(parent, getString(R.string.audio_output_channels)) {
             audioOutputSetting(
                 it,
@@ -3111,10 +3140,13 @@ class GeekPlayActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRED,
             CarPlayLaunchMode.WIRELESS -> Unit
         }
+        val bluetoothAudioRequested =
+            AirPlayPersistence.loadMediaAudioTransport(this) == AudioTransportMode.BLUETOOTH ||
+                AirPlayPersistence.loadPhoneAudioTransport(this) == AudioTransportMode.BLUETOOTH
         if (
-            launchMode == CarPlayLaunchMode.WIRELESS &&
+            (launchMode == CarPlayLaunchMode.WIRELESS || bluetoothAudioRequested) &&
             WirelessBluetoothBackendResolver.type(this) ==
-            WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+                WirelessBluetoothBackendType.ANDROID_RFCOMM &&
             !hasBluetoothConnectPermission(this)
         ) {
             requestBluetoothConnectPermission(connectAfterGrant = true)
