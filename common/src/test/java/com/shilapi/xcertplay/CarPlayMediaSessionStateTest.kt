@@ -75,6 +75,7 @@ class CarPlayMediaSessionStateTest {
         assertEquals(15_000, paused.position)
         assertEquals(0f, paused.playbackSpeed)
         assertTrue(playing.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L)
+        assertTrue(playing.actions and PlaybackState.ACTION_PLAY_PAUSE != 0L)
     }
 
     @Test

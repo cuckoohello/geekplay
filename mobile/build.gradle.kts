@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 44
-        versionName = "0.2.34"
+        versionCode = 45
+        versionName = "0.2.35"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "carplay-theme-mode"
+val releaseTag = "e01-center-play-pause"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

@@ -19,6 +19,7 @@ internal object CarPlayMediaKeyMapper {
         when (command) {
             SteeringWheelCommand.PREVIOUS_TRACK -> AirPlayHid.MEDIA_PREVIOUS_TRACK_INDEX
             SteeringWheelCommand.NEXT_TRACK -> AirPlayHid.MEDIA_NEXT_TRACK_INDEX
+            SteeringWheelCommand.PLAY_PAUSE -> AirPlayHid.MEDIA_PLAY_PAUSE_INDEX
             SteeringWheelCommand.SIRI -> null
         }
 

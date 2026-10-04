@@ -9,7 +9,10 @@ import com.shilapi.xcertplay.media.CarPlayNowPlayingSnapshot
 
 internal object CarPlayMediaSessionState {
     val actions: Long =
-        PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+        PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_REWIND
 

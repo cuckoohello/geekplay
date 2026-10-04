@@ -23,12 +23,17 @@ class CarPlayMediaKeyMapperTest {
             AirPlayHid.MEDIA_NEXT_TRACK_INDEX,
             CarPlayMediaKeyMapper.mediaIndex(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 0),
         )
+        assertEquals(
+            AirPlayHid.MEDIA_PLAY_PAUSE_INDEX,
+            CarPlayMediaKeyMapper.mediaIndex(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.ACTION_DOWN, 0),
+        )
     }
 
     @Test
     fun consumesMappedMediaAndVoiceKeysWithoutRepeatingCommands() {
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_REWIND))
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOICE_ASSIST))
         assertTrue(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_ASSIST))
         assertFalse(CarPlayMediaKeyMapper.handles(KeyEvent.KEYCODE_VOLUME_UP))

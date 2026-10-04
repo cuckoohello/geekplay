@@ -395,6 +395,7 @@
     <string name="steering_wheel_description_standard">将 Android 按键事件映射为 CarPlay 媒体与 Siri 命令。</string>
     <string name="steering_wheel_previous">上一曲</string>
     <string name="steering_wheel_next">下一曲</string>
+    <string name="steering_wheel_play_pause">播放/暂停</string>
     <string name="steering_wheel_siri_command">Siri</string>
     <string name="steering_wheel_mapping_summary">%1$s · %2$s</string>
     <string name="steering_wheel_disabled">未分配</string>

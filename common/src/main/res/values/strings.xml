@@ -395,6 +395,7 @@
     <string name="steering_wheel_description_standard">Maps Android key events to CarPlay media and Siri commands.</string>
     <string name="steering_wheel_previous">Previous track</string>
     <string name="steering_wheel_next">Next track</string>
+    <string name="steering_wheel_play_pause">Play / pause</string>
     <string name="steering_wheel_siri_command">Siri</string>
     <string name="steering_wheel_mapping_summary">%1$s · %2$s</string>
     <string name="steering_wheel_disabled">Not assigned</string>

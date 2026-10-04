@@ -333,6 +333,10 @@ class CarPlayHostActivity : ComponentActivity() {
     private var mediaArtworkBitmap: Bitmap? = null
     private var lastSteeringKeyCode = KeyEvent.KEYCODE_UNKNOWN
     private var lastSteeringKeyEventTime = Long.MIN_VALUE
+    private var lastSteeringCommand: SteeringWheelCommand? = null
+    private var lastSteeringCommandEventTime = Long.MIN_VALUE
+    private var lastSteeringCommandSource: String? = null
+    private var e01CenterKeyBridge: E01CenterKeyBridge? = null
     private var navigationAudioFocus: NavigationAudioFocusController? = null
     private val navigationAudioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
@@ -438,6 +442,7 @@ class CarPlayHostActivity : ComponentActivity() {
         locationPermissionAvailable = hasFineLocationPermission()
         setContentView(buildContentView())
         initializeMediaButtonSession()
+        initializeE01CenterKeyBridge()
         applyFullscreenMode()
         onBackPressedDispatcher.addCallback(
             this,
@@ -656,6 +661,8 @@ class CarPlayHostActivity : ComponentActivity() {
         mediaArtworkBitmap = null
         mediaButtonSession?.release()
         mediaButtonSession = null
+        e01CenterKeyBridge?.stop()
+        e01CenterKeyBridge = null
         currentSurface?.let { surface ->
             sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
             sink?.clearSurface(SCREEN_TYPE_ALT, surface)
@@ -1574,6 +1581,28 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     }
 
+    private fun initializeE01CenterKeyBridge() {
+        val bridge = E01CenterKeyBridge(
+            context = this,
+            onPlayPause = { eventTimeMs ->
+                dispatchSteeringWheelCommand(
+                    command = SteeringWheelCommand.PLAY_PAUSE,
+                    source = "e01-popview",
+                    keyCode = E01CenterKeyInterpreter.CENTER_KEY_CODE,
+                    eventTimeMs = eventTimeMs,
+                )
+            },
+            onDiagnostic = { message ->
+                mainHandler.post {
+                    if (!isDestroyed) appendLog(message)
+                }
+            },
+        )
+        if (bridge.start()) {
+            e01CenterKeyBridge = bridge
+        }
+    }
+
     private fun updateMediaSession(
         snapshot: CarPlayNowPlayingSnapshot,
         artwork: Bitmap?,
@@ -1630,20 +1659,59 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         lastSteeringKeyCode = event.keyCode
         lastSteeringKeyEventTime = event.eventTime
+        return dispatchSteeringWheelCommand(
+            command = command,
+            source = source,
+            keyCode = event.keyCode,
+            eventTimeMs = event.eventTime,
+        )
+    }
+
+    @Synchronized
+    private fun dispatchSteeringWheelCommand(
+        command: SteeringWheelCommand,
+        source: String,
+        keyCode: Int,
+        eventTimeMs: Long,
+    ): Boolean {
+        if (!CarPlayBackgroundSession.active) {
+            appendLog(
+                "Steering key passed to OEM source=$source keyCode=$keyCode " +
+                    "reason=session-inactive",
+            )
+            return false
+        }
+        val duplicateDelayMs = eventTimeMs - lastSteeringCommandEventTime
+        if (
+            command == lastSteeringCommand &&
+            source != lastSteeringCommandSource &&
+            duplicateDelayMs in 0..STEERING_WHEEL_CROSS_SOURCE_DEDUPLICATION_MILLIS
+        ) {
+            appendLog(
+                "Steering key deduplicated source=$source keyCode=$keyCode command=$command",
+            )
+            return true
+        }
         val activeController =
             controller ?: CarPlayBackgroundSession.snapshot()?.controller
         val queued = when (command) {
             SteeringWheelCommand.PREVIOUS_TRACK,
-            SteeringWheelCommand.NEXT_TRACK -> {
+            SteeringWheelCommand.NEXT_TRACK,
+            SteeringWheelCommand.PLAY_PAUSE -> {
                 CarPlayMediaKeyMapper.mediaIndex(command)?.let { mediaIndex ->
                     activeController?.sendMedia(mediaIndex)
                 } == true
             }
             SteeringWheelCommand.SIRI -> activeController?.requestSiri() == true
         }
+        if (queued) {
+            lastSteeringCommand = command
+            lastSteeringCommandEventTime = eventTimeMs
+            lastSteeringCommandSource = source
+        }
         appendLog(
-            "Steering key mapped source=$source keyCode=${event.keyCode} " +
-                "name=${KeyEvent.keyCodeToString(event.keyCode)} command=$command queued=$queued",
+            "Steering key mapped source=$source keyCode=$keyCode " +
+                "name=${KeyEvent.keyCodeToString(keyCode)} command=$command queued=$queued",
         )
         if (!queued) {
             Log.w(TAG, "CarPlay steering command dropped: command=$command no active event channel")
@@ -2569,6 +2637,7 @@ class CarPlayHostActivity : ComponentActivity() {
         const val SCREEN_TYPE_ALT = 111
         const val AUDIO_STREAM_ALTERNATE = 101
         const val MEDIA_SESSION_TAG = "GeekPlayCarPlay"
+        const val STEERING_WHEEL_CROSS_SOURCE_DEDUPLICATION_MILLIS = 1_000L
         const val DISPLAY_CHANGE_DEBOUNCE_MILLIS = 500L
         const val RECONNECT_DELAY_MILLIS = 5_000L
         const val STABLE_SESSION_THRESHOLD_MILLIS = 15_000L

@@ -2903,6 +2903,7 @@ class GeekPlayActivity : ComponentActivity() {
             when (command) {
                 SteeringWheelCommand.PREVIOUS_TRACK -> R.string.steering_wheel_previous
                 SteeringWheelCommand.NEXT_TRACK -> R.string.steering_wheel_next
+                SteeringWheelCommand.PLAY_PAUSE -> R.string.steering_wheel_play_pause
                 SteeringWheelCommand.SIRI -> R.string.steering_wheel_siri_command
             },
         )
