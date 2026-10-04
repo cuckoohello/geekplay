@@ -128,6 +128,10 @@
     <string name="open_after_car_starts">Open after the car starts</string>
     <string name="open_after_car_starts_description">Availability depends on your head unit’s startup settings.</string>
     <string name="navigation_audio">Navigation audio</string>
+    <string name="carplay_theme_mode">CarPlay day/night mode</string>
+    <string name="carplay_theme_auto">Automatic (follow system)</string>
+    <string name="carplay_theme_light">Always daytime</string>
+    <string name="carplay_theme_dark">Always nighttime</string>
     <string name="resolution">Resolution</string>
     <string name="resolution_native">Native</string>
     <string name="frame_rate">Frame rate</string>

@@ -30,6 +30,10 @@ class CarPlayBackgroundSessionTest {
         CarPlayBackgroundSession.cancel(context)
         shadowOf(Looper.getMainLooper()).idle()
         CarPlayBackgroundSession.disconnected(CarPlayBackgroundSession.suppressedDevices())
+        context.getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+            .edit()
+            .remove("carplay_theme_mode")
+            .commit()
     }
 
     @Test
@@ -96,6 +100,25 @@ class CarPlayBackgroundSessionTest {
         assertEquals(0, oldStops)
         assertEquals(0, newStops)
         assertEquals("AA:BB:CC:DD:EE:02", CarPlayBackgroundSession.request?.targetAddress)
+    }
+
+    @Test
+    fun themePreferenceDoesNotReviseConnectionConfiguration() {
+        var configurationWakeups = 0
+        val request = CarPlayBackgroundSession.claim(
+            context = context,
+            candidate = Any(),
+            initial = { request("AA:BB:CC:DD:EE:01") },
+            onChanged = { configurationWakeups++ },
+            stop = { it() },
+        )
+        val initialRevision = request.configRevision
+
+        AirPlayPersistence.saveCarPlayThemeMode(context, CarPlayThemeMode.DARK)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(initialRevision, request.configRevision)
+        assertEquals(0, configurationWakeups)
     }
 
     private fun claim(

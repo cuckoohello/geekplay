@@ -1157,6 +1157,24 @@ class GeekPlayActivity : ComponentActivity() {
         wideTitle(parent, getString(R.string.settings_category_display))
         wideSection(parent, getString(R.string.central_display)) {
             iconSizeControl(it)
+            val themeModes = CarPlayThemeMode.entries
+            choice(
+                it,
+                getString(R.string.carplay_theme_mode),
+                themeModes.map { mode ->
+                    getString(
+                        when (mode) {
+                            CarPlayThemeMode.AUTO -> R.string.carplay_theme_auto
+                            CarPlayThemeMode.LIGHT -> R.string.carplay_theme_light
+                            CarPlayThemeMode.DARK -> R.string.carplay_theme_dark
+                        },
+                    )
+                },
+                themeModes.indexOf(AirPlayPersistence.loadCarPlayThemeMode(this)),
+                reconnectOnChange = false,
+            ) { selection ->
+                AirPlayPersistence.saveCarPlayThemeMode(this, themeModes[selection])
+            }
             val resolutionScales = (
                 com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MIN_TENTHS..
                     com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MAX_TENTHS

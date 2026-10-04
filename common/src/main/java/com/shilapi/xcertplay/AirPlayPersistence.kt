@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.shilapi.xcertplay.airplay.AirPlayDisplaySettings
 import com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeBasis
 import com.shilapi.xcertplay.airplay.CarPlayDisplayScale
@@ -46,6 +47,7 @@ object AirPlayPersistence {
     private const val KEY_LOCKDOWN_ROOT_CERT = "lockdown_root_cert"
     private const val KEY_DISPLAY_SCALE_TENTHS = "display_scale_tenths"
     private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
+    private const val KEY_CARPLAY_THEME_MODE = "carplay_theme_mode"
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER = "hevc_software_decoder"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
@@ -111,6 +113,38 @@ object AirPlayPersistence {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_DISPLAY_SCALE_TENTHS, CarPlayDisplayScale.sanitize(tenths))
             .apply()
+    }
+
+    fun loadCarPlayThemeMode(context: Context): CarPlayThemeMode =
+        CarPlayThemeMode.fromPersistedValue(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_CARPLAY_THEME_MODE, null),
+        )
+
+    fun saveCarPlayThemeMode(context: Context, mode: CarPlayThemeMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CARPLAY_THEME_MODE, mode.name)
+            .apply()
+    }
+
+    internal fun observeCarPlayThemeMode(
+        context: Context,
+        onChanged: (CarPlayThemeMode) -> Unit,
+    ): SharedPreferences.OnSharedPreferenceChangeListener {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_CARPLAY_THEME_MODE) {
+                onChanged(loadCarPlayThemeMode(context))
+            }
+        }.also(preferences::registerOnSharedPreferenceChangeListener)
+    }
+
+    internal fun stopObservingCarPlayThemeMode(
+        context: Context,
+        listener: SharedPreferences.OnSharedPreferenceChangeListener,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     fun loadHevcEnabled(context: Context): Boolean =

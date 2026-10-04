@@ -746,6 +746,8 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             openCategory(activity, R.string.settings_category_display),
+            R.string.carplay_theme_mode,
+            R.string.carplay_theme_auto,
             R.string.resolution,
             R.string.frame_rate,
             R.string.efficient_video,
@@ -895,6 +897,39 @@ class GeekPlayWideSettingsLayoutTest {
         val root = layoutRoot(activity)
         requireNotNull(findText(root, activity.getString(category))).performClick()
         return visibleText(layoutRoot(activity))
+    }
+
+    @Test
+    fun carPlayThemeModeOffersAutomaticDaytimeAndNighttimeChoices() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveCarPlayThemeMode(application, CarPlayThemeMode.AUTO)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(activity, emptyList())
+        openCategory(activity, R.string.settings_category_display)
+
+        val title = activity.getString(R.string.carplay_theme_mode)
+        val summary = activity.getString(
+            R.string.choice_summary,
+            title,
+            activity.getString(R.string.carplay_theme_auto),
+        )
+        saveScreenshot(layoutRoot(activity), "display-carplay-theme-mode")
+        requireNotNull(findText(layoutRoot(activity), summary)).performClick()
+        val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+        val options = (0 until dialog.listView.adapter.count).map { index ->
+            dialog.listView.adapter.getItem(index).toString()
+        }
+        assertEquals(
+            listOf(
+                activity.getString(R.string.carplay_theme_auto),
+                activity.getString(R.string.carplay_theme_light),
+                activity.getString(R.string.carplay_theme_dark),
+            ),
+            options,
+        )
+        dialog.dismiss()
+        activity.finish()
+        AirPlayPersistence.saveCarPlayThemeMode(application, CarPlayThemeMode.AUTO)
     }
 
     private fun assertContains(

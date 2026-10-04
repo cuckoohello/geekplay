@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.content.pm.PackageManager
@@ -320,7 +321,10 @@ class CarPlayHostActivity : ComponentActivity() {
     private var awaitingVpnConsent = false
     private var awaitingLocationPermission = false
     private var vpnReady = false
+    private var carPlayThemeMode = CarPlayThemeMode.AUTO
     private var darkMode = false
+    private var carPlayThemeModePreferenceListener:
+        SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var activeLaunchMode: CarPlayLaunchMode? = null
     private var activeAirPlaySession: AirPlaySession? = null
     private var mediaButtonSession: MediaSession? = null
@@ -419,11 +423,18 @@ class CarPlayHostActivity : ComponentActivity() {
         initializeSessionLog()
         initializeNavigationAudioFocus()
         registerIphoneDetachReceiver()
-        darkMode = isDarkMode(resources.configuration.uiMode)
         advancedAudioChannelMappingSupported =
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
         airPlayIdentity = AirPlayPersistence.loadIdentity(this)
         loadPersistedSettings()
+        darkMode = resolveCarPlayDarkMode(carPlayThemeMode, resources.configuration.uiMode)
+        carPlayThemeModePreferenceListener = AirPlayPersistence.observeCarPlayThemeMode(this) { mode ->
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                carPlayThemeMode = mode
+                refreshCarPlayDarkMode(resources.configuration.uiMode, forceSync = true)
+            }
+        }
         locationPermissionAvailable = hasFineLocationPermission()
         setContentView(buildContentView())
         initializeMediaButtonSession()
@@ -464,6 +475,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun loadPersistedSettings() {
         displayScaleTenths = AirPlayPersistence.loadDisplayScaleTenths(this)
         uiScalePercent = AirPlayPersistence.loadUiScalePercent(this)
+        carPlayThemeMode = AirPlayPersistence.loadCarPlayThemeMode(this)
         hevcEnabled = AirPlayPersistence.loadHevcEnabled(this)
         hevcSoftwareDecoderEnabled =
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
@@ -601,11 +613,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val nextDarkMode = isDarkMode(newConfig.uiMode)
-        if (nextDarkMode != darkMode) {
-            darkMode = nextDarkMode
-            syncAirPlayDarkMode()
-        }
+        refreshCarPlayDarkMode(newConfig.uiMode)
         applyFullscreenMode()
         stageStatusView?.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
         videoView?.post {
@@ -615,6 +623,10 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        carPlayThemeModePreferenceListener?.let {
+            AirPlayPersistence.stopObservingCarPlayThemeMode(this, it)
+        }
+        carPlayThemeModePreferenceListener = null
         if (CarPlayBackgroundSession.isOwner(this)) sink?.setMediaMetricsMonitor(null)
         mediaMetricsOverlay?.let { contentRoot?.removeView(it) }
         mediaMetricsOverlay = null
@@ -1511,6 +1523,13 @@ class CarPlayHostActivity : ComponentActivity() {
             shutdown(false, "foreground service could not start")
             setConnectionStage("Could not start CarPlay. Return to GeekPlay and check app permissions.")
         }
+    }
+
+    private fun refreshCarPlayDarkMode(uiMode: Int, forceSync: Boolean = false) {
+        val nextDarkMode = resolveCarPlayDarkMode(carPlayThemeMode, uiMode)
+        if (!forceSync && nextDarkMode == darkMode) return
+        darkMode = nextDarkMode
+        syncAirPlayDarkMode()
     }
 
     private fun syncAirPlayDarkMode() {
