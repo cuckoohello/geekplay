@@ -61,7 +61,7 @@
     <string name="android_link_error_rtsp">ICCOA 投屏画面未能按时启动。</string>
     <string name="android_link_error_detached">Android 手机已断开。</string>
     <string name="android_link_error_usb_io">USB 数据连接已中断。</string>
-    <string name="android_link_error_runtime">当前车机缺少兼容的 ICCOA 媒体运行库。</string>
+    <string name="android_link_error_media_channel">无法启动有线 ICCOA 媒体通道。</string>
     <string name="android_link_error_internal">ICCOA Carlink 因内部连接错误而停止。</string>
     <string name="wireless_carplay_title">无线 CarPlay</string>
     <string name="wireless_requires_gkui">无线 CarPlay 仅限 GKUI 车机使用</string>

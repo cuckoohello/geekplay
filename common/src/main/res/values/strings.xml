@@ -61,7 +61,7 @@
     <string name="android_link_error_rtsp">The ICCOA display stream did not start in time.</string>
     <string name="android_link_error_detached">The Android phone was disconnected.</string>
     <string name="android_link_error_usb_io">The USB data connection was interrupted.</string>
-    <string name="android_link_error_runtime">This head unit does not include a compatible ICCOA media runtime.</string>
+    <string name="android_link_error_media_channel">Could not start the wired ICCOA media channel.</string>
     <string name="android_link_error_internal">ICCOA Carlink stopped because of an internal connection error.</string>
     <string name="wireless_carplay_title">Wireless CarPlay</string>
     <string name="wireless_requires_gkui">Wireless CarPlay is available only on GKUI head units</string>

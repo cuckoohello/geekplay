@@ -58,11 +58,6 @@ val defaultLocalAuthenticationAssets =
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
     ?: defaultLocalAuthenticationAssets.takeIf { it.isDirectory }
-val defaultLocalIccoaRuntime =
-    rootProject.file(".private/iccoa-runtime").canonicalFile
-val localIccoaRuntime = providers.environmentVariable("GEEKPLAY_ICCOA_RUNTIME_DIR")
-    .orNull?.let { file(it).canonicalFile }
-    ?: defaultLocalIccoaRuntime.takeIf { it.isDirectory }
 
 android {
     namespace = "com.shilapi.xcertplay"
@@ -74,14 +69,13 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 53
-        versionName = "0.2.43"
+        versionCode = 56
+        versionName = "0.2.46"
 
     }
 
 
     localAuthenticationAssets?.let { sourceSets.getByName("main").assets.srcDir(it) }
-    localIccoaRuntime?.let { sourceSets.getByName("main").jniLibs.srcDir(it.resolve("jniLibs")) }
 
     signingConfigs {
         create("release") {
@@ -110,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "wired-iccoa-carlink"
+val releaseTag = "wired-iccoa-kotlin"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -144,7 +138,7 @@ dependencies {
     implementation(project(":shared"))
 }
 
-// No implicit import. Only the two explicitly selected local runtime assets are allowed.
+// No implicit import. Only the two explicitly selected local MFi identity files are allowed.
 val credentialAssets = files(android.sourceSets.flatMap { source ->
     source.assets.directories.map { directory ->
         fileTree(directory) {
@@ -185,20 +179,8 @@ val verifyIccoaCertificate = localAuthenticationAssets
             expectedSha256.set("90b0a1b0d4c7e471a86bf7c7098832071750673967efc650dbe6d5a381584665")
         }
     }
-val verifyIccoaRuntime = localIccoaRuntime
-    ?.resolve("jniLibs/arm64-v8a/libovmsink.so")
-    ?.takeIf { it.isFile }
-    ?.let { runtime ->
-        tasks.register<VerifyGocPayload>("verifyIccoaRuntime") {
-            group = "verification"
-            description = "Verify the local ICCOA WFD sink runtime."
-            payload.set(runtime)
-            expectedSha256.set("0f2ca8ca7201f08a1f36f89e30b54331343f8e7e7ac76dd7463944f82b28996a")
-        }
-    }
 tasks.named("preBuild") {
     dependsOn(rejectBundledCredentials)
     dependsOn(verifyGocPayload)
     verifyIccoaCertificate?.let { dependsOn(it) }
-    verifyIccoaRuntime?.let { dependsOn(it) }
 }

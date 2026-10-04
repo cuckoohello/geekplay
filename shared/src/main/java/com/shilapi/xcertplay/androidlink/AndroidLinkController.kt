@@ -24,7 +24,7 @@ class AndroidLinkController(
     private val listener: AndroidLinkProjectionListener,
     private val reportStatus: (AndroidLinkStatus) -> Unit,
     private val projectionRuntime: AndroidLinkProjectionRuntime =
-        NativeAndroidLinkProjectionRuntime(),
+        WiredAndroidLinkProjectionRuntime(),
 ) : Closeable {
     private enum class Phase {
         IDLE,
@@ -421,9 +421,8 @@ class AndroidLinkController(
             )
         ) {
             fail(
-                AndroidLinkFailureKind.MEDIA_RUNTIME_UNAVAILABLE,
-                IllegalStateException("ICCOA WFD runtime is unavailable for this CPU"),
-                retryable = false,
+                AndroidLinkFailureKind.MEDIA_CHANNEL_START_FAILED,
+                IllegalStateException("Could not start the wired ICCOA media channel"),
             )
             return
         }

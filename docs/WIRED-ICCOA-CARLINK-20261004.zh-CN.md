@@ -4,18 +4,16 @@
 
 - 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
-- 实施基线：`c28d3346c15c2d2b5c7b46178369a2817b5ad47d`
+- 初始有线 ICCOA 基线：`ed658172bd63b2562064bb75f18d0139b956778a`
 - 参考 APK：`/Users/bytedance/Downloads/ICCOA+Carlink_v2.0.6.apk`
 - APK SHA-256：
   `5d42202d5ec60a305cc75b5d1c9c7b8d3f13e511749dad40c74d103e4417ba53`
 - 样本 `ccd.data` SHA-256：
   `90b0a1b0d4c7e471a86bf7c7098832071750673967efc650dbe6d5a381584665`
-- 原始 `libovmsink.so` SHA-256：
+- 仅用于行为分析的原始 `libovmsink.so` SHA-256：
   `d9315ceec6ff370531886250af2689e3b40074ee3ca94ea1c6b3378c6af8897e`
-- Android 5.1 兼容运行库 SHA-256：
-  `0f2ca8ca7201f08a1f36f89e30b54331343f8e7e7ac76dd7463944f82b28996a`
-- 交付版本：`versionCode=53` / `versionName=0.2.43`
-- 交付文件：`geekplay-0.2.43-wired-iccoa-carlink.apk`
+- 交付版本：`versionCode=56` / `versionName=0.2.46`
+- 交付文件：`geekplay-0.2.46-wired-iccoa-kotlin.apk`
 
 远端已执行 `git fetch --prune origin`。当前功能分支与 `origin/main` 已长期分叉，
 本次不做 rebase，只在上述目标提交上增量实现。
@@ -32,9 +30,12 @@
    传感器和证书端口。
 6. 认证使用 P-256 ECDH/ECDSA、HMAC-SHA256、HKDF-SHA256 和 AES-GCM。
 7. 样本 `ccd.data` 自动发送，不展示证书说明或确认框。
-8. WFD 运行库解析 RTSP/RTP/MPEG-TS，并把 H.264/AAC 数据交给 Android
-   `MediaCodec`/`AudioTrack`。
+8. 纯 Kotlin 有线 WFD 层解析 RTSP、TCP 长度帧、RTP 和 MPEG-TS，并把
+   H.264/AAC 数据交给 Android `MediaCodec`/`AudioTrack`。
 9. 第一帧实际渲染后才隐藏连接状态并进入全屏。
+
+明确不实现无线 ICCOA、UDP/RTCP、RTSP interleaved、HDCP、H.265 或
+MPEG-2 Video；这些都不是当前 AOA 有线链路的依赖。
 
 ## 3. 变更矩阵
 
@@ -48,29 +49,45 @@
 | AOA 重枚举 | 无 | 30 秒短期标记，切换期拔插不报错 | USB 模式切换会正常断开 | 页面不闪回首页 |
 | 认证 | 无 | ICCOA 1.2 认证和快速重连配对存储 | 建立加密通道 | 不记录 PIN、密钥和手机 ID |
 | 车机证书 | 无 | 自动使用本地样本 `ccd.data` | 按最终交互取消人工确认 | 样本身份仅供实验 |
-| WFD 运行库 | 无 | 本地忽略目录注入 arm64 运行库 | 完成有线画面链路 | APK 仅包含 arm64 native ABI |
-| Android 5.1 兼容 | 原库引用 `__register_atfork` | 重定向到 GE13 的 `pthread_atfork` | E01 固件缺少前者 | 178 个导入符号全部可解析 |
+| WFD 媒体层 | arm64 `libovmsink.so` | 纯 Kotlin RTSP/RTP/TS/H.264/AAC | 移除闭源运行时依赖 | 所有 CPU ABI 共用同一实现 |
+| 传输模式 | 原库含 UDP、TCP 和 interleaved 分支 | 仅 `RTP/AVP/TCP;unicast`，固定端口 15550 | 有线 AOA 实际只使用此路径 | 不承诺无线 Miracast |
+| 触控通道 | JNI 将 byte[] 写入 UIBC socket | Kotlin 直连 4321 并发送原始 JSON/AES-GCM 数据 | 保持手机端线格式 | 不增加额外长度头 |
+| Android 5.1 兼容 | 原库需修补 `__register_atfork` | 无 native ABI 和 native 导入 | 消除系统符号兼容风险 | APK 不再包含 `libovmsink.so` |
 | 未知设备 | 无统一策略 | 不打开页面、不弹窗、不 Toast | 避免协议猜测 | 视为未识别设备 |
 | 已识别后失败 | 泛化失败 | 权限/AOA/确认/认证/证书/RTSP/拔线分别显示 | 支持现场定位 | 错误只在 ICCOA 页面出现 |
 
-## 4. 本地资源准备
+## 4. Clean-room 依据
+
+- JNI 注册表虚拟地址：`0x11ec80`。
+- 五个原入口：`start@0x80240`、`pause@0x806fc`、`resume@0x80800`、
+  `stop@0x80904`、`onUibcEvent@0x80b78`。
+- `WifiDisplaySink` 能力构造位于 `0x73f00` 附近；反汇编确认
+  `mUsingTCPTransport=true`、`mUsingTCPInterleaving=false`。
+- `RTPReceiver` 在 `0x78c98`、`0x78e00`、`0x78e5c` 使用固定端口
+  `15550`，配对 RTCP 端口为 `15551`，但有线运行路径不建立 RTCP 通道。
+- TCP datagram 使用 2 字节大端长度头；MPEG-TS 使用 RTP payload type 33；
+  视频为 stream type `0x1B`，音频为 ADTS AAC `0x0F`。
+- 可审计基线为 Apache-2.0 AOSP：
+  `frameworks/av@f05e50e/media/libstagefright/wifi-display` 及
+  `media/libstagefright/mpeg2ts`。自研代码未复制参考 APK 的闭源实现。
+
+## 5. 本地资源准备
 
 ```bash
-scripts/prepare-iccoa-runtime.sh \
+scripts/prepare-iccoa-certificate.sh \
   '/Users/bytedance/Downloads/ICCOA+Carlink_v2.0.6.apk'
 ```
 
 脚本会：
 
 1. 校验输入 APK；
-2. 提取并校验 `ccd.data` 与原始 WFD 库；
-3. 仅把 `__register_atfork` 重定向为 `pthread_atfork`；
-4. 输出到被 Git 忽略的 `.private` 目录；
-5. 校验最终运行库 SHA-256。
+2. 提取并校验 `ccd.data`；
+3. 输出到被 Git 忽略的 `.private/auth-assets`；
+4. 不提取、不修补、不打包 `libovmsink.so`。
 
 不得提交 `.private` 内容，也不得在日志或报告中输出证书正文、PIN、会话密钥或手机 ID。
 
-## 5. 错误与现场判断
+## 6. 错误与现场判断
 
 | 页面错误 | 触发证据 | 现场动作 |
 | --- | --- | --- |
@@ -80,10 +97,11 @@ scripts/prepare-iccoa-runtime.sh \
 | 手机确认超时 | 15 秒内未建立 RTSP/UIBC 代理 | 查看手机端确认提示 |
 | 认证失败 | AuthRequest 无效、签名/HMAC 错误或 20 秒超时 | 清除手机配对后重试 |
 | 证书无效/拒绝 | 本地资源缺失或加密证书通道失败 | 核对 `ccd.data` hash |
+| 媒体通道启动失败 | 本地 15550 端口无法监听或会话密钥长度错误 | 检查端口占用和认证日志 |
 | 投屏超时 | 20 秒无第一帧 | 检查 RTSP/RTP 和解码日志 |
 | 手机已断开 | 已进入连接流程后收到真实 detach | 检查数据线和 USB 口 |
 
-## 6. 全面验收 Checklist
+## 7. 全面验收 Checklist
 
 ### 6.1 静默与自动路由
 
@@ -112,17 +130,17 @@ scripts/prepare-iccoa-runtime.sh \
 - [ ] 视频连续播放 30 分钟，无持续积压或黑屏。
 - [ ] 投屏音乐 AAC 解码和系统音量正常。
 - [ ] RTSP 被阻断时显示投屏超时，不误报认证失败。
+- [x] APK 内不存在 `libovmsink.so` 和其他 ICCOA native 运行库。
 
 ### 6.4 回归
 
-- [ ] 1920x720 中文首页无截断、重叠。
 - [x] 1920x720 中文首页无截断、重叠。
 - [x] 800x480 紧凑页面仍可看到错误和返回按钮。
-- [x] 508 项单元测试全部通过。
+- [x] 520 项单元测试全部通过。
 - [x] Lint 仅保留本次变更前已有的 3 个错误。
 - [x] APK 包名、版本、minSdk、签名和 SHA-256 已核对。
 
-## 7. 回滚
+## 8. 回滚
 
 代码回滚：
 
@@ -130,35 +148,33 @@ scripts/prepare-iccoa-runtime.sh \
 git revert <本次提交>
 ```
 
-本地资源回滚：
+本地证书回滚：
 
 ```bash
-rm -rf .private/iccoa-runtime
 rm -f .private/auth-assets/ccd.data
 ```
 
 设备回滚：卸载本版后重新安装
-`geekplay-0.2.41-call-audio-diagnostics.apk`。回滚不修改手机、车机系统分区或 MCU。
+`geekplay-0.2.43-wired-iccoa-carlink.apk`。回滚不修改手机、车机系统分区或 MCU。
 
-## 8. 当前验证边界
+## 9. 当前验证边界
 
-- 已完成 clean-room AOA、复用帧、认证、加密协议单测。
-- 已按 GE13 固件导出表核对 native 依赖；兼容运行库无缺失导入符号。
+- 已完成 clean-room AOA、复用帧、认证、RTSP、RTP、MPEG-TS、SPS、ADTS
+  和加密协议单测。
+- 已完成 RTSP M1-M7 与 RTP-over-TCP 本地 socket 环回。
 - 已完成 1920x720 和 800x480 Robolectric 视觉检查。
 - 当前没有在线 E01 和 ICCOA 手机，尚不能宣称真机首帧、触控、AAC 或长稳通过。
 - 样本证书不代表 ICCOA 量产授权，量产仍需正式车辆 ID 与官方证书。
 
-## 9. 最终产物证据
+## 10. 最终产物证据
 
-- APK：`geekplay-0.2.43-wired-iccoa-carlink.apk`
-- 文件大小：`9,567,703` bytes
+- APK：`geekplay-0.2.46-wired-iccoa-kotlin.apk`
+- 文件大小：`9,177,355` bytes
 - APK SHA-256：
-  `3e22cf8e611b30c6cb493290572fad8bf80ee16c413a96565b6fadb3b6f7fbd9`
-- Manifest：`com.shihab.geekplay`，`versionCode=53`，`versionName=0.2.43`，
+  `469887962d95ff4bb37b89daf3dfa6515198de354eeb9e966e79ade46312fbef`
+- Manifest：`com.shihab.geekplay`，`versionCode=56`，`versionName=0.2.46`，
   `minSdk=21`，`targetSdk=37`
 - 签名：Android Debug，v1/v2 验证通过
 - APK 内 `assets/ccd.data` SHA-256：
   `90b0a1b0d4c7e471a86bf7c7098832071750673967efc650dbe6d5a381584665`
-- APK 内 `lib/arm64-v8a/libovmsink.so` SHA-256：
-  `0f2ca8ca7201f08a1f36f89e30b54331343f8e7e7ac76dd7463944f82b28996a`
-- GE13 native 导入核对：178 个导入，缺失 0 个
+- APK native 内容：无 `lib/` 条目，无 `libovmsink.so`。

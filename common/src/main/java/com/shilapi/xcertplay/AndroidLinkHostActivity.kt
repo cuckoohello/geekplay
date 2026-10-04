@@ -362,8 +362,8 @@ class AndroidLinkHostActivity : ComponentActivity() {
             R.string.android_link_error_detached
         AndroidLinkFailureKind.USB_IO ->
             R.string.android_link_error_usb_io
-        AndroidLinkFailureKind.MEDIA_RUNTIME_UNAVAILABLE ->
-            R.string.android_link_error_runtime
+        AndroidLinkFailureKind.MEDIA_CHANNEL_START_FAILED ->
+            R.string.android_link_error_media_channel
         AndroidLinkFailureKind.INTERNAL ->
             R.string.android_link_error_internal
     }

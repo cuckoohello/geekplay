@@ -30,6 +30,6 @@ enum class AndroidLinkFailureKind {
     RTSP_TIMEOUT,
     DEVICE_DETACHED,
     USB_IO,
-    MEDIA_RUNTIME_UNAVAILABLE,
+    MEDIA_CHANNEL_START_FAILED,
     INTERNAL,
 }

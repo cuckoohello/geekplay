@@ -1,9 +1,8 @@
 package com.shilapi.xcertplay.androidlink
 
-import com.ucarsink.sink.natives.SinkNative
+import android.util.Log
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
-import org.json.JSONObject
 
 data class AndroidLinkDisplayConfig(
     val width: Int,
@@ -43,38 +42,96 @@ data class AndroidLinkTouchPoint(
     val y: Int,
 )
 
-class NativeAndroidLinkProjectionRuntime : AndroidLinkProjectionRuntime, SinkNative.Listener {
+class WiredAndroidLinkProjectionRuntime(
+    private val host: String = LOOPBACK_ADDRESS,
+    private val rtspPort: Int = AoaSocketMultiplexer.RTSP_PORT,
+    private val rtpPort: Int = AoaSocketMultiplexer.RTP_PORT,
+) : AndroidLinkProjectionRuntime {
     private val started = AtomicBoolean(false)
+    private val lifecycleLock = Any()
     @Volatile private var listener: AndroidLinkProjectionListener? = null
     @Volatile private var sessionKey: ByteArray? = null
     @Volatile private var sessionId: String? = null
     @Volatile private var uibcEncryptionConfigured = false
     @Volatile private var uibcEncrypted = false
+    @Volatile private var negotiatedUibcPort: Int? = null
+    private var mediaReceiver: WiredIccoaMediaReceiver? = null
+    private var rtspSession: WiredIccoaRtspSession? = null
+    private var uibcClient: WiredIccoaUibcClient? = null
+    private val forwardingListener = object : AndroidLinkProjectionListener {
+        override fun onVideoConfigured(mimeType: String, width: Int, height: Int) {
+            if (started.get()) listener?.onVideoConfigured(mimeType, width, height)
+        }
+
+        override fun onVideoData(data: ByteArray) {
+            if (started.get()) listener?.onVideoData(data)
+        }
+
+        override fun onAudioConfigured(mimeType: String, sampleRate: Int, channelCount: Int) {
+            if (started.get()) listener?.onAudioConfigured(mimeType, sampleRate, channelCount)
+        }
+
+        override fun onAudioData(audioType: Int, data: ByteArray) {
+            if (started.get()) listener?.onAudioData(audioType, data)
+        }
+
+        override fun onProjectionStopped() = Unit
+    }
 
     override fun start(
         display: AndroidLinkDisplayConfig,
         sessionKey: ByteArray,
         listener: AndroidLinkProjectionListener,
     ): Boolean {
-        if (!SinkNative.isAvailable()) return false
+        if (sessionKey.size != ICCOA_SESSION_KEY_SIZE) return false
         if (!started.compareAndSet(false, true)) return true
-        this.listener = listener
-        this.sessionKey = sessionKey.copyOf()
-        SinkNative.setListener(this)
-        val accepted = try {
-            SinkNative.start(
-                LOOPBACK_ADDRESS,
-                AoaSocketMultiplexer.RTSP_PORT,
-                display.width,
-                display.height,
-                display.densityDpi,
-                display.fps,
-            )
-        } catch (_: LinkageError) {
+        return try {
+            synchronized(lifecycleLock) {
+                this.listener = listener
+                this.sessionKey = sessionKey.copyOf()
+
+                val uibc = WiredIccoaUibcClient(
+                    host = host,
+                    onConnected = {
+                        if (started.get()) uibcEncryptionConfigured = true
+                    },
+                    onFailure = { error ->
+                        Log.w(TAG, "ICCOA UIBC channel failed: ${error.message}")
+                    },
+                )
+                uibcClient = uibc
+
+                val media = WiredIccoaMediaReceiver(
+                    port = rtpPort,
+                    listener = forwardingListener,
+                    onFailure = ::stopFromRuntime,
+                )
+                mediaReceiver = media
+                media.start()
+
+                val rtsp = WiredIccoaRtspSession(
+                    host = host,
+                    port = rtspPort,
+                    rtpPort = media.localPort,
+                    display = display,
+                    onUibcNegotiated = { port, encrypted ->
+                        if (started.get()) {
+                            negotiatedUibcPort = port
+                            uibcEncrypted = encrypted
+                            uibc.start(port)
+                        }
+                    },
+                    onSessionReady = { id -> sessionId = id },
+                    onStopped = { error -> stopFromRuntime(error) },
+                )
+                rtspSession = rtsp
+                rtsp.start()
+            }
+            true
+        } catch (_: Throwable) {
+            close()
             false
         }
-        if (!accepted) close()
-        return accepted
     }
 
     override fun sendTouch(
@@ -85,9 +142,11 @@ class NativeAndroidLinkProjectionRuntime : AndroidLinkProjectionRuntime, SinkNat
         sourceHeight: Int,
         pointers: List<AndroidLinkTouchPoint>,
     ): Boolean {
-        val id = sessionId ?: return false
         if (
+            !started.get() ||
             !uibcEncryptionConfigured ||
+            sessionId == null ||
+            negotiatedUibcPort == null ||
             displayWidth <= 0 ||
             displayHeight <= 0 ||
             sourceWidth <= 0 ||
@@ -95,91 +154,98 @@ class NativeAndroidLinkProjectionRuntime : AndroidLinkProjectionRuntime, SinkNat
         ) {
             return false
         }
-        val payload = JSONObject().apply {
-            put("type", 1)
-            put("action", action)
-            put("width", displayWidth)
-            put("height", displayHeight)
-            put("count", pointers.size)
-            pointers.forEachIndexed { index, pointer ->
-                put("trackID$index", pointer.id)
-                put("x$index", pointer.x.coerceIn(0, displayWidth) * sourceWidth / displayWidth)
-                put("y$index", pointer.y.coerceIn(0, displayHeight) * sourceHeight / displayHeight)
-            }
-        }.toString().toByteArray(Charsets.UTF_8)
+        val payload = AndroidLinkUibcCodec.encodeTouch(
+            action = action,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight,
+            sourceWidth = sourceWidth,
+            sourceHeight = sourceHeight,
+            pointers = pointers,
+        )
         val wirePayload = if (uibcEncrypted) {
             val key = sessionKey ?: return false
             UCarAesGcm.encrypt(key, payload)
         } else {
             payload
         }
-        return SinkNative.onUibcEvent(id, wirePayload)
-    }
-
-    override fun onAudioData(sessionId: String, audioType: Int, length: Int, data: ByteArray) {
-        if (!isCurrent(sessionId)) return
-        listener?.onAudioData(audioType, data.copyOf(minOf(length, data.size)))
-    }
-
-    override fun onVideoData(sessionId: String, videoType: Int, length: Int, data: ByteArray) {
-        if (!isCurrent(sessionId)) return
-        listener?.onVideoData(data.copyOf(minOf(length, data.size)))
-    }
-
-    override fun onAudioConfigured(
-        sessionId: String,
-        mimeType: String,
-        sampleRate: Int,
-        channelCount: Int,
-    ) {
-        rememberSession(sessionId)
-        listener?.onAudioConfigured(mimeType, sampleRate, channelCount)
-    }
-
-    override fun onVideoConfigured(
-        sessionId: String,
-        mimeType: String,
-        width: Int,
-        height: Int,
-    ) {
-        rememberSession(sessionId)
-        listener?.onVideoConfigured(mimeType, width, height)
-    }
-
-    override fun onUibcEncryptionConfigured(sessionId: String, enabled: Boolean) {
-        rememberSession(sessionId)
-        uibcEncrypted = enabled
-        uibcEncryptionConfigured = true
-    }
-
-    override fun onStopped(sessionId: String) {
-        if (!isCurrent(sessionId)) return
-        listener?.onProjectionStopped()
+        return uibcClient?.send(wirePayload) == true
     }
 
     override fun close() {
-        val wasStarted = started.getAndSet(false)
-        val id = sessionId
+        if (!started.getAndSet(false)) return
+        synchronized(lifecycleLock) {
+            closeResources()
+        }
+    }
+
+    private fun stopFromRuntime(error: Throwable?) {
+        if (error != null) Log.w(TAG, "ICCOA display transport stopped", error)
+        val currentListener = synchronized(lifecycleLock) {
+            if (!started.getAndSet(false)) return
+            val target = listener
+            closeResources()
+            target
+        }
+        currentListener?.onProjectionStopped()
+    }
+
+    private fun closeResources() {
+        runCatching { rtspSession?.close() }
+        rtspSession = null
+        runCatching { mediaReceiver?.close() }
+        mediaReceiver = null
+        runCatching { uibcClient?.close() }
+        uibcClient = null
         sessionId = null
+        negotiatedUibcPort = null
         uibcEncryptionConfigured = false
         uibcEncrypted = false
         sessionKey?.fill(0)
         sessionKey = null
         listener = null
-        SinkNative.setListener(null)
-        if (wasStarted && id != null && SinkNative.isAvailable()) {
-            runCatching { SinkNative.stop(id) }
-        }
     }
-
-    private fun rememberSession(id: String) {
-        if (sessionId == null) sessionId = id
-    }
-
-    private fun isCurrent(id: String): Boolean =
-        started.get() && (sessionId == null || sessionId == id)
 
     companion object {
+        private const val TAG = "android-link"
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
+        private const val ICCOA_SESSION_KEY_SIZE = 16
     }
+}
+
+internal object AndroidLinkUibcCodec {
+    fun encodeTouch(
+        action: Int,
+        displayWidth: Int,
+        displayHeight: Int,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        pointers: List<AndroidLinkTouchPoint>,
+    ): ByteArray = buildString {
+        append("""{"type":1,"action":""")
+        append(action)
+        append(""","width":""")
+        append(displayWidth)
+        append(""","height":""")
+        append(displayHeight)
+        append(""","count":""")
+        append(pointers.size)
+        pointers.forEachIndexed { index, pointer ->
+            append(""","trackID""")
+            append(index)
+            append("\":")
+            append(pointer.id)
+            append(""","x""")
+            append(index)
+            append("\":")
+            append(scaleCoordinate(pointer.x, displayWidth, sourceWidth))
+            append(""","y""")
+            append(index)
+            append("\":")
+            append(scaleCoordinate(pointer.y, displayHeight, sourceHeight))
+        }
+        append('}')
+    }.toByteArray(Charsets.UTF_8)
+
+    private fun scaleCoordinate(value: Int, displaySize: Int, sourceSize: Int): Int =
+        (value.coerceIn(0, displaySize).toLong() * sourceSize / displaySize).toInt()
 }
