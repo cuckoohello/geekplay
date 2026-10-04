@@ -131,6 +131,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var audioTransportResolution: BluetoothAudioTransportResolution? = null
     private var audioTransportResolutionInProgress = false
     private var audioTransportProbeId = 0
+    private var audioTransportProbeFailure: String? = null
     private val waitingPoll = object : Runnable {
         override fun run() {
             if (!foreground || !CarPlayBackgroundSession.isOwner(this)) return
@@ -1112,27 +1113,39 @@ class CarPlayHostActivity : ComponentActivity() {
         videoWidth: Int,
         videoHeight: Int,
         controllerGeneration: Int,
-    ): AndroidMediaSink = AndroidMediaSink(
-        surface = null,
-        videoWidth = videoWidth,
-        videoHeight = videoHeight,
-        preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
-        advancedAudioChannelMapping = advancedAudioChannelMapping,
-        mediaAudioStreamType = AirPlayPersistence.loadMediaAudioStreamType(this),
-        phoneAudioStreamType = AirPlayPersistence.loadPhoneAudioStreamType(this),
-        assistantAudioStreamType = AirPlayPersistence.loadAssistantAudioStreamType(this),
-        navigationAudioStreamType = navigationAudioStreamType,
-        onScreenStreamActiveChanged = { type, active ->
-            onScreenStreamStateChanged(controllerGeneration, type, active)
-        },
-        onAudioStreamActiveChanged = { type, active ->
-            onAudioStreamStateChanged(controllerGeneration, type, active)
-        },
-        appContext = applicationContext,
-        mediaMetricsMonitor = mediaMetricsMonitor,
-        audioDiagnostic = createAudioDiagnosticLogger(),
-        mainMediaAudioBufferDurationMs = AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
-    )
+        diagnosticAttempt: String,
+    ): AndroidMediaSink {
+        val diagnosticContext = applicationContext
+        return AndroidMediaSink(
+            surface = null,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
+            advancedAudioChannelMapping = advancedAudioChannelMapping,
+            mediaAudioStreamType = AirPlayPersistence.loadMediaAudioStreamType(this),
+            phoneAudioStreamType = AirPlayPersistence.loadPhoneAudioStreamType(this),
+            assistantAudioStreamType = AirPlayPersistence.loadAssistantAudioStreamType(this),
+            navigationAudioStreamType = navigationAudioStreamType,
+            onScreenStreamActiveChanged = { type, active ->
+                onScreenStreamStateChanged(controllerGeneration, type, active)
+            },
+            onAudioStreamActiveChanged = { type, active ->
+                onAudioStreamStateChanged(controllerGeneration, type, active)
+            },
+            appContext = diagnosticContext,
+            mediaMetricsMonitor = mediaMetricsMonitor,
+            audioDiagnostic = createAudioDiagnosticLogger(),
+            mainMediaAudioBufferDurationMs =
+                AirPlayPersistence.loadMainMediaAudioBufferDurationMs(this),
+            audioRouteDiagnostic = { event ->
+                CarPlayRuntimeDiagnosticSnapshot.recordAudioRoute(
+                    diagnosticContext,
+                    diagnosticAttempt,
+                    event,
+                )
+            },
+        )
+    }
 
     private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine {
         val context = applicationContext
@@ -1460,6 +1473,18 @@ class CarPlayHostActivity : ComponentActivity() {
             "Audio transport must be resolved before starting CarPlay"
         }
         val airPlayConfig = createAirPlayConfig(size, audioTransport)
+        val diagnosticAttempt = CarPlayRuntimeDiagnosticSnapshot.begin(
+            context = applicationContext,
+            transport = config.transport.name.lowercase(Locale.ROOT),
+            resolution = audioTransport,
+            advancedAudioMapping = advancedAudioChannelMapping,
+            mediaStreamType = AirPlayPersistence.loadMediaAudioStreamType(this),
+            phoneStreamType = AirPlayPersistence.loadPhoneAudioStreamType(this),
+            assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(this),
+            navigationStreamType = navigationAudioStreamType,
+            profileFailure = audioTransportProbeFailure,
+        )
+        val diagnosticContext = applicationContext
         val locationProvider: Iap2LocationProvider? =
             if (config.locationReportingEnabled) {
                 AndroidCarPlayLocationProvider(this)
@@ -1501,6 +1526,7 @@ class CarPlayHostActivity : ComponentActivity() {
             videoWidth = airPlayConfig.main.widthPixels,
             videoHeight = airPlayConfig.main.heightPixels,
             controllerGeneration = controllerGeneration,
+            diagnosticAttempt = diagnosticAttempt,
         )
         sink = renderer
         currentSurface?.let(::attachSurface)
@@ -1521,6 +1547,20 @@ class CarPlayHostActivity : ComponentActivity() {
             savePairRecord = { record -> AirPlayPersistence.saveLockdownRecord(this, record) },
             clearPairRecord = { AirPlayPersistence.clearLockdownRecord(this) },
             locationProvider = locationProvider,
+            onPhoneDiagnostic = { event ->
+                CarPlayRuntimeDiagnosticSnapshot.recordPhone(
+                    diagnosticContext,
+                    diagnosticAttempt,
+                    event,
+                )
+            },
+            onAudioAdvertisement = { advertisement ->
+                CarPlayRuntimeDiagnosticSnapshot.recordAudioAdvertisement(
+                    diagnosticContext,
+                    diagnosticAttempt,
+                    advertisement,
+                )
+            },
         )
         controller = next
         CarPlayBackgroundSession.store(
@@ -1870,6 +1910,7 @@ class CarPlayHostActivity : ComponentActivity() {
             requestedMedia == AudioTransportMode.CARPLAY &&
             requestedPhone == AudioTransportMode.CARPLAY
         ) {
+            audioTransportProbeFailure = null
             audioTransportResolution = BluetoothAudioTransportPolicy.resolve(
                 requestedMedia = requestedMedia,
                 requestedPhone = requestedPhone,
@@ -1912,6 +1953,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     return@post
                 }
                 audioTransportResolutionInProgress = false
+                audioTransportProbeFailure = failure
                 audioTransportResolution = resolution
                 logAudioTransportResolution(resolution, failure)
                 maybeStartCarPlay()
@@ -2018,6 +2060,7 @@ class CarPlayHostActivity : ComponentActivity() {
         audioTransportProbeId += 1
         audioTransportResolutionInProgress = false
         audioTransportResolution = null
+        audioTransportProbeFailure = null
         releaseNavigationAudioFocus()
         activeAirPlaySession = null
         activeScreenStreamTypes.clear()

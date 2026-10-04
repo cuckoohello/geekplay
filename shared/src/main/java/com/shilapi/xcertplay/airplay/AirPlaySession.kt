@@ -34,6 +34,10 @@ interface AirPlaySessionListener {
     fun onNowPlaying(snapshot: CarPlayNowPlayingSnapshot) {}
     fun onHostUiRequested(session: AirPlaySession) {}
     fun onCommand(session: AirPlaySession, type: String, params: Map<String, Any?>) {}
+    fun onAudioCapabilitiesAdvertised(
+        session: AirPlaySession,
+        advertisement: AirPlayAudioAdvertisement,
+    ) {}
     fun onDebugLog(message: String) {}
 }
 
@@ -398,6 +402,7 @@ class AirPlaySession(
             }
             path.endsWith("/info") -> {
                 val info = AirPlayInfoPlist.build(config)
+                val audioAdvertisement = AirPlayAudioAdvertisementReader.fromInfo(info)
                 if (request.body.isNotEmpty()) {
                     val requestInfo = try {
                         BplistCodec.decode(request.body).toString()
@@ -413,6 +418,17 @@ class AirPlaySession(
                         "audioLatencies=${(info["audioLatencies"] as? List<*>)?.size ?: 0} " +
                         "oemIconLabel=${info["oemIconLabel"]} " +
                         "oemIcons=${(info["oemIcons"] as? List<*>)?.size ?: 0}",
+                )
+                runCatching {
+                    listener.onAudioCapabilitiesAdvertised(this, audioAdvertisement)
+                }.onFailure {
+                    Log.w(TAG, "audio capability diagnostic callback failed", it)
+                }
+                debugLog(
+                    "airplay /info audio output=${audioAdvertisement.outputAudioTypes} " +
+                        "input=${audioAdvertisement.inputAudioTypes} " +
+                        "formats=${audioAdvertisement.formatCount} " +
+                        "latencies=${audioAdvertisement.latencyCount}",
                 )
                 debugLog("airplay /info displays=${info["displays"]}")
                 RtspMessage.Response(

@@ -1,11 +1,13 @@
 package com.shilapi.xcertplay.media
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioTrack
 import com.shilapi.xcertplay.airplay.*
 import java.net.Socket
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.*
@@ -102,6 +104,52 @@ class AndroidMediaSinkAudioTest {
                 await { manager.lastAbandonedAudioFocusListener === listener }
             }
             session.close()
+        }
+    }
+
+    @Test fun reportsAudioTrackRouteLifecycleWithoutEnablingPacketDiagnostics() {
+        ShadowAudioTrack.setMinBufferSize(1280)
+        val context = RuntimeEnvironment.getApplication()
+        val session = AirPlaySession(
+            Socket(),
+            AirPlayConfig(
+                deviceName = "test",
+                deviceId = "02:00:00:00:00:02",
+                btMac = "02:00:00:00:00:01",
+                sourceVersion = "1",
+                main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480),
+            ),
+            AirPlayIdentity.generate(),
+            PairingStore(),
+            null,
+            object : AirPlaySessionListener {},
+            object : AirPlayMediaHandler {},
+        )
+        val id = AudioStreamId(session, 100, "telephony")
+        val format = AudioFormat(AudioCodecKind.LPCM, 16_000, 1, 100, "telephony")
+        val events = CopyOnWriteArrayList<AudioRouteDiagnosticEvent>()
+        val audioDataListener = ShadowAudioTrack.OnAudioDataWrittenListener { _, _, _ -> }
+        ShadowAudioTrack.addAudioDataListener(audioDataListener)
+        val sink = AndroidMediaSink(
+            appContext = context,
+            phoneAudioStreamType = 6,
+            audioRouteDiagnostic = events::add,
+        )
+        try {
+            sink.onAudioStarted(id, format, 0)
+            repeat(2) { sink.onAudioRtp(id, format, rtp(2_048), it) }
+            await { events.any { it.state == AudioRouteDiagnosticState.PLAYING } }
+            val playing = events.last { it.state == AudioRouteDiagnosticState.PLAYING }
+            assertEquals("telephony", playing.audioType)
+            assertEquals("PHONE", playing.channel)
+            assertEquals(6, playing.configuredStreamType)
+            assertEquals(AudioAttributes.USAGE_VOICE_COMMUNICATION, playing.usage)
+            assertFalse(playing.usageFallback)
+        } finally {
+            sink.close()
+            await { events.any { it.state == AudioRouteDiagnosticState.STOPPED } }
+            session.close()
+            ShadowAudioTrack.removeAudioDataListener(audioDataListener)
         }
     }
 

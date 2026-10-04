@@ -246,6 +246,50 @@
     <string name="microphone_health_effect_unavailable">unavailable</string>
     <string name="microphone_health_effect_unknown">unknown</string>
 
+    <string name="runtime_diagnostics_session">Connection attempt</string>
+    <string name="runtime_diagnostics_not_recorded">No CarPlay connection attempt recorded yet.</string>
+    <string name="runtime_diagnostics_yes">yes</string>
+    <string name="runtime_diagnostics_no">no</string>
+    <string name="phone_diagnostics_title">Phone state diagnostics</string>
+    <string name="phone_diagnostics_description">Shows privacy-safe iAP2 call-state evidence from the latest CarPlay connection.</string>
+    <string name="phone_diagnostics_subscription">Configured subscriptions</string>
+    <string name="phone_diagnostics_subscription_value">Request 0x4155 CallStateUpdate and 0x4158 CommunicationsUpdate after iAP2 authentication</string>
+    <string name="phone_diagnostics_status">Latest call state</string>
+    <string name="phone_diagnostics_no_state">No call-state value observed yet</string>
+    <string name="phone_diagnostics_state_value">%1$s · raw=%2$d</string>
+    <string name="phone_diagnostics_direction">Call direction</string>
+    <string name="phone_diagnostics_direction_unknown">Not observed; raw value is shown when available</string>
+    <string name="phone_diagnostics_event_counts">Observed events</string>
+    <string name="phone_diagnostics_event_counts_value">Call state=%1$d · communications=%2$d · malformed=%3$d</string>
+    <string name="phone_diagnostics_last_event">Latest iAP2 event</string>
+    <string name="phone_diagnostics_no_event">No phone-status event observed yet</string>
+    <string name="phone_diagnostics_private_fields">Sensitive fields</string>
+    <string name="phone_diagnostics_private_fields_value">Remote ID present=%1$s · display name present=%2$s · contents discarded</string>
+    <string name="phone_diagnostics_privacy">Phone numbers, remote identifiers, display names and raw payload bytes are never retained. Direction remains a raw value until its wire mapping is verified.</string>
+    <string name="phone_call_state_disconnected">Disconnected</string>
+    <string name="phone_call_state_dialing">Dialing</string>
+    <string name="phone_call_state_incoming">Incoming</string>
+    <string name="phone_call_state_disconnecting">Disconnecting</string>
+    <string name="phone_call_state_active">Active</string>
+    <string name="phone_call_state_held">Held</string>
+    <string name="phone_call_state_ended">Ended</string>
+    <string name="audio_route_diagnostics_title">Audio route diagnostics</string>
+    <string name="audio_route_diagnostics_description">Compares requested transport, Bluetooth availability, the actual AirPlay declaration and recent Android playback routes.</string>
+    <string name="audio_route_diagnostics_resolution">Requested → effective transport</string>
+    <string name="audio_route_diagnostics_resolution_value">Media: %1$s → %2$s · Phone: %3$s → %4$s</string>
+    <string name="audio_route_diagnostics_bluetooth">Bluetooth decision</string>
+    <string name="audio_route_diagnostics_android_mapping">Android mapping / stream types</string>
+    <string name="audio_route_diagnostics_info_output">/info output audio types</string>
+    <string name="audio_route_diagnostics_info_input">/info microphone input types</string>
+    <string name="audio_route_diagnostics_info_pending">No /info response served in this attempt yet</string>
+    <string name="audio_route_diagnostics_none">none</string>
+    <string name="audio_route_diagnostics_media">Latest media stream</string>
+    <string name="audio_route_diagnostics_phone">Latest phone stream</string>
+    <string name="audio_route_diagnostics_assistant">Latest Siri stream</string>
+    <string name="audio_route_diagnostics_navigation">Latest navigation/alert stream</string>
+    <string name="audio_route_diagnostics_other">Latest other audio stream</string>
+    <string name="audio_route_diagnostics_limits">A Bluetooth route is confirmed only by the selected phone’s connected A2DP/HFP profile. Android routeType is reported only after AudioTrack exposes it; -1 means unavailable or not yet observed.</string>
+
     <string name="about_tagline">CarPlay, at home in your car.</string>
     <string name="public_preview_title">Public preview · %1$s</string>
     <string name="about_preview_body">An independent wired and wireless CarPlay receiver for Android head units, with local authentication. A standard iPhone can connect without a jailbreak, Mac, dongle or sign-in.\n\nThis preview uses an experimental accessory identity. Compatibility with every iPhone and head unit is still being tested. It is not an Apple-certified product.</string>

@@ -11,7 +11,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import com.shilapi.xcertplay.airplay.AirPlayAudioAdvertisement
+import com.shilapi.xcertplay.airplay.AudioCodecKind
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.iap2.message.Iap2CallState
+import com.shilapi.xcertplay.iap2.message.Iap2PhoneDiagnosticEvent
+import com.shilapi.xcertplay.iap2.message.Iap2PhoneDiagnosticKind
+import com.shilapi.xcertplay.media.AudioRouteDiagnosticEvent
+import com.shilapi.xcertplay.media.AudioRouteDiagnosticState
+import com.shilapi.xcertplay.network.BluetoothAudioTargetSelection
+import com.shilapi.xcertplay.network.BluetoothAudioTransportResolution
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -37,6 +48,11 @@ class HeadUnitInfoScreenTest {
     @Before
     fun setUpGkuiPlatform() {
         installGkuiSystemApp(RuntimeEnvironment.getApplication())
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("geekplay_runtime_diagnostics", 0)
+            .edit()
+            .clear()
+            .commit()
     }
 
     @After
@@ -70,7 +86,8 @@ class HeadUnitInfoScreenTest {
                 R.string.head_info_wifi_direct, R.string.head_info_hotspot_band, R.string.head_info_fingerprint,
                 R.string.head_info_screen, R.string.microphone_health_title,
                 R.string.microphone_health_run, R.string.microphone_health_not_run,
-                R.string.microphone_health_limits,
+                R.string.microphone_health_limits, R.string.phone_diagnostics_title,
+                R.string.audio_route_diagnostics_title, R.string.runtime_diagnostics_not_recorded,
             ).forEach { assertTrue("Missing $it", allText(activity).contains(activity.getString(it))) }
 
             val root = layout(activity)
@@ -180,6 +197,108 @@ class HeadUnitInfoScreenTest {
             }
         }
         saveScreenshot(root, "head-unit-info-microphone-result")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun phoneAndAudioDiagnosticsFitWithoutTruncation() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveAppLanguage(application, AppLanguage.ENGLISH)
+        val attempt = CarPlayRuntimeDiagnosticSnapshot.begin(
+            context = application,
+            transport = "wireless",
+            resolution = BluetoothAudioTransportResolution(
+                requestedMedia = AudioTransportMode.BLUETOOTH,
+                requestedPhone = AudioTransportMode.CARPLAY,
+                effectiveMedia = AudioTransportMode.BLUETOOTH,
+                effectivePhone = AudioTransportMode.CARPLAY,
+                backend = WirelessBluetoothBackendType.GOC,
+                targetAddress = "AA:BB:CC:DD:EE:01",
+                targetSelection = BluetoothAudioTargetSelection.PREFERRED,
+                mediaProfileConnected = true,
+                phoneProfileConnected = false,
+            ),
+            advancedAudioMapping = true,
+            mediaStreamType = 3,
+            phoneStreamType = 0,
+            assistantStreamType = 0,
+            navigationStreamType = 3,
+        )
+        CarPlayRuntimeDiagnosticSnapshot.recordPhone(
+            application,
+            attempt,
+            Iap2PhoneDiagnosticEvent(
+                kind = Iap2PhoneDiagnosticKind.CALL_STATE,
+                messageId = 0x4155,
+                payloadBytes = 40,
+                parameterShape = "0:13B,1:15B,2:1B,3:1B",
+                callState = Iap2CallState.INCOMING,
+                callStateRaw = 2,
+                directionRaw = 1,
+                remoteIdentifierPresent = true,
+                displayNamePresent = true,
+            ),
+        )
+        CarPlayRuntimeDiagnosticSnapshot.recordAudioAdvertisement(
+            application,
+            attempt,
+            AirPlayAudioAdvertisement(
+                formatCount = 2,
+                latencyCount = 2,
+                outputAudioTypes = listOf("telephony", "speechRecognition"),
+                inputAudioTypes = listOf("telephony", "speechRecognition"),
+            ),
+        )
+        CarPlayRuntimeDiagnosticSnapshot.recordAudioRoute(
+            application,
+            attempt,
+            AudioRouteDiagnosticEvent(
+                state = AudioRouteDiagnosticState.PLAYING,
+                payloadType = 100,
+                audioType = "telephony",
+                codec = AudioCodecKind.LPCM,
+                sampleRate = 16_000,
+                channels = 1,
+                channel = "PHONE",
+                usage = 2,
+                contentType = 1,
+                configuredStreamType = 0,
+                focusStreamType = 0,
+                usageFallback = false,
+                audioTrackState = 1,
+                playState = 3,
+                routedDeviceType = 7,
+            ),
+        )
+        val controller = Robolectric.buildActivity(
+            GeekPlayActivity::class.java,
+            Intent().putExtra("page", "head_unit_info"),
+        ).setup()
+        val activity = controller.get()
+        awaitIdle { find(activity, R.string.head_info_refresh).isEnabled }
+        val root = layout(activity)
+        val text = allText(activity)
+
+        listOf(
+            R.string.phone_diagnostics_status,
+            R.string.phone_diagnostics_event_counts,
+            R.string.phone_diagnostics_private_fields,
+            R.string.audio_route_diagnostics_resolution,
+            R.string.audio_route_diagnostics_info_output,
+            R.string.audio_route_diagnostics_phone,
+        ).forEach { assertTrue("Missing $it", text.contains(activity.getString(it))) }
+        allViews(root).filterIsInstance<TextView>().forEach { view ->
+            view.layout?.let { textLayout ->
+                for (line in 0 until textLayout.lineCount) {
+                    assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
+                }
+            }
+        }
+        val scroll = allViews(root).filterIsInstance<ScrollView>().single()
+        scroll.scrollTo(0, find(activity, R.string.phone_diagnostics_title).top)
+        saveScreenshot(root, "head-unit-info-phone-diagnostics")
+        scroll.scrollTo(0, find(activity, R.string.audio_route_diagnostics_title).top)
+        saveScreenshot(root, "head-unit-info-audio-route-diagnostics")
         controller.pause().stop().destroy()
     }
 

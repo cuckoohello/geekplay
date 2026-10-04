@@ -246,6 +246,50 @@
     <string name="microphone_health_effect_unavailable">不可用</string>
     <string name="microphone_health_effect_unknown">未知</string>
 
+    <string name="runtime_diagnostics_session">连接尝试</string>
+    <string name="runtime_diagnostics_not_recorded">尚未记录 CarPlay 连接尝试。</string>
+    <string name="runtime_diagnostics_yes">是</string>
+    <string name="runtime_diagnostics_no">否</string>
+    <string name="phone_diagnostics_title">电话状态诊断</string>
+    <string name="phone_diagnostics_description">显示最近一次 CarPlay 连接中经过隐私处理的 iAP2 电话状态证据。</string>
+    <string name="phone_diagnostics_subscription">已配置订阅</string>
+    <string name="phone_diagnostics_subscription_value">iAP2 鉴权后请求 0x4155 CallStateUpdate 与 0x4158 CommunicationsUpdate</string>
+    <string name="phone_diagnostics_status">最近电话状态</string>
+    <string name="phone_diagnostics_no_state">尚未观察到电话状态值</string>
+    <string name="phone_diagnostics_state_value">%1$s · 原始值=%2$d</string>
+    <string name="phone_diagnostics_direction">通话方向</string>
+    <string name="phone_diagnostics_direction_unknown">尚未观察到；取得证据后显示原始值</string>
+    <string name="phone_diagnostics_event_counts">观察到的事件</string>
+    <string name="phone_diagnostics_event_counts_value">电话状态=%1$d · 通讯=%2$d · 格式异常=%3$d</string>
+    <string name="phone_diagnostics_last_event">最近 iAP2 事件</string>
+    <string name="phone_diagnostics_no_event">尚未观察到电话状态事件</string>
+    <string name="phone_diagnostics_private_fields">敏感字段</string>
+    <string name="phone_diagnostics_private_fields_value">Remote ID 存在=%1$s · 显示名存在=%2$s · 内容已丢弃</string>
+    <string name="phone_diagnostics_privacy">不会保留电话号码、Remote ID、显示名或原始载荷。通话方向在确认线缆取值映射前仅显示原始值。</string>
+    <string name="phone_call_state_disconnected">已挂断</string>
+    <string name="phone_call_state_dialing">拨号中</string>
+    <string name="phone_call_state_incoming">来电</string>
+    <string name="phone_call_state_disconnecting">挂断中</string>
+    <string name="phone_call_state_active">通话中</string>
+    <string name="phone_call_state_held">保持</string>
+    <string name="phone_call_state_ended">通话结束</string>
+    <string name="audio_route_diagnostics_title">音频路由诊断</string>
+    <string name="audio_route_diagnostics_description">对比请求传输方式、蓝牙 Profile、实际 AirPlay 声明与最近的 Android 播放路由。</string>
+    <string name="audio_route_diagnostics_resolution">请求 → 实际传输方式</string>
+    <string name="audio_route_diagnostics_resolution_value">媒体：%1$s → %2$s · 电话：%3$s → %4$s</string>
+    <string name="audio_route_diagnostics_bluetooth">蓝牙判定</string>
+    <string name="audio_route_diagnostics_android_mapping">Android 映射 / 音频流类型</string>
+    <string name="audio_route_diagnostics_info_output">/info 输出音频类型</string>
+    <string name="audio_route_diagnostics_info_input">/info 麦克风输入类型</string>
+    <string name="audio_route_diagnostics_info_pending">本次连接尚未返回 /info</string>
+    <string name="audio_route_diagnostics_none">无</string>
+    <string name="audio_route_diagnostics_media">最近媒体音频流</string>
+    <string name="audio_route_diagnostics_phone">最近电话音频流</string>
+    <string name="audio_route_diagnostics_assistant">最近 Siri 音频流</string>
+    <string name="audio_route_diagnostics_navigation">最近导航 / 提示音频流</string>
+    <string name="audio_route_diagnostics_other">最近其他音频流</string>
+    <string name="audio_route_diagnostics_limits">仅当所选手机的 A2DP/HFP Profile 已连接时，才确认蓝牙路由。Android routeType 仅在 AudioTrack 上报后显示；-1 表示不可用或尚未观察到。</string>
+
     <string name="about_tagline">让 CarPlay 融入你的车。</string>
     <string name="public_preview_title">公开预览版 · %1$s</string>
     <string name="about_preview_body">GeekPlay 是一款面向 Android 车机、使用本地认证的独立有线与无线 CarPlay 接收器。普通 iPhone 无需越狱、Mac、转接盒或登录即可连接。\n\n当前预览版使用实验性配件身份，仍在测试不同 iPhone 与车机的兼容性。本产品未获得 Apple 认证。</string>

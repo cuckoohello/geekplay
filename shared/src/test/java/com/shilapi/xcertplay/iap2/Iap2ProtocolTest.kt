@@ -192,6 +192,25 @@ class Iap2ProtocolTest {
     }
 
     @Test
+    fun formatterRedactsPhoneIdentifiersAndRawPayloads() {
+        val frame = Iap2Messages.buildRaw(0x4155) {
+            string(0, "+15551234567")
+            string(1, "Private Caller")
+            u8(2, 2)
+            u8(3, 1)
+        }
+
+        val formatted = Iap2FrameFormatter.format(Iap2TraceDirection.RX, "wired", frame)
+
+        assertTrue(formatted.contains("[0] private: 13 bytes"))
+        assertTrue(formatted.contains("[2] private: 1 bytes"))
+        assertTrue(formatted.contains("raw-body=<redacted"))
+        assertFalse(formatted.contains("15551234567"))
+        assertFalse(formatted.contains("Private Caller"))
+        assertFalse(formatted.contains("2b 31 35 35"))
+    }
+
+    @Test
     fun nowPlayingUpdatesMergeFieldsAndFreezeElapsedTimeWhenPaused() {
         var now = 1_000L
         val accumulator = Iap2NowPlayingAccumulator { now }

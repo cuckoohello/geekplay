@@ -47,6 +47,7 @@ class AndroidMediaSink(
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     audioDiagnostic: ((String) -> Unit)? = null,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
+    private val audioRouteDiagnostic: ((AudioRouteDiagnosticEvent) -> Unit)? = null,
 ) : MediaSink {
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
@@ -243,6 +244,7 @@ class AndroidMediaSink(
             mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor,
             report = { audioDiagnostic?.invoke(it) },
+            routeDiagnostic = { audioRouteDiagnostic?.invoke(it) },
         ).also { audioRenderers[id] = it }
     }
 }
@@ -634,6 +636,7 @@ private class AudioRenderer(
     private val mainMediaAudioBufferDurationMs: Int,
     @Volatile var mediaMetricsMonitor: MediaMetricsMonitor?,
     private val report: (String) -> Unit,
+    private val routeDiagnostic: (AudioRouteDiagnosticEvent) -> Unit,
 ) : Closeable {
     private data class AudioPacket(val rtp: ByteArray, val sample: Int)
 
@@ -663,6 +666,10 @@ private class AudioRenderer(
     private var lastTimestampQueryNs = 0L
     private var latestOutputLatencyMs: Float? = null
     private var lastUnderruns = 0
+    private var focusStreamType: Int? = null
+    private var usageFallback = false
+    private var lastRoutedDeviceType: Int? = null
+    private var routedDeviceObserved = false
     private val thread = Thread(::run, "carplay-audio").apply { isDaemon = true }
 
     fun start() {
@@ -688,6 +695,7 @@ private class AudioRenderer(
     }
 
     private fun run() {
+        var failure: String? = null
         try {
             when (format.codec) {
                 AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -710,9 +718,20 @@ private class AudioRenderer(
         } catch (_: InterruptedException) {
             // Worker shut down.
         } catch (error: Exception) {
-            if (running) Log.e(TAG, "audio renderer worker failed", error)
+            if (running) {
+                failure = error.javaClass.simpleName
+                Log.e(TAG, "audio renderer worker failed", error)
+            }
         } finally {
             reportStats(force = true)
+            emitRouteDiagnostic(
+                if (failure == null) {
+                    AudioRouteDiagnosticState.STOPPED
+                } else {
+                    AudioRouteDiagnosticState.FAILED
+                },
+                failure,
+            )
             release()
         }
     }
@@ -797,6 +816,9 @@ private class AudioRenderer(
             error("Audio output did not initialize")
         }
         track = built
+        this.focusStreamType = focusStreamType
+        usageFallback = focusStreamType != explicitStream
+        emitRouteDiagnostic(AudioRouteDiagnosticState.READY)
         if (bufferedMainMedia && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val capacity = runCatching { built.bufferSizeInFrames * frameBytes }.getOrDefault(0)
             startThresholdBytes = MainMediaAudioBuffer.startBytesFor(
@@ -1048,6 +1070,7 @@ private class AudioRenderer(
         underrunsAtPlaybackStart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
             runCatching { track.underrunCount }.getOrDefault(0) else 0
         Log.i(TAG, "audio playback started type=${format.payloadType} bufferedBytes=$prebufferBytes")
+        emitRouteDiagnostic(AudioRouteDiagnosticState.PLAYING)
     }
 
     private fun maintainPlaybackBuffer() {
@@ -1092,6 +1115,11 @@ private class AudioRenderer(
             val queued = head?.let { (totalBytesWritten / frameBytes - it).coerceAtLeast(0) }
             val route = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) current?.routedDevice?.type else null
             val capacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) current?.bufferSizeInFrames else null
+            if (route != null && (!routedDeviceObserved || route != lastRoutedDeviceType)) {
+                routedDeviceObserved = true
+                lastRoutedDeviceType = route
+                emitRouteDiagnostic(AudioRouteDiagnosticState.PLAYING)
+            }
             report("Audio: type=${format.payloadType} audioType=${format.audioType} codec=${format.codec} " +
                 "queue=${queue.size} underruns=+${underruns - lastUnderruns} " +
                 "routeType=${route ?: -1} trackState=${current?.state ?: -1} " +
@@ -1099,6 +1127,42 @@ private class AudioRenderer(
                 "playbackHeadFrames=${head ?: -1} estimatedQueuedFrames=${queued ?: -1} " +
                 "decoderDropped=$inputDropped $summary")
             lastUnderruns = underruns
+        }
+    }
+
+    private fun emitRouteDiagnostic(
+        state: AudioRouteDiagnosticState,
+        failure: String? = null,
+    ) {
+        val selection = mappedSelection()
+        val output = track
+        val routedDeviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { output?.routedDevice?.type }.getOrNull()
+        } else {
+            null
+        }
+        runCatching {
+            routeDiagnostic(
+                AudioRouteDiagnosticEvent(
+                    state = state,
+                    payloadType = format.payloadType,
+                    audioType = format.audioType,
+                    codec = format.codec,
+                    sampleRate = format.sampleRate,
+                    channels = format.channels,
+                    channel = selection.channel.name,
+                    usage = usageFor(selection.channel),
+                    contentType = contentTypeFor(selection.contentType),
+                    configuredStreamType = configuredStreamType(selection.channel),
+                    focusStreamType = focusStreamType
+                        ?: usageFallbackStreamType(selection.channel),
+                    usageFallback = usageFallback,
+                    audioTrackState = output?.state,
+                    playState = output?.playState,
+                    routedDeviceType = routedDeviceType,
+                    failure = failure,
+                ),
+            )
         }
     }
 

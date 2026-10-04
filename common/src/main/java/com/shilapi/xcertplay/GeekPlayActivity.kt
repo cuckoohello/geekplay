@@ -2309,25 +2309,11 @@ class GeekPlayActivity : ComponentActivity() {
             if (headUnitInfoFailed) WARNING else MUTED,
         ))
         buildMicrophoneHealthCheck(parent)
+        buildPhoneStateDiagnostics(parent)
+        buildAudioRouteDiagnostics(parent)
         snapshot?.sections?.forEach { section ->
             wideSection(parent, getString(section.title)) { rows ->
-                section.rows.forEach { observation ->
-                    val line = row().apply {
-                        gravity = Gravity.TOP
-                        setPadding(0, dp(12), 0, dp(12))
-                    }
-                    line.addView(
-                        label(getString(observation.label), 15, MUTED).apply {
-                            setPadding(0, 0, dp(24), 0)
-                        },
-                        LinearLayout.LayoutParams(0, -2, .32f),
-                    )
-                    line.addView(
-                        label(observation.value, 17, TEXT),
-                        LinearLayout.LayoutParams(0, -2, .68f),
-                    )
-                    rows.addView(line)
-                }
+                addDiagnosticRows(rows, section.rows)
             }
         }
     }
@@ -2372,26 +2358,57 @@ class GeekPlayActivity : ComponentActivity() {
                     if (microphoneHealthFailed || sessionBusy) WARNING else MUTED,
                 ).apply { setPadding(0, dp(8), 0, 0) },
             )
-            microphoneHealthSnapshot?.rows(this)?.forEach { observation ->
-                val line = row().apply {
-                    gravity = Gravity.TOP
-                    setPadding(0, dp(12), 0, dp(12))
-                }
-                line.addView(
-                    label(getString(observation.label), 15, MUTED).apply {
-                        setPadding(0, 0, dp(24), 0)
-                    },
-                    LinearLayout.LayoutParams(0, -2, .32f),
-                )
-                line.addView(
-                    label(observation.value, 17, TEXT),
-                    LinearLayout.LayoutParams(0, -2, .68f),
-                )
-                content.addView(line)
-            }
+            microphoneHealthSnapshot?.rows(this)?.let { addDiagnosticRows(content, it) }
             content.addView(label(getString(R.string.microphone_health_limits), 13, MUTED).apply {
                 setPadding(0, dp(8), 0, 0)
             })
+        }
+    }
+
+    private fun buildPhoneStateDiagnostics(parent: LinearLayout) {
+        wideSection(parent, getString(R.string.phone_diagnostics_title)) { content ->
+            content.addView(label(getString(R.string.phone_diagnostics_description), 15, MUTED))
+            addDiagnosticRows(content, CarPlayRuntimeDiagnosticSnapshot.phoneRows(this))
+            content.addView(label(getString(R.string.phone_diagnostics_privacy), 13, MUTED).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+    }
+
+    private fun buildAudioRouteDiagnostics(parent: LinearLayout) {
+        wideSection(parent, getString(R.string.audio_route_diagnostics_title)) { content ->
+            content.addView(
+                label(getString(R.string.audio_route_diagnostics_description), 15, MUTED),
+            )
+            addDiagnosticRows(content, CarPlayRuntimeDiagnosticSnapshot.audioRows(this))
+            content.addView(
+                label(getString(R.string.audio_route_diagnostics_limits), 13, MUTED).apply {
+                    setPadding(0, dp(8), 0, 0)
+                },
+            )
+        }
+    }
+
+    private fun addDiagnosticRows(
+        parent: LinearLayout,
+        observations: List<HeadUnitInfoRow>,
+    ) {
+        observations.forEach { observation ->
+            val line = row().apply {
+                gravity = Gravity.TOP
+                setPadding(0, dp(12), 0, dp(12))
+            }
+            line.addView(
+                label(getString(observation.label), 15, MUTED).apply {
+                    setPadding(0, 0, dp(24), 0)
+                },
+                LinearLayout.LayoutParams(0, -2, .32f),
+            )
+            line.addView(
+                label(observation.value, 17, TEXT),
+                LinearLayout.LayoutParams(0, -2, .68f),
+            )
+            parent.addView(line)
         }
     }
 
@@ -3395,6 +3412,9 @@ class GeekPlayActivity : ComponentActivity() {
                         microphoneSnapshot?.report(diagnosticContext)
                             ?: diagnosticContext.getString(R.string.microphone_health_not_run),
                     )
+                    appendLine()
+                    appendLine("--- CarPlay phone and audio diagnostics ---")
+                    appendLine(CarPlayRuntimeDiagnosticSnapshot.report(diagnosticContext))
                     appendLine()
                     appendLine("--- Last display negotiation (timestamps distinguish it from current settings) ---")
                     appendLine(DisplayDiagnosticSnapshot.report(appContext))

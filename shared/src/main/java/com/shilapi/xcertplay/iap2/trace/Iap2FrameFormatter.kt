@@ -41,6 +41,10 @@ object Iap2FrameFormatter {
         val lines = ArrayList<String>()
         if (parameters == null) {
             lines += "  body=malformed TLV"
+        } else if (frame.messageId in SENSITIVE_PHONE_MESSAGES) {
+            parameters.asList().take(MAX_PARAMETERS).forEach { parameter ->
+                lines += "  [${parameter.id}] private: ${parameter.payload.size} bytes"
+            }
         } else {
             appendParameters(
                 parameters = parameters,
@@ -49,7 +53,11 @@ object Iap2FrameFormatter {
                 lines = lines,
             )
         }
-        lines += "  raw-body=${hexPreview(frame.payload)}"
+        lines += if (frame.messageId in SENSITIVE_PHONE_MESSAGES) {
+            "  raw-body=<redacted ${frame.payload.size} bytes>"
+        } else {
+            "  raw-body=${hexPreview(frame.payload)}"
+        }
 
         val endpointText = endpoint?.let { " ${it.name}" }.orEmpty()
         return buildString {
@@ -208,4 +216,6 @@ object Iap2FrameFormatter {
     private fun u8(value: Byte): Int = value.toInt() and 0xff
 
     private fun indent(depth: Int): String = "  ".repeat(depth)
+
+    private val SENSITIVE_PHONE_MESSAGES = setOf(0x4155, 0x4158)
 }

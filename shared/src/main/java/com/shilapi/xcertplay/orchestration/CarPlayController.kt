@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.shilapi.xcertplay.airplay.AirPlayAudioAdvertisement
 import com.shilapi.xcertplay.airplay.AirPlayConfig
 import com.shilapi.xcertplay.airplay.AirPlayContact
 import com.shilapi.xcertplay.airplay.AirPlayDeviceInfo
@@ -22,6 +23,8 @@ import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import com.shilapi.xcertplay.airplay.PairingStore
 import com.shilapi.xcertplay.hud.AmapHudBroadcastBridge
 import com.shilapi.xcertplay.iap2.message.Iap2NowPlayingAccumulator
+import com.shilapi.xcertplay.iap2.message.Iap2PhoneDiagnosticEvent
+import com.shilapi.xcertplay.iap2.message.Iap2PhoneDiagnostics
 import com.shilapi.xcertplay.iap2.session.Iap2FileTransferReceiver
 import com.shilapi.xcertplay.iap2.session.Iap2Session
 import com.shilapi.xcertplay.iap2.session.Iap2TransferredArtwork
@@ -117,6 +120,8 @@ class CarPlayController(
     private val savePairRecord: (LockdownPairRecord) -> Unit = {},
     private val clearPairRecord: () -> Unit = {},
     private val locationProvider: Iap2LocationProvider? = null,
+    private val onPhoneDiagnostic: (Iap2PhoneDiagnosticEvent) -> Unit = {},
+    private val onAudioAdvertisement: (AirPlayAudioAdvertisement) -> Unit = {},
 ) : Closeable {
     init {
         require(!config.locationReportingEnabled || locationProvider != null) {
@@ -259,6 +264,15 @@ class CarPlayController(
             uiListener?.onCommand(session, type, params)
         }
 
+        override fun onAudioCapabilitiesAdvertised(
+            session: AirPlaySession,
+            advertisement: AirPlayAudioAdvertisement,
+        ) {
+            runCatching { onAudioAdvertisement(advertisement) }
+                .onFailure { debugLog("Audio advertisement diagnostic failed", it) }
+            uiListener?.onAudioCapabilitiesAdvertised(session, advertisement)
+        }
+
         override fun onDebugLog(message: String) {
             debugLog(message)
         }
@@ -360,6 +374,11 @@ class CarPlayController(
     private fun onIap2Incoming(frame: Iap2Frame) {
         if (closed) return
         hudBridge?.onFrame(frame)
+        Iap2PhoneDiagnostics.decode(frame)?.let { diagnostic ->
+            runCatching { onPhoneDiagnostic(diagnostic) }
+                .onFailure { debugLog("Phone state diagnostic failed", it) }
+            debugLog("iAP2 phone ${diagnostic.safeSummary()}")
+        }
         if (frame.messageId != NOW_PLAYING_UPDATE) return
         try {
             val state = nowPlaying.update(frame)
