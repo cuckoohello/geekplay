@@ -53,6 +53,15 @@
     <string name="carplay_controls">车机控制</string>
     <string name="steering_wheel_siri">方控 Siri</string>
     <string name="steering_wheel_siri_description">CarPlay 活跃时使用方向盘语音键唤起 Siri。</string>
+    <string name="vehicle_lighting">车辆灯光</string>
+    <string name="daytime_running_lights">日间行车灯</string>
+    <string name="daytime_running_lights_description">车辆处于 ACC 或 READY 状态时可修改。</string>
+    <string name="daytime_running_lights_acc_required">开关已禁用：车辆未处于 ACC 或 READY 状态。</string>
+    <string name="daytime_running_lights_acc_unavailable">开关已禁用：无法读取车辆电源状态。</string>
+    <string name="daytime_running_lights_updating">正在应用并校验车辆状态…</string>
+    <string name="daytime_running_lights_unavailable">无法读取日间行车灯状态。</string>
+    <string name="daytime_running_lights_write_rejected">车辆未接受日间行车灯设置。</string>
+    <string name="daytime_running_lights_not_confirmed">指令已发送，但车辆未确认新的日间行车灯状态。</string>
     <string name="location_reporting">共享车辆位置</string>
     <string name="location_reporting_description">向兼容的 CarPlay 导航应用发送车辆位置。</string>
     <string name="central_display">中控画面</string>

@@ -57,6 +57,10 @@ import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
 import com.shilapi.xcertplay.system.E01GocOperationResult
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightController
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightSnapshot
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightState
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightUpdateStatus
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,6 +108,10 @@ class GeekPlayActivity : ComponentActivity() {
     private var gocFirmwareOperationInProgress = false
     private var gocFirmwareOperationDetail: String? = null
     private var gocFirmwareOperationFailed = false
+    private var daytimeRunningLightSnapshot: E01DaytimeRunningLightSnapshot? = null
+    private var daytimeRunningLightProbeCompleted = false
+    private var daytimeRunningLightReadInProgress = false
+    private var daytimeRunningLightUpdateInProgress = false
     private var locationReportingSwitch: Switch? = null
     private var gpsStatusView: TextView? = null
     private var gpsStatusSubscription: GpsStatusSubscription? = null
@@ -113,6 +121,9 @@ class GeekPlayActivity : ComponentActivity() {
     private var navigationTestFocus: NavigationAudioFocusController? = null
     private val headUnitCapabilities by lazy {
         HeadUnitCapabilityResolver.read(applicationContext)
+    }
+    private val daytimeRunningLightController by lazy {
+        E01DaytimeRunningLightController()
     }
     private val stopNavigationTest = Runnable { stopNavigationAudioTest() }
     private val navigationTestFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -274,6 +285,9 @@ class GeekPlayActivity : ComponentActivity() {
     private fun isSystemSettingsPage(): Boolean =
         page == "settings" && settingsCategory == SettingsCategory.SYSTEM
 
+    private fun isDrivingSettingsPage(): Boolean =
+        page == "settings" && settingsCategory == SettingsCategory.DRIVING
+
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); render() }
     override fun onResume() {
         super.onResume()
@@ -292,6 +306,9 @@ class GeekPlayActivity : ComponentActivity() {
         if (page == "settings") {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
+        }
+        if (isDrivingSettingsPage()) {
+            refreshDaytimeRunningLight(force = true)
         }
         if (headUnitCapabilities.gocFirmwareManagement && isSystemSettingsPage()) {
             gocFirmwareSnapshot = null
@@ -353,6 +370,11 @@ class GeekPlayActivity : ComponentActivity() {
                 !gocFirmwareLoading
             ) {
                 refreshGocFirmwareInfo()
+            }
+            if (isDrivingSettingsPage() && headUnitCapabilities.isGkui &&
+                !daytimeRunningLightProbeCompleted && !daytimeRunningLightReadInProgress
+            ) {
+                refreshDaytimeRunningLight()
             }
             return
         }
@@ -1002,6 +1024,13 @@ class GeekPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveRightHandDrive(this, enabled)
             }
         }
+        if (headUnitCapabilities.isGkui) {
+            daytimeRunningLightSnapshot?.let { snapshot ->
+                wideSection(parent, getString(R.string.vehicle_lighting)) {
+                    daytimeRunningLightControl(it, snapshot)
+                }
+            }
+        }
         wideSection(parent, getString(R.string.instrument_and_hud)) {
             toggle(
                 it,
@@ -1018,6 +1047,109 @@ class GeekPlayActivity : ComponentActivity() {
         }
         wideSection(parent, getString(R.string.steering_wheel_controls)) {
             steeringWheelControls(it)
+        }
+    }
+
+    private fun daytimeRunningLightControl(
+        parent: LinearLayout,
+        snapshot: E01DaytimeRunningLightSnapshot,
+    ) {
+        val description = when {
+            daytimeRunningLightUpdateInProgress ->
+                getString(R.string.daytime_running_lights_updating)
+            snapshot.accState == null ->
+                getString(R.string.daytime_running_lights_acc_unavailable)
+            !snapshot.canModify ->
+                getString(R.string.daytime_running_lights_acc_required)
+            else ->
+                getString(R.string.daytime_running_lights_description)
+        }
+        toggle(
+            parent = parent,
+            title = getString(R.string.daytime_running_lights),
+            description = description,
+            value = snapshot.state == E01DaytimeRunningLightState.ON,
+        ) { enabled ->
+            updateDaytimeRunningLight(
+                if (enabled) {
+                    E01DaytimeRunningLightState.ON
+                } else {
+                    E01DaytimeRunningLightState.OFF
+                },
+            )
+        }.apply {
+            isEnabled = snapshot.canModify && !daytimeRunningLightUpdateInProgress
+            alpha = if (isEnabled) 1f else 0.5f
+        }
+    }
+
+    private fun refreshDaytimeRunningLight(force: Boolean = false) {
+        if (!headUnitCapabilities.isGkui) {
+            daytimeRunningLightSnapshot = null
+            daytimeRunningLightProbeCompleted = true
+            return
+        }
+        if (daytimeRunningLightReadInProgress || daytimeRunningLightUpdateInProgress) return
+        if (!force && daytimeRunningLightProbeCompleted) return
+        daytimeRunningLightReadInProgress = true
+        Thread(
+            {
+                val snapshot = runCatching {
+                    daytimeRunningLightController.read()
+                }.getOrNull()
+                runOnUiThread {
+                    daytimeRunningLightReadInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    daytimeRunningLightSnapshot = snapshot
+                    daytimeRunningLightProbeCompleted = true
+                    if (isDrivingSettingsPage()) render()
+                }
+            },
+            "geekplay-drl-read",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun updateDaytimeRunningLight(target: E01DaytimeRunningLightState) {
+        val current = daytimeRunningLightSnapshot ?: return
+        if (!headUnitCapabilities.isGkui || daytimeRunningLightUpdateInProgress) return
+        if (!current.canModify) {
+            toast(getString(R.string.daytime_running_lights_acc_required))
+            return
+        }
+        daytimeRunningLightUpdateInProgress = true
+        if (isDrivingSettingsPage()) render()
+        Thread(
+            {
+                val result = runCatching {
+                    daytimeRunningLightController.update(target)
+                }.getOrNull()
+                runOnUiThread {
+                    daytimeRunningLightUpdateInProgress = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    daytimeRunningLightProbeCompleted = true
+                    daytimeRunningLightSnapshot = result?.snapshot
+                    when (result?.status) {
+                        E01DaytimeRunningLightUpdateStatus.APPLIED,
+                        E01DaytimeRunningLightUpdateStatus.ALREADY_APPLIED -> Unit
+                        E01DaytimeRunningLightUpdateStatus.ACC_NOT_READY ->
+                            toast(getString(R.string.daytime_running_lights_acc_required))
+                        E01DaytimeRunningLightUpdateStatus.RPC_REJECTED ->
+                            toast(getString(R.string.daytime_running_lights_write_rejected))
+                        E01DaytimeRunningLightUpdateStatus.NOT_CONFIRMED ->
+                            toast(getString(R.string.daytime_running_lights_not_confirmed))
+                        E01DaytimeRunningLightUpdateStatus.UNAVAILABLE, null ->
+                            toast(getString(R.string.daytime_running_lights_unavailable))
+                    }
+                    if (isDrivingSettingsPage()) render()
+                }
+            },
+            "geekplay-drl-update",
+        ).apply {
+            isDaemon = true
+            start()
         }
     }
 

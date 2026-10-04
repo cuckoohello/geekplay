@@ -53,6 +53,15 @@
     <string name="carplay_controls">Car controls</string>
     <string name="steering_wheel_siri">Steering-wheel Siri</string>
     <string name="steering_wheel_siri_description">Use the vehicle voice button for Siri while CarPlay is active.</string>
+    <string name="vehicle_lighting">Vehicle lighting</string>
+    <string name="daytime_running_lights">Daytime running lights</string>
+    <string name="daytime_running_lights_description">Available while vehicle power is in ACC or READY.</string>
+    <string name="daytime_running_lights_acc_required">Switch disabled: vehicle power is not in ACC or READY.</string>
+    <string name="daytime_running_lights_acc_unavailable">Switch disabled: vehicle power state could not be read.</string>
+    <string name="daytime_running_lights_updating">Applying and verifying the vehicle state…</string>
+    <string name="daytime_running_lights_unavailable">The daytime running light state could not be read.</string>
+    <string name="daytime_running_lights_write_rejected">The vehicle did not accept the daytime running light change.</string>
+    <string name="daytime_running_lights_not_confirmed">The command was sent, but the vehicle did not confirm the new daytime running light state.</string>
     <string name="location_reporting">Share vehicle location</string>
     <string name="location_reporting_description">Send the vehicle location to compatible CarPlay navigation apps.</string>
     <string name="central_display">Center display</string>

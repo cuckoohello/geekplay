@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 40
-        versionName = "0.2.30"
+        versionCode = 43
+        versionName = "0.2.33"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "now-playing-artwork"
+val releaseTag = "gkui-drl-control"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

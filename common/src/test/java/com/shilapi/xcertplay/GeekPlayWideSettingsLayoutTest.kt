@@ -20,6 +20,8 @@ import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightSnapshot
+import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -403,6 +405,65 @@ class GeekPlayWideSettingsLayoutTest {
 
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertFalse(systemText.contains(activity.getString(R.string.root_probe_run)))
+        activity.finish()
+    }
+
+    @Test
+    fun gkuiDaytimeRunningLightControlRequiresReadbackAndAccGate() {
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        ReflectionHelpers.setField(activity, "daytimeRunningLightProbeCompleted", true)
+
+        val unavailableText = openCategory(activity, R.string.settings_category_advanced)
+        assertFalse(
+            unavailableText.contains(activity.getString(R.string.daytime_running_lights)),
+        )
+
+        ReflectionHelpers.setField(
+            activity,
+            "daytimeRunningLightSnapshot",
+            E01DaytimeRunningLightSnapshot(
+                state = E01DaytimeRunningLightState.OFF,
+                accState = 1,
+            ),
+        )
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "render")
+        val blockedSwitch = requireNotNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.daytime_running_lights),
+            ),
+        )
+        assertFalse(blockedSwitch.isEnabled)
+        assertFalse(blockedSwitch.isChecked)
+        assertTrue(
+            visibleText(layoutRoot(activity)).contains(
+                activity.getString(R.string.daytime_running_lights_acc_required),
+            ),
+        )
+
+        ReflectionHelpers.setField(
+            activity,
+            "daytimeRunningLightSnapshot",
+            E01DaytimeRunningLightSnapshot(
+                state = E01DaytimeRunningLightState.ON,
+                accState = 2,
+            ),
+        )
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "render")
+        val enabledSwitch = requireNotNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.daytime_running_lights),
+            ),
+        )
+        assertTrue(enabledSwitch.isEnabled)
+        assertTrue(enabledSwitch.isChecked)
+        assertTrue(
+            visibleText(layoutRoot(activity)).contains(
+                activity.getString(R.string.daytime_running_lights_description),
+            ),
+        )
+        saveScreenshot(layoutRoot(activity), "driving-gkui-daytime-running-lights")
         activity.finish()
     }
 
