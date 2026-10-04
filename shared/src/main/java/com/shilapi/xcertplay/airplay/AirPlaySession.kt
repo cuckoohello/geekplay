@@ -247,9 +247,18 @@ class AirPlaySession(
         !closed.get() && eventSocket != null && eventCipher != null
     }
 
-    fun invokeSiri(): Boolean =
-        sendCommand(linkedMapOf("type" to "requestSiri", "params" to linkedMapOf("siriAction" to 2))) &&
-            sendCommand(linkedMapOf("type" to "requestSiri", "params" to linkedMapOf("siriAction" to 3)))
+    fun invokeSiri(): Boolean = synchronized(eventWriteLock) {
+        if (!sendCommandLocked(siriCommand(2))) return@synchronized false
+        try {
+            Thread.sleep(SIRI_ACTION_INTERVAL_MILLIS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        sendCommandLocked(siriCommand(3))
+    }
+
+    private fun siriCommand(action: Int): Map<String, Any?> =
+        linkedMapOf("type" to "requestSiri", "params" to linkedMapOf("siriAction" to action))
 
     fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
         pendingNightMode = night
@@ -742,6 +751,7 @@ class AirPlaySession(
         const val STREAM_TYPE_DATA = 130
 
         const val READ_CHUNK_BYTES = 16 * 1024
+        const val SIRI_ACTION_INTERVAL_MILLIS = 5L
     }
 }
 
