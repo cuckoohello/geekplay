@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Looper
 import android.view.View
@@ -67,7 +68,9 @@ class HeadUnitInfoScreenTest {
                 R.string.head_info_android, R.string.head_info_gkui, R.string.head_info_usb_devices,
                 R.string.head_info_bt_vendor, R.string.head_info_spp_listener, R.string.head_info_wifi_5ghz,
                 R.string.head_info_wifi_direct, R.string.head_info_hotspot_band, R.string.head_info_fingerprint,
-                R.string.head_info_screen,
+                R.string.head_info_screen, R.string.microphone_health_title,
+                R.string.microphone_health_run, R.string.microphone_health_not_run,
+                R.string.microphone_health_limits,
             ).forEach { assertTrue("Missing $it", allText(activity).contains(activity.getString(it))) }
 
             val root = layout(activity)
@@ -121,6 +124,66 @@ class HeadUnitInfoScreenTest {
     }
 
     @Test
+    fun microphoneResultFitsWithoutTruncation() {
+        AirPlayPersistence.saveAppLanguage(
+            RuntimeEnvironment.getApplication(),
+            AppLanguage.ENGLISH,
+        )
+        val controller = Robolectric.buildActivity(
+            GeekPlayActivity::class.java,
+            Intent().putExtra("page", "head_unit_info"),
+        ).setup()
+        val activity = controller.get()
+        awaitIdle { find(activity, R.string.head_info_refresh).isEnabled }
+        ReflectionHelpers.setField(
+            activity,
+            "microphoneHealthSnapshot",
+            MicrophoneHealthSnapshot(
+                collectedAt = "2026-10-04 21:30:00 +0800",
+                status = MicrophoneHealthStatus.SIGNAL_DETECTED,
+                permissionGranted = true,
+                sampleRates = listOf(
+                    MicrophoneSampleRateCheck(16_000, 640),
+                    MicrophoneSampleRateCheck(24_000, 960),
+                    MicrophoneSampleRateCheck(48_000, 1_920),
+                    MicrophoneSampleRateCheck(44_100, 1_764),
+                ),
+                selectedConfiguration = MicrophoneCaptureConfiguration(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    16_000,
+                ),
+                metrics = MicrophoneSignalMetrics(
+                    sampleCount = 12_000,
+                    durationMillis = 750,
+                    rmsDbfs = -23.4,
+                    peakPercent = 42.7,
+                    clippingPercent = 0.02,
+                ),
+                effects = MicrophoneEffectAvailability(true, false, null),
+            ),
+        )
+        ReflectionHelpers.callInstanceMethod<Void>(activity, "render")
+
+        val root = layout(activity)
+        listOf(
+            R.string.microphone_health_result,
+            R.string.microphone_health_capture_path,
+            R.string.microphone_health_signal_level,
+            R.string.microphone_health_clipping,
+            R.string.microphone_health_effects,
+        ).forEach { assertTrue(allText(activity).contains(activity.getString(it))) }
+        allViews(root).filterIsInstance<TextView>().forEach { view ->
+            view.layout?.let { textLayout ->
+                for (line in 0 until textLayout.lineCount) {
+                    assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
+                }
+            }
+        }
+        saveScreenshot(root, "head-unit-info-microphone-result")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun diagnosticExportIncludesTheReadOnlySnapshot() {
         val controller = Robolectric.buildActivity(
             GeekPlayActivity::class.java,
@@ -140,6 +203,8 @@ class HeadUnitInfoScreenTest {
             R.string.head_info_android, R.string.head_info_bt_mode, R.string.head_info_wifi_5ghz,
             R.string.head_info_usb_host, R.string.head_info_screen,
         ).forEach { assertTrue(report.contains(activity.getString(it))) }
+        assertTrue(report.contains("--- Last microphone health check ---"))
+        assertTrue(report.contains(activity.getString(R.string.microphone_health_not_run)))
         assertTrue(report.contains("--- Last display negotiation"))
         controller.pause().stop().destroy()
     }

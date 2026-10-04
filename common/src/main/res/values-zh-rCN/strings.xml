@@ -215,6 +215,37 @@
     <string name="head_info_abis">支持的 CPU 架构</string>
     <string name="head_info_screen">应用显示尺寸 / 密度</string>
 
+    <string name="microphone_health_title">麦克风健康检查</string>
+    <string name="microphone_health_description">检查期间请说话。GeekPlay 会短时测试本机采集并显示信号指标，所有音频样本都会立即丢弃。</string>
+    <string name="microphone_health_run">运行麦克风检查</string>
+    <string name="microphone_health_running">正在检查麦克风…</string>
+    <string name="microphone_health_not_run">本次应用运行期间尚未检查。</string>
+    <string name="microphone_health_blocked">请先断开 CarPlay，再运行麦克风检查。</string>
+    <string name="microphone_health_limits">短时本机采样可发现采集失败、信号过低或削波，但不能证明通话质量。音频不会保存或上传；仅查询 AEC、NS、AGC 是否可用，不会启用。</string>
+    <string name="microphone_health_result">结论</string>
+    <string name="microphone_health_signal_detected">采集成功 · 检测到语音信号</string>
+    <string name="microphone_health_low_signal">采集成功 · 未检测到清晰语音信号</string>
+    <string name="microphone_health_clipping_detected">采集成功 · 检测到削波失真</string>
+    <string name="microphone_health_permission_required_result">需要麦克风权限</string>
+    <string name="microphone_health_session_active">未运行 · CarPlay 正在连接或使用中</string>
+    <string name="microphone_health_unavailable">候选采集配置均无法启动</string>
+    <string name="microphone_health_read_failed">采集已启动，但未返回足够的音频数据</string>
+    <string name="microphone_health_permission">录音权限</string>
+    <string name="microphone_health_permission_granted">已授权</string>
+    <string name="microphone_health_permission_required">未授权</string>
+    <string name="microphone_health_sample_rates">候选单声道采样率</string>
+    <string name="microphone_health_capture_path">选用采集路径 / 最后一次尝试</string>
+    <string name="microphone_health_no_capture_path">未尝试采集配置</string>
+    <string name="microphone_health_signal_level">信号电平</string>
+    <string name="microphone_health_signal_value">RMS %1$s · 峰值 %2$.1f%% · %3$d 毫秒</string>
+    <string name="microphone_health_below_measurement">低于可测量范围</string>
+    <string name="microphone_health_clipping">削波样本</string>
+    <string name="microphone_health_clipping_value">%1$.2f%%</string>
+    <string name="microphone_health_effects">平台音效（仅查询可用性）</string>
+    <string name="microphone_health_effect_available">可用</string>
+    <string name="microphone_health_effect_unavailable">不可用</string>
+    <string name="microphone_health_effect_unknown">未知</string>
+
     <string name="about_tagline">让 CarPlay 融入你的车。</string>
     <string name="public_preview_title">公开预览版 · %1$s</string>
     <string name="about_preview_body">GeekPlay 是一款面向 Android 车机、使用本地认证的独立有线与无线 CarPlay 接收器。普通 iPhone 无需越狱、Mac、转接盒或登录即可连接。\n\n当前预览版使用实验性配件身份，仍在测试不同 iPhone 与车机的兼容性。本产品未获得 Apple 认证。</string>

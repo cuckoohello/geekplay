@@ -215,6 +215,37 @@
     <string name="head_info_abis">Supported CPU ABIs</string>
     <string name="head_info_screen">Application display / density</string>
 
+    <string name="microphone_health_title">Microphone health check</string>
+    <string name="microphone_health_description">Speak during this short check. GeekPlay tests local capture, reports signal levels, and immediately discards every audio sample.</string>
+    <string name="microphone_health_run">Run microphone check</string>
+    <string name="microphone_health_running">Checking microphone…</string>
+    <string name="microphone_health_not_run">Not run in this app session.</string>
+    <string name="microphone_health_blocked">Disconnect CarPlay before running the microphone check.</string>
+    <string name="microphone_health_limits">This short local sample can reveal capture failures, low signal or clipping, but cannot certify call quality. Audio is not saved or uploaded. AEC, NS and AGC are queried only; they are not enabled.</string>
+    <string name="microphone_health_result">Result</string>
+    <string name="microphone_health_signal_detected">Capture succeeded · signal detected</string>
+    <string name="microphone_health_low_signal">Capture succeeded · no clear speech signal detected</string>
+    <string name="microphone_health_clipping_detected">Capture succeeded · clipping detected</string>
+    <string name="microphone_health_permission_required_result">Microphone permission is required</string>
+    <string name="microphone_health_session_active">Not run · CarPlay is connecting or active</string>
+    <string name="microphone_health_unavailable">No candidate capture configuration could start</string>
+    <string name="microphone_health_read_failed">Capture started but did not return enough audio</string>
+    <string name="microphone_health_permission">Record audio permission</string>
+    <string name="microphone_health_permission_granted">Granted</string>
+    <string name="microphone_health_permission_required">Not granted</string>
+    <string name="microphone_health_sample_rates">Candidate mono sample rates</string>
+    <string name="microphone_health_capture_path">Selected capture path / last attempt</string>
+    <string name="microphone_health_no_capture_path">No configuration attempted</string>
+    <string name="microphone_health_signal_level">Signal level</string>
+    <string name="microphone_health_signal_value">RMS %1$s · peak %2$.1f%% · %3$d ms</string>
+    <string name="microphone_health_below_measurement">below measurable level</string>
+    <string name="microphone_health_clipping">Clipped samples</string>
+    <string name="microphone_health_clipping_value">%1$.2f%%</string>
+    <string name="microphone_health_effects">Platform audio effects (availability only)</string>
+    <string name="microphone_health_effect_available">available</string>
+    <string name="microphone_health_effect_unavailable">unavailable</string>
+    <string name="microphone_health_effect_unknown">unknown</string>
+
     <string name="about_tagline">CarPlay, at home in your car.</string>
     <string name="public_preview_title">Public preview · %1$s</string>
     <string name="about_preview_body">An independent wired and wireless CarPlay receiver for Android head units, with local authentication. A standard iPhone can connect without a jailbreak, Mac, dongle or sign-in.\n\nThis preview uses an experimental accessory identity. Compatibility with every iPhone and head unit is still being tested. It is not an Apple-certified product.</string>

@@ -104,6 +104,10 @@ class GeekPlayActivity : ComponentActivity() {
     private var headUnitInfoSnapshot: HeadUnitInfoSnapshot? = null
     private var headUnitInfoLoading = false
     private var headUnitInfoFailed = false
+    private var microphoneHealthSnapshot: MicrophoneHealthSnapshot? = null
+    private var microphoneHealthRunning = false
+    private var microphoneHealthFailed = false
+    private var microphoneHealthPendingPermission = false
     private var gocFirmwareSnapshot: E01GocFirmwareSnapshot? = null
     private var gocFirmwareLoading = false
     private var gocFirmwareOperationInProgress = false
@@ -182,6 +186,12 @@ class GeekPlayActivity : ComponentActivity() {
                 locationReportingSwitch?.isChecked = false
             }
             GpsStatusMonitor.refresh(this)
+        }
+    private val microphoneDiagnosticPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (!microphoneHealthPendingPermission) return@registerForActivityResult
+            microphoneHealthPendingPermission = false
+            startMicrophoneHealthCheck()
         }
     private val tick = object : Runnable {
         override fun run() { refreshStatus(); handler.postDelayed(this, 1000) }
@@ -2298,6 +2308,7 @@ class GeekPlayActivity : ComponentActivity() {
             14,
             if (headUnitInfoFailed) WARNING else MUTED,
         ))
+        buildMicrophoneHealthCheck(parent)
         snapshot?.sections?.forEach { section ->
             wideSection(parent, getString(section.title)) { rows ->
                 section.rows.forEach { observation ->
@@ -2319,6 +2330,104 @@ class GeekPlayActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun buildMicrophoneHealthCheck(parent: LinearLayout) {
+        val sessionBusy = CarPlayBackgroundSession.hasSession()
+        wideSection(parent, getString(R.string.microphone_health_title)) { content ->
+            content.addView(label(getString(R.string.microphone_health_description), 15, MUTED))
+            content.addView(
+                button(
+                    getString(
+                        if (microphoneHealthRunning) {
+                            R.string.microphone_health_running
+                        } else {
+                            R.string.microphone_health_run
+                        },
+                    ),
+                    false,
+                ) {
+                    requestMicrophoneHealthCheck()
+                }.apply {
+                    isEnabled = !microphoneHealthRunning && !sessionBusy
+                    alpha = if (isEnabled) 1f else 0.52f
+                },
+                matchButton(12, 60),
+            )
+            content.addView(
+                label(
+                    when {
+                        microphoneHealthRunning ->
+                            getString(R.string.microphone_health_running)
+                        sessionBusy -> getString(R.string.microphone_health_blocked)
+                        microphoneHealthFailed -> getString(R.string.microphone_health_unavailable)
+                        microphoneHealthSnapshot == null ->
+                            getString(R.string.microphone_health_not_run)
+                        else -> getString(
+                            R.string.head_info_collected_at,
+                            requireNotNull(microphoneHealthSnapshot).collectedAt,
+                        )
+                    },
+                    14,
+                    if (microphoneHealthFailed || sessionBusy) WARNING else MUTED,
+                ).apply { setPadding(0, dp(8), 0, 0) },
+            )
+            microphoneHealthSnapshot?.rows(this)?.forEach { observation ->
+                val line = row().apply {
+                    gravity = Gravity.TOP
+                    setPadding(0, dp(12), 0, dp(12))
+                }
+                line.addView(
+                    label(getString(observation.label), 15, MUTED).apply {
+                        setPadding(0, 0, dp(24), 0)
+                    },
+                    LinearLayout.LayoutParams(0, -2, .32f),
+                )
+                line.addView(
+                    label(observation.value, 17, TEXT),
+                    LinearLayout.LayoutParams(0, -2, .68f),
+                )
+                content.addView(line)
+            }
+            content.addView(label(getString(R.string.microphone_health_limits), 13, MUTED).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+    }
+
+    private fun requestMicrophoneHealthCheck() {
+        if (microphoneHealthRunning || CarPlayBackgroundSession.hasSession()) return
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            microphoneHealthPendingPermission = true
+            microphoneDiagnosticPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        startMicrophoneHealthCheck()
+    }
+
+    private fun startMicrophoneHealthCheck() {
+        if (microphoneHealthRunning) return
+        microphoneHealthRunning = true
+        microphoneHealthFailed = false
+        render()
+        val diagnosticContext = AirPlayPersistence.loadAppLanguage(this).wrap(applicationContext)
+        Thread({
+            val result = runCatching {
+                MicrophoneHealthProbe(diagnosticContext).run {
+                    !CarPlayBackgroundSession.hasSession()
+                }
+            }
+            runOnUiThread {
+                microphoneHealthRunning = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                microphoneHealthFailed = result.isFailure
+                microphoneHealthSnapshot = result.getOrNull()
+                if (page == "head_unit_info") render()
+            }
+        }, "geekplay-microphone-health").apply { isDaemon = true; start() }
     }
 
     private fun refreshHeadUnitInfo() {
@@ -3241,6 +3350,7 @@ class GeekPlayActivity : ComponentActivity() {
         exportButton?.apply { isEnabled = false; text = getString(R.string.saving_report) }
         val appContext = applicationContext
         val diagnosticContext = AirPlayPersistence.loadAppLanguage(this).wrap(appContext)
+        val microphoneSnapshot = microphoneHealthSnapshot
         val fileName = reportFileName()
         Thread({
             val result = runCatching {
@@ -3279,6 +3389,12 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine()
                     appendLine("--- Read-only head-unit capabilities ---")
                     appendLine(HeadUnitDiagnostics(diagnosticContext).collect().report(diagnosticContext))
+                    appendLine()
+                    appendLine("--- Last microphone health check ---")
+                    appendLine(
+                        microphoneSnapshot?.report(diagnosticContext)
+                            ?: diagnosticContext.getString(R.string.microphone_health_not_run),
+                    )
                     appendLine()
                     appendLine("--- Last display negotiation (timestamps distinguish it from current settings) ---")
                     appendLine(DisplayDiagnosticSnapshot.report(appContext))

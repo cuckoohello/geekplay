@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 48
-        versionName = "0.2.38"
+        versionCode = 49
+        versionName = "0.2.39"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "siri-action-timing"
+val releaseTag = "microphone-health-check"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
