@@ -47,6 +47,7 @@ import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.airplay.AudioTransportMode
+import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
@@ -54,6 +55,8 @@ import com.shilapi.xcertplay.network.hasBluetoothConnectPermission
 import com.shilapi.xcertplay.orchestration.ManualHotspotValidation
 import com.shilapi.xcertplay.orchestration.ManualHotspotValidationIssue
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
 import com.shilapi.xcertplay.system.E01GocOperationResult
@@ -563,7 +566,8 @@ class GeekPlayActivity : ComponentActivity() {
                 hasBluetoothConnectPermission(this)
         val wiredEnabled = AirPlayPersistence.loadWiredEnabled(this)
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
-        val wiredAttached = wiredIphoneAttached()
+        val wiredTarget = wiredProjectionTarget()
+        val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
         if (wirelessAvailable && wirelessPermissionGranted && wirelessEnabled) {
             startWirelessLookupsIfNeeded(AirPlayPersistence.loadWirelessHotspotMode(this))
         }
@@ -590,7 +594,9 @@ class GeekPlayActivity : ComponentActivity() {
                 R.string.status_carplay_connected
             wiredOwnsSession -> R.string.status_connecting_iphone
             hasSession -> R.string.connection_in_use
-            wiredAttached -> R.string.wired_iphone_detected
+            wiredTarget == UsbProjectionTarget.CARPLAY -> R.string.wired_iphone_detected
+            wiredTarget == UsbProjectionTarget.ICCOA_CARLINK ->
+                R.string.wired_android_phone_detected
             else -> R.string.wired_waiting_for_iphone
         }
         wired.addView(
@@ -1834,19 +1840,34 @@ class GeekPlayActivity : ComponentActivity() {
         return CarPlayTransportPolicy.select(
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
             wirelessEnabled = true,
-            wiredIphoneAttached = wiredIphoneAttached(),
+            wiredIphoneAttached = wiredProjectionTarget() != UsbProjectionTarget.NONE,
             wirelessConfigured = wirelessConfigured,
         ) == CarPlayLaunchMode.WIRELESS
     }
 
-    private fun wiredIphoneAttached(): Boolean =
-        (getSystemService(Context.USB_SERVICE) as? UsbManager)
+    private fun wiredAndroidPhoneAttached(): Boolean =
+        wiredProjectionTarget() == UsbProjectionTarget.ICCOA_CARLINK
+
+    private fun wiredProjectionTarget(): UsbProjectionTarget {
+        val targets = (getSystemService(Context.USB_SERVICE) as? UsbManager)
             ?.deviceList
             ?.values
-            ?.any {
-                it.vendorId ==
-                    com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
-            } == true
+            ?.map {
+                UsbProjectionDeviceClassifier.classifyAttachment(
+                    vendorId = it.vendorId,
+                    productId = it.productId,
+                    manufacturerName = runCatching { it.manufacturerName }.getOrNull(),
+                    productName = runCatching { it.productName }.getOrNull(),
+                    expectedAccessoryReenumeration = AndroidLinkUsbTransition.isExpected(this),
+                )
+            }
+            .orEmpty()
+        return when {
+            UsbProjectionTarget.CARPLAY in targets -> UsbProjectionTarget.CARPLAY
+            UsbProjectionTarget.ICCOA_CARLINK in targets -> UsbProjectionTarget.ICCOA_CARLINK
+            else -> UsbProjectionTarget.NONE
+        }
+    }
 
     private fun wirelessCandidateRow(
         parent: LinearLayout,
@@ -3244,7 +3265,7 @@ class GeekPlayActivity : ComponentActivity() {
             wirelessEnabled =
                 AirPlayPersistence.loadWirelessEnabled(this) &&
                     WirelessBluetoothBackendResolver.isAvailable(this),
-            wiredIphoneAttached = wiredIphoneAttached(),
+            wiredIphoneAttached = wiredProjectionTarget() != UsbProjectionTarget.NONE,
             wirelessConfigured = wirelessConfigured,
         )
     }
@@ -3310,7 +3331,12 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun openProjection() {
-        startActivity(Intent(this, CarPlayHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        val destination = if (wiredAndroidPhoneAttached()) {
+            AndroidLinkHostActivity::class.java
+        } else {
+            CarPlayHostActivity::class.java
+        }
+        startActivity(Intent(this, destination).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     private fun refreshSessionNotification() {
@@ -3333,7 +3359,7 @@ class GeekPlayActivity : ComponentActivity() {
                 CarPlayBackgroundSession.hasSession(),
                 CarPlayBackgroundSession.active,
                 session?.launchMode,
-                wiredIphoneAttached(),
+                wiredProjectionTarget(),
                 AirPlayPersistence.loadWiredEnabled(this),
                 AirPlayPersistence.loadWirelessEnabled(this),
                 iphoneLookupState,

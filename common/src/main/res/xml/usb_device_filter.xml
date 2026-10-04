@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Apple USB vendor ID; product IDs vary across iPhone models and USB modes. -->
+    <!-- Apple devices continue through the existing CarPlay path. -->
     <usb-device vendor-id="1452" />
+    <!-- Android phone vendors supported by the wired ICCOA Carlink path. -->
+    <usb-device vendor-id="6353" />
+    <usb-device vendor-id="8921" />
+    <usb-device vendor-id="10007" />
+    <usb-device vendor-id="10864" />
+    <usb-device vendor-id="11669" />
 </resources>
