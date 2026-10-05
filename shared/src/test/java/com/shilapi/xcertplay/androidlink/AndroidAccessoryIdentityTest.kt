@@ -1,6 +1,8 @@
 package com.shilapi.xcertplay.androidlink
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,5 +26,25 @@ class AndroidAccessoryIdentityTest {
         assertEquals("ABEiM0RV", fields[3])
         assertEquals("1.2", fields[4])
         assertEquals("0000", fields[5])
+    }
+
+    @Test
+    fun resetsOnlyAnAccessorySessionNotCreatedByTheCurrentTransition() {
+        assertTrue(shouldResetExistingAccessory(expectedAccessoryReenumeration = false))
+        assertFalse(shouldResetExistingAccessory(expectedAccessoryReenumeration = true))
+    }
+
+    @Test
+    fun partialUsbWritesContinueFromTheTransferredOffset() {
+        val payload = ByteArray(11) { it.toByte() }
+        val accepted = mutableListOf<Byte>()
+
+        writeUsbPayloadFully(payload, maximumTransferSize = 4) { chunk, count ->
+            val transferred = minOf(2, count)
+            accepted += chunk.take(transferred)
+            transferred
+        }
+
+        assertArrayEquals(payload, accepted.toByteArray())
     }
 }

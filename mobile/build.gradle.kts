@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 56
-        versionName = "0.2.46"
+        versionCode = 63
+        versionName = "0.2.53"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "wired-iccoa-kotlin"
+val releaseTag = "iccoa-race-hardening"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

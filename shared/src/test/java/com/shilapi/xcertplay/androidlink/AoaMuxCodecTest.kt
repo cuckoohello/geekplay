@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class AoaMuxCodecTest {
@@ -32,5 +33,17 @@ class AoaMuxCodecTest {
         assertEquals(AoaMuxCodec.CREATE_SOCKET_CHANNEL_ID, channelId)
         assertEquals(AoaMuxCodec.CREATE_SOCKET_BODY_SIZE, payloadSize)
         assertEquals(message, AoaMuxCodec.decodeCreateSocket(encoded.copyOfRange(8, 18)))
+    }
+
+    @Test
+    fun rejectsPayloadAboveBoundedTransportLimit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AoaMuxCodec.encode(
+                AoaMuxFrame(
+                    channelId = 2,
+                    payload = ByteArray(AoaMuxCodec.MAXIMUM_PAYLOAD_SIZE + 1),
+                ),
+            )
+        }
     }
 }

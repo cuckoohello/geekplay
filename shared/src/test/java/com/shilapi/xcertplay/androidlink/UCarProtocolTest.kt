@@ -1,9 +1,11 @@
 package com.shilapi.xcertplay.androidlink
 
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class UCarProtocolTest {
@@ -61,6 +63,28 @@ class UCarProtocolTest {
 
         assertArrayEquals(original.body, decoded.body)
         assertEquals(original.category, decoded.category)
+    }
+
+    @Test
+    fun readerRejectsChannelSpecificSizeLimitBeforeAllocatingBody() {
+        val encoded = UCarProtocolCodec.encode(
+            UCarMessage(
+                sequenceId = 9,
+                sourceIsPhone = true,
+                dataFormat = UCarDataFormat.PROTOBUF,
+                messageType = UCarMessageType.REQUEST,
+                category = UCarCategory.AUTH,
+                method = 1,
+                body = ByteArray(128),
+            ),
+        )
+
+        assertThrows(IOException::class.java) {
+            UCarProtocolCodec.read(
+                ByteArrayInputStream(encoded),
+                maximumMessageSize = UCarProtocolCodec.HEADER_SIZE + 64,
+            )
+        }
     }
 
     @Test

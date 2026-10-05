@@ -88,12 +88,19 @@ internal object UCarProtocolCodec {
         return bytes
     }
 
-    fun read(input: InputStream, sessionKey: ByteArray? = null): UCarMessage {
+    fun read(
+        input: InputStream,
+        sessionKey: ByteArray? = null,
+        maximumMessageSize: Int = MAXIMUM_MESSAGE_SIZE,
+    ): UCarMessage {
+        require(maximumMessageSize in HEADER_SIZE..MAXIMUM_MESSAGE_SIZE) {
+            "Invalid UCar message size limit"
+        }
         val header = ByteArray(HEADER_SIZE)
         input.readFully(header)
         val buffer = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
         val length = buffer.int
-        if (length !in HEADER_SIZE..MAXIMUM_MESSAGE_SIZE) {
+        if (length !in HEADER_SIZE..maximumMessageSize) {
             throw IOException("Invalid UCar message length $length")
         }
         val sequenceId = buffer.int

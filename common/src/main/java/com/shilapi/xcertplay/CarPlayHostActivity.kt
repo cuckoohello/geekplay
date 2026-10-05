@@ -44,9 +44,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.shilapi.xcertplay.airplay.AirPlayConfig
 import com.shilapi.xcertplay.airplay.AirPlayDisplaySettings
 import com.shilapi.xcertplay.airplay.AirPlayPhysicalSizeMm
@@ -87,6 +84,7 @@ import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
 import com.shilapi.xcertplay.transport.IphoneUsbMatcher
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.SimpleDateFormat
@@ -104,6 +102,9 @@ internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean
             WirelessBluetoothFailureKind.TRANSPORT_CONNECT,
             WirelessBluetoothFailureKind.IAP2_READY,
         )
+
+internal fun shouldStopIccoaForCarPlay(launchMode: CarPlayLaunchMode): Boolean =
+    launchMode == CarPlayLaunchMode.WIRED || launchMode == CarPlayLaunchMode.WIRELESS
 
 /**
  * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
@@ -201,12 +202,15 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun currentLaunchMode(): CarPlayLaunchMode {
-        val wiredIphoneAttached = (getSystemService(Context.USB_SERVICE) as? UsbManager)
-            ?.deviceList
-            ?.values
-            ?.any { device ->
-                device.vendorId == com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig.APPLE_VENDOR_ID
-            } == true
+        val wiredProjectionMode = AirPlayPersistence.loadWiredProjectionMode(this)
+        val wiredIphoneAttached =
+            wiredProjectionMode.allows(UsbProjectionTarget.CARPLAY) &&
+                (getSystemService(Context.USB_SERVICE) as? UsbManager)
+                    ?.deviceList
+                    ?.values
+                    ?.any { device ->
+                        device.vendorId == CarPlayRuntimeConfig.APPLE_VENDOR_ID
+                    } == true
         val wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
             hotspotMode = wirelessHotspotMode,
@@ -219,7 +223,9 @@ class CarPlayHostActivity : ComponentActivity() {
             return CarPlayLaunchMode.WIRELESS
         }
         return CarPlayTransportPolicy.select(
-            wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
+            wiredEnabled =
+                AirPlayPersistence.loadWiredEnabled(this) &&
+                    wiredProjectionMode.allows(UsbProjectionTarget.CARPLAY),
             wirelessEnabled =
                 AirPlayPersistence.loadWirelessEnabled(this) &&
                     WirelessBluetoothBackendResolver.isAvailable(this),
@@ -431,6 +437,10 @@ class CarPlayHostActivity : ComponentActivity() {
             startActivity(Intent(this, GeekPlayActivity::class.java))
             finish(); return
         }
+        val launchMode = currentLaunchMode()
+        if (shouldStopIccoaForCarPlay(launchMode)) {
+            ProjectionSessionCoordinator.stopIccoaForCarPlay()
+        }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()
         initializeNavigationAudioFocus()
@@ -468,7 +478,6 @@ class CarPlayHostActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
         microphonePermissionResolved = microphoneAvailable || (reusedBackgroundSession && microphonePermissionResolved)
-        val launchMode = currentLaunchMode()
         if (reusedBackgroundSession && controller != null) {
             updateDebugOverlays()
         } else if (
@@ -719,14 +728,15 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         brandGroup.addView(
             ImageView(this).apply {
-                setImageResource(R.drawable.ic_carplay)
-                contentDescription = getString(R.string.carplay_content_description)
+                setImageResource(com.shilapi.xcertplay.shared.R.mipmap.ic_launcher)
+                contentDescription = getString(R.string.app_name)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
             },
-            LinearLayout.LayoutParams(dp(56), dp(56)),
+            LinearLayout.LayoutParams(dp(64), dp(64)),
         )
         brandGroup.addView(
             TextView(this).apply {
-                text = carPlayDeviceName
+                text = getString(R.string.app_name)
                 textSize = 24f
                 setTextColor(TEXT)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -2497,7 +2507,8 @@ class CarPlayHostActivity : ComponentActivity() {
             },
         )
         connectionModeView?.text = request.launchMode.displayName()
-        val permanentlyDenied = request.permissionRequested &&
+        val permanentlyDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            request.permissionRequested &&
             missing.any { !shouldShowRequestPermissionRationale(it) }
         val actionLabel = when {
             cleaning -> null
@@ -2747,22 +2758,12 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun applyFullscreenMode() {
-        val hideTop = hideTopBar
-        val hideBottom = hideBottomBar
-        WindowCompat.setDecorFitsSystemWindows(window, !(hideTop && hideBottom))
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        if (hideTop) {
-            controller.hide(WindowInsetsCompat.Type.statusBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.statusBars())
-        }
-        if (hideBottom) {
-            controller.hide(WindowInsetsCompat.Type.navigationBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.navigationBars())
-        }
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        applyProjectionSystemBars(
+            window = window,
+            hideTopBar = hideTopBar,
+            hideBottomBar = hideBottomBar,
+            visibleBarColor = BG,
+        )
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

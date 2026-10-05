@@ -9,10 +9,13 @@ import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
@@ -21,6 +24,17 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class UsbProjectionRouterActivityTest {
+    @Before
+    @After
+    fun resetWiredMode() {
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("xcertplay_airplay", 0)
+            .edit()
+            .remove("wired_enabled")
+            .remove("wired_projection_mode")
+            .commit()
+    }
+
     @Test
     fun routesAppleToExistingCarPlayHost() {
         assertEquals(
@@ -40,6 +54,27 @@ class UsbProjectionRouterActivityTest {
     @Test
     fun unknownDeviceHasNoDestination() {
         assertNull(destination(UsbProjectionTarget.NONE))
+    }
+
+    @Test
+    fun wiredModeMatrixFiltersDisallowedTargets() {
+        assertNull(destination(UsbProjectionTarget.ICCOA_CARLINK, WiredProjectionMode.CARPLAY_ONLY))
+        assertNull(destination(UsbProjectionTarget.CARPLAY, WiredProjectionMode.ICCOA_ONLY))
+        assertEquals(
+            CarPlayHostActivity::class.java,
+            destination(UsbProjectionTarget.CARPLAY, WiredProjectionMode.BOTH),
+        )
+        assertEquals(
+            AndroidLinkHostActivity::class.java,
+            destination(UsbProjectionTarget.ICCOA_CARLINK, WiredProjectionMode.BOTH),
+        )
+        assertNull(
+            UsbProjectionRouterActivity.destinationFor(
+                UsbProjectionTarget.CARPLAY,
+                WiredProjectionMode.BOTH,
+                wiredEnabled = false,
+            ),
+        )
     }
 
     @Test
@@ -67,8 +102,26 @@ class UsbProjectionRouterActivityTest {
         )
     }
 
-    private fun destination(target: UsbProjectionTarget): Class<out Activity>? =
-        UsbProjectionRouterActivity.destinationFor(target)
+    @Test
+    fun carPlayOnlyModeSilentlyIgnoresAndroidAttach() {
+        AirPlayPersistence.saveWiredProjectionMode(
+            RuntimeEnvironment.getApplication(),
+            WiredProjectionMode.CARPLAY_ONLY,
+        )
+        val activity = Robolectric.buildActivity(
+            UsbProjectionRouterActivity::class.java,
+            usbAttachIntent(UsbProjectionDeviceClassifier.OPPO_VENDOR_ID, 0xff96),
+        ).create().get()
+
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    private fun destination(
+        target: UsbProjectionTarget,
+        mode: WiredProjectionMode = WiredProjectionMode.BOTH,
+    ): Class<out Activity>? =
+        UsbProjectionRouterActivity.destinationFor(target, mode)
 
     private fun usbAttachIntent(vendorId: Int, productId: Int): Intent {
         val device = Shadow.newInstanceOf(UsbDevice::class.java)

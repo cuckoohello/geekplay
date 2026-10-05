@@ -422,11 +422,6 @@ class GeekPlayActivity : ComponentActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(SURFACE)
         }
-        navigation.addView(
-            label(getString(R.string.app_name), 22, TEXT, true).apply {
-                setPadding(dp(18), 0, dp(14), dp(16))
-            },
-        )
         val categoryNavigation = column()
         listOf(
             SettingsCategory.CONNECTION to R.string.settings_category_carplay,
@@ -565,6 +560,7 @@ class GeekPlayActivity : ComponentActivity() {
             wirelessBackend != WirelessBluetoothBackendType.ANDROID_RFCOMM ||
                 hasBluetoothConnectPermission(this)
         val wiredEnabled = AirPlayPersistence.loadWiredEnabled(this)
+        val wiredMode = AirPlayPersistence.loadWiredProjectionMode(this)
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
         val wiredTarget = wiredProjectionTarget()
         val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
@@ -588,6 +584,14 @@ class GeekPlayActivity : ComponentActivity() {
             AirPlayPersistence.saveWiredEnabled(this, enabled)
             render()
         }
+        wiredProjectionModeSelectorCompact(
+            parent = wired,
+            currentMode = wiredMode,
+            enabled =
+                wiredEnabled &&
+                    !hasSession &&
+                    !AndroidLinkUsbTransition.isExpected(this),
+        )
         val wiredStatus = when {
             !wiredEnabled -> R.string.common_disabled
             wiredOwnsSession && CarPlayBackgroundSession.active ->
@@ -597,7 +601,11 @@ class GeekPlayActivity : ComponentActivity() {
             wiredTarget == UsbProjectionTarget.CARPLAY -> R.string.wired_iphone_detected
             wiredTarget == UsbProjectionTarget.ICCOA_CARLINK ->
                 R.string.wired_android_phone_detected
-            else -> R.string.wired_waiting_for_iphone
+            else -> when (wiredMode) {
+                WiredProjectionMode.BOTH -> R.string.wired_waiting_for_iphone
+                WiredProjectionMode.CARPLAY_ONLY -> R.string.wired_waiting_for_carplay
+                WiredProjectionMode.ICCOA_ONLY -> R.string.wired_waiting_for_iccoa
+            }
         }
         wired.addView(
             centeredConnectionStatus(
@@ -906,6 +914,46 @@ class GeekPlayActivity : ComponentActivity() {
             )
         }
         parent.addView(choices)
+    }
+
+    private fun wiredProjectionModeSelectorCompact(
+        parent: LinearLayout,
+        currentMode: WiredProjectionMode,
+        enabled: Boolean,
+    ) {
+        parent.addView(
+            label(getString(R.string.wired_projection_mode), 13, MUTED).apply {
+                setPadding(0, dp(16), 0, dp(8))
+            },
+        )
+        val choices = row()
+        val modes = listOf(
+            WiredProjectionMode.BOTH to R.string.wired_projection_mode_both,
+            WiredProjectionMode.CARPLAY_ONLY to R.string.wired_projection_mode_carplay,
+            WiredProjectionMode.ICCOA_ONLY to R.string.wired_projection_mode_iccoa,
+        )
+        modes.forEach { (mode, title) ->
+            val selected = mode == currentMode
+            choices.addView(
+                button(getString(title), selected) {
+                    if (!enabled || mode == currentMode) return@button
+                    AirPlayPersistence.saveWiredProjectionMode(this, mode)
+                    render()
+                }.apply {
+                    isEnabled = enabled
+                    alpha = if (enabled) 1f else 0.52f
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                    marginEnd = if (mode == WiredProjectionMode.ICCOA_ONLY) 0 else dp(8)
+                },
+            )
+        }
+        parent.addView(choices)
+        parent.addView(
+            label(getString(R.string.wired_projection_mode_description), 12, MUTED).apply {
+                setPadding(0, dp(8), 0, 0)
+            },
+        )
     }
 
     private fun selectWirelessHotspotMode(mode: WirelessHotspotMode, enabled: Boolean) {
@@ -1849,6 +1897,7 @@ class GeekPlayActivity : ComponentActivity() {
         wiredProjectionTarget() == UsbProjectionTarget.ICCOA_CARLINK
 
     private fun wiredProjectionTarget(): UsbProjectionTarget {
+        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
         val targets = (getSystemService(Context.USB_SERVICE) as? UsbManager)
             ?.deviceList
             ?.values
@@ -1858,10 +1907,11 @@ class GeekPlayActivity : ComponentActivity() {
                     productId = it.productId,
                     manufacturerName = runCatching { it.manufacturerName }.getOrNull(),
                     productName = runCatching { it.productName }.getOrNull(),
-                    expectedAccessoryReenumeration = AndroidLinkUsbTransition.isExpected(this),
+                    expectedAccessoryReenumeration = false,
                 )
             }
             .orEmpty()
+            .filter(mode::allows)
         return when {
             UsbProjectionTarget.CARPLAY in targets -> UsbProjectionTarget.CARPLAY
             UsbProjectionTarget.ICCOA_CARLINK in targets -> UsbProjectionTarget.ICCOA_CARLINK
@@ -3314,7 +3364,7 @@ class GeekPlayActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
-        val open = { openProjection() }
+        val open = { openProjection(launchMode) }
         if (CarPlayBackgroundSession.hasSession()) {
             CarPlayBackgroundSession.stop(this) { runOnUiThread { open() } }
         }
@@ -3330,11 +3380,25 @@ class GeekPlayActivity : ComponentActivity() {
         bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
 
-    private fun openProjection() {
-        val destination = if (wiredAndroidPhoneAttached()) {
-            AndroidLinkHostActivity::class.java
-        } else {
-            CarPlayHostActivity::class.java
+    private fun openProjection(launchMode: CarPlayLaunchMode = currentLaunchMode()) {
+        val destination = when (launchMode) {
+            CarPlayLaunchMode.WIRELESS -> CarPlayHostActivity::class.java
+            CarPlayLaunchMode.WIRED -> when (wiredProjectionTarget()) {
+                UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
+                UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
+                UsbProjectionTarget.NONE -> {
+                    if (
+                        AirPlayPersistence.loadWiredProjectionMode(this) ==
+                        WiredProjectionMode.ICCOA_ONLY
+                    ) {
+                        toast(getString(R.string.wired_waiting_for_iccoa))
+                        return
+                    }
+                    CarPlayHostActivity::class.java
+                }
+            }
+            CarPlayLaunchMode.DISABLED,
+            CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED -> return
         }
         startActivity(Intent(this, destination).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
@@ -3361,6 +3425,7 @@ class GeekPlayActivity : ComponentActivity() {
                 session?.launchMode,
                 wiredProjectionTarget(),
                 AirPlayPersistence.loadWiredEnabled(this),
+                AirPlayPersistence.loadWiredProjectionMode(this),
                 AirPlayPersistence.loadWirelessEnabled(this),
                 iphoneLookupState,
                 connectedIphoneCandidates.map { it.address },
@@ -3403,6 +3468,7 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine("Head unit: ${Build.MANUFACTURER} ${Build.MODEL}")
                     appendLine(
                         "Enabled transports: wired=${AirPlayPersistence.loadWiredEnabled(appContext)} " +
+                            "wiredMode=${AirPlayPersistence.loadWiredProjectionMode(appContext)} " +
                             "wireless=${AirPlayPersistence.loadWirelessEnabled(appContext)}",
                     )
                     appendLine(

@@ -28,6 +28,7 @@ class CarPlayFeaturePersistenceTest {
         removeGkuiSystemApp(context)
         preferences.edit()
             .remove("wired_enabled")
+            .remove("wired_projection_mode")
             .remove("wireless_enabled")
             .remove("hud_enabled")
             .remove("steering_wheel_siri_enabled")
@@ -164,6 +165,7 @@ class CarPlayFeaturePersistenceTest {
     @Test
     fun defaultsPreserveExistingWiredHudAndSiriBehavior() {
         assertTrue(AirPlayPersistence.loadWiredEnabled(context))
+        assertEquals(WiredProjectionMode.BOTH, AirPlayPersistence.loadWiredProjectionMode(context))
         assertFalse(AirPlayPersistence.loadWirelessEnabled(context))
         assertTrue(AirPlayPersistence.loadHudEnabled(context))
         assertTrue(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
@@ -173,14 +175,26 @@ class CarPlayFeaturePersistenceTest {
     fun featureSwitchesRoundTripIndependently() {
         installGkuiSystemApp(context)
         AirPlayPersistence.saveWiredEnabled(context, false)
+        AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.ICCOA_ONLY)
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveHudEnabled(context, false)
         AirPlayPersistence.saveSteeringWheelSiriEnabled(context, false)
 
         assertFalse(AirPlayPersistence.loadWiredEnabled(context))
+        assertEquals(
+            WiredProjectionMode.ICCOA_ONLY,
+            AirPlayPersistence.loadWiredProjectionMode(context),
+        )
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
+    }
+
+    @Test
+    fun invalidWiredProjectionModeFallsBackToBoth() {
+        preferences.edit().putString("wired_projection_mode", "UNKNOWN").commit()
+
+        assertEquals(WiredProjectionMode.BOTH, AirPlayPersistence.loadWiredProjectionMode(context))
     }
 
     @Test

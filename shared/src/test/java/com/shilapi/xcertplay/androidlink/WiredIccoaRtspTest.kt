@@ -104,7 +104,8 @@ class WiredIccoaRtspTest {
                     val capabilities = requireNotNull(reader.read())
                     val capabilityBody = capabilities.body.toString(Charsets.US_ASCII)
                     assertTrue(capabilityBody.contains("display=1920:720;dpi=160;fps=30"))
-                    assertTrue(capabilityBody.contains("RTP/AVP/TCP;unicast 19000 0"))
+                    assertTrue(capabilityBody.contains("wfd_audio_codecs: AAC 00000001 00"))
+                    assertTrue(capabilityBody.contains("RTP/AVP/TCP;unicast 15550 0"))
                     assertTrue(capabilityBody.contains("uibc_encrypted=true"))
                     assertFalse(capabilityBody.contains("RTP/AVP/UDP"))
 

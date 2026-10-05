@@ -81,6 +81,7 @@ object AirPlayPersistence {
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
     private const val KEY_WIRED_ENABLED = "wired_enabled"
+    private const val KEY_WIRED_PROJECTION_MODE = "wired_projection_mode"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
     private const val KEY_HUD_ENABLED = "hud_enabled"
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
@@ -428,6 +429,18 @@ object AirPlayPersistence {
     fun saveWiredEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_WIRED_ENABLED, enabled)
+            .apply()
+    }
+
+    fun loadWiredProjectionMode(context: Context): WiredProjectionMode =
+        WiredProjectionMode.fromPersistedValue(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_WIRED_PROJECTION_MODE, null),
+        )
+
+    fun saveWiredProjectionMode(context: Context, mode: WiredProjectionMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRED_PROJECTION_MODE, mode.name)
             .apply()
     }
 

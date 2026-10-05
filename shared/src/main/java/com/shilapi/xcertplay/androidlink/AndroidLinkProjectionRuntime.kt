@@ -58,25 +58,7 @@ class WiredAndroidLinkProjectionRuntime(
     private var mediaReceiver: WiredIccoaMediaReceiver? = null
     private var rtspSession: WiredIccoaRtspSession? = null
     private var uibcClient: WiredIccoaUibcClient? = null
-    private val forwardingListener = object : AndroidLinkProjectionListener {
-        override fun onVideoConfigured(mimeType: String, width: Int, height: Int) {
-            if (started.get()) listener?.onVideoConfigured(mimeType, width, height)
-        }
-
-        override fun onVideoData(data: ByteArray) {
-            if (started.get()) listener?.onVideoData(data)
-        }
-
-        override fun onAudioConfigured(mimeType: String, sampleRate: Int, channelCount: Int) {
-            if (started.get()) listener?.onAudioConfigured(mimeType, sampleRate, channelCount)
-        }
-
-        override fun onAudioData(audioType: Int, data: ByteArray) {
-            if (started.get()) listener?.onAudioData(audioType, data)
-        }
-
-        override fun onProjectionStopped() = Unit
-    }
+    private var runGeneration = 0
 
     override fun start(
         display: AndroidLinkDisplayConfig,
@@ -84,16 +66,20 @@ class WiredAndroidLinkProjectionRuntime(
         listener: AndroidLinkProjectionListener,
     ): Boolean {
         if (sessionKey.size != ICCOA_SESSION_KEY_SIZE) return false
-        if (!started.compareAndSet(false, true)) return true
-        return try {
-            synchronized(lifecycleLock) {
+        return synchronized(lifecycleLock) {
+            if (started.get()) return@synchronized true
+            started.set(true)
+            val generation = ++runGeneration
+            try {
                 this.listener = listener
                 this.sessionKey = sessionKey.copyOf()
 
                 val uibc = WiredIccoaUibcClient(
                     host = host,
                     onConnected = {
-                        if (started.get()) uibcEncryptionConfigured = true
+                        synchronized(lifecycleLock) {
+                            if (isActiveRun(generation)) uibcEncryptionConfigured = true
+                        }
                     },
                     onFailure = { error ->
                         Log.w(TAG, "ICCOA UIBC channel failed: ${error.message}")
@@ -103,8 +89,8 @@ class WiredAndroidLinkProjectionRuntime(
 
                 val media = WiredIccoaMediaReceiver(
                     port = rtpPort,
-                    listener = forwardingListener,
-                    onFailure = ::stopFromRuntime,
+                    listener = forwardingListener(generation),
+                    onFailure = { stopFromRuntime(generation, it) },
                 )
                 mediaReceiver = media
                 media.start()
@@ -115,22 +101,30 @@ class WiredAndroidLinkProjectionRuntime(
                     rtpPort = media.localPort,
                     display = display,
                     onUibcNegotiated = { port, encrypted ->
-                        if (started.get()) {
-                            negotiatedUibcPort = port
-                            uibcEncrypted = encrypted
-                            uibc.start(port)
+                        synchronized(lifecycleLock) {
+                            if (isActiveRun(generation)) {
+                                negotiatedUibcPort = port
+                                uibcEncrypted = encrypted
+                                uibc.start(port)
+                            }
                         }
                     },
-                    onSessionReady = { id -> sessionId = id },
-                    onStopped = { error -> stopFromRuntime(error) },
+                    onSessionReady = { id ->
+                        synchronized(lifecycleLock) {
+                            if (isActiveRun(generation)) sessionId = id
+                        }
+                    },
+                    onStopped = { error -> stopFromRuntime(generation, error) },
                 )
                 rtspSession = rtsp
                 rtsp.start()
+                true
+            } catch (_: Throwable) {
+                started.set(false)
+                ++runGeneration
+                closeResources()
+                false
             }
-            true
-        } catch (_: Throwable) {
-            close()
-            false
         }
     }
 
@@ -172,22 +166,53 @@ class WiredAndroidLinkProjectionRuntime(
     }
 
     override fun close() {
-        if (!started.getAndSet(false)) return
         synchronized(lifecycleLock) {
+            started.set(false)
+            ++runGeneration
             closeResources()
         }
     }
 
-    private fun stopFromRuntime(error: Throwable?) {
+    private fun stopFromRuntime(generation: Int, error: Throwable?) {
         if (error != null) Log.w(TAG, "ICCOA display transport stopped", error)
         val currentListener = synchronized(lifecycleLock) {
-            if (!started.getAndSet(false)) return
+            if (!isActiveRun(generation)) return
+            started.set(false)
+            ++runGeneration
             val target = listener
             closeResources()
             target
         }
         currentListener?.onProjectionStopped()
     }
+
+    private fun forwardingListener(generation: Int) = object : AndroidLinkProjectionListener {
+        override fun onVideoConfigured(mimeType: String, width: Int, height: Int) {
+            listenerFor(generation)?.onVideoConfigured(mimeType, width, height)
+        }
+
+        override fun onVideoData(data: ByteArray) {
+            listenerFor(generation)?.onVideoData(data)
+        }
+
+        override fun onAudioConfigured(mimeType: String, sampleRate: Int, channelCount: Int) {
+            listenerFor(generation)?.onAudioConfigured(mimeType, sampleRate, channelCount)
+        }
+
+        override fun onAudioData(audioType: Int, data: ByteArray) {
+            listenerFor(generation)?.onAudioData(audioType, data)
+        }
+
+        override fun onProjectionStopped() = Unit
+    }
+
+    private fun listenerFor(generation: Int): AndroidLinkProjectionListener? =
+        synchronized(lifecycleLock) {
+            listener.takeIf { isActiveRun(generation) }
+        }
+
+    private fun isActiveRun(generation: Int): Boolean =
+        started.get() && generation == runGeneration
 
     private fun closeResources() {
         runCatching { rtspSession?.close() }

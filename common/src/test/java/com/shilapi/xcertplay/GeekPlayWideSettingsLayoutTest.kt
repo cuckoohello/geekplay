@@ -49,7 +49,9 @@ class GeekPlayWideSettingsLayoutTest {
     @Before
     fun setUpGkuiPlatform() {
         ShadowAlertDialog.reset()
-        installGkuiSystemApp(RuntimeEnvironment.getApplication())
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        AirPlayPersistence.saveWiredProjectionMode(application, WiredProjectionMode.BOTH)
     }
 
     @After
@@ -61,6 +63,10 @@ class GeekPlayWideSettingsLayoutTest {
     fun legacyHomeIntentOpensMinimalConnectionPageWithoutBluetoothDevice() {
         ShadowBuild.setProduct("GKUI")
         AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWiredProjectionMode(
+            RuntimeEnvironment.getApplication(),
+            WiredProjectionMode.BOTH,
+        )
         AirPlayPersistence.saveWirelessEnabled(RuntimeEnvironment.getApplication(), true)
         AirPlayPersistence.saveWirelessBluetoothAddress(RuntimeEnvironment.getApplication(), "")
         AirPlayPersistence.saveWirelessHotspotMode(
@@ -78,13 +84,16 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             visibleText,
-            R.string.app_name,
             R.string.settings_category_carplay,
             R.string.settings_category_advanced,
             R.string.settings_category_display,
             R.string.settings_category_audio,
             R.string.settings_category_diagnostics,
             R.string.wired_carplay_title,
+            R.string.wired_projection_mode,
+            R.string.wired_projection_mode_both,
+            R.string.wired_projection_mode_carplay,
+            R.string.wired_projection_mode_iccoa,
             R.string.wireless_carplay_title,
             R.string.wired_waiting_for_iphone,
             R.string.wired_connect_instruction,
@@ -99,11 +108,12 @@ class GeekPlayWideSettingsLayoutTest {
         assertFalse(visibleText.contains(activity.getString(R.string.connect_selected_iphone)))
         assertFalse(visibleText.contains(activity.getString(R.string.choose_iphone)))
         assertFalse(visibleText.contains(activity.getString(R.string.connect_when_open)))
+        assertFalse(visibleText.contains(activity.getString(R.string.app_name)))
         val body = (root as ViewGroup).getChildAt(0) as ViewGroup
         val navigation = body.getChildAt(0) as ViewGroup
         val workspace = body.getChildAt(1) as ViewGroup
         val workspaceContent = workspace.getChildAt(0) as ViewGroup
-        assertEquals(2, navigation.childCount)
+        assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
         assertEquals(1, workspaceContent.childCount)
         assertEquals(3, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
@@ -114,7 +124,57 @@ class GeekPlayWideSettingsLayoutTest {
             Gravity.CENTER_HORIZONTAL,
             wiredPrompt.gravity and Gravity.HORIZONTAL_GRAVITY_MASK,
         )
+        val modeControl = requireNotNull(
+            findText(root, activity.getString(R.string.wired_projection_mode_both)),
+        )
+        assertTrue(globalBounds(wiredPrompt).top > globalBounds(modeControl).bottom)
         saveScreenshot(root, "connection-no-bluetooth-iphone")
+        activity.finish()
+    }
+
+    @Test
+    fun wiredModeSelectorPersistsAndUpdatesAllowedPhonePrompt() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWiredEnabled(application, true)
+        AirPlayPersistence.saveWiredProjectionMode(application, WiredProjectionMode.BOTH)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(
+                layoutRoot(activity),
+                activity.getString(R.string.wired_projection_mode_carplay),
+            ),
+        ).performClick()
+
+        assertEquals(
+            WiredProjectionMode.CARPLAY_ONLY,
+            AirPlayPersistence.loadWiredProjectionMode(application),
+        )
+        val visibleText = visibleText(layoutRoot(activity))
+        assertTrue(visibleText.contains(activity.getString(R.string.wired_waiting_for_carplay)))
+        assertFalse(visibleText.contains(activity.getString(R.string.wired_waiting_for_iphone)))
+        saveScreenshot(layoutRoot(activity), "connection-wired-carplay-only")
+        activity.finish()
+    }
+
+    @Test
+    fun iccoaOnlyManualConnectWaitsForAndroidPhoneInsteadOfOpeningCarPlay() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWiredEnabled(application, true)
+        AirPlayPersistence.saveWiredProjectionMode(application, WiredProjectionMode.ICCOA_ONLY)
+        AirPlayPersistence.saveWirelessEnabled(application, false)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "openProjection",
+            ReflectionHelpers.ClassParameter.from(
+                CarPlayLaunchMode::class.java,
+                CarPlayLaunchMode.WIRED,
+            ),
+        )
+
+        assertNull(shadowOf(activity).nextStartedActivity)
         activity.finish()
     }
 

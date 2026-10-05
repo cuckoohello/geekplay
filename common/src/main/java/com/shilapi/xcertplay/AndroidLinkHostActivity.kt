@@ -21,14 +21,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.shilapi.xcertplay.androidlink.AndroidLinkController
 import com.shilapi.xcertplay.androidlink.AndroidLinkDisplayConfig
 import com.shilapi.xcertplay.androidlink.AndroidLinkFailure
@@ -38,6 +36,20 @@ import com.shilapi.xcertplay.androidlink.AndroidLinkStatus
 import com.shilapi.xcertplay.androidlink.AndroidLinkTouchPoint
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
+
+private val ANDROID_LINK_FAILURE_WHITESPACE = Regex("\\s+")
+private const val ANDROID_LINK_FAILURE_DETAIL_LIMIT = 240
+
+internal fun sanitizeAndroidLinkFailureDetail(detail: String?): String? {
+    val normalized = detail
+        ?.replace(ANDROID_LINK_FAILURE_WHITESPACE, " ")
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+        ?: return null
+    return DiagnosticRedactor.redact(normalized)
+        ?.take(ANDROID_LINK_FAILURE_DETAIL_LIMIT)
+}
 
 class AndroidLinkHostActivity : ComponentActivity() {
     private var controller: AndroidLinkController? = null
@@ -45,11 +57,18 @@ class AndroidLinkHostActivity : ComponentActivity() {
     private var surface: Surface? = null
     private var status: AndroidLinkStatus = AndroidLinkStatus.IdentifyingDevice
     private var statusPanel: LinearLayout? = null
+    private var connectionEyebrowView: TextView? = null
     private var statusTitle: TextView? = null
     private var statusDetail: TextView? = null
+    private var connectionModeView: TextView? = null
+    private var connectionRecoveryView: TextView? = null
+    private var connectionStepViews: List<TextView> = emptyList()
+    private var connectionStepIndex = 0
     private var retryButton: Button? = null
     private var sourceWidth = 0
     private var sourceHeight = 0
+    private var hideTopBar = true
+    private var hideBottomBar = true
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
@@ -58,7 +77,10 @@ class AndroidLinkHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val initialDevice = intent.usbDevice() ?: findAttachedAndroidPhone()
-        if (initialDevice == null ||
+        if (!AirPlayPersistence.loadWiredEnabled(this) ||
+            !AirPlayPersistence.loadWiredProjectionMode(this)
+                .allows(UsbProjectionTarget.ICCOA_CARLINK) ||
+            initialDevice == null ||
             !UsbProjectionDeviceClassifier.isAndroidLinkDevice(
                 initialDevice.vendorId,
                 initialDevice.productId,
@@ -67,15 +89,27 @@ class AndroidLinkHostActivity : ComponentActivity() {
             finish()
             return
         }
+        ProjectionSessionCoordinator.registerIccoa(this)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        showSystemBars()
+        hideTopBar = AirPlayPersistence.loadHideTopBar(this)
+        hideBottomBar = AirPlayPersistence.loadHideBottomBar(this)
+        applySystemBars()
         setContentView(buildContentView())
-        val mediaRenderer = AndroidLinkMediaRenderer(
-            onFirstFrameRendered = {
-                runOnUiThread { controller?.notifyFirstFrameRendered() }
+        lateinit var mediaRenderer: AndroidLinkMediaRenderer
+        mediaRenderer = AndroidLinkMediaRenderer(
+            onFirstFrameRendered = { generation ->
+                runOnUiThread {
+                    if (mediaRenderer.isCurrentSession(generation)) {
+                        controller?.notifyFirstFrameRendered()
+                    }
+                }
             },
-            onFailure = { error ->
-                runOnUiThread { controller?.notifyMediaFailure(error) }
+            onFailure = { generation, error ->
+                runOnUiThread {
+                    if (mediaRenderer.isCurrentSession(generation)) {
+                        controller?.notifyMediaFailure(error)
+                    }
+                }
             },
         )
         renderer = mediaRenderer
@@ -140,22 +174,33 @@ class AndroidLinkHostActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (status is AndroidLinkStatus.Running) applyFullscreen()
+        applySystemBars()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && status is AndroidLinkStatus.Running) applyFullscreen()
+        if (hasFocus) applySystemBars()
     }
 
     override fun onDestroy() {
+        ProjectionSessionCoordinator.unregisterIccoa(this)
         controller?.close()
         controller = null
         renderer?.close()
         renderer = null
         surface?.release()
         surface = null
+        connectionEyebrowView = null
+        connectionModeView = null
+        connectionRecoveryView = null
+        connectionStepViews = emptyList()
         super.onDestroy()
+    }
+
+    internal fun stopForProtocolSwitch() {
+        controller?.close()
+        controller = null
+        finish()
     }
 
     private fun buildContentView(): View {
@@ -202,61 +247,160 @@ class AndroidLinkHostActivity : ComponentActivity() {
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(36), dp(28), dp(36), dp(28))
+            setBackgroundColor(BACKGROUND)
+            isClickable = true
         }
         statusPanel = panel
-        statusTitle = TextView(this).apply {
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val routeColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 28f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            text = getString(R.string.android_link_identifying)
-        }.also {
-            panel.addView(
-                it,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            setBackgroundColor(SURFACE)
+            addView(
+                ImageView(this@AndroidLinkHostActivity).apply {
+                    setImageResource(com.shilapi.xcertplay.shared.R.mipmap.ic_launcher)
+                    contentDescription = getString(R.string.app_name)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                },
+            )
+            addView(
+                TextView(this@AndroidLinkHostActivity).apply {
+                    text = getString(R.string.app_name)
+                    textSize = 24f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(12), 0, 0)
+                },
             )
         }
-        statusDetail = TextView(this).apply {
-            gravity = Gravity.CENTER
-            setTextColor(MUTED)
-            textSize = 17f
-            setPadding(0, dp(14), 0, 0)
-            text = getString(R.string.android_link_keep_connected)
-        }.also {
-            panel.addView(
-                it,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
+
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(40), dp(24), dp(40), dp(24))
         }
+        center.addView(
+            TextView(this).apply {
+                text = getString(R.string.connection_in_progress)
+                textSize = 15f
+                setTextColor(ACCENT)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }.also { connectionEyebrowView = it },
+        )
+        center.addView(
+            TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 34f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(8), 0, 0)
+                text = getString(R.string.android_link_identifying)
+            }.also { statusTitle = it },
+        )
+        center.addView(
+            TextView(this).apply {
+                setTextColor(MUTED)
+                textSize = 18f
+                setPadding(0, dp(8), 0, dp(30))
+                setTextIsSelectable(true)
+                text = getString(R.string.android_link_keep_connected)
+            }.also { statusDetail = it },
+        )
+        val stepLabels = listOf(
+            R.string.android_link_step_device,
+            R.string.android_link_step_authentication,
+            R.string.android_link_step_identity,
+            R.string.android_link_step_projection,
+        )
+        val steps = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        connectionStepViews = stepLabels.mapIndexed { index, label ->
+            TextView(this).apply {
+                text = "${if (index == 0) "●" else "○"}  ${getString(label)}"
+                textSize = 14f
+                setTextColor(if (index == 0) ACCENT else MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                setPadding(dp(2), dp(10), dp(2), dp(10))
+                steps.addView(
+                    this,
+                    LinearLayout.LayoutParams(0, dp(52), 1f),
+                )
+            }
+        }
+        center.addView(steps)
+
+        val detail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundColor(SURFACE)
+        }
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.current_connection)
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.android_link_connection_mode)
+                textSize = 24f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(16), 0, dp(4))
+            }.also { connectionModeView = it },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.android_link_recovery_hint)
+                textSize = 14f
+                setTextColor(MUTED)
+                setPadding(0, 0, 0, dp(24))
+            }.also { connectionRecoveryView = it },
+        )
         retryButton = actionButton(getString(R.string.retry_now), primary = true) {
             controller?.retry()
         }.apply {
             visibility = View.GONE
         }.also {
-            panel.addView(
+            detail.addView(
                 it,
-                LinearLayout.LayoutParams(dp(240), dp(56)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    topMargin = dp(28)
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply {
+                    bottomMargin = dp(10)
                 },
             )
         }
-        panel.addView(
-            actionButton(getString(R.string.android_link_return_home), primary = false) {
+        detail.addView(
+            actionButton(getString(R.string.back_to_geekplay), primary = false) {
                 returnToHome()
             },
-            LinearLayout.LayoutParams(dp(240), dp(56)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(12)
-            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
+        )
+
+        columns.addView(
+            routeColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.18f),
+        )
+        columns.addView(
+            center,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.52f),
+        )
+        columns.addView(
+            detail,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f),
+        )
+        panel.addView(
+            columns,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
         )
         root.addView(
             panel,
@@ -271,14 +415,26 @@ class AndroidLinkHostActivity : ComponentActivity() {
     private fun onStatus(next: AndroidLinkStatus) {
         status = next
         if (next is AndroidLinkStatus.Running) {
+            connectionStepIndex = next.connectionStepIndex()
             statusPanel?.visibility = View.GONE
-            applyFullscreen()
+            applySystemBars()
             return
         }
-        showSystemBars()
+        if (next !is AndroidLinkStatus.Failed) {
+            connectionStepIndex = next.connectionStepIndex()
+        }
+        applySystemBars()
         statusPanel?.visibility = View.VISIBLE
+        val failed = next is AndroidLinkStatus.Failed
+        connectionEyebrowView?.text = getString(
+            if (failed) R.string.connection_needs_attention else R.string.connection_in_progress,
+        )
+        connectionEyebrowView?.setTextColor(if (failed) WARNING else ACCENT)
+        connectionRecoveryView?.text = getString(
+            if (failed) R.string.android_link_retry_hint else R.string.android_link_recovery_hint,
+        )
         retryButton?.visibility = if (
-            next is AndroidLinkStatus.Failed && next.error.retryable
+            failed && next.error.retryable
         ) {
             View.VISIBLE
         } else {
@@ -325,6 +481,7 @@ class AndroidLinkHostActivity : ComponentActivity() {
             is AndroidLinkStatus.Failed -> showFailure(next.error)
             AndroidLinkStatus.Running -> Unit
         }
+        updateConnectionSteps(failed = failed)
     }
 
     private fun showStatus(title: Int, detail: Int) {
@@ -334,11 +491,58 @@ class AndroidLinkHostActivity : ComponentActivity() {
 
     private fun showFailure(failure: AndroidLinkFailure) {
         status = AndroidLinkStatus.Failed(failure)
-        showSystemBars()
         statusPanel?.visibility = View.VISIBLE
         statusTitle?.text = getString(R.string.android_link_connection_failed)
-        statusDetail?.text = getString(failureText(failure.kind))
+        statusDetail?.text = failureDescription(failure)
         retryButton?.visibility = if (failure.retryable) View.VISIBLE else View.GONE
+    }
+
+    private fun failureDescription(failure: AndroidLinkFailure): String = buildString {
+        append(getString(failureText(failure.kind)))
+        append("\n\n")
+        append(getString(R.string.android_link_error_code, failure.kind.name))
+        sanitizeAndroidLinkFailureDetail(failure.detail)?.let { detail ->
+            append('\n')
+            append(getString(R.string.android_link_error_detail, detail))
+        }
+    }
+
+    private fun updateConnectionSteps(failed: Boolean) {
+        val labels = intArrayOf(
+            R.string.android_link_step_device,
+            R.string.android_link_step_authentication,
+            R.string.android_link_step_identity,
+            R.string.android_link_step_projection,
+        )
+        connectionStepViews.forEachIndexed { index, view ->
+            val prefix = when {
+                failed && index == connectionStepIndex -> "!"
+                index < connectionStepIndex -> "✓"
+                index == connectionStepIndex -> "●"
+                else -> "○"
+            }
+            view.text = "$prefix  ${getString(labels[index])}"
+            view.setTextColor(
+                when {
+                    failed && index == connectionStepIndex -> WARNING
+                    index <= connectionStepIndex -> ACCENT
+                    else -> MUTED
+                },
+            )
+        }
+    }
+
+    private fun AndroidLinkStatus.connectionStepIndex(): Int = when (this) {
+        AndroidLinkStatus.IdentifyingDevice,
+        AndroidLinkStatus.RequestingUsbPermission,
+        AndroidLinkStatus.SwitchingUsbMode,
+        AndroidLinkStatus.WaitingForAccessory -> 0
+        AndroidLinkStatus.WaitingForPhoneConfirmation,
+        AndroidLinkStatus.Authenticating -> 1
+        AndroidLinkStatus.SendingCertificate -> 2
+        AndroidLinkStatus.PreparingDisplay,
+        AndroidLinkStatus.Running -> 3
+        is AndroidLinkStatus.Failed -> connectionStepIndex
     }
 
     private fun failureText(kind: AndroidLinkFailureKind): Int = when (kind) {
@@ -417,19 +621,12 @@ class AndroidLinkHostActivity : ComponentActivity() {
         finish()
     }
 
-    private fun applyFullscreen() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).hide(
-            WindowInsetsCompat.Type.systemBars(),
-        )
-    }
-
-    private fun showSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = BACKGROUND
-        window.navigationBarColor = BACKGROUND
-        WindowInsetsControllerCompat(window, window.decorView).show(
-            WindowInsetsCompat.Type.systemBars(),
+    private fun applySystemBars() {
+        applyProjectionSystemBars(
+            window = window,
+            hideTopBar = hideTopBar,
+            hideBottomBar = hideBottomBar,
+            visibleBarColor = BACKGROUND,
         )
     }
 
@@ -458,5 +655,6 @@ class AndroidLinkHostActivity : ComponentActivity() {
         private const val BORDER = 0xff344054.toInt()
         private const val MUTED = 0xffa4adba.toInt()
         private const val ACCENT = 0xff70d7a4.toInt()
+        private const val WARNING = 0xffffc480.toInt()
     }
 }

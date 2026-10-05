@@ -1,3 +1,36 @@
+# 0.2.53 ICCOA 关闭竞态闭环 — 2026-10-05
+
+- 将认证服务、协议通道和 AOA multiplexer 的关闭状态改为不可逆，阻止
+  close-before-start 及迟到 socket 发布重新占用旧会话资源。
+- 媒体首帧与错误回调携带渲染会话代际；旧帧、旧错误和旧 codec 清理不再
+  影响重试后的新连接。
+- 会话密钥副本只在当前代际内发布，并在认证交接及所有关闭路径及时清零。
+
+# 0.2.52 ICCOA 全链路加固与连接页品牌统一 — 2026-10-05
+
+- 为 ICCOA USB、认证、控制和投屏状态机增加会话代际校验与分阶段超时，
+  防止失败或重试后旧回调恢复已终止会话。
+- 支持 USB Bulk OUT 短写续传，限制 AOA/UCar 单帧内存，并确保认证监听、
+  RTSP、RTP、UIBC、编解码器和音频队列在关闭与重试时完整释放。
+- 修复 MPEG-TS discontinuity、H.264 队列溢出恢复、AAC 能力声明和认证失败
+  误删长期配对问题。
+- 强制 CarPlay 与 ICCOA 会话互斥；仅 ICCOA 模式未连接 Android 手机时不再
+  错误打开 CarPlay 页面，通用 AOA 配件不再由静态入口误接管。
+- 补齐 Android 5.1 网络权限版本保护，并处理 Wi-Fi Direct 清理期间权限被撤销
+  的异常路径，使 release lint 不再被既有权限告警阻断。
+- 主设置页移除左上角 GeekPlay 标志；有线 CarPlay、无线 CarPlay 和有线
+  ICCOA 连接页左栏统一显示 GeekPlay 图标与名称。
+
+# 0.2.51 ICCOA AOA 会话恢复与诊断 — 2026-10-05
+
+- 对已处于 AOA accessory 模式的遗留会话和重试路径执行一次 best-effort USB
+  `resetDevice()`；当前 App 主动触发的正常 AOA 重枚举保持不变。
+- 手机确认超时时显示已接收 AOA 帧数、已就绪及缺失的 RTSP/UIBC 端口，
+  用于区分手机端未启动、单通道缺失和后续认证问题。
+- 保留 AOA 8 字节 header 与 body 分两次 Bulk OUT 的参考实现边界。
+- 首次改用 GeekPlay 本地专用正式发布证书签名；证书与旧 Debug 版本不同，
+  首次迁移需卸载旧版后安装，后续版本必须保持同一正式签名。
+
 # 0.2.28 Host network recovery — 2026-10-02
 
 - Keep connection requests visible while Wi-Fi, hotspot, permission, configuration,

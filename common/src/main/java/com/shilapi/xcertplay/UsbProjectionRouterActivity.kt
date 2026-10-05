@@ -6,7 +6,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
-import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
 
@@ -38,9 +37,13 @@ class UsbProjectionRouterActivity : Activity() {
             productId = device.productId,
             manufacturerName = runCatching { device.manufacturerName }.getOrNull(),
             productName = runCatching { device.productName }.getOrNull(),
-            expectedAccessoryReenumeration = AndroidLinkUsbTransition.isExpected(this),
+            expectedAccessoryReenumeration = false,
         )
-        val destination = destinationFor(target) ?: return
+        val destination = destinationFor(
+            target = target,
+            mode = AirPlayPersistence.loadWiredProjectionMode(this),
+            wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
+        ) ?: return
         startActivity(
             Intent(source)
                 .setClass(this, destination)
@@ -57,11 +60,19 @@ class UsbProjectionRouterActivity : Activity() {
         }
 
     companion object {
-        internal fun destinationFor(target: UsbProjectionTarget): Class<out Activity>? =
-            when (target) {
-                UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
-                UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
-                UsbProjectionTarget.NONE -> null
+        internal fun destinationFor(
+            target: UsbProjectionTarget,
+            mode: WiredProjectionMode = WiredProjectionMode.BOTH,
+            wiredEnabled: Boolean = true,
+        ): Class<out Activity>? =
+            if (!wiredEnabled || !mode.allows(target)) {
+                null
+            } else {
+                when (target) {
+                    UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
+                    UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
+                    UsbProjectionTarget.NONE -> null
+                }
             }
     }
 }

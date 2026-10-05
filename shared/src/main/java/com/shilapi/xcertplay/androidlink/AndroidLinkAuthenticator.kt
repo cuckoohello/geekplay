@@ -191,7 +191,6 @@ internal class AndroidLinkKeyNegotiator(
                 negotiateQuick(request)
             }
         }.getOrElse {
-            pairings.remove(request.peerId)
             failed(it.message ?: "Authentication cryptography failed")
         }
     }
@@ -260,7 +259,6 @@ internal class AndroidLinkKeyNegotiator(
         }
         val peerAuthenticationKey = decodePublicKey(pairing.peerAuthenticationPublicKey)
         if (!verifyAgreementSignature(request, peerAuthenticationKey)) {
-            pairings.remove(request.peerId)
             return failed("Quick authentication signature did not verify")
         }
 
@@ -430,51 +428,105 @@ internal class AndroidLinkAuthServer(
     private val onFailure: (Throwable) -> Unit,
 ) : Closeable {
     private val running = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val lifecycleLock = Any()
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var clientSocket: Socket? = null
 
     fun start() {
-        if (!running.compareAndSet(false, true)) return
-        executor.execute(::runServer)
+        synchronized(lifecycleLock) {
+            if (closed.get() || !running.compareAndSet(false, true)) return
+            try {
+                executor.execute(::runServer)
+            } catch (error: Throwable) {
+                running.set(false)
+                closed.set(true)
+                throw error
+            }
+        }
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        runCatching { clientSocket?.close() }
-        runCatching { serverSocket?.close() }
-        clientSocket = null
-        serverSocket = null
+        val sockets = synchronized(lifecycleLock) {
+            if (!closed.compareAndSet(false, true)) return
+            running.set(false)
+            (clientSocket to serverSocket).also {
+                clientSocket = null
+                serverSocket = null
+            }
+        }
+        runCatching { sockets.first?.close() }
+        runCatching { sockets.second?.close() }
     }
 
     private fun runServer() {
+        var server: ServerSocket? = null
         try {
-            val server = ServerSocket()
-            serverSocket = server
-            server.reuseAddress = true
-            server.bind(
+            if (!running.get()) return
+            val listeningSocket = ServerSocket()
+            server = listeningSocket
+            val published = synchronized(lifecycleLock) {
+                if (!running.get() || closed.get()) {
+                    false
+                } else {
+                    serverSocket = listeningSocket
+                    true
+                }
+            }
+            if (!published) return
+            listeningSocket.reuseAddress = true
+            listeningSocket.bind(
                 InetSocketAddress(
                     InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)),
                     AoaSocketMultiplexer.AUTH_PORT,
                 ),
             )
+            if (!running.get()) return
             mux.requestPeerServer(AoaSocketMultiplexer.AUTH_PORT, usesUCarMessages = true)
             while (running.get()) {
-                val socket = server.accept()
-                clientSocket = socket
+                val socket = listeningSocket.accept()
+                val acceptedSocket = synchronized(lifecycleLock) {
+                    if (!running.get() || closed.get()) {
+                        false
+                    } else {
+                        clientSocket = socket
+                        true
+                    }
+                }
+                if (!acceptedSocket) {
+                    socket.close()
+                    return
+                }
                 socket.tcpNoDelay = true
-                if (authenticate(socket)) return
-                runCatching { socket.close() }
-                clientSocket = null
+                val accepted = socket.use(::authenticate)
+                synchronized(lifecycleLock) {
+                    if (clientSocket === socket) clientSocket = null
+                }
+                if (accepted) return
             }
         } catch (error: Throwable) {
             if (running.get()) onFailure(error)
+        } finally {
+            val client = synchronized(lifecycleLock) {
+                clientSocket.also { clientSocket = null }
+            }
+            runCatching { client?.close() }
+            runCatching { server?.close() }
+            synchronized(lifecycleLock) {
+                if (serverSocket === server) serverSocket = null
+            }
+            running.set(false)
+            closed.set(true)
         }
     }
 
     private fun authenticate(socket: Socket): Boolean {
         val input = socket.getInputStream()
         val output = socket.getOutputStream()
-        val requestMessage = UCarProtocolCodec.read(input)
+        val requestMessage = UCarProtocolCodec.read(
+            input,
+            maximumMessageSize = MAXIMUM_AUTH_MESSAGE_SIZE,
+        )
         if (
             requestMessage.category != UCarCategory.AUTH ||
             requestMessage.method != AUTH_REQUEST_METHOD ||
@@ -486,9 +538,12 @@ internal class AndroidLinkAuthServer(
         val request = AndroidLinkAuthRequest.decode(requestMessage.body)
         onPhoneIdentified()
         return when (val result = negotiator.negotiate(request)) {
-            is AndroidLinkKeyNegotiator.Result.Accepted -> {
+            is AndroidLinkKeyNegotiator.Result.Accepted -> try {
                 sendResponse(output, requestMessage.sequenceId, result.response)
-                val confirm = UCarProtocolCodec.read(input)
+                val confirm = UCarProtocolCodec.read(
+                    input,
+                    maximumMessageSize = MAXIMUM_AUTH_MESSAGE_SIZE,
+                )
                 if (
                     confirm.category != UCarCategory.AUTH ||
                     confirm.method != AUTH_CONFIRM_METHOD ||
@@ -505,6 +560,8 @@ internal class AndroidLinkAuthServer(
                 }
                 onAuthenticated(AndroidLinkAuthSuccess(peerAddress, result.sessionKey))
                 true
+            } finally {
+                result.sessionKey.fill(0)
             }
             is AndroidLinkKeyNegotiator.Result.UserConfirmationRequired -> {
                 sendResponse(output, requestMessage.sequenceId, result.response)
@@ -541,5 +598,6 @@ internal class AndroidLinkAuthServer(
         private const val AUTH_REQUEST_METHOD = 1
         private const val AUTH_RESPONSE_METHOD = 2
         private const val AUTH_CONFIRM_METHOD = 3
+        private const val MAXIMUM_AUTH_MESSAGE_SIZE = 64 * 1024
     }
 }

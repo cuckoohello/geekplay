@@ -307,9 +307,11 @@ internal class WiredIccoaRtspSession(
                 append("wfd_video_formats: ")
                 append(VIDEO_FORMAT_SPEC)
                 append(CRLF)
-                append("wfd_audio_codecs: AAC 0000000F 00")
+                append("wfd_audio_codecs: AAC 00000001 00")
                 append(CRLF)
-                append("wfd_client_rtp_ports: RTP/AVP/TCP;unicast 19000 0 mode=play")
+                append("wfd_client_rtp_ports: RTP/AVP/TCP;unicast ")
+                append(rtpPort)
+                append(" 0 mode=play")
                 append(CRLF)
                 append(
                     "wfd_uibc_capability: input_category_list=GENERIC;" +

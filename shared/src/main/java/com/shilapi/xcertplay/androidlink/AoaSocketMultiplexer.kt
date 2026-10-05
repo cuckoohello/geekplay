@@ -30,13 +30,36 @@ internal data class AoaCreateSocket(
     val messageType: Int,
 )
 
+internal data class AoaNetworkReadiness(
+    val receivedFrameCount: Int,
+    val readyPorts: Set<Int>,
+) {
+    fun diagnosticDetail(): String {
+        val expected = linkedMapOf(
+            AoaSocketMultiplexer.RTSP_PORT to "RTSP",
+            AoaSocketMultiplexer.UIBC_PORT to "UIBC",
+        )
+        val ready = expected
+            .filterKeys(readyPorts::contains)
+            .map { (port, name) -> "$name($port)" }
+            .ifEmpty { listOf("none") }
+            .joinToString(",")
+        val missing = expected
+            .filterKeys { it !in readyPorts }
+            .map { (port, name) -> "$name($port)" }
+            .ifEmpty { listOf("none") }
+            .joinToString(",")
+        return "AOA bootstrap incomplete: frames=$receivedFrameCount ready=$ready missing=$missing"
+    }
+}
+
 internal object AoaMuxCodec {
     const val HEADER_SIZE = 8
     const val CREATE_SOCKET_CHANNEL_ID = 1
     const val CREATE_SOCKET_BODY_SIZE = 10
     const val MINIMUM_WIRE_BODY_SIZE = 8
     const val MAXIMUM_CHANNEL_ID = 240
-    const val MAXIMUM_PAYLOAD_SIZE = 64 * 1024 * 1024
+    const val MAXIMUM_PAYLOAD_SIZE = 1024 * 1024
 
     fun encode(frame: AoaMuxFrame): ByteArray {
         require(frame.channelId in 1..MAXIMUM_CHANNEL_ID)
@@ -88,8 +111,11 @@ class AoaSocketMultiplexer(
     private val onFailure: (Throwable) -> Unit,
 ) : Closeable {
     private val running = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val lifecycleLock = Any()
     private val failureReported = AtomicBoolean(false)
     private val networkReadyReported = AtomicBoolean(false)
+    private val receivedFrameCount = AtomicInteger(0)
     private val nextDynamicChannelId = AtomicInteger(FIRST_DYNAMIC_CHANNEL_ID)
     private val writeLock = Any()
     private val proxiesByPort = ConcurrentHashMap<Int, LocalSocketProxy>()
@@ -100,8 +126,18 @@ class AoaSocketMultiplexer(
     }
 
     fun start() {
-        if (!running.compareAndSet(false, true)) return
-        workers.execute(::readLoop)
+        synchronized(lifecycleLock) {
+            if (closed.get() || !running.compareAndSet(false, true)) return
+            try {
+                workers.execute(::readLoop)
+            } catch (error: Throwable) {
+                running.set(false)
+                closed.set(true)
+                runCatching { stream.close() }
+                workers.shutdownNow()
+                throw error
+            }
+        }
     }
 
     fun requestPeerServer(port: Int, usesUCarMessages: Boolean) {
@@ -115,13 +151,21 @@ class AoaSocketMultiplexer(
         )
     }
 
+    internal fun networkReadiness(): AoaNetworkReadiness = AoaNetworkReadiness(
+        receivedFrameCount = receivedFrameCount.get(),
+        readyPorts = synchronized(boundDefaultPorts) { boundDefaultPorts.toSet() },
+    )
+
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        proxiesByPort.values.toSet().forEach { runCatching { it.close() } }
-        proxiesByPort.clear()
-        proxiesByChannel.clear()
-        runCatching { stream.close() }
-        workers.shutdownNow()
+        synchronized(lifecycleLock) {
+            if (!closed.compareAndSet(false, true)) return
+            running.set(false)
+            proxiesByPort.values.toSet().forEach { runCatching { it.close() } }
+            proxiesByPort.clear()
+            proxiesByChannel.clear()
+            runCatching { stream.close() }
+            workers.shutdownNow()
+        }
     }
 
     private fun readLoop() {
@@ -138,6 +182,7 @@ class AoaSocketMultiplexer(
                 val wireSize = maxOf(payloadSize, AoaMuxCodec.MINIMUM_WIRE_BODY_SIZE)
                 val wirePayload = readExact(wireSize) ?: throw EOFException("AOA payload ended")
                 val payload = wirePayload.copyOf(payloadSize)
+                receivedFrameCount.incrementAndGet()
                 if (channelId == AoaMuxCodec.CREATE_SOCKET_CHANNEL_ID) {
                     handleCreateSocket(AoaMuxCodec.decodeCreateSocket(payload))
                 } else {
@@ -203,17 +248,23 @@ class AoaSocketMultiplexer(
     }
 
     private fun sendCreateSocket(message: AoaCreateSocket) {
-        sendWireBytes(AoaMuxCodec.encodeCreateSocket(message))
+        sendWireFrame(AoaMuxCodec.encodeCreateSocket(message))
     }
 
     private fun sendData(channelId: Int, payload: ByteArray) {
-        sendWireBytes(AoaMuxCodec.encode(AoaMuxFrame(channelId, payload)))
+        sendWireFrame(AoaMuxCodec.encode(AoaMuxFrame(channelId, payload)))
     }
 
-    private fun sendWireBytes(bytes: ByteArray) {
+    private fun sendWireFrame(bytes: ByteArray) {
+        require(bytes.size >= AoaMuxCodec.HEADER_SIZE + AoaMuxCodec.MINIMUM_WIRE_BODY_SIZE) {
+            "AOA wire frame is too short"
+        }
         synchronized(writeLock) {
             if (!running.get()) throw IOException("AOA multiplexer is closed")
-            stream.send(bytes)
+            // ICCOA's AOA peer reads the 8-byte mux header and body in separate USB
+            // transactions. Combining them can discard the body when its header read is short.
+            stream.send(bytes.copyOfRange(0, AoaMuxCodec.HEADER_SIZE))
+            stream.send(bytes.copyOfRange(AoaMuxCodec.HEADER_SIZE, bytes.size))
         }
     }
 
@@ -226,6 +277,7 @@ class AoaSocketMultiplexer(
         val messageType: Int,
     ) : Closeable {
         protected val open = AtomicBoolean(true)
+        protected val socketLifecycleLock = Any()
         @Volatile protected var socket: Socket? = null
         @Volatile var channelId: Int = -1
 
@@ -241,8 +293,20 @@ class AoaSocketMultiplexer(
             }
         }
 
-        protected fun pumpLocalToUsb(local: Socket) {
-            socket = local
+        protected fun pumpLocalToUsb(local: Socket, publishChannel: Boolean = false) {
+            val published = synchronized(socketLifecycleLock) {
+                if (!open.get() || !running.get() || closed.get()) {
+                    false
+                } else {
+                    socket = local
+                    if (publishChannel) proxiesByChannel[channelId] = this
+                    true
+                }
+            }
+            if (!published) {
+                runCatching { local.close() }
+                return
+            }
             local.tcpNoDelay = true
             local.sendBufferSize = SOCKET_BUFFER_SIZE
             local.receiveBufferSize = SOCKET_BUFFER_SIZE
@@ -274,10 +338,12 @@ class AoaSocketMultiplexer(
         }
 
         override fun close() {
-            if (!open.compareAndSet(true, false)) return
+            open.set(false)
+            val local = synchronized(socketLifecycleLock) {
+                socket.also { socket = null }
+            }
             channelId.takeIf { it > 1 }?.let { proxiesByChannel.remove(it, this) }
-            runCatching { socket?.close() }
-            socket = null
+            runCatching { local?.close() }
         }
     }
 
@@ -292,18 +358,19 @@ class AoaSocketMultiplexer(
 
         override fun run() {
             try {
-                val accepted = serverSocket.accept()
-                channelId = channelIdForPort(port)
-                proxiesByChannel[channelId] = this
-                sendCreateSocket(
-                    AoaCreateSocket(
-                        port = port,
-                        channelId = channelId,
-                        socketType = SOCKET_TYPE_CLIENT,
-                        messageType = messageType,
-                    ),
-                )
-                pumpLocalToUsb(accepted)
+                serverSocket.accept().use { accepted ->
+                    channelId = channelIdForPort(port)
+                    if (!open.get() || !running.get() || closed.get()) return
+                    sendCreateSocket(
+                        AoaCreateSocket(
+                            port = port,
+                            channelId = channelId,
+                            socketType = SOCKET_TYPE_CLIENT,
+                            messageType = messageType,
+                        ),
+                    )
+                    pumpLocalToUsb(accepted, publishChannel = true)
+                }
             } catch (error: Throwable) {
                 if (error !is EOFException && open.get() && running.get()) reportFailure(error)
             } finally {

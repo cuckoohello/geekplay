@@ -134,6 +134,80 @@ class WiredIccoaMediaTest {
     }
 
     @Test
+    fun adaptationOnlyDiscontinuityDropsPartialPesBeforeNextPayload() {
+        val listener = RecordingProjectionListener()
+        val demuxer = MpegTsDemuxer(listener)
+        val videoAccessUnit = byteArrayOf(0, 0, 0, 1, 0x67) +
+            buildBaselineSps(widthInMacroblocks = 80, heightInMapUnits = 45) +
+            byteArrayOf(0, 0, 0, 1, 0x65, 0x11, 0x22)
+        val nextVideoAccessUnit = byteArrayOf(0, 0, 0, 1, 0x41, 0x33)
+
+        demuxer.consume(tsPacket(PAT_PID, true, 0, byteArrayOf(0) + patSection()))
+        demuxer.consume(tsPacket(PMT_PID, true, 0, byteArrayOf(0) + pmtSection()))
+        demuxer.consume(tsPacket(VIDEO_PID, true, 0, byteArrayOf(1, 2, 3, 4)))
+        demuxer.consume(adaptationOnlyDiscontinuityPacket(VIDEO_PID, counter = 0))
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 1, pes(0xe0, videoAccessUnit, unbounded = true)),
+        )
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 2, pes(0xe0, nextVideoAccessUnit, unbounded = true)),
+        )
+
+        assertEquals(Triple("video/avc", 1280, 720), listener.videoFormat)
+        assertEquals(1, listener.videoData.size)
+        assertArrayEquals(videoAccessUnit, listener.videoData.single())
+    }
+
+    @Test
+    fun discontinuityIgnoresPsiContinuationUntilNextPayloadStart() {
+        val demuxer = MpegTsDemuxer(RecordingProjectionListener())
+        val pat = patSection()
+
+        demuxer.consume(tsPacket(PAT_PID, true, 0, byteArrayOf(0) + pat.copyOfRange(0, 10)))
+        demuxer.signalDiscontinuity()
+        demuxer.consume(tsPacket(PAT_PID, false, 1, pat.copyOfRange(10, pat.size)))
+
+        val pmtPid = MpegTsDemuxer::class.java
+            .getDeclaredField("pmtPid")
+            .apply { isAccessible = true }
+            .get(demuxer)
+        assertNull(pmtPid)
+    }
+
+    @Test
+    fun discontinuityDropsDependentVideoUntilNextIdr() {
+        val listener = RecordingProjectionListener()
+        val demuxer = MpegTsDemuxer(listener)
+        val initialIdr = byteArrayOf(0, 0, 0, 1, 0x67) +
+            buildBaselineSps(widthInMacroblocks = 80, heightInMapUnits = 45) +
+            byteArrayOf(0, 0, 0, 1, 0x65, 0x11)
+        val dependentFrame = byteArrayOf(0, 0, 0, 1, 0x41, 0x22)
+        val recoveryIdr = byteArrayOf(0, 0, 0, 1, 0x65, 0x33)
+
+        demuxer.consume(tsPacket(PAT_PID, true, 0, byteArrayOf(0) + patSection()))
+        demuxer.consume(tsPacket(PMT_PID, true, 0, byteArrayOf(0) + pmtSection()))
+        demuxer.consume(tsPacket(VIDEO_PID, true, 0, pes(0xe0, initialIdr, unbounded = true)))
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 1, pes(0xe0, dependentFrame, unbounded = true)),
+        )
+        listener.videoData.clear()
+
+        demuxer.signalDiscontinuity()
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 2, pes(0xe0, dependentFrame, unbounded = true)),
+        )
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 3, pes(0xe0, recoveryIdr, unbounded = true)),
+        )
+        demuxer.consume(
+            tsPacket(VIDEO_PID, true, 4, pes(0xe0, dependentFrame, unbounded = true)),
+        )
+
+        assertEquals(1, listener.videoData.size)
+        assertArrayEquals(recoveryIdr, listener.videoData.single())
+    }
+
+    @Test
     fun tcpReceiverDecodesLengthPrefixedRtpStream() {
         val listener = RecordingProjectionListener(expectedMediaCallbacks = 2)
         val failure = AtomicReference<Throwable>()
@@ -274,6 +348,17 @@ class WiredIccoaMediaTest {
         if (adaptationLength > 0) packet[5] = 0
         val payloadOffset = 5 + adaptationLength
         System.arraycopy(payload, 0, packet, payloadOffset, payload.size)
+        return packet
+    }
+
+    private fun adaptationOnlyDiscontinuityPacket(pid: Int, counter: Int): ByteArray {
+        val packet = ByteArray(TS_PACKET_SIZE) { 0xff.toByte() }
+        packet[0] = 0x47
+        packet[1] = (pid ushr 8).toByte()
+        packet[2] = pid.toByte()
+        packet[3] = (0x20 or counter).toByte()
+        packet[4] = 183.toByte()
+        packet[5] = 0x80.toByte()
         return packet
     }
 

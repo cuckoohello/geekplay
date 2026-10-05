@@ -27,6 +27,8 @@ internal class AndroidLinkProtocolChannels(
     private val onFailure: (AndroidLinkFailureKind, Throwable) -> Unit,
 ) : Closeable {
     private val running = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val lifecycleLock = Any()
     private val workers: ExecutorService = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "android-link-channel").apply { isDaemon = true }
     }
@@ -35,14 +37,26 @@ internal class AndroidLinkProtocolChannels(
     @Volatile private var controlSocket: Socket? = null
 
     fun start() {
-        if (!running.compareAndSet(false, true)) return
-        workers.execute(::runCertificateChannel)
-        workers.execute(::runControlChannel)
-        workers.execute { drainEncryptedChannel(AoaSocketMultiplexer.MEDIA_PORT) }
-        workers.execute { drainEncryptedChannel(AoaSocketMultiplexer.SENSOR_PORT) }
+        synchronized(lifecycleLock) {
+            if (closed.get() || !running.compareAndSet(false, true)) return
+            try {
+                workers.execute(::runCertificateChannel)
+                workers.execute(::runControlChannel)
+                workers.execute { drainEncryptedChannel(AoaSocketMultiplexer.MEDIA_PORT) }
+                workers.execute { drainEncryptedChannel(AoaSocketMultiplexer.SENSOR_PORT) }
+            } catch (error: Throwable) {
+                running.set(false)
+                closed.set(true)
+                closeSockets()
+                sessionKey.fill(0)
+                workers.shutdownNow()
+                throw error
+            }
+        }
     }
 
     fun sendForeground(): Boolean {
+        if (!running.get() || closed.get()) return false
         val socket = controlSocket ?: return false
         return runCatching {
             synchronized(socket) {
@@ -66,14 +80,14 @@ internal class AndroidLinkProtocolChannels(
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        synchronized(socketLock) {
-            sockets.toList().forEach { runCatching { it.close() } }
-            sockets.clear()
+        synchronized(lifecycleLock) {
+            if (!closed.compareAndSet(false, true)) return
+            running.set(false)
+            closeSockets()
+            controlSocket = null
+            sessionKey.fill(0)
+            workers.shutdownNow()
         }
-        controlSocket = null
-        sessionKey.fill(0)
-        workers.shutdownNow()
     }
 
     private fun runCertificateChannel() {
@@ -107,14 +121,20 @@ internal class AndroidLinkProtocolChannels(
     }
 
     private fun runControlChannel() {
+        var connected: Socket? = null
         try {
             val socket = connectLoopback(AoaSocketMultiplexer.CONTROL_PORT)
+            connected = socket
             controlSocket = socket
             onControlReady()
             workers.execute { heartbeatLoop(socket) }
             val input = socket.getInputStream()
             while (running.get()) {
-                val message = UCarProtocolCodec.read(input, sessionKey)
+                val message = UCarProtocolCodec.read(
+                    input,
+                    sessionKey,
+                    MAXIMUM_CONTROL_MESSAGE_SIZE,
+                )
                 when {
                     message.category == UCarCategory.CONTROL &&
                         message.method == METHOD_GET_CONFIG_REQUEST -> sendConfigResponse(socket, message)
@@ -124,8 +144,11 @@ internal class AndroidLinkProtocolChannels(
         } catch (error: Throwable) {
             if (running.get()) onFailure(AndroidLinkFailureKind.INTERNAL, error)
         } finally {
-            controlSocket?.let(::forgetSocket)
-            controlSocket = null
+            if (controlSocket === connected) controlSocket = null
+            connected?.let { socket ->
+                runCatching { socket.close() }
+                forgetSocket(socket)
+            }
         }
     }
 
@@ -212,14 +235,25 @@ internal class AndroidLinkProtocolChannels(
     }
 
     private fun drainEncryptedChannel(port: Int) {
+        var connected: Socket? = null
         try {
             val socket = connectLoopback(port)
+            connected = socket
             val input = socket.getInputStream()
             while (running.get()) {
-                UCarProtocolCodec.read(input, sessionKey)
+                UCarProtocolCodec.read(
+                    input,
+                    sessionKey,
+                    MAXIMUM_CONTROL_MESSAGE_SIZE,
+                )
             }
         } catch (error: Throwable) {
             if (running.get()) onFailure(AndroidLinkFailureKind.INTERNAL, error)
+        } finally {
+            connected?.let { socket ->
+                runCatching { socket.close() }
+                forgetSocket(socket)
+            }
         }
     }
 
@@ -238,10 +272,24 @@ internal class AndroidLinkProtocolChannels(
                     ),
                     CONNECT_TIMEOUT_MILLIS,
                 )
-                synchronized(socketLock) { sockets += socket }
+                val accepted = synchronized(socketLock) {
+                    if (!running.get() || closed.get()) {
+                        false
+                    } else {
+                        sockets += socket
+                        true
+                    }
+                }
+                if (!accepted) {
+                    socket.close()
+                    throw IOException("ICCOA channels were closed")
+                }
                 return socket
             } catch (error: IOException) {
                 runCatching { socket.close() }
+                if (!running.get() || closed.get()) {
+                    throw IOException("ICCOA channels were closed", error)
+                }
                 lastFailure = error
                 Thread.sleep(CONNECT_RETRY_MILLIS)
             }
@@ -251,6 +299,13 @@ internal class AndroidLinkProtocolChannels(
 
     private fun forgetSocket(socket: Socket) {
         synchronized(socketLock) { sockets -= socket }
+    }
+
+    private fun closeSockets() {
+        synchronized(socketLock) {
+            sockets.toList().forEach { runCatching { it.close() } }
+            sockets.clear()
+        }
     }
 
     companion object {
@@ -263,5 +318,6 @@ internal class AndroidLinkProtocolChannels(
         private const val CONNECT_TIMEOUT_MILLIS = 100
         private const val CONNECT_RETRY_MILLIS = 100L
         private const val HEARTBEAT_INTERVAL_MILLIS = 2_000L
+        private const val MAXIMUM_CONTROL_MESSAGE_SIZE = 256 * 1024
     }
 }

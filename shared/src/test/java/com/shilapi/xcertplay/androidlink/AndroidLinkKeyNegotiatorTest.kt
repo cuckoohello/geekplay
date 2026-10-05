@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.androidlink
 
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
@@ -13,17 +14,21 @@ import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
+import java.util.concurrent.Executor
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -94,6 +99,46 @@ class AndroidLinkKeyNegotiatorTest {
             AndroidLinkKeyNegotiator.RESULT_NEED_NORMAL_PROCEDURE,
             result.response.result,
         )
+    }
+
+    @Test
+    fun invalidQuickSignatureDoesNotDeleteExistingPairing() {
+        val pin = "ABEiM0RV".toByteArray()
+        val peerId = "phone-1".toByteArray()
+        val phoneAuthentication = keyPair()
+        val negotiator = AndroidLinkKeyNegotiator(pin, AndroidLinkPairingStore(context))
+        val normal = phoneRequest(pin, peerId, phoneAuthentication, includeAuthenticationKey = true)
+        assertTrue(negotiator.negotiate(normal.request) is AndroidLinkKeyNegotiator.Result.Accepted)
+
+        val quick = phoneRequest(pin, peerId, phoneAuthentication, includeAuthenticationKey = false)
+        val invalid = quick.request.copy(agreementPublicKeySignature = byteArrayOf(1))
+        assertTrue(negotiator.negotiate(invalid) is AndroidLinkKeyNegotiator.Result.Failed)
+
+        assertTrue(negotiator.negotiate(quick.request) is AndroidLinkKeyNegotiator.Result.Accepted)
+    }
+
+    @Test
+    fun authServerClosedBeforeQueuedStartDoesNotOpenAListener() {
+        val pending = mutableListOf<Runnable>()
+        val mux = AoaSocketMultiplexer(NoOpStream, {}, {})
+        val server = AndroidLinkAuthServer(
+            mux = mux,
+            negotiator = AndroidLinkKeyNegotiator(
+                "ABEiM0RV".toByteArray(),
+                AndroidLinkPairingStore(context),
+            ),
+            executor = Executor(pending::add),
+            onPhoneIdentified = {},
+            onUserConfirmationRequired = {},
+            onAuthenticated = {},
+            onFailure = { throw AssertionError(it) },
+        )
+
+        server.start()
+        server.close()
+        pending.single().run()
+
+        assertNull(ReflectionHelpers.getField(server, "serverSocket"))
     }
 
     private data class PhoneRequest(
@@ -226,5 +271,11 @@ class AndroidLinkKeyNegotiatorTest {
                 parameters,
             ),
         )
+    }
+
+    private object NoOpStream : BlockingDuplexByteStream {
+        override fun send(data: ByteArray) = Unit
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? = null
+        override fun close() = Unit
     }
 }

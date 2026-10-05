@@ -13,8 +13,10 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.util.Log
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import java.io.Closeable
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -59,6 +61,28 @@ class AndroidAccessoryException(
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
+internal fun writeUsbPayloadFully(
+    data: ByteArray,
+    maximumTransferSize: Int,
+    transfer: (chunk: ByteArray, count: Int) -> Int,
+) {
+    require(maximumTransferSize > 0)
+    var offset = 0
+    while (offset < data.size) {
+        val count = minOf(maximumTransferSize, data.size - offset)
+        val chunk = if (offset == 0 && count == data.size) {
+            data
+        } else {
+            data.copyOfRange(offset, offset + count)
+        }
+        val transferred = transfer(chunk, count)
+        if (transferred !in 1..count) {
+            throw IOException("Accessory USB write transferred $transferred of $count bytes")
+        }
+        offset += transferred
+    }
+}
+
 /**
  * Android Open Accessory host implementation used only by the wired ICCOA transport.
  */
@@ -81,9 +105,15 @@ class AndroidAccessoryHost(
         data class Failed(val error: AndroidAccessoryException) : AccessoryTransition()
     }
 
-    fun discover(): List<UsbDevice> =
+    fun discover(expectedAccessoryReenumeration: Boolean = false): List<UsbDevice> =
         usbManager.deviceList.values.filter {
-            UsbProjectionDeviceClassifier.isAndroidLinkDevice(it.vendorId, it.productId)
+            UsbProjectionDeviceClassifier.classifyAttachment(
+                vendorId = it.vendorId,
+                productId = it.productId,
+                manufacturerName = runCatching { it.manufacturerName }.getOrNull(),
+                productName = runCatching { it.productName }.getOrNull(),
+                expectedAccessoryReenumeration = expectedAccessoryReenumeration,
+            ) == UsbProjectionTarget.ICCOA_CARLINK
         }
 
     fun requestPermission(device: UsbDevice): Boolean {
@@ -147,7 +177,10 @@ class AndroidAccessoryHost(
         }
     }
 
-    fun openAccessorySession(device: UsbDevice): AndroidAccessorySession {
+    fun openAccessorySession(
+        device: UsbDevice,
+        resetExistingSession: Boolean = false,
+    ): AndroidAccessorySession {
         requireAndroidLinkDevice(device)
         if (!UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)) {
             throw AndroidAccessoryException(
@@ -176,6 +209,9 @@ class AndroidAccessoryHost(
                 )
             }
             claimedInterface = endpoints.usbInterface
+            if (resetExistingSession) {
+                resetUsbConnection(connection)
+            }
             return AndroidAccessorySession(
                 connection = connection,
                 usbInterface = endpoints.usbInterface,
@@ -186,6 +222,19 @@ class AndroidAccessoryHost(
             claimedInterface?.let { runCatching { connection.releaseInterface(it) } }
             connection.close()
             throw error
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun resetUsbConnection(connection: UsbDeviceConnection) {
+        runCatching {
+            val method = UsbDeviceConnection::class.java.getDeclaredMethod("resetDevice")
+            method.isAccessible = true
+            method.invoke(connection) as? Boolean
+        }.onSuccess { reset ->
+            Log.i(TAG, "Existing AOA USB session reset result=${reset == true}")
+        }.onFailure { error ->
+            Log.w(TAG, "Existing AOA USB session reset unavailable", error)
         }
     }
 
@@ -372,6 +421,7 @@ class AndroidAccessoryHost(
     )
 
     companion object {
+        private const val TAG = "android-link-usb"
         private const val USB_DEVICE_TO_HOST = 0xc0
         private const val USB_HOST_TO_DEVICE = 0x40
         private const val AOA_GET_PROTOCOL = 51
@@ -397,19 +447,8 @@ class AndroidAccessorySession internal constructor(
 
     override fun send(data: ByteArray) = synchronized(writeLock) {
         checkOpen()
-        var offset = 0
-        while (offset < data.size) {
-            val count = minOf(MAX_TRANSFER_SIZE, data.size - offset)
-            val chunk = if (offset == 0 && count == data.size) {
-                data
-            } else {
-                data.copyOfRange(offset, offset + count)
-            }
-            val transferred = connection.bulkTransfer(output, chunk, count, WRITE_TIMEOUT_MILLIS)
-            if (transferred != count) {
-                throw IOException("Accessory USB write transferred $transferred of $count bytes")
-            }
-            offset += transferred
+        writeUsbPayloadFully(data, MAX_TRANSFER_SIZE) { chunk, count ->
+            connection.bulkTransfer(output, chunk, count, WRITE_TIMEOUT_MILLIS)
         }
     }
 

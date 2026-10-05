@@ -204,6 +204,7 @@ internal class MpegTsDemuxer(
     private var audioPid: Int? = null
     private var videoDimensions: Pair<Int, Int>? = null
     private var pendingVideoBytes = 0
+    private var waitingForVideoIdr = false
 
     fun consume(payload: ByteArray) {
         if (payload.isEmpty() || payload.size % TS_PACKET_SIZE != 0) {
@@ -220,7 +221,11 @@ internal class MpegTsDemuxer(
         videoPes.reset()
         audioPes.reset()
         adtsParser.reset()
+        psiAssemblers.values.forEach(PsiSectionAssembler::reset)
         continuityCounters.clear()
+        pendingVideo.clear()
+        pendingVideoBytes = 0
+        waitingForVideoIdr = videoPid != null
     }
 
     fun reset() {
@@ -233,6 +238,7 @@ internal class MpegTsDemuxer(
         videoDimensions = null
         pendingVideo.clear()
         pendingVideoBytes = 0
+        waitingForVideoIdr = false
     }
 
     private fun consumePacket(packet: ByteArray, start: Int) {
@@ -266,11 +272,14 @@ internal class MpegTsDemuxer(
             }
             payloadOffset += 1 + adaptationLength
         }
+        if (discontinuity) {
+            resetPid(pid)
+            continuityCounters.remove(pid)
+        }
         if (adaptationControl == 2 || payloadOffset >= start + TS_PACKET_SIZE) return
 
         val continuityCounter = fourth and CONTINUITY_MASK
         val previousCounter = continuityCounters[pid]
-        if (discontinuity) resetPid(pid)
         if (previousCounter != null && !discontinuity) {
             if (continuityCounter == previousCounter) return
             if (continuityCounter != (previousCounter + 1) and CONTINUITY_MASK) {
@@ -340,7 +349,12 @@ internal class MpegTsDemuxer(
             }
             offset += 5 + infoLength
         }
-        if (videoPid != nextVideoPid) videoPes.reset()
+        if (videoPid != nextVideoPid) {
+            videoPes.reset()
+            pendingVideo.clear()
+            pendingVideoBytes = 0
+            waitingForVideoIdr = nextVideoPid != null
+        }
         if (audioPid != nextAudioPid) {
             audioPes.reset()
             adtsParser.reset()
@@ -352,7 +366,12 @@ internal class MpegTsDemuxer(
     private fun resetPid(pid: Int) {
         when (pid) {
             0, pmtPid -> psiAssemblers[pid]?.reset()
-            videoPid -> videoPes.reset()
+            videoPid -> {
+                videoPes.reset()
+                pendingVideo.clear()
+                pendingVideoBytes = 0
+                waitingForVideoIdr = true
+            }
             audioPid -> {
                 audioPes.reset()
                 adtsParser.reset()
@@ -364,6 +383,10 @@ internal class MpegTsDemuxer(
         val annexBOffset = findAnnexBStart(payload)
         if (annexBOffset < 0) return
         val accessUnit = payload.copyOfRange(annexBOffset, payload.size)
+        if (waitingForVideoIdr) {
+            if (!H264SpsParser.containsIdr(accessUnit)) return
+            waitingForVideoIdr = false
+        }
         if (videoDimensions == null) {
             val dimensions = H264SpsParser.dimensions(accessUnit)
             if (dimensions == null) {
@@ -444,11 +467,14 @@ internal class MpegTsDemuxer(
 
 private class PsiSectionAssembler {
     private var buffered = ByteArray(0)
+    private var waitingForPayloadStart = true
 
     fun consume(payloadUnitStart: Boolean, payload: ByteArray): List<ByteArray> {
+        if (waitingForPayloadStart && !payloadUnitStart) return emptyList()
         var offset = 0
         val sections = mutableListOf<ByteArray>()
         if (payloadUnitStart) {
+            waitingForPayloadStart = false
             if (payload.isEmpty()) throw IOException("Missing MPEG-TS PSI pointer field")
             val pointer = payload[0].toInt() and 0xff
             if (pointer > payload.size - 1) throw IOException("Invalid MPEG-TS PSI pointer")
@@ -468,6 +494,7 @@ private class PsiSectionAssembler {
 
     fun reset() {
         buffered = ByteArray(0)
+        waitingForPayloadStart = true
     }
 
     private fun append(bytes: ByteArray, offset: Int, length: Int) {
@@ -685,6 +712,11 @@ private class AdtsStreamParser(
 }
 
 internal object H264SpsParser {
+    fun containsIdr(annexB: ByteArray): Boolean =
+        splitNalUnits(annexB).any { nal ->
+            nal.isNotEmpty() && nal[0].toInt() and 0x1f == 5
+        }
+
     fun dimensions(annexB: ByteArray): Pair<Int, Int>? {
         for (nal in splitNalUnits(annexB)) {
             if (nal.isEmpty() || nal[0].toInt() and 0x1f != SPS_NAL_TYPE) continue
