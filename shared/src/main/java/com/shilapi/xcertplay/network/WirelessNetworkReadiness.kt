@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.network
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -26,6 +27,7 @@ class WirelessNetworkException(
 
 /** Permissions for network setup, independent of optional location reporting. */
 object WirelessNetworkPermissions {
+    @SuppressLint("InlinedApi")
     fun required(mode: WirelessHotspotMode, sdkInt: Int = Build.VERSION.SDK_INT): List<String> =
         when {
             mode != WirelessHotspotMode.WIFI_P2P -> emptyList()
@@ -34,8 +36,12 @@ object WirelessNetworkPermissions {
             else -> emptyList()
         }
 
-    fun missing(context: Context, mode: WirelessHotspotMode): List<String> =
-        required(mode).filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    fun missing(context: Context, mode: WirelessHotspotMode): List<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return emptyList()
+        return required(mode).filter {
+            context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+    }
 }
 
 /** A read-only hint to attempt a connection; never a claim that credentials or CarPlay work. */

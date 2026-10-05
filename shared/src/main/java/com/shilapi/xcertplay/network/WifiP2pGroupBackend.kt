@@ -125,8 +125,12 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
                     override fun onSuccess() { success.set(true); removed.countDown() }
                     override fun onFailure(reason: Int) {
                         // ERROR can also mean no group exists (e.g. createGroup was rejected).
-                        p2pManager.requestGroupInfo(current) { group ->
-                            success.set(group == null)
+                        try {
+                            p2pManager.requestGroupInfo(current) { group ->
+                                success.set(group == null)
+                                removed.countDown()
+                            }
+                        } catch (_: SecurityException) {
                             removed.countDown()
                         }
                     }
