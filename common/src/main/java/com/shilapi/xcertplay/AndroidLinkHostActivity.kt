@@ -650,11 +650,11 @@ class AndroidLinkHostActivity : ComponentActivity() {
         (value * resources.displayMetrics.density).toInt()
 
     companion object {
-        private const val BACKGROUND = 0xff0c111b.toInt()
-        private const val SURFACE = 0xff171f2c.toInt()
-        private const val BORDER = 0xff344054.toInt()
-        private const val MUTED = 0xffa4adba.toInt()
-        private const val ACCENT = 0xff70d7a4.toInt()
-        private const val WARNING = 0xffffc480.toInt()
+        private val BACKGROUND = GeekPlayTheme.BACKGROUND
+        private val SURFACE = GeekPlayTheme.SURFACE
+        private val BORDER = GeekPlayTheme.BORDER
+        private val MUTED = GeekPlayTheme.MUTED
+        private val ACCENT = GeekPlayTheme.ACCENT
+        private val WARNING = GeekPlayTheme.WARNING
     }
 }

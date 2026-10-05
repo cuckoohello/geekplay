@@ -3635,13 +3635,13 @@ class GeekPlayActivity : ComponentActivity() {
     private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     companion object {
-        private val BG = Color.rgb(15, 17, 18)
-        private val SURFACE = Color.rgb(26, 29, 30)
-        private val BORDER = Color.rgb(55, 61, 60)
-        private val ACCENT = Color.rgb(92, 214, 146)
-        private val TEXT = Color.rgb(239, 242, 240)
-        private val MUTED = Color.rgb(168, 176, 172)
-        private val WARNING = Color.rgb(235, 184, 94)
+        private val BG = GeekPlayTheme.BACKGROUND
+        private val SURFACE = GeekPlayTheme.SURFACE
+        private val BORDER = GeekPlayTheme.BORDER
+        private val ACCENT = GeekPlayTheme.ACCENT
+        private val TEXT = GeekPlayTheme.TEXT
+        private val MUTED = GeekPlayTheme.MUTED
+        private val WARNING = GeekPlayTheme.WARNING
         private const val NAVIGATION_TEST_DURATION_MILLIS = 5_000
         private const val NAVIGATION_TEST_RELEASE_DELAY_MILLIS = 200L
         private const val NAVIGATION_TEST_SAMPLE_RATE = 44_100

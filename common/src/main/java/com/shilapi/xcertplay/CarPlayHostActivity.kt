@@ -2807,16 +2807,16 @@ class CarPlayHostActivity : ComponentActivity() {
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
         const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.15f
-        val NO_VIDEO_BACKGROUND = Color.rgb(0x16, 0x16, 0x18)
+        val NO_VIDEO_BACKGROUND = GeekPlayTheme.BACKGROUND
 
         // Aligned with GeekPlayActivity so the CarPlay host shares the same palette.
-        val BG = Color.rgb(15, 17, 18)
-        val SURFACE = Color.rgb(26, 29, 30)
-        val BORDER = Color.rgb(55, 61, 60)
-        val ACCENT = Color.rgb(92, 214, 146)
-        val TEXT = Color.rgb(239, 242, 240)
-        val MUTED = Color.rgb(168, 176, 172)
-        val WARNING = Color.rgb(232, 70, 58)
+        val BG = GeekPlayTheme.BACKGROUND
+        val SURFACE = GeekPlayTheme.SURFACE
+        val BORDER = GeekPlayTheme.BORDER
+        val ACCENT = GeekPlayTheme.ACCENT
+        val TEXT = GeekPlayTheme.TEXT
+        val MUTED = GeekPlayTheme.MUTED
+        val WARNING = GeekPlayTheme.WARNING
     }
 
     private data class DisplaySize(val width: Int, val height: Int)
