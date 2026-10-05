@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 64
-        versionName = "0.2.54"
+        versionCode = 65
+        versionName = "0.2.55"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "unified-theme"
+val releaseTag = "settings-cleanup"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

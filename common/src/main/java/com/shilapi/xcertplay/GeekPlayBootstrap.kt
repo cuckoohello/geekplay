@@ -35,7 +35,6 @@ internal object GeekPlayBootstrap {
             }
         }
         LocalMfiAuthenticationClient.load(target)
-        AirPlayPersistence.saveDebugLogsEnabled(context, false)
         ready = true
     }
 

@@ -63,7 +63,6 @@ object AirPlayPersistence {
     private const val KEY_NAVIGATION_AUDIO_DUCKING_ENABLED = "navigation_audio_ducking_enabled"
     private const val KEY_STEERING_WHEEL_KEY_MAPPINGS = "steering_wheel_key_mappings"
     private const val KEY_APP_LANGUAGE = "app_language"
-    private const val KEY_DEBUG_LOGS_ENABLED = "debug_logs_enabled"
     private const val KEY_MEDIA_METRICS_ENABLED = "media_metrics_enabled"
     private const val KEY_AUDIO_DIAGNOSTICS_ENABLED = "audio_diagnostics_enabled"
     private const val KEY_MANUFACTURER = "manufacturer"
@@ -374,10 +373,6 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadDebugLogsEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DEBUG_LOGS_ENABLED, false)
-
     fun loadMediaMetricsEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_MEDIA_METRICS_ENABLED, false)
@@ -394,12 +389,6 @@ object AirPlayPersistence {
     fun saveAudioDiagnosticsEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_AUDIO_DIAGNOSTICS_ENABLED, enabled).apply()
-    }
-
-    fun saveDebugLogsEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_DEBUG_LOGS_ENABLED, enabled)
-            .apply()
     }
 
     fun loadAutoStartOnBoot(context: Context): Boolean =

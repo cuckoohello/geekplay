@@ -88,6 +88,7 @@ class HeadUnitInfoScreenTest {
                 R.string.microphone_health_run, R.string.microphone_health_not_run,
                 R.string.microphone_health_limits, R.string.phone_diagnostics_title,
                 R.string.audio_route_diagnostics_title, R.string.runtime_diagnostics_not_recorded,
+                R.string.gps_receiver_status, R.string.gps_status_description,
             ).forEach { assertTrue("Missing $it", allText(activity).contains(activity.getString(it))) }
 
             val root = layout(activity)
@@ -117,11 +118,11 @@ class HeadUnitInfoScreenTest {
             assertTrue(allText(activity).contains(activity.getString(R.string.head_info_bt_unknown)))
 
             activity.onBackPressedDispatcher.onBackPressed()
-            assertTrue(allText(activity).contains(activity.getString(R.string.identity_and_appearance)))
+            assertTrue(allText(activity).contains(activity.getString(R.string.carplay_identity)))
             click(activity, R.string.head_info_title)
             awaitIdle { find(activity, R.string.head_info_refresh).isEnabled }
             click(activity, R.string.back)
-            assertTrue(allText(activity).contains(activity.getString(R.string.identity_and_appearance)))
+            assertTrue(allText(activity).contains(activity.getString(R.string.carplay_identity)))
             controller.pause().stop().destroy()
         }
     }

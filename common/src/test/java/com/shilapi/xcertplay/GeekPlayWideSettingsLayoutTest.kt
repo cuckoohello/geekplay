@@ -100,6 +100,9 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.connect_iphone_to_vehicle_bluetooth,
             R.string.fixed_head_unit_hotspot,
             R.string.wifi_direct,
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
+            R.string.wireless_settings,
         )
         assertEquals(
             1,
@@ -107,7 +110,6 @@ class GeekPlayWideSettingsLayoutTest {
         )
         assertFalse(visibleText.contains(activity.getString(R.string.connect_selected_iphone)))
         assertFalse(visibleText.contains(activity.getString(R.string.choose_iphone)))
-        assertFalse(visibleText.contains(activity.getString(R.string.connect_when_open)))
         assertFalse(visibleText.contains(activity.getString(R.string.app_name)))
         val body = (root as ViewGroup).getChildAt(0) as ViewGroup
         val navigation = body.getChildAt(0) as ViewGroup
@@ -115,7 +117,7 @@ class GeekPlayWideSettingsLayoutTest {
         val workspaceContent = workspace.getChildAt(0) as ViewGroup
         assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
-        assertEquals(1, workspaceContent.childCount)
+        assertEquals(4, workspaceContent.childCount)
         assertEquals(3, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
         val wiredPrompt = requireNotNull(
             findText(root, activity.getString(R.string.wired_waiting_for_iphone)),
@@ -218,12 +220,6 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.fixed_head_unit_hotspot,
             R.string.wifi_direct,
         )
-        requireNotNull(
-            findText(
-                layoutRoot(activity),
-                activity.getString(R.string.settings_category_diagnostics),
-            ),
-        ).performClick()
         requireNotNull(
             findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
         ).performClick()
@@ -426,7 +422,8 @@ class GeekPlayWideSettingsLayoutTest {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
-        val audioText = openCategory(activity, R.string.settings_category_audio)
+        openCategory(activity, R.string.settings_category_audio)
+        val audioText = openSubpage(activity, R.string.audio_advanced)
         assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
@@ -573,7 +570,8 @@ class GeekPlayWideSettingsLayoutTest {
         removeGkuiSystemApp(RuntimeEnvironment.getApplication())
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
-        val audioText = openCategory(activity, R.string.settings_category_audio)
+        openCategory(activity, R.string.settings_category_audio)
+        val audioText = openSubpage(activity, R.string.audio_advanced)
         assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
@@ -655,6 +653,7 @@ class GeekPlayWideSettingsLayoutTest {
         )
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         openCategory(activity, R.string.settings_category_audio)
+        openSubpage(activity, R.string.audio_advanced)
 
         data class Route(
             val title: Int,
@@ -843,75 +842,204 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
-    fun keepsLowFrequencySettingsOutsideTheConnectionPage() {
+    fun settingsInformationArchitectureKeepsMainCategoriesFocused() {
         ShadowBuild.setProduct("GKUI")
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         setWirelessCandidates(activity, emptyList())
 
+        val connectionText = visibleText(layoutRoot(activity))
         assertContains(
             activity,
-            openCategory(activity, R.string.settings_category_display),
+            connectionText,
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
+            R.string.wireless_settings,
+        )
+        listOf(
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
+            R.string.wireless_settings,
+        ).forEach { resource ->
+            assertFullyVisible(
+                requireNotNull(findText(layoutRoot(activity), activity.getString(resource))),
+            )
+        }
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-connection")
+
+        val displayText = openCategory(activity, R.string.settings_category_display)
+        assertContains(
+            activity,
+            displayText,
             R.string.carplay_theme_mode,
             R.string.carplay_theme_auto,
             R.string.resolution,
             R.string.frame_rate,
             R.string.efficient_video,
-            R.string.full_screen,
+            R.string.system_bars,
+            R.string.system_bars_hide_both,
+            R.string.display_calibration,
+        )
+        assertFalse(displayText.contains(activity.getString(R.string.physical_size_basis)))
+        assertFalse(displayText.contains(activity.getString(R.string.safe_area)))
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-display")
+
+        val calibrationText = openSubpage(activity, R.string.display_calibration)
+        assertContains(
+            activity,
+            calibrationText,
             R.string.physical_size_basis,
             R.string.physical_length,
-            R.string.hide_top_bar,
-            R.string.hide_bottom_bar,
             R.string.draw_outside_safe_area,
-            R.string.airplay_icon,
-            R.string.choose_image,
-            R.string.default_icon,
             R.string.safe_area,
             R.string.reset_safe_area,
         )
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-display-calibration")
+
+        val audioText = openCategory(activity, R.string.settings_category_audio)
         assertContains(
             activity,
-            openCategory(activity, R.string.settings_category_audio),
+            audioText,
+            R.string.audio_transport,
+            R.string.media_audio_transport,
+            R.string.phone_audio_transport,
+            R.string.navigation_audio,
+            R.string.navigation_ducking,
+            R.string.audio_advanced,
+        )
+        assertFalse(audioText.contains(activity.getString(R.string.audio_output_channels)))
+        assertFalse(audioText.contains(activity.getString(R.string.main_media_audio_buffer)))
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-audio")
+
+        val advancedAudioText = openSubpage(activity, R.string.audio_advanced)
+        assertContains(
+            activity,
+            advancedAudioText,
             R.string.audio_output_channels,
             R.string.media_output_channel,
             R.string.phone_output_channel,
             R.string.assistant_output_channel,
             R.string.navigation_channel,
             R.string.main_media_audio_buffer,
-            R.string.navigation_audio,
-            R.string.navigation_ducking,
         )
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-advanced-audio")
+
+        val drivingText = openCategory(activity, R.string.settings_category_advanced)
         assertContains(
             activity,
-            openCategory(activity, R.string.settings_category_advanced),
+            drivingText,
             R.string.steering_wheel_siri,
             R.string.right_hand_drive,
             R.string.hud_navigation,
             R.string.report_location_to_iphone,
-            R.string.gps_status_description,
             R.string.steering_wheel_controls,
             R.string.steering_wheel_reset,
         )
+        assertFalse(drivingText.contains(activity.getString(R.string.gps_status_description)))
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-driving")
+
         val systemText = openCategory(activity, R.string.settings_category_diagnostics)
         assertContains(
             activity,
             systemText,
-            R.string.connect_when_open,
-            R.string.open_after_car_starts,
-            R.string.wireless_settings,
+            R.string.head_info_title,
+            R.string.carplay_identity,
+            R.string.diagnostics_maintenance,
+            R.string.app_language,
+            R.string.app_permissions,
+            R.string.about_geekplay,
+            R.string.exit_application,
+        )
+        assertFalse(systemText.contains(activity.getString(R.string.manufacturer)))
+        assertFalse(systemText.contains(activity.getString(R.string.media_metrics)))
+        assertFalse(systemText.contains(activity.getString(R.string.save_diagnostic_report)))
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-system")
+
+        val identityText = openSubpage(activity, R.string.carplay_identity)
+        assertContains(
+            activity,
+            identityText,
             R.string.manufacturer,
             R.string.model,
             R.string.oem_label,
-            R.string.app_language,
-            R.string.app_permissions,
+            R.string.airplay_icon,
+            R.string.choose_image,
+            R.string.default_icon,
+        )
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-carplay-identity")
+
+        openCategory(activity, R.string.settings_category_diagnostics)
+        val diagnosticsText = openSubpage(activity, R.string.diagnostics_maintenance)
+        assertContains(
+            activity,
+            diagnosticsText,
             R.string.media_metrics,
             R.string.audio_diagnostics,
-            R.string.debug_logs,
             R.string.root_probe_run,
-            R.string.about_geekplay,
             R.string.save_diagnostic_report,
-            R.string.exit_application,
         )
+        assertNoTruncatedText(layoutRoot(activity))
+        saveScreenshot(layoutRoot(activity), "settings-diagnostics-maintenance")
         captureSetting(activity, R.string.media_metrics, "migration-diagnostics")
+        activity.finish()
+    }
+
+    @Test
+    fun systemBarsChoicePreservesAllFourExistingPreferenceCombinations() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveHideTopBar(application, true)
+        AirPlayPersistence.saveHideBottomBar(application, true)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        openCategory(activity, R.string.settings_category_display)
+
+        data class Mode(
+            val label: Int,
+            val hideTopBar: Boolean,
+            val hideBottomBar: Boolean,
+        )
+
+        val modes = listOf(
+            Mode(R.string.system_bars_hide_both, true, true),
+            Mode(R.string.system_bars_show_top, false, true),
+            Mode(R.string.system_bars_show_bottom, true, false),
+            Mode(R.string.system_bars_show_both, false, false),
+        )
+        modes.forEachIndexed { index, mode ->
+            val summary = activity.getString(
+                R.string.choice_summary,
+                activity.getString(R.string.system_bars),
+                activity.getString(modes.getOrElse(index - 1) { modes.first() }.label),
+            )
+            requireNotNull(findText(layoutRoot(activity), summary)).performClick()
+            val dialog = requireNotNull(ShadowAlertDialog.getLatestAlertDialog())
+            val option = dialog.listView.adapter.getView(index, null, dialog.listView)
+            requireNotNull(dialog.listView.onItemClickListener).onItemClick(
+                dialog.listView,
+                option,
+                index,
+                dialog.listView.adapter.getItemId(index),
+            )
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+
+            assertEquals(
+                activity.getString(mode.label),
+                mode.hideTopBar,
+                AirPlayPersistence.loadHideTopBar(application),
+            )
+            assertEquals(
+                activity.getString(mode.label),
+                mode.hideBottomBar,
+                AirPlayPersistence.loadHideBottomBar(application),
+            )
+        }
+        saveScreenshot(layoutRoot(activity), "display-system-bars")
         activity.finish()
     }
 
@@ -924,12 +1052,6 @@ class GeekPlayWideSettingsLayoutTest {
             "Family iPhone",
         )
         AirPlayPersistence.rememberWirelessCarPlayDevice(activity, rememberedDevice)
-        requireNotNull(
-            findText(
-                layoutRoot(activity),
-                activity.getString(R.string.settings_category_diagnostics),
-            ),
-        ).performClick()
         requireNotNull(
             findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
         ).performClick()
@@ -982,6 +1104,23 @@ class GeekPlayWideSettingsLayoutTest {
         root.layout(0, 0, 1920, 720)
     }
 
+    private fun assertFullyVisible(view: View) {
+        val visible = Rect()
+        assertTrue("View is not visible: $view", view.getGlobalVisibleRect(visible))
+        assertEquals("View is vertically clipped: $view", view.height, visible.height())
+        assertEquals("View is horizontally clipped: $view", view.width, visible.width())
+    }
+
+    private fun assertNoTruncatedText(root: View) {
+        allViews(root).filterIsInstance<TextView>().forEach { view ->
+            view.layout?.let { textLayout ->
+                for (line in 0 until textLayout.lineCount) {
+                    assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
+                }
+            }
+        }
+    }
+
     private fun captureSetting(activity: GeekPlayActivity, label: Int, name: String) {
         val root = layoutRoot(activity)
         val target = requireNotNull(findText(root, activity.getString(label)))
@@ -1001,6 +1140,12 @@ class GeekPlayWideSettingsLayoutTest {
     private fun openCategory(activity: GeekPlayActivity, category: Int): List<String> {
         val root = layoutRoot(activity)
         requireNotNull(findText(root, activity.getString(category))).performClick()
+        return visibleText(layoutRoot(activity))
+    }
+
+    private fun openSubpage(activity: GeekPlayActivity, entry: Int): List<String> {
+        val root = layoutRoot(activity)
+        requireNotNull(findText(root, activity.getString(entry))).performClick()
         return visibleText(layoutRoot(activity))
     }
 
@@ -1057,6 +1202,13 @@ class GeekPlayWideSettingsLayoutTest {
             repeat(view.childCount) { index ->
                 collectText(view.getChildAt(index), output)
             }
+        }
+    }
+
+    private fun allViews(view: View): List<View> = buildList {
+        add(view)
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index -> addAll(allViews(view.getChildAt(index))) }
         }
     }
 

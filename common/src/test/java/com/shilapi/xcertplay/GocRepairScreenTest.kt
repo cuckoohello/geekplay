@@ -117,7 +117,7 @@ class GocRepairScreenTest {
     }
 
     @Test
-    fun systemSettingsOnlyShowRestoreForADifferentVerifiedBackup() {
+    fun diagnosticsMaintenanceOnlyShowsRestoreForADifferentVerifiedBackup() {
         val controller = Robolectric.buildActivity(GeekPlayActivity::class.java).setup()
         val activity = controller.get()
         openSystemCategory(activity)
@@ -130,7 +130,7 @@ class GocRepairScreenTest {
             ),
         )
         ReflectionHelpers.setField(activity, "gocFirmwareLoading", true)
-        ReflectionHelpers.callInstanceMethod<Void>(activity, "render")
+        openDiagnosticsMaintenance(activity)
         layout(activity)
 
         assertTrue(findButton(activity, R.string.goc_restore_button).isShown)
@@ -148,7 +148,7 @@ class GocRepairScreenTest {
         layout(activity)
         assertNull(findButtonOrNull(activity, R.string.goc_restore_button))
         assertNoTruncatedText(activity)
-        saveScreenshot(layout(activity), "system-without-goc-restore")
+        saveScreenshot(layout(activity), "diagnostics-without-goc-restore")
         controller.pause().stop().destroy()
     }
 
@@ -187,6 +187,15 @@ class GocRepairScreenTest {
             .filterIsInstance<TextView>()
             .first { it.text.toString() == activity.getString(R.string.settings_category_diagnostics) }
         system.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        layout(activity)
+    }
+
+    private fun openDiagnosticsMaintenance(activity: GeekPlayActivity) {
+        val diagnostics = allViews(layout(activity))
+            .filterIsInstance<TextView>()
+            .first { it.text.toString() == activity.getString(R.string.diagnostics_maintenance) }
+        diagnostics.performClick()
         shadowOf(Looper.getMainLooper()).idle()
         layout(activity)
     }

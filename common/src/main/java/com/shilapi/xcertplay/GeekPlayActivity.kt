@@ -81,6 +81,25 @@ class GeekPlayActivity : ComponentActivity() {
         SYSTEM,
     }
 
+    private enum class SystemBarsMode(
+        val hideTopBar: Boolean,
+        val hideBottomBar: Boolean,
+        val labelResource: Int,
+    ) {
+        HIDE_BOTH(true, true, R.string.system_bars_hide_both),
+        SHOW_TOP(false, true, R.string.system_bars_show_top),
+        SHOW_BOTTOM(true, false, R.string.system_bars_show_bottom),
+        SHOW_BOTH(false, false, R.string.system_bars_show_both),
+        ;
+
+        companion object {
+            fun fromPreferences(hideTopBar: Boolean, hideBottomBar: Boolean): SystemBarsMode =
+                entries.first {
+                    it.hideTopBar == hideTopBar && it.hideBottomBar == hideBottomBar
+                }
+        }
+    }
+
     private enum class AutomaticLookupState {
         IDLE,
         LOADING,
@@ -245,17 +264,13 @@ class GeekPlayActivity : ComponentActivity() {
                 if (safeAreaEditorActive) {
                     safeAreaEditorActive = false
                     render()
-                } else if (page == "head_unit_info") {
-                    page = "settings"
-                    settingsCategory = SettingsCategory.SYSTEM
-                    render()
-                } else if (page == PAGE_WIRELESS_SETTINGS) {
-                    page = "settings"
-                    settingsCategory = SettingsCategory.CONNECTION
-                    render()
                 } else if (page == "about") {
                     page = "settings"
                     settingsCategory = SettingsCategory.SYSTEM
+                    render()
+                } else if (settingsCategoryForSubpage(page) != null) {
+                    settingsCategory = requireNotNull(settingsCategoryForSubpage(page))
+                    page = "settings"
                     render()
                 } else {
                     isEnabled = false
@@ -296,8 +311,23 @@ class GeekPlayActivity : ComponentActivity() {
                 else -> null
             }
 
-    private fun isSystemSettingsPage(): Boolean =
-        page == "settings" && settingsCategory == SettingsCategory.SYSTEM
+    private fun settingsCategoryForSubpage(targetPage: String): SettingsCategory? =
+        when (targetPage) {
+            PAGE_WIRELESS_SETTINGS -> SettingsCategory.CONNECTION
+            PAGE_DISPLAY_CALIBRATION -> SettingsCategory.DISPLAY
+            PAGE_ADVANCED_AUDIO -> SettingsCategory.AUDIO
+            PAGE_CARPLAY_IDENTITY,
+            PAGE_DIAGNOSTICS_MAINTENANCE,
+            PAGE_HEAD_UNIT_INFO,
+            -> SettingsCategory.SYSTEM
+            else -> null
+        }
+
+    private fun isWideSettingsPage(): Boolean =
+        page == "settings" || settingsCategoryForSubpage(page) != null
+
+    private fun isDiagnosticsMaintenancePage(): Boolean =
+        page == PAGE_DIAGNOSTICS_MAINTENANCE
 
     private fun isDrivingSettingsPage(): Boolean =
         page == "settings" && settingsCategory == SettingsCategory.DRIVING
@@ -317,14 +347,14 @@ class GeekPlayActivity : ComponentActivity() {
         registerWirelessBluetoothReceiver()
         handler.removeCallbacks(tick)
         handler.post(tick)
-        if (page == "settings") {
+        if (page == PAGE_HEAD_UNIT_INFO) {
             startGpsStatusUpdates()
             GpsStatusMonitor.refresh(this)
         }
         if (isDrivingSettingsPage()) {
             refreshDaytimeRunningLight(force = true)
         }
-        if (headUnitCapabilities.gocFirmwareManagement && isSystemSettingsPage()) {
+        if (headUnitCapabilities.gocFirmwareManagement && isDiagnosticsMaintenancePage()) {
             gocFirmwareSnapshot = null
             refreshGocFirmwareInfo()
         }
@@ -362,25 +392,18 @@ class GeekPlayActivity : ComponentActivity() {
         lastConnectionUiFingerprint = null
         locationReportingSwitch = null
         gpsStatusView = null
-        if (
-            page == "settings" ||
-            page == "head_unit_info" ||
-            page == PAGE_WIRELESS_SETTINGS
-        ) {
-            if (page == "head_unit_info") {
-                settingsCategory = SettingsCategory.SYSTEM
-            } else if (page == PAGE_WIRELESS_SETTINGS) {
-                settingsCategory = SettingsCategory.CONNECTION
-            }
+        exportButton = null
+        if (isWideSettingsPage()) {
+            settingsCategoryForSubpage(page)?.let { settingsCategory = it }
             setContentView(buildWideSettingsScreen())
             refreshStatus()
-            if (page == "head_unit_info" && headUnitInfoSnapshot == null &&
+            if (page == PAGE_HEAD_UNIT_INFO && headUnitInfoSnapshot == null &&
                 !headUnitInfoLoading && !headUnitInfoFailed
             ) {
                 refreshHeadUnitInfo()
             }
             if (headUnitCapabilities.gocFirmwareManagement &&
-                isSystemSettingsPage() && gocFirmwareSnapshot == null &&
+                isDiagnosticsMaintenancePage() && gocFirmwareSnapshot == null &&
                 !gocFirmwareLoading
             ) {
                 refreshGocFirmwareInfo()
@@ -450,13 +473,8 @@ class GeekPlayActivity : ComponentActivity() {
         if (page != "settings") {
             navigation.addView(
                 button(getString(R.string.back), false) {
-                    when (page) {
-                        "head_unit_info", "about" -> page = "settings"
-                        PAGE_WIRELESS_SETTINGS -> {
-                            page = "settings"
-                            settingsCategory = SettingsCategory.CONNECTION
-                        }
-                    }
+                    settingsCategoryForSubpage(page)?.let { settingsCategory = it }
+                    page = "settings"
                     render()
                 }.apply {
                     isEnabled = !gocFirmwareOperationBlocksNavigation()
@@ -471,8 +489,13 @@ class GeekPlayActivity : ComponentActivity() {
 
         val workspaceContent = column().apply { setPadding(dp(40), dp(24), dp(56), dp(32)) }
         when (page) {
-            "head_unit_info" -> buildHeadUnitInfo(workspaceContent)
+            PAGE_HEAD_UNIT_INFO -> buildHeadUnitInfo(workspaceContent)
             PAGE_WIRELESS_SETTINGS -> buildWideWirelessSettings(workspaceContent)
+            PAGE_DISPLAY_CALIBRATION -> buildWideDisplayCalibrationSettings(workspaceContent)
+            PAGE_ADVANCED_AUDIO -> buildWideAdvancedAudioSettings(workspaceContent)
+            PAGE_CARPLAY_IDENTITY -> buildWideCarPlayIdentitySettings(workspaceContent)
+            PAGE_DIAGNOSTICS_MAINTENANCE ->
+                buildWideDiagnosticsMaintenanceSettings(workspaceContent)
             else -> buildWideSettingsCategory(workspaceContent)
         }
         val workspace: View = if (
@@ -740,9 +763,68 @@ class GeekPlayActivity : ComponentActivity() {
             columns,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(520),
+                dp(440),
             ),
         )
+        buildConnectionAutomationSettings(parent)
+    }
+
+    private fun buildConnectionAutomationSettings(parent: LinearLayout) {
+        wideSection(parent, getString(R.string.automatic_connection)) { content ->
+            val controls = row()
+            val openBehavior = column()
+            toggle(
+                openBehavior,
+                getString(R.string.connect_when_open),
+                getString(R.string.connect_when_open_description),
+                GeekPlayPreferences.autoConnect(this),
+            ) { enabled ->
+                GeekPlayPreferences.saveAutoConnect(this, enabled)
+            }
+            controls.addView(
+                openBehavior,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(24)
+                },
+            )
+
+            val bootBehavior = column()
+            toggle(
+                bootBehavior,
+                getString(R.string.open_after_car_starts),
+                getString(R.string.open_after_car_starts_description),
+                AirPlayPersistence.loadAutoStartOnBoot(this),
+            ) { enabled ->
+                AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
+            }
+            controls.addView(
+                bootBehavior,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(24)
+                },
+            )
+
+            controls.addView(
+                column().apply {
+                    addView(
+                        button(getString(R.string.wireless_settings), false) {
+                            page = PAGE_WIRELESS_SETTINGS
+                            render()
+                        },
+                        matchButton(0, 56),
+                    )
+                    addView(
+                        label(
+                            getString(R.string.wireless_settings_description),
+                            13,
+                            MUTED,
+                        ).apply { setPadding(0, dp(6), 0, 0) },
+                    )
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            content.addView(controls)
+        }
     }
 
     private fun connectionMethodHeader(
@@ -1277,23 +1359,28 @@ class GeekPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveHevcEnabled(this, enabled)
             }
-            toggle(
+            val systemBarsModes = SystemBarsMode.entries
+            val currentSystemBarsMode = SystemBarsMode.fromPreferences(
+                hideTopBar = AirPlayPersistence.loadHideTopBar(this),
+                hideBottomBar = AirPlayPersistence.loadHideBottomBar(this),
+            )
+            choice(
                 it,
-                getString(R.string.full_screen),
-                getString(R.string.full_screen_description),
-                AirPlayPersistence.loadHideTopBar(this) &&
-                    AirPlayPersistence.loadHideBottomBar(this),
-            ) { enabled ->
-                AirPlayPersistence.saveHideTopBar(this, enabled)
-                AirPlayPersistence.saveHideBottomBar(this, enabled)
+                getString(R.string.system_bars),
+                systemBarsModes.map { mode -> getString(mode.labelResource) },
+                systemBarsModes.indexOf(currentSystemBarsMode),
+            ) { selection ->
+                val selectedMode = systemBarsModes[selection]
+                AirPlayPersistence.saveHideTopBar(this, selectedMode.hideTopBar)
+                AirPlayPersistence.saveHideBottomBar(this, selectedMode.hideBottomBar)
             }
         }
-        wideSection(parent, getString(R.string.display_calibration)) {
-            displayCalibrationControls(it)
-        }
-        wideSection(parent, getString(R.string.airplay_icon)) {
-            airPlayAppearanceControls(it)
-        }
+        settingsSubpageEntry(
+            parent = parent,
+            title = R.string.display_calibration,
+            description = R.string.display_calibration_description,
+            targetPage = PAGE_DISPLAY_CALIBRATION,
+        )
     }
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
@@ -1326,6 +1413,19 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(label(getString(R.string.audio_transport_description), 14, MUTED))
         }
+        wideSection(parent, getString(R.string.navigation_audio)) {
+            navigationAudioPolicyControl(it)
+        }
+        settingsSubpageEntry(
+            parent = parent,
+            title = R.string.audio_advanced,
+            description = R.string.advanced_audio_description,
+            targetPage = PAGE_ADVANCED_AUDIO,
+        )
+    }
+
+    private fun buildWideAdvancedAudioSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.audio_advanced))
         wideSection(parent, getString(R.string.audio_output_channels)) {
             audioOutputSetting(
                 it,
@@ -1384,9 +1484,6 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(label(getString(R.string.main_media_audio_buffer_description), 14, MUTED))
         }
-        wideSection(parent, getString(R.string.navigation_audio)) {
-            navigationAudioPolicyControl(it)
-        }
         if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
             wideSection(parent, getString(R.string.audio_advanced)) {
                 toggle(
@@ -1398,6 +1495,16 @@ class GeekPlayActivity : ComponentActivity() {
                     AirPlayPersistence.saveAdvancedAudioChannelMapping(this, enabled)
                 }
             }
+        }
+    }
+
+    private fun buildWideDisplayCalibrationSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.display_calibration))
+        wideSection(parent, getString(R.string.display_geometry)) {
+            displayCalibrationControls(it)
+        }
+        wideSection(parent, getString(R.string.safe_area)) {
+            safeAreaControls(it)
         }
     }
 
@@ -1433,22 +1540,6 @@ class GeekPlayActivity : ComponentActivity() {
         }
         toggle(
             parent,
-            getString(R.string.hide_top_bar),
-            getString(R.string.hide_top_bar_description),
-            AirPlayPersistence.loadHideTopBar(this),
-        ) { enabled ->
-            AirPlayPersistence.saveHideTopBar(this, enabled)
-        }
-        toggle(
-            parent,
-            getString(R.string.hide_bottom_bar),
-            getString(R.string.hide_bottom_bar_description),
-            AirPlayPersistence.loadHideBottomBar(this),
-        ) { enabled ->
-            AirPlayPersistence.saveHideBottomBar(this, enabled)
-        }
-        toggle(
-            parent,
             getString(R.string.draw_outside_safe_area),
             getString(R.string.draw_outside_safe_area_description),
             AirPlayPersistence.loadSafeAreaDrawOutside(this),
@@ -1464,112 +1555,40 @@ class GeekPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveHevcSoftwareDecoderEnabled(this, enabled)
             }
+        } else {
+            parent.addView(
+                label(
+                    getString(R.string.android_legacy_compatibility_description),
+                    14,
+                    MUTED,
+                ).apply { setPadding(0, dp(12), 0, 0) },
+            )
         }
     }
 
     private fun buildWideSystemSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_diagnostics))
-        wideSection(parent, getString(R.string.automatic_connection)) {
-            toggle(
-                it,
-                getString(R.string.connect_when_open),
-                getString(R.string.connect_when_open_description),
-                GeekPlayPreferences.autoConnect(this),
-            ) { enabled ->
-                GeekPlayPreferences.saveAutoConnect(this, enabled)
-            }
-            toggle(
-                it,
-                getString(R.string.open_after_car_starts),
-                getString(R.string.open_after_car_starts_description),
-                AirPlayPersistence.loadAutoStartOnBoot(this),
-            ) { enabled ->
-                AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
-            }
-        }
-        parent.addView(
-            button(getString(R.string.wireless_settings), false) {
-                page = PAGE_WIRELESS_SETTINGS
-                render()
-            },
-            matchButton(0, 60),
-        )
-        parent.addView(label(getString(R.string.wireless_settings_description), 14, MUTED).apply {
-            setPadding(0, dp(8), 0, dp(12))
-        })
-        parent.addView(
-            button(getString(R.string.head_info_title), false) {
-                headUnitInfoSnapshot = null
-                headUnitInfoFailed = false
-                page = "head_unit_info"
-                render()
-            },
-            matchButton(0, 60),
-        )
-        parent.addView(label(getString(R.string.head_info_description), 14, MUTED).apply {
-            setPadding(0, dp(8), 0, dp(12))
-        })
-        if (
-            headUnitCapabilities.gocFirmwareManagement &&
-            gocFirmwareSnapshot?.canRestore == true
+        settingsSubpageEntry(
+            parent = parent,
+            title = R.string.head_info_title,
+            description = R.string.head_info_description,
+            targetPage = PAGE_HEAD_UNIT_INFO,
         ) {
-            parent.addView(
-                button(getString(R.string.goc_restore_button), false) {
-                    confirmGocRestore()
-                }.apply {
-                    isEnabled = !gocFirmwareOperationInProgress &&
-                        !CarPlayBackgroundSession.hasSession()
-                    alpha = if (isEnabled) 1f else 0.52f
-                },
-                matchButton(4, 60),
-            )
-            parent.addView(
-                label(getString(R.string.goc_restore_description), 14, MUTED).apply {
-                    setPadding(0, dp(8), 0, dp(12))
-                },
-            )
+            headUnitInfoSnapshot = null
+            headUnitInfoFailed = false
         }
-        gocFirmwareOperationDetail
-            ?.takeIf { headUnitCapabilities.gocFirmwareManagement }
-            ?.let { detail ->
-            parent.addView(
-                label(
-                    getString(
-                        if (gocFirmwareOperationFailed) {
-                            R.string.goc_operation_failed
-                        } else {
-                            R.string.goc_operation_success
-                        },
-                        detail,
-                    ),
-                    14,
-                    if (gocFirmwareOperationFailed) WARNING else ACCENT,
-                ).apply { setPadding(0, dp(4), 0, dp(12)) },
-            )
-        }
-        wideSection(parent, getString(R.string.identity_and_appearance)) {
-            editableSetting(
-                it,
-                getString(R.string.manufacturer),
-                AirPlayPersistence.loadManufacturer(this),
-            ) { value ->
-                AirPlayPersistence.saveManufacturer(this, value)
-            }
-            editableSetting(
-                it,
-                getString(R.string.model),
-                AirPlayPersistence.loadModel(this),
-            ) { value ->
-                AirPlayPersistence.saveModel(this, value)
-            }
-            editableSetting(
-                it,
-                getString(R.string.oem_label),
-                AirPlayPersistence.loadOemLabel(this),
-            ) { value ->
-                AirPlayPersistence.saveOemLabel(this, value)
-            }
-        }
+        settingsSubpageEntry(
+            parent = parent,
+            title = R.string.carplay_identity,
+            description = R.string.carplay_identity_description,
+            targetPage = PAGE_CARPLAY_IDENTITY,
+        )
+        settingsSubpageEntry(
+            parent = parent,
+            title = R.string.diagnostics_maintenance,
+            description = R.string.diagnostics_maintenance_description,
+            targetPage = PAGE_DIAGNOSTICS_MAINTENANCE,
+        )
         wideSection(parent, getString(R.string.language_section)) {
             val languages = listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
             choice(
@@ -1601,31 +1620,6 @@ class GeekPlayActivity : ComponentActivity() {
                 matchButton(16, 60),
             )
         }
-        wideSection(parent, getString(R.string.diagnostics)) {
-            toggle(
-                it,
-                getString(R.string.media_metrics),
-                getString(R.string.media_metrics_description),
-                AirPlayPersistence.loadMediaMetricsEnabled(this),
-            ) { enabled -> AirPlayPersistence.saveMediaMetricsEnabled(this, enabled) }
-            toggle(
-                it,
-                getString(R.string.audio_diagnostics),
-                getString(R.string.audio_diagnostics_description),
-                AirPlayPersistence.loadAudioDiagnosticsEnabled(this),
-            ) { enabled -> AirPlayPersistence.saveAudioDiagnosticsEnabled(this, enabled) }
-            toggle(
-                it,
-                getString(R.string.debug_logs),
-                getString(R.string.debug_logs_description),
-                AirPlayPersistence.loadDebugLogsEnabled(this),
-            ) { enabled ->
-                AirPlayPersistence.saveDebugLogsEnabled(this, enabled)
-            }
-            if (headUnitCapabilities.gocFirmwareManagement) {
-                rootProbeControl(it)
-            }
-        }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
                 button(getString(R.string.about_geekplay), false) {
@@ -1634,19 +1628,6 @@ class GeekPlayActivity : ComponentActivity() {
                 },
                 matchButton(0, 60),
             )
-            exportButton = button(
-                getString(
-                    if (exportInProgress) R.string.saving_report else R.string.save_diagnostic_report,
-                ),
-                false,
-            ) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    exportDiagnostics()
-                } else {
-                    chooseReportDestination()
-                }
-            }.apply { isEnabled = !exportInProgress }
-            it.addView(exportButton, matchButton(10, 60))
         }
         wideSection(parent, getString(R.string.system_summary)) {
             detailValue(it, getString(R.string.version_label), version())
@@ -1677,7 +1658,140 @@ class GeekPlayActivity : ComponentActivity() {
         }
     }
 
-    private fun airPlayAppearanceControls(parent: LinearLayout) {
+    private fun buildWideCarPlayIdentitySettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.carplay_identity))
+        wideSection(parent, getString(R.string.identity_and_appearance)) {
+            editableSetting(
+                it,
+                getString(R.string.manufacturer),
+                AirPlayPersistence.loadManufacturer(this),
+            ) { value ->
+                AirPlayPersistence.saveManufacturer(this, value)
+            }
+            editableSetting(
+                it,
+                getString(R.string.model),
+                AirPlayPersistence.loadModel(this),
+            ) { value ->
+                AirPlayPersistence.saveModel(this, value)
+            }
+            editableSetting(
+                it,
+                getString(R.string.oem_label),
+                AirPlayPersistence.loadOemLabel(this),
+            ) { value ->
+                AirPlayPersistence.saveOemLabel(this, value)
+            }
+        }
+        wideSection(parent, getString(R.string.airplay_icon)) {
+            airPlayIconControls(it)
+        }
+    }
+
+    private fun buildWideDiagnosticsMaintenanceSettings(parent: LinearLayout) {
+        wideTitle(parent, getString(R.string.diagnostics_maintenance))
+        wideSection(parent, getString(R.string.diagnostics)) {
+            toggle(
+                it,
+                getString(R.string.media_metrics),
+                getString(R.string.media_metrics_description),
+                AirPlayPersistence.loadMediaMetricsEnabled(this),
+            ) { enabled -> AirPlayPersistence.saveMediaMetricsEnabled(this, enabled) }
+            toggle(
+                it,
+                getString(R.string.audio_diagnostics),
+                getString(R.string.audio_diagnostics_description),
+                AirPlayPersistence.loadAudioDiagnosticsEnabled(this),
+            ) { enabled -> AirPlayPersistence.saveAudioDiagnosticsEnabled(this, enabled) }
+            if (headUnitCapabilities.gocFirmwareManagement) {
+                rootProbeControl(it)
+            }
+        }
+        if (
+            headUnitCapabilities.gocFirmwareManagement &&
+            (gocFirmwareSnapshot?.canRestore == true || gocFirmwareOperationDetail != null)
+        ) {
+            wideSection(parent, getString(R.string.maintenance)) {
+                if (gocFirmwareSnapshot?.canRestore == true) {
+                    it.addView(
+                        button(getString(R.string.goc_restore_button), false) {
+                            confirmGocRestore()
+                        }.apply {
+                            isEnabled = !gocFirmwareOperationInProgress &&
+                                !CarPlayBackgroundSession.hasSession()
+                            alpha = if (isEnabled) 1f else 0.52f
+                        },
+                        matchButton(0, 60),
+                    )
+                    it.addView(
+                        label(getString(R.string.goc_restore_description), 14, MUTED).apply {
+                            setPadding(0, dp(8), 0, 0)
+                        },
+                    )
+                }
+                gocFirmwareOperationDetail?.let { detail ->
+                    it.addView(
+                        label(
+                            getString(
+                                if (gocFirmwareOperationFailed) {
+                                    R.string.goc_operation_failed
+                                } else {
+                                    R.string.goc_operation_success
+                                },
+                                detail,
+                            ),
+                            14,
+                            if (gocFirmwareOperationFailed) WARNING else ACCENT,
+                        ).apply { setPadding(0, dp(8), 0, 0) },
+                    )
+                }
+            }
+        }
+        wideSection(parent, getString(R.string.diagnostic_report)) {
+            exportButton = button(
+                getString(
+                    if (exportInProgress) R.string.saving_report else R.string.save_diagnostic_report,
+                ),
+                false,
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    exportDiagnostics()
+                } else {
+                    chooseReportDestination()
+                }
+            }.apply { isEnabled = !exportInProgress }
+            it.addView(exportButton, matchButton(0, 60))
+        }
+    }
+
+    private fun settingsSubpageEntry(
+        parent: LinearLayout,
+        title: Int,
+        description: Int,
+        targetPage: String,
+        beforeOpen: () -> Unit = {},
+    ) {
+        parent.addView(
+            button(getString(title), false) {
+                beforeOpen()
+                page = targetPage
+                render()
+            },
+            matchButton(0, 60),
+        )
+        parent.addView(label(getString(description), 14, MUTED).apply {
+            setPadding(0, dp(8), 0, dp(12))
+        })
+        parent.addView(
+            divider(),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(1),
+            ).apply { bottomMargin = dp(12) },
+        )
+    }
+
+    private fun airPlayIconControls(parent: LinearLayout) {
         detailValue(
             parent,
             getString(R.string.airplay_icon),
@@ -1702,11 +1816,14 @@ class GeekPlayActivity : ComponentActivity() {
             },
             matchButton(8, 56),
         )
+    }
+
+    private fun safeAreaControls(parent: LinearLayout) {
         parent.addView(
             button(getString(R.string.safe_area), false) {
                 openSafeAreaEditor()
             },
-            matchButton(20, 56),
+            matchButton(0, 56),
         )
         parent.addView(
             button(getString(R.string.reset_safe_area), false) {
@@ -1714,15 +1831,6 @@ class GeekPlayActivity : ComponentActivity() {
             },
             matchButton(8, 56),
         )
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            parent.addView(
-                label(
-                    getString(R.string.android_legacy_compatibility_description),
-                    14,
-                    MUTED,
-                ).apply { setPadding(0, dp(20), 0, 0) },
-            )
-        }
     }
 
     private fun openSafeAreaEditor() {
@@ -1892,9 +2000,6 @@ class GeekPlayActivity : ComponentActivity() {
             wirelessConfigured = wirelessConfigured,
         ) == CarPlayLaunchMode.WIRELESS
     }
-
-    private fun wiredAndroidPhoneAttached(): Boolean =
-        wiredProjectionTarget() == UsbProjectionTarget.ICCOA_CARLINK
 
     private fun wiredProjectionTarget(): UsbProjectionTarget {
         val mode = AirPlayPersistence.loadWiredProjectionMode(this)
@@ -2296,7 +2401,7 @@ class GeekPlayActivity : ComponentActivity() {
                     gocFirmwareLoading = false
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     gocFirmwareSnapshot = snapshot
-                    if (isSystemSettingsPage()) render()
+                    if (isDiagnosticsMaintenancePage()) render()
                 }
             },
             "geekplay-goc-inspect",
@@ -2379,6 +2484,7 @@ class GeekPlayActivity : ComponentActivity() {
             14,
             if (headUnitInfoFailed) WARNING else MUTED,
         ))
+        buildGpsReceiverStatus(parent)
         buildMicrophoneHealthCheck(parent)
         buildPhoneStateDiagnostics(parent)
         buildAudioRouteDiagnostics(parent)
@@ -2386,6 +2492,19 @@ class GeekPlayActivity : ComponentActivity() {
             wideSection(parent, getString(section.title)) { rows ->
                 addDiagnosticRows(rows, section.rows)
             }
+        }
+    }
+
+    private fun buildGpsReceiverStatus(parent: LinearLayout) {
+        wideSection(parent, getString(R.string.gps_receiver_status)) { content ->
+            gpsStatusView = label("", 16, MUTED).apply {
+                setPadding(0, dp(4), 0, 0)
+            }
+            content.addView(gpsStatusView)
+            content.addView(label(getString(R.string.gps_status_description), 14, MUTED).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+            startGpsStatusUpdates()
         }
     }
 
@@ -2513,7 +2632,7 @@ class GeekPlayActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 microphoneHealthFailed = result.isFailure
                 microphoneHealthSnapshot = result.getOrNull()
-                if (page == "head_unit_info") render()
+                if (page == PAGE_HEAD_UNIT_INFO) render()
             }
         }, "geekplay-microphone-health").apply { isDaemon = true; start() }
     }
@@ -2531,7 +2650,7 @@ class GeekPlayActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 headUnitInfoFailed = result.isFailure
                 headUnitInfoSnapshot = result.getOrNull()
-                if (page == "head_unit_info") render()
+                if (page == PAGE_HEAD_UNIT_INFO) render()
             }
         }, "geekplay-head-unit-info").apply { isDaemon = true; start() }
     }
@@ -2672,15 +2791,6 @@ class GeekPlayActivity : ComponentActivity() {
         locationReportingSwitch = reportingSwitch
         line.addView(reportingSwitch)
         parent.addView(line)
-
-        gpsStatusView = label("", 16, MUTED).apply {
-            setPadding(0, dp(14), 0, 0)
-        }
-        parent.addView(gpsStatusView)
-        parent.addView(label(getString(R.string.gps_status_description), 14, MUTED).apply {
-            setPadding(0, dp(8), 0, 0)
-        })
-        startGpsStatusUpdates()
     }
 
     private fun onLocationReportingChanged(enabled: Boolean) {
@@ -3585,7 +3695,7 @@ class GeekPlayActivity : ComponentActivity() {
         val button = button(getString(R.string.choice_summary, title, options[selection]), false) {}
         button.setOnClickListener {
             var pendingSelection = selection
-            AlertDialog.Builder(this).setTitle(title)
+            val dialog = AlertDialog.Builder(this).setTitle(title)
                 .setSingleChoiceItems(options.toTypedArray(), selection) { _, index -> pendingSelection = index }
                 .setPositiveButton(
                     if (reconnectOnChange && CarPlayBackgroundSession.hasSession()) {
@@ -3593,16 +3703,22 @@ class GeekPlayActivity : ComponentActivity() {
                     } else {
                         getString(R.string.common_save)
                     },
-                ) { _, _ ->
-                    if (pendingSelection != selection) {
-                        selection = pendingSelection
-                        save(selection)
-                        button.text = getString(R.string.choice_summary, title, options[selection])
-                        if (reconnectOnChange && CarPlayBackgroundSession.hasSession()) {
-                            connect()
-                        }
+                    null,
+                )
+                .setNegativeButton(R.string.common_cancel, null)
+                .create()
+            dialog.show()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (pendingSelection != selection) {
+                    selection = pendingSelection
+                    save(selection)
+                    button.text = getString(R.string.choice_summary, title, options[selection])
+                    if (reconnectOnChange && CarPlayBackgroundSession.hasSession()) {
+                        connect()
                     }
-                }.setNegativeButton(R.string.common_cancel, null).show()
+                }
+                dialog.dismiss()
+            }
         }
         parent.addView(button, matchButton(0, 60)); parent.addView(space(12))
     }
@@ -3656,7 +3772,12 @@ class GeekPlayActivity : ComponentActivity() {
         private const val BLUETOOTH_PROFILE_SETTLE_MILLIS = 250L
         private const val STATE_SETTINGS_CATEGORY = "settings_category"
         private const val STATE_SELECTED_WIRELESS_ADDRESS = "selected_wireless_address"
+        private const val PAGE_HEAD_UNIT_INFO = "head_unit_info"
         private const val PAGE_WIRELESS_SETTINGS = "wireless_settings"
+        private const val PAGE_DISPLAY_CALIBRATION = "display_calibration"
+        private const val PAGE_ADVANCED_AUDIO = "advanced_audio"
+        private const val PAGE_CARPLAY_IDENTITY = "carplay_identity"
+        private const val PAGE_DIAGNOSTICS_MAINTENANCE = "diagnostics_maintenance"
         private const val STEERING_WHEEL_LEARN_TIMEOUT_SECONDS = 8
         private val STEERING_WHEEL_LEARN_IGNORED_KEYS = setOf(
             KeyEvent.KEYCODE_HOME,
