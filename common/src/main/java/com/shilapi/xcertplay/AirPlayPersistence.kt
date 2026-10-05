@@ -271,10 +271,8 @@ object AirPlayPersistence {
             streamType,
             AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
         )
-        val legacyChannel = sanitizedStreamType.takeIf { it in 1..10 } ?: 0
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_MEDIA_AUDIO_STREAM_TYPE, sanitizedStreamType)
-            .putInt(LEGACY_KEY_MEDIA_AUDIO_CHANNEL, legacyChannel)
             .apply()
     }
 

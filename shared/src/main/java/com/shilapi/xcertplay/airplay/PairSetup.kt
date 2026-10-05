@@ -113,7 +113,6 @@ class PairSetup(
     )
 
     private companion object {
-        const val TYPE_METHOD = 0x00
         const val TYPE_IDENTIFIER = 0x01
         const val TYPE_SALT = 0x02
         const val TYPE_PUBLIC_KEY = 0x03

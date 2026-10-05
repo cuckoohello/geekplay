@@ -40,8 +40,6 @@ object GkuiPlatform {
         }.getOrDefault(false),
     )
 
-    fun allowsWireless(context: Context): Boolean = read(context).isGkui
-
     internal fun isSystemApplication(info: ApplicationInfo): Boolean =
         info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
 }

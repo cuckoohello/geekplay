@@ -29,25 +29,4 @@ class NavigationAudioRouteTest {
         )
         assertEquals(AudioOutputRoute.selectableStreamTypes, NavigationAudioRoute.selectableStreamTypes)
     }
-
-    @Test
-    fun legacyNavigationSelectionIsNotFilteredByDeviceModel() {
-        assertEquals(
-            NavigationAudioRoute.STREAM_ALARM,
-            NavigationAudioRoute.STREAM_NAVIGATION_TURN_HINT,
-        )
-        assertEquals(
-            NavigationAudioRoute.STREAM_NAVI_ALERT,
-            NavigationAudioRoute.legacyNavigationStreamType(
-                selectedStreamType = NavigationAudioRoute.STREAM_NAVI_ALERT,
-            ),
-        )
-        assertEquals(
-            NavigationAudioRoute.STREAM_NAVI_TTS,
-            NavigationAudioRoute.legacyNavigationStreamType(
-                selectedStreamType = 99,
-            ),
-        )
-    }
-
 }

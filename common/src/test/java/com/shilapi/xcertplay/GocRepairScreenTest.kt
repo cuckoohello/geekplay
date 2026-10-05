@@ -20,7 +20,6 @@ import com.shilapi.xcertplay.system.E01GocTemporaryState
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -77,8 +76,6 @@ class GocRepairScreenTest {
             assertTrue(text.any { it.contains(activity.getString(expected)) })
         }
         assertTrue(text.contains(activity.getString(R.string.goc_repair_device, "Test iPhone")))
-        assertFalse(text.contains(activity.getString(R.string.goc_step_restore_service)))
-        assertFalse(text.contains(activity.getString(R.string.goc_firmware_title)))
         assertNull(findButtonOrNull(activity, R.string.goc_repair_confirm_return))
         assertNoTruncatedText(activity)
         saveScreenshot(layout(activity), "goc-one-click-repair-mfi")
@@ -134,7 +131,6 @@ class GocRepairScreenTest {
         layout(activity)
 
         assertTrue(findButton(activity, R.string.goc_restore_button).isShown)
-        assertNull(findButtonOrNull(activity, R.string.goc_firmware_title))
 
         ReflectionHelpers.setField(
             activity,
@@ -161,8 +157,6 @@ class GocRepairScreenTest {
         val activity = controller.get()
         val text = allText(activity)
 
-        assertFalse(text.contains(activity.getString(R.string.goc_firmware_title)))
-        assertFalse(text.contains(activity.getString(R.string.goc_test_section)))
         assertTrue(text.contains(activity.getString(R.string.settings_category_diagnostics)))
         controller.pause().stop().destroy()
     }

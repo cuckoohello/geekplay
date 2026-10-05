@@ -131,7 +131,7 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun legacyMediaRouteMigratesAutomaticToMusicAndPreservesExplicitChannels() {
+    fun legacyMediaRouteMigratesButNewWritesDoNotUpdateTheLegacyChannel() {
         preferences.edit().putInt("media_audio_channel", 0).commit()
         assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
         assertEquals(3, preferences.getInt("media_audio_stream_type", -1))
@@ -144,10 +144,13 @@ class CarPlayFeaturePersistenceTest {
             assertEquals(legacyChannel, AirPlayPersistence.loadMediaAudioStreamType(context))
         }
 
+        preferences.edit().putInt("media_audio_channel", 7).commit()
         AirPlayPersistence.saveMediaAudioStreamType(context, 8)
-        assertEquals(8, preferences.getInt("media_audio_channel", -1))
+        assertEquals(8, preferences.getInt("media_audio_stream_type", -1))
+        assertEquals(7, preferences.getInt("media_audio_channel", -1))
         AirPlayPersistence.saveMediaAudioStreamType(context, 18)
-        assertEquals(0, preferences.getInt("media_audio_channel", -1))
+        assertEquals(18, preferences.getInt("media_audio_stream_type", -1))
+        assertEquals(7, preferences.getInt("media_audio_channel", -1))
     }
 
     @Test

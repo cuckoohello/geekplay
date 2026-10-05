@@ -35,12 +35,10 @@ class GkuiPlatformTest {
     fun missingOrUserInstalledPackageDoesNotIdentifyGkui() {
         ShadowBuild.setProduct("GKUI")
         assertFalse(GkuiPlatform.read(context).isGkui)
-        assertFalse(GkuiPlatform.allowsWireless(context))
 
         installPackage(flags = 0)
 
         assertFalse(GkuiPlatform.read(context).isGkui)
-        assertFalse(GkuiPlatform.allowsWireless(context))
     }
 
     @Test
@@ -55,7 +53,6 @@ class GkuiPlatformTest {
             val evidence = GkuiPlatform.read(context)
             assertTrue(evidence.systemEcarxBluetooth)
             assertTrue(evidence.isGkui)
-            assertTrue(GkuiPlatform.allowsWireless(context))
         }
     }
 

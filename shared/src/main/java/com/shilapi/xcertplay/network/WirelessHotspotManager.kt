@@ -7,7 +7,6 @@ import java.net.InetAddress
 enum class WirelessHotspotBackend(val label: String) {
     GKUI_LEGACY_SOFT_AP("GKUI SoftAP"),
     WIFI_P2P("Wi-Fi P2P"),
-    LOCAL_ONLY_HOTSPOT("LocalOnlyHotspot"),
     MANUAL_HOTSPOT("Manual hotspot"),
 }
 
@@ -67,23 +66,6 @@ internal fun wifiChannelToFrequencyMhz(channel: Int, band: Int? = null): Int? = 
     band == 1 && channel == 14 -> 2484
     band == 2 && channel in 32..177 -> 5000 + channel * 5
     band == 4 && channel in 1..233 -> 5950 + channel * 5
-    else -> null
-}
-
-/** Maps Android's [android.net.wifi.SoftApConfiguration] band constants to a user-facing label. */
-internal fun wifiBandLabel(band: Int?): String? = when (band) {
-    1 -> "2.4 GHz"
-    2 -> "5 GHz"
-    3 -> "2.4 / 5 GHz (auto)"
-    4 -> "6 GHz"
-    else -> null
-}
-
-/** WifiConfiguration uses 0/1/-1; SoftApConfiguration uses a 1/2/4 bit mask. */
-internal fun legacyHotspotBandToSoftApBand(band: Int?): Int? = when (band) {
-    0 -> 1
-    1 -> 2
-    -1 -> 3
     else -> null
 }
 

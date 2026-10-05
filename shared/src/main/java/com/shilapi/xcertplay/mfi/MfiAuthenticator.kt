@@ -14,5 +14,3 @@ interface MfiAuthenticator {
 }
 
 sealed class MfiException(message: String, cause: Throwable? = null) : Exception(message, cause)
-
-class MfiInvalidDataException(message: String, cause: Throwable? = null) : MfiException(message, cause)
