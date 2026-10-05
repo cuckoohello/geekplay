@@ -9,9 +9,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import com.shilapi.xcertplay.airplay.AirPlayConfig
+import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.network.BluetoothAudioProfileSnapshot
+import com.shilapi.xcertplay.network.BluetoothAudioTransportPolicy
+import com.shilapi.xcertplay.network.BluetoothAudioTransportResolution
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
+import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,6 +50,11 @@ class CarPlayHostLaunchPolicyTest {
         CarPlayBackgroundSession.disconnected(CarPlayBackgroundSession.suppressedDevices())
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveWirelessBluetoothAddress(context, "")
+        context.getSharedPreferences("xcertplay_airplay", 0).edit()
+            .remove("carplay_vehicle_name")
+            .remove("oem_label")
+            .commit()
+        removeGkuiSystemApp(context)
     }
 
     @Test
@@ -105,6 +118,58 @@ class CarPlayHostLaunchPolicyTest {
         assertTrue(visibleText(root).contains(activity.getString(R.string.app_name)))
         assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
         saveScreenshot(root, "carplay-connection-brand")
+    }
+
+    @Test
+    fun vehicleNameAndFixedGeekPlayBrandFeedBothProtocolConfigurations() {
+        AirPlayPersistence.saveCarPlayVehicleName(context, "Family Car")
+        val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+        ReflectionHelpers.setField(activity, "airPlayIdentity", AirPlayPersistence.loadIdentity(context))
+        ReflectionHelpers.callInstanceMethod<Void>(activity, "loadPersistedSettings")
+
+        val runtimeConfig = ReflectionHelpers.callInstanceMethod<CarPlayRuntimeConfig>(
+            activity,
+            "createRuntimeConfig",
+            ReflectionHelpers.ClassParameter.from(
+                CarPlayLaunchMode::class.java,
+                CarPlayLaunchMode.WIRED,
+            ),
+        )
+        assertEquals("Family Car", runtimeConfig.identification.name)
+        assertEquals("GeekPlay", runtimeConfig.identification.manufacturer)
+        assertEquals("GeekPlay", runtimeConfig.identification.modelIdentifier)
+        assertEquals("Family Car", runtimeConfig.label)
+
+        val displaySizeClass = Class.forName(
+            "${CarPlayHostActivity::class.java.name}\$DisplaySize",
+        )
+        val displaySize = displaySizeClass
+            .getDeclaredConstructor(
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+            .apply { isAccessible = true }
+            .newInstance(1920, 720)
+        val audioTransport = BluetoothAudioTransportPolicy.resolve(
+            requestedMedia = AudioTransportMode.CARPLAY,
+            requestedPhone = AudioTransportMode.CARPLAY,
+            preferredAddress = null,
+            snapshot = BluetoothAudioProfileSnapshot(WirelessBluetoothBackendType.UNAVAILABLE),
+        )
+        val createAirPlayConfig = CarPlayHostActivity::class.java.getDeclaredMethod(
+            "createAirPlayConfig",
+            displaySizeClass,
+            BluetoothAudioTransportResolution::class.java,
+        ).apply { isAccessible = true }
+        val airPlayConfig = createAirPlayConfig.invoke(
+            activity,
+            displaySize,
+            audioTransport,
+        ) as AirPlayConfig
+        assertEquals("Family Car", airPlayConfig.deviceName)
+        assertEquals("GeekPlay", airPlayConfig.manufacturer)
+        assertEquals("GeekPlay", airPlayConfig.model)
+        assertEquals("Family Car", airPlayConfig.oemLabel)
     }
 
     private fun claim(address: String): HostConnectionRequest =

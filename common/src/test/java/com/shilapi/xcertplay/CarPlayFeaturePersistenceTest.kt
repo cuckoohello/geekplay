@@ -45,6 +45,7 @@ class CarPlayFeaturePersistenceTest {
             .remove("manufacturer")
             .remove("model")
             .remove("oem_label")
+            .remove("carplay_vehicle_name")
             .remove("media_metrics_enabled")
             .remove("audio_diagnostics_enabled")
             .remove("media_audio_channel")
@@ -255,26 +256,42 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun identityDefaultsFollowPlatformAndSavedValuesRemainAuthoritative() {
-        assertEquals("GeekPlay", AirPlayPersistence.loadManufacturer(context))
-        assertEquals("GeekPlay", AirPlayPersistence.loadModel(context))
-        assertEquals("GeekPlay", AirPlayPersistence.loadOemLabel(context))
+    fun advertisedIdentityFixesBrandAndMigratesTheLegacyOemLabel() {
+        assertAdvertisedIdentity("GeekPlay")
 
         installGkuiSystemApp(context)
-        assertEquals("GEELY", AirPlayPersistence.loadManufacturer(context))
-        assertEquals("GEELY", AirPlayPersistence.loadModel(context))
-        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
+        assertAdvertisedIdentity("GEELY")
 
-        AirPlayPersistence.saveOemLabel(context, "  ")
-        assertEquals("GEELY", AirPlayPersistence.loadOemLabel(context))
-
-        AirPlayPersistence.saveManufacturer(context, "Saved Manufacturer")
-        AirPlayPersistence.saveModel(context, "Saved Model")
-        AirPlayPersistence.saveOemLabel(context, "Custom Brand")
+        preferences.edit()
+            .putString("manufacturer", "Saved Manufacturer")
+            .putString("model", "Saved Model")
+            .putString("oem_label", "Custom Vehicle")
+            .commit()
         removeGkuiSystemApp(context)
-        assertEquals("Saved Manufacturer", AirPlayPersistence.loadManufacturer(context))
-        assertEquals("Saved Model", AirPlayPersistence.loadModel(context))
-        assertEquals("Custom Brand", AirPlayPersistence.loadOemLabel(context))
+        assertAdvertisedIdentity("Custom Vehicle")
+        assertEquals(
+            "Custom Vehicle",
+            preferences.getString("carplay_vehicle_name", null),
+        )
+        assertEquals("Saved Manufacturer", preferences.getString("manufacturer", null))
+        assertEquals("Saved Model", preferences.getString("model", null))
+        assertEquals("Custom Vehicle", preferences.getString("oem_label", null))
+
+        AirPlayPersistence.saveCarPlayVehicleName(context, "  ")
+        assertEquals("GeekPlay", AirPlayPersistence.loadCarPlayVehicleName(context))
+        installGkuiSystemApp(context)
+        assertEquals("GEELY", AirPlayPersistence.loadCarPlayVehicleName(context))
+
+        AirPlayPersistence.saveCarPlayVehicleName(context, "  Family Car  ")
+        assertAdvertisedIdentity("Family Car")
+    }
+
+    private fun assertAdvertisedIdentity(vehicleName: String) {
+        val identity = AirPlayPersistence.loadCarPlayAdvertisedIdentity(context)
+        assertEquals(vehicleName, identity.vehicleName)
+        assertEquals("GeekPlay", identity.manufacturer)
+        assertEquals("GeekPlay", identity.modelIdentifier)
+        assertEquals(vehicleName, identity.oemIconLabel)
     }
 
     @Test

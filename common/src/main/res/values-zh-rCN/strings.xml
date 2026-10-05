@@ -574,9 +574,10 @@
     <string name="audio">音频</string>
     <string name="advanced_audio_mapping">高级音频声道映射</string>
     <string name="advanced_audio_mapping_description">按 CarPlay 音频类型路由到 AAOS 音频总线</string>
-    <string name="identity_and_appearance">身份与外观</string>
-    <string name="carplay_identity">CarPlay 身份</string>
-    <string name="carplay_identity_description">配置向 CarPlay 声明的车机身份与图标。</string>
+    <string name="carplay_identity">CarPlay 车机显示</string>
+    <string name="carplay_identity_description">设置 iPhone 上显示的车机名称与图标。</string>
+    <string name="carplay_vehicle_name">车机名称</string>
+    <string name="carplay_vehicle_icon">车机图标</string>
     <string name="physical_size_basis">物理尺寸基准</string>
     <string name="widest_width">最宽边</string>
     <string name="longest_height">最长边</string>
@@ -593,7 +594,6 @@
     <string name="exit_application">退出应用</string>
     <string name="manufacturer">制造商</string>
     <string name="model">型号</string>
-    <string name="oem_label">OEM 标签</string>
     <string name="report_location_to_iphone">向 iPhone 提供位置</string>
     <string name="report_location_content_description">向 iPhone 提供 Android 设备位置</string>
     <string name="report_location_description">当 iPhone 请求时，将 Android 精确位置作为 CarPlay GPS 数据发送。</string>
@@ -606,16 +606,15 @@
     <string name="gps_status_satellites">卫星：可见 %1$d 颗，用于定位 %2$d 颗</string>
     <string name="gps_status_coordinates">GPS 坐标：%1$s</string>
     <string name="gps_receiver_status">GPS 接收器状态</string>
-    <string name="airplay_icon">AirPlay 图标</string>
-    <string name="choose_image">选择图片</string>
-    <string name="default_icon">默认图标</string>
+    <string name="choose_image">选择车机图标</string>
+    <string name="default_icon">恢复默认图标</string>
     <string name="safe_area">安全区域</string>
     <string name="draw_outside_safe_area">允许绘制到安全区域外</string>
     <string name="draw_outside_safe_area_description">允许 CarPlay 界面显示在安全区域之外</string>
 
     <string name="smaller_size_unsupported">当前分辨率下车机无法使用更小尺寸，已改用“默认”。</string>
-    <string name="custom_icon_status">自定义 1:1 图标</string>
-    <string name="default_icon_status">默认占位图标</string>
+    <string name="custom_icon_status">自定义车机图标</string>
+    <string name="default_icon_status">默认车机图标</string>
 
     <string name="stage_location_permission">请在车机应用权限中允许 GeekPlay 使用精确位置。</string>
     <string name="stage_connection_permission">请允许连接权限以继续</string>

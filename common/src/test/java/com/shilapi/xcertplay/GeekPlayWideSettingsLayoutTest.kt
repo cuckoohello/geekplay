@@ -844,6 +844,12 @@ class GeekPlayWideSettingsLayoutTest {
     @Test
     fun settingsInformationArchitectureKeepsMainCategoriesFocused() {
         ShadowBuild.setProduct("GKUI")
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("xcertplay_airplay", 0)
+            .edit()
+            .remove("carplay_vehicle_name")
+            .remove("oem_label")
+            .commit()
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         setWirelessCandidates(activity, emptyList())
 
@@ -965,15 +971,19 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             identityText,
-            R.string.manufacturer,
-            R.string.model,
-            R.string.oem_label,
-            R.string.airplay_icon,
+            R.string.carplay_vehicle_name,
+            R.string.carplay_vehicle_icon,
             R.string.choose_image,
             R.string.default_icon,
         )
+        assertFalse(identityText.contains(activity.getString(R.string.manufacturer)))
+        assertFalse(identityText.contains(activity.getString(R.string.model)))
+        val vehicleName = allViews(layoutRoot(activity)).filterIsInstance<EditText>().single()
+        assertEquals("GEELY", vehicleName.text.toString())
         assertNoTruncatedText(layoutRoot(activity))
-        saveScreenshot(layoutRoot(activity), "settings-carplay-identity")
+        saveScreenshot(layoutRoot(activity), "settings-carplay-vehicle-appearance")
+        vehicleName.setText("Family Car")
+        assertEquals("Family Car", AirPlayPersistence.loadCarPlayVehicleName(activity))
 
         openCategory(activity, R.string.settings_category_diagnostics)
         val diagnosticsText = openSubpage(activity, R.string.diagnostics_maintenance)

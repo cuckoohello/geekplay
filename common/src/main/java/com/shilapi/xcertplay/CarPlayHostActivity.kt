@@ -117,11 +117,7 @@ class CarPlayHostActivity : ComponentActivity() {
         HeadUnitCapabilityResolver.read(applicationContext)
     }
     private val carPlayDeviceName: String
-        get() = if (headUnitCapabilities.isGkui) {
-            GKUI_CARPLAY_DEVICE_NAME
-        } else {
-            GENERIC_CARPLAY_DEVICE_NAME
-        }
+        get() = advertisedIdentity.vehicleName
     private var connectionPanel: View? = null
     private var reconnectAttempts = 0
     private val connectionRequest: HostConnectionRequest?
@@ -146,6 +142,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
     private var lastSessionActiveElapsedMs: Long = 0L
     private lateinit var airPlayIdentity: AirPlayIdentity
+    private lateinit var advertisedIdentity: CarPlayAdvertisedIdentity
     private var iphoneDetachReceiver: BroadcastReceiver? = null
 
     private fun createRuntimeConfig(launchMode: CarPlayLaunchMode): CarPlayRuntimeConfig {
@@ -170,8 +167,8 @@ class CarPlayHostActivity : ComponentActivity() {
         return CarPlayRuntimeConfig(
             identification = Iap2IdentificationConfig(
                 name = carPlayDeviceName,
-                modelIdentifier = normalizedModel(),
-                manufacturer = normalizedManufacturer(),
+                modelIdentifier = advertisedIdentity.modelIdentifier,
+                manufacturer = advertisedIdentity.manufacturer,
                 serialNumber = "GEEKPLAY-" + GeekPlayBootstrap.deviceId(airPlayIdentity).replace(":", ""),
                 firmwareVersion = "0.1.0",
                 hardwareVersion = "1.0",
@@ -315,9 +312,6 @@ class CarPlayHostActivity : ComponentActivity() {
     private var advancedAudioChannelMapping = false
     private var navigationAudioStreamType = NavigationAudioRoute.DEFAULT_STREAM_TYPE
     private var autoStartOnBoot = false
-    private var manufacturer = AirPlayPersistence.DEFAULT_MANUFACTURER
-    private var model = AirPlayPersistence.DEFAULT_MODEL
-    private var oemLabel = AirPlayPersistence.DEFAULT_OEM_LABEL
     private var fps = AirPlayDisplaySettings.DEFAULT_FPS
     private var widthPhysicalMm = AirPlayDisplaySettings.DEFAULT_WIDTH_PHYSICAL_MM
     private var physicalSizeBasis = AirPlayDisplaySettings.DEFAULT_PHYSICAL_SIZE_BASIS
@@ -506,9 +500,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 AirPlayPersistence.loadAdvancedAudioChannelMapping(this)
         navigationAudioStreamType = AirPlayPersistence.loadNavigationAudioStreamType(this)
         autoStartOnBoot = AirPlayPersistence.loadAutoStartOnBoot(this)
-        manufacturer = AirPlayPersistence.loadManufacturer(this)
-        model = AirPlayPersistence.loadModel(this)
-        oemLabel = AirPlayPersistence.loadOemLabel(this)
+        advertisedIdentity = AirPlayPersistence.loadCarPlayAdvertisedIdentity(this)
         fps = AirPlayPersistence.loadFps(this)
         widthPhysicalMm = AirPlayPersistence.loadWidthPhysicalMm(this)
         physicalSizeBasis = AirPlayPersistence.loadPhysicalSizeBasis(this)
@@ -1037,9 +1029,9 @@ class CarPlayHostActivity : ComponentActivity() {
             microphone = microphoneAvailable,
             mediaAudioTransport = audioTransport.effectiveMedia,
             phoneAudioTransport = audioTransport.effectivePhone,
-            manufacturer = normalizedManufacturer(),
-            model = normalizedModel(),
-            oemLabel = oemLabel,
+            manufacturer = advertisedIdentity.manufacturer,
+            model = advertisedIdentity.modelIdentifier,
+            oemLabel = advertisedIdentity.oemIconLabel,
             icons = listOf(loadAirPlayIcon()),
         )
     }
@@ -1110,12 +1102,6 @@ class CarPlayHostActivity : ComponentActivity() {
             referenceMillimeters = widthPhysicalMm,
             basis = physicalSizeBasis,
         )
-
-    private fun normalizedManufacturer(): String =
-        manufacturer.trim().ifBlank { AirPlayPersistence.defaultManufacturer(this) }
-
-    private fun normalizedModel(): String =
-        model.trim().ifBlank { AirPlayPersistence.defaultModel(this) }
 
     private fun createMediaSink(
         videoWidth: Int,
@@ -2799,8 +2785,6 @@ class CarPlayHostActivity : ComponentActivity() {
         const val AUDIO_CAPTURE_DIRECTORY = "audio-captures"
         const val PROTOCOL_TRACE_PREFIX = "TRACE "
         const val PENDING_WIFI_DIRECT_SSID = "DIRECT-GeekPlay"
-        const val GKUI_CARPLAY_DEVICE_NAME = "GEELY"
-        const val GENERIC_CARPLAY_DEVICE_NAME = "GeekPlay"
         const val CARPLAY_DEFAULT_ICON_SIZE_PIXELS = 192
         const val THREE_FINGER_COUNT = 3
         const val THREE_FINGER_SWIPE_DISTANCE_DP = 72

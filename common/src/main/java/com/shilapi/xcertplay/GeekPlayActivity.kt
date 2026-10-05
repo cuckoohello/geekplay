@@ -1660,31 +1660,17 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideCarPlayIdentitySettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.carplay_identity))
-        wideSection(parent, getString(R.string.identity_and_appearance)) {
+        wideSection(parent, getString(R.string.carplay_vehicle_name)) {
             editableSetting(
                 it,
-                getString(R.string.manufacturer),
-                AirPlayPersistence.loadManufacturer(this),
+                getString(R.string.carplay_vehicle_name),
+                AirPlayPersistence.loadCarPlayVehicleName(this),
             ) { value ->
-                AirPlayPersistence.saveManufacturer(this, value)
-            }
-            editableSetting(
-                it,
-                getString(R.string.model),
-                AirPlayPersistence.loadModel(this),
-            ) { value ->
-                AirPlayPersistence.saveModel(this, value)
-            }
-            editableSetting(
-                it,
-                getString(R.string.oem_label),
-                AirPlayPersistence.loadOemLabel(this),
-            ) { value ->
-                AirPlayPersistence.saveOemLabel(this, value)
+                AirPlayPersistence.saveCarPlayVehicleName(this, value)
             }
         }
-        wideSection(parent, getString(R.string.airplay_icon)) {
-            airPlayIconControls(it)
+        wideSection(parent, getString(R.string.carplay_vehicle_icon)) {
+            carPlayVehicleIconControls(it)
         }
     }
 
@@ -1791,10 +1777,10 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
-    private fun airPlayIconControls(parent: LinearLayout) {
+    private fun carPlayVehicleIconControls(parent: LinearLayout) {
         detailValue(
             parent,
-            getString(R.string.airplay_icon),
+            getString(R.string.carplay_vehicle_icon),
             getString(
                 if (AirPlayPersistence.loadCustomAirPlayIconFile(this) != null) {
                     R.string.custom_icon_status

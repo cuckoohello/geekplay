@@ -31,6 +31,17 @@ data class WirelessCarPlayDevice(
     val name: String,
 )
 
+data class CarPlayAdvertisedIdentity(
+    val vehicleName: String,
+) {
+    val manufacturer: String
+        get() = AirPlayPersistence.CARPLAY_BRAND
+    val modelIdentifier: String
+        get() = AirPlayPersistence.CARPLAY_BRAND
+    val oemIconLabel: String
+        get() = vehicleName
+}
+
 object AirPlayPersistence {
     private const val PREFS = "xcertplay_airplay"
     private const val KEY_IDENT_PRIVATE = "identity_private"
@@ -65,9 +76,8 @@ object AirPlayPersistence {
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_MEDIA_METRICS_ENABLED = "media_metrics_enabled"
     private const val KEY_AUDIO_DIAGNOSTICS_ENABLED = "audio_diagnostics_enabled"
-    private const val KEY_MANUFACTURER = "manufacturer"
-    private const val KEY_MODEL = "model"
-    private const val KEY_OEM_LABEL = "oem_label"
+    private const val KEY_CARPLAY_VEHICLE_NAME = "carplay_vehicle_name"
+    private const val LEGACY_KEY_OEM_LABEL = "oem_label"
     private const val KEY_FPS = "display_fps"
     private const val KEY_WIDTH_PHYSICAL_MM = "display_width_physical_mm"
     private const val KEY_PHYSICAL_SIZE_BASIS = "display_physical_size_basis"
@@ -98,12 +108,9 @@ object AirPlayPersistence {
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
     private const val WIRELESS_HOTSPOT_MODE_SCHEMA = 3
 
-    const val DEFAULT_MANUFACTURER = "GeekPlay"
-    const val DEFAULT_MODEL = "GeekPlay"
-    const val DEFAULT_OEM_LABEL = "GeekPlay"
-    const val GKUI_DEFAULT_MANUFACTURER = "GEELY"
-    const val GKUI_DEFAULT_MODEL = "GEELY"
-    const val GKUI_DEFAULT_OEM_LABEL = "GEELY"
+    const val CARPLAY_BRAND = "GeekPlay"
+    const val DEFAULT_CARPLAY_VEHICLE_NAME = "GeekPlay"
+    const val GKUI_DEFAULT_CARPLAY_VEHICLE_NAME = "GEELY"
 
     fun loadDisplayScaleTenths(context: Context): Int {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -658,62 +665,42 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadManufacturer(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_MANUFACTURER, null)
-            ?.takeIf { it.isNotBlank() }
-            ?: defaultManufacturer(context)
-
-    fun saveManufacturer(context: Context, manufacturer: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_MANUFACTURER, manufacturer)
-            .apply()
-    }
-
-    fun loadModel(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_MODEL, null)
-            ?.takeIf { it.isNotBlank() }
-            ?: defaultModel(context)
-
-    fun saveModel(context: Context, model: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_MODEL, model)
-            .apply()
-    }
-
-    fun loadOemLabel(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_OEM_LABEL, null)
+    fun loadCarPlayVehicleName(context: Context): String {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (preferences.contains(KEY_CARPLAY_VEHICLE_NAME)) {
+            return preferences.getString(KEY_CARPLAY_VEHICLE_NAME, null)
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: defaultCarPlayVehicleName(context)
+        }
+        val legacyOemLabel = preferences.getString(LEGACY_KEY_OEM_LABEL, null)
             ?.trim()
             ?.takeIf(String::isNotEmpty)
-            ?: defaultOemLabel(context)
+        if (legacyOemLabel != null) {
+            preferences.edit()
+                .putString(KEY_CARPLAY_VEHICLE_NAME, legacyOemLabel)
+                .apply()
+            return legacyOemLabel
+        }
+        return defaultCarPlayVehicleName(context)
+    }
 
-    fun saveOemLabel(context: Context, oemLabel: String) {
+    fun saveCarPlayVehicleName(context: Context, vehicleName: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_OEM_LABEL, oemLabel)
+            .putString(KEY_CARPLAY_VEHICLE_NAME, vehicleName)
             .apply()
     }
 
-    internal fun defaultManufacturer(context: Context): String =
-        if (HeadUnitCapabilityResolver.read(context).isGkui) {
-            GKUI_DEFAULT_MANUFACTURER
-        } else {
-            DEFAULT_MANUFACTURER
-        }
+    fun loadCarPlayAdvertisedIdentity(context: Context): CarPlayAdvertisedIdentity {
+        val vehicleName = loadCarPlayVehicleName(context)
+        return CarPlayAdvertisedIdentity(vehicleName)
+    }
 
-    internal fun defaultModel(context: Context): String =
+    internal fun defaultCarPlayVehicleName(context: Context): String =
         if (HeadUnitCapabilityResolver.read(context).isGkui) {
-            GKUI_DEFAULT_MODEL
+            GKUI_DEFAULT_CARPLAY_VEHICLE_NAME
         } else {
-            DEFAULT_MODEL
-        }
-
-    internal fun defaultOemLabel(context: Context): String =
-        if (HeadUnitCapabilityResolver.read(context).isGkui) {
-            GKUI_DEFAULT_OEM_LABEL
-        } else {
-            DEFAULT_OEM_LABEL
+            DEFAULT_CARPLAY_VEHICLE_NAME
         }
 
     fun loadFps(context: Context): Int = AirPlayDisplaySettings.sanitizeFps(
