@@ -52,7 +52,6 @@ class CarPlayHostLaunchPolicyTest {
         AirPlayPersistence.saveWirelessBluetoothAddress(context, "")
         context.getSharedPreferences("xcertplay_airplay", 0).edit()
             .remove("carplay_vehicle_name")
-            .remove("oem_label")
             .commit()
         removeGkuiSystemApp(context)
     }

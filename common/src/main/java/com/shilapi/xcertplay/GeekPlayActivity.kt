@@ -247,9 +247,6 @@ class GeekPlayActivity : ComponentActivity() {
         }
         E01GocFirmwareManager.clearStateIfUnsupported(this)
         page = savedInstanceState?.getString("page") ?: intent.getStringExtra("page") ?: "settings"
-        if (page == "home" || page == "goc_firmware" || page == "goc_operation") {
-            page = "settings"
-        }
         settingsCategory = savedInstanceState
             ?.getString(STATE_SETTINGS_CATEGORY)
             ?.let(::restoreSettingsCategory)
@@ -287,10 +284,6 @@ class GeekPlayActivity : ComponentActivity() {
         intent.getStringExtra(STATE_SETTINGS_CATEGORY)?.let(::restoreSettingsCategory)?.let {
             settingsCategory = it
         }
-        if (page == "home" || page == "goc_firmware" || page == "goc_operation") {
-            page = "settings"
-            settingsCategory = SettingsCategory.SYSTEM
-        }
         render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
@@ -304,12 +297,6 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun restoreSettingsCategory(saved: String): SettingsCategory? =
         SettingsCategory.entries.firstOrNull { it.name == saved }
-            ?: when (saved) {
-                "CARPLAY" -> SettingsCategory.CONNECTION
-                "VEHICLE" -> SettingsCategory.CONNECTION
-                "ADVANCED", "DIAGNOSTICS" -> SettingsCategory.SYSTEM
-                else -> null
-            }
 
     private fun settingsCategoryForSubpage(targetPage: String): SettingsCategory? =
         when (targetPage) {

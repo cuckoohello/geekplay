@@ -131,26 +131,11 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun legacyMediaRouteMigratesButNewWritesDoNotUpdateTheLegacyChannel() {
-        preferences.edit().putInt("media_audio_channel", 0).commit()
+    fun obsoleteMediaRouteIsIgnored() {
+        preferences.edit().putInt("media_audio_channel", 8).commit()
+
         assertEquals(3, AirPlayPersistence.loadMediaAudioStreamType(context))
-        assertEquals(3, preferences.getInt("media_audio_stream_type", -1))
-
-        for (legacyChannel in 1..10) {
-            preferences.edit()
-                .remove("media_audio_stream_type")
-                .putInt("media_audio_channel", legacyChannel)
-                .commit()
-            assertEquals(legacyChannel, AirPlayPersistence.loadMediaAudioStreamType(context))
-        }
-
-        preferences.edit().putInt("media_audio_channel", 7).commit()
-        AirPlayPersistence.saveMediaAudioStreamType(context, 8)
-        assertEquals(8, preferences.getInt("media_audio_stream_type", -1))
-        assertEquals(7, preferences.getInt("media_audio_channel", -1))
-        AirPlayPersistence.saveMediaAudioStreamType(context, 18)
-        assertEquals(18, preferences.getInt("media_audio_stream_type", -1))
-        assertEquals(7, preferences.getInt("media_audio_channel", -1))
+        assertFalse(preferences.contains("media_audio_stream_type"))
     }
 
     @Test
@@ -209,16 +194,21 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun hotspotDefaultsAndLegacyMigrationFollowTheDetectedPlatform() {
+    fun hotspotDefaultsIgnoreObsoleteModesAndCurrentModesRoundTrip() {
         assertEquals(
             WirelessHotspotMode.WIFI_P2P,
             AirPlayPersistence.loadWirelessHotspotMode(context),
         )
 
-        preferences.edit()
-            .putString("wireless_hotspot_mode", "MANUAL")
-            .remove("wireless_hotspot_mode_schema")
-            .commit()
+        listOf("MANUAL", "GKUI_LEGACY_SOFT_AP", "LOCAL_ONLY_HOTSPOT").forEach { obsoleteMode ->
+            preferences.edit().putString("wireless_hotspot_mode", obsoleteMode).commit()
+            assertEquals(
+                WirelessHotspotMode.WIFI_P2P,
+                AirPlayPersistence.loadWirelessHotspotMode(context),
+            )
+        }
+
+        preferences.edit().remove("wireless_hotspot_mode").commit()
         installGkuiSystemApp(context)
         assertEquals(
             WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
@@ -233,6 +223,7 @@ class CarPlayFeaturePersistenceTest {
             WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             AirPlayPersistence.loadWirelessHotspotMode(context),
         )
+        assertFalse(preferences.contains("wireless_hotspot_mode_schema"))
     }
 
     @Test
@@ -259,7 +250,7 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
-    fun advertisedIdentityFixesBrandAndMigratesTheLegacyOemLabel() {
+    fun advertisedIdentityFixesBrandAndIgnoresObsoleteIdentityFields() {
         assertAdvertisedIdentity("GeekPlay")
 
         installGkuiSystemApp(context)
@@ -271,11 +262,8 @@ class CarPlayFeaturePersistenceTest {
             .putString("oem_label", "Custom Vehicle")
             .commit()
         removeGkuiSystemApp(context)
-        assertAdvertisedIdentity("Custom Vehicle")
-        assertEquals(
-            "Custom Vehicle",
-            preferences.getString("carplay_vehicle_name", null),
-        )
+        assertAdvertisedIdentity("GeekPlay")
+        assertFalse(preferences.contains("carplay_vehicle_name"))
         assertEquals("Saved Manufacturer", preferences.getString("manufacturer", null))
         assertEquals("Saved Model", preferences.getString("model", null))
         assertEquals("Custom Vehicle", preferences.getString("oem_label", null))

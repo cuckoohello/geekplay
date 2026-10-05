@@ -65,7 +65,6 @@ object AirPlayPersistence {
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_MEDIA_AUDIO_TRANSPORT = "media_audio_transport"
     private const val KEY_PHONE_AUDIO_TRANSPORT = "phone_audio_transport"
-    private const val LEGACY_KEY_MEDIA_AUDIO_CHANNEL = "media_audio_channel"
     private const val KEY_MEDIA_AUDIO_STREAM_TYPE = "media_audio_stream_type"
     private const val KEY_PHONE_AUDIO_STREAM_TYPE = "phone_audio_stream_type"
     private const val KEY_ASSISTANT_AUDIO_STREAM_TYPE = "assistant_audio_stream_type"
@@ -77,7 +76,6 @@ object AirPlayPersistence {
     private const val KEY_MEDIA_METRICS_ENABLED = "media_metrics_enabled"
     private const val KEY_AUDIO_DIAGNOSTICS_ENABLED = "audio_diagnostics_enabled"
     private const val KEY_CARPLAY_VEHICLE_NAME = "carplay_vehicle_name"
-    private const val LEGACY_KEY_OEM_LABEL = "oem_label"
     private const val KEY_FPS = "display_fps"
     private const val KEY_WIDTH_PHYSICAL_MM = "display_width_physical_mm"
     private const val KEY_PHYSICAL_SIZE_BASIS = "display_physical_size_basis"
@@ -95,7 +93,6 @@ object AirPlayPersistence {
     private const val KEY_HUD_ENABLED = "hud_enabled"
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
-    private const val KEY_WIRELESS_HOTSPOT_MODE_SCHEMA = "wireless_hotspot_mode_schema"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
     private const val KEY_WIRELESS_BLUETOOTH_NAME = "wireless_bluetooth_name"
     private const val KEY_WIRELESS_CARPLAY_DEVICES = "wireless_carplay_devices"
@@ -106,7 +103,6 @@ object AirPlayPersistence {
     private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
-    private const val WIRELESS_HOTSPOT_MODE_SCHEMA = 3
 
     const val CARPLAY_BRAND = "GeekPlay"
     const val DEFAULT_CARPLAY_VEHICLE_NAME = "GeekPlay"
@@ -245,26 +241,11 @@ object AirPlayPersistence {
                 MainMediaAudioBuffer.sanitizeDurationMs(durationMs)).apply()
     }
 
-    fun loadMediaAudioStreamType(context: Context): Int {
-        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (preferences.contains(KEY_MEDIA_AUDIO_STREAM_TYPE)) {
-            return AudioOutputRoute.sanitize(
-                preferences.getInt(
-                    KEY_MEDIA_AUDIO_STREAM_TYPE,
-                    AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
-                ),
-                AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
-            )
-        }
-        val legacyChannel = preferences.getInt(LEGACY_KEY_MEDIA_AUDIO_CHANNEL, 0)
-        val migratedStreamType = if (legacyChannel in 1..10) {
-            legacyChannel
-        } else {
-            AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE
-        }
-        preferences.edit().putInt(KEY_MEDIA_AUDIO_STREAM_TYPE, migratedStreamType).apply()
-        return migratedStreamType
-    }
+    fun loadMediaAudioStreamType(context: Context): Int = loadAudioStreamType(
+        context,
+        KEY_MEDIA_AUDIO_STREAM_TYPE,
+        AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
+    )
 
     fun saveMediaAudioStreamType(context: Context, streamType: Int) {
         val sanitizedStreamType = AudioOutputRoute.sanitize(
@@ -469,32 +450,16 @@ object AirPlayPersistence {
     }
 
     fun loadWirelessHotspotMode(context: Context): WirelessHotspotMode {
-        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val stored = preferences.getString(KEY_WIRELESS_HOTSPOT_MODE, null)
-        val parsed = when (stored) {
-            "MANUAL", "GKUI_LEGACY_SOFT_AP" -> WirelessHotspotMode.HEAD_UNIT_HOTSPOT
-            "LOCAL_ONLY_HOTSPOT" -> WirelessHotspotMode.WIFI_P2P
-            else -> WirelessHotspotMode.entries.firstOrNull { it.name == stored }
-        }
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_HOTSPOT_MODE, null)
         val legacySoftAp = HeadUnitCapabilityResolver.read(context).legacySoftAp
-        val mode = parsed ?: defaultWirelessHotspotMode(legacySoftAp)
-        if (
-            stored != mode.name ||
-            preferences.getInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, 1) <
-            WIRELESS_HOTSPOT_MODE_SCHEMA
-        ) {
-            preferences.edit()
-                .putString(KEY_WIRELESS_HOTSPOT_MODE, mode.name)
-                .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
-                .apply()
-        }
-        return mode
+        return WirelessHotspotMode.entries.firstOrNull { it.name == stored }
+            ?: defaultWirelessHotspotMode(legacySoftAp)
     }
 
     fun saveWirelessHotspotMode(context: Context, mode: WirelessHotspotMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_WIRELESS_HOTSPOT_MODE, mode.name)
-            .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
             .apply()
     }
 
@@ -623,7 +588,6 @@ object AirPlayPersistence {
                 KEY_WIRELESS_HOTSPOT_MODE,
                 WirelessHotspotMode.HEAD_UNIT_HOTSPOT.name,
             )
-            .putInt(KEY_WIRELESS_HOTSPOT_MODE_SCHEMA, WIRELESS_HOTSPOT_MODE_SCHEMA)
             .apply()
     }
 
@@ -663,25 +627,12 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadCarPlayVehicleName(context: Context): String {
-        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (preferences.contains(KEY_CARPLAY_VEHICLE_NAME)) {
-            return preferences.getString(KEY_CARPLAY_VEHICLE_NAME, null)
-                ?.trim()
-                ?.takeIf(String::isNotEmpty)
-                ?: defaultCarPlayVehicleName(context)
-        }
-        val legacyOemLabel = preferences.getString(LEGACY_KEY_OEM_LABEL, null)
+    fun loadCarPlayVehicleName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CARPLAY_VEHICLE_NAME, null)
             ?.trim()
             ?.takeIf(String::isNotEmpty)
-        if (legacyOemLabel != null) {
-            preferences.edit()
-                .putString(KEY_CARPLAY_VEHICLE_NAME, legacyOemLabel)
-                .apply()
-            return legacyOemLabel
-        }
-        return defaultCarPlayVehicleName(context)
-    }
+            ?: defaultCarPlayVehicleName(context)
 
     fun saveCarPlayVehicleName(context: Context, vehicleName: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

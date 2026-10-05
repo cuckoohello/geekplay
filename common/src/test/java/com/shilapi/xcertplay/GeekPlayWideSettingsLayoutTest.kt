@@ -60,7 +60,7 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
-    fun legacyHomeIntentOpensMinimalConnectionPageWithoutBluetoothDevice() {
+    fun defaultLaunchOpensMinimalConnectionPageWithoutBluetoothDevice() {
         ShadowBuild.setProduct("GKUI")
         AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
         AirPlayPersistence.saveWiredProjectionMode(
@@ -73,10 +73,7 @@ class GeekPlayWideSettingsLayoutTest {
             RuntimeEnvironment.getApplication(),
             WirelessHotspotMode.WIFI_P2P,
         )
-        val activity = Robolectric.buildActivity(
-            GeekPlayActivity::class.java,
-            Intent().putExtra("page", "home"),
-        ).setup().get()
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         setWirelessCandidates(activity, emptyList())
         val root = layoutRoot(activity)
         val visibleText = visibleText(root)
@@ -848,7 +845,6 @@ class GeekPlayWideSettingsLayoutTest {
             .getSharedPreferences("xcertplay_airplay", 0)
             .edit()
             .remove("carplay_vehicle_name")
-            .remove("oem_label")
             .commit()
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         setWirelessCandidates(activity, emptyList())

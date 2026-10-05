@@ -148,19 +148,6 @@ class GocRepairScreenTest {
         controller.pause().stop().destroy()
     }
 
-    @Test
-    fun legacyGocPageRoutesAreNoLongerReachable() {
-        val controller = Robolectric.buildActivity(
-            GeekPlayActivity::class.java,
-            Intent().putExtra("page", "goc_firmware"),
-        ).setup()
-        val activity = controller.get()
-        val text = allText(activity)
-
-        assertTrue(text.contains(activity.getString(R.string.settings_category_diagnostics)))
-        controller.pause().stop().destroy()
-    }
-
     private fun setRepairProgress(
         stage: E01GocRepairStage,
         failure: String? = null,
