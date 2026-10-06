@@ -1,3 +1,21 @@
+# 0.2.60 ICCOA 联通与诊断 — 2026-10-06
+
+- 修正 WFD M5/M6 顺序，先回复 `wfd_trigger_method: SETUP` 的 `200 OK`，
+  再发送 SETUP；AAC capability 对齐参考实现为 `0000000F`。
+- 不再宣告未实现的 OVM control、standby/resume、麦克风和 voice wake；
+  MEDIA/SENSOR 可选通道失败不再终止基础投屏主链。
+- 为 USB、AOA、AUTH、CERT、CONTROL、RTSP、RTP 和首帧阶段增加稳定错误码，
+  失败详情附带 controller phase、RTSP 阶段及 RTP/TS/视频计数。
+
+# 0.2.59 ICCOA 重试恢复 — 2026-10-06
+
+- 修复有线 ICCOA 失败页重试时丢失 AOA 重枚举信任窗口，导致仍连接的 Android
+  手机被误报为 `Recognized Android phone is no longer attached`。
+- 重试后扫描瞬时为空时等待 USB attach 事件，10 秒后仍无匹配设备才报告断开；
+  未知通用 AOA 配件的冷启动静默过滤保持不变。
+- 新增有线 ICCOA 与原版 Carlink APK 的静态对照审查文档，记录视频、音频、
+  心跳、OVM control 与配对私钥等后续完善项。
+
 # 0.2.58 历史兼容清理 — 2026-10-05
 
 - 删除未引用的连接证明、热点状态、旧导航音频别名、异常类型、资源文件及旧

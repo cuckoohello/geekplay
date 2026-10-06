@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.androidlink
 
+import android.util.Log
 import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
@@ -13,7 +14,7 @@ data class AndroidLinkHeadUnitConfig(
     val carId: ByteArray,
     val display: AndroidLinkDisplayConfig,
     val microphoneSupported: Boolean,
-    val voiceWakeSupported: Boolean = true,
+    val voiceWakeSupported: Boolean = false,
     val customData: ByteArray = byteArrayOf(0, 0),
     val sdkVersion: String = "GeekPlay ICCOA 1.2",
 )
@@ -24,7 +25,11 @@ internal class AndroidLinkProtocolChannels(
     private val config: AndroidLinkHeadUnitConfig,
     private val onCertificateSent: () -> Unit,
     private val onControlReady: () -> Unit,
-    private val onFailure: (AndroidLinkFailureKind, Throwable) -> Unit,
+    private val onFailure: (
+        AndroidLinkFailureKind,
+        AndroidLinkFailureCode,
+        Throwable,
+    ) -> Unit,
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
@@ -114,7 +119,13 @@ internal class AndroidLinkProtocolChannels(
                 onCertificateSent()
             }
         } catch (error: Throwable) {
-            if (running.get()) onFailure(AndroidLinkFailureKind.CERTIFICATE_REJECTED, error)
+            if (running.get()) {
+                onFailure(
+                    AndroidLinkFailureKind.CERTIFICATE_REJECTED,
+                    AndroidLinkFailureCode.CERTIFICATE_CHANNEL_FAILED,
+                    error,
+                )
+            }
         } finally {
             socket?.let(::forgetSocket)
         }
@@ -142,7 +153,13 @@ internal class AndroidLinkProtocolChannels(
                 }
             }
         } catch (error: Throwable) {
-            if (running.get()) onFailure(AndroidLinkFailureKind.INTERNAL, error)
+            if (running.get()) {
+                onFailure(
+                    AndroidLinkFailureKind.INTERNAL,
+                    AndroidLinkFailureCode.CONTROL_CHANNEL_FAILED,
+                    error,
+                )
+            }
         } finally {
             if (controlSocket === connected) controlSocket = null
             connected?.let { socket ->
@@ -175,7 +192,13 @@ internal class AndroidLinkProtocolChannels(
                 Thread.sleep(HEARTBEAT_INTERVAL_MILLIS)
             }
         } catch (error: Throwable) {
-            if (running.get()) onFailure(AndroidLinkFailureKind.INTERNAL, error)
+            if (running.get()) {
+                onFailure(
+                    AndroidLinkFailureKind.INTERNAL,
+                    AndroidLinkFailureCode.CONTROL_CHANNEL_FAILED,
+                    error,
+                )
+            }
         }
     }
 
@@ -248,7 +271,13 @@ internal class AndroidLinkProtocolChannels(
                 )
             }
         } catch (error: Throwable) {
-            if (running.get()) onFailure(AndroidLinkFailureKind.INTERNAL, error)
+            if (running.get()) {
+                Log.w(
+                    TAG,
+                    "Optional ICCOA channel port=$port stopped: ${error.message}",
+                    error,
+                )
+            }
         } finally {
             connected?.let { socket ->
                 runCatching { socket.close() }
@@ -309,6 +338,7 @@ internal class AndroidLinkProtocolChannels(
     }
 
     companion object {
+        private const val TAG = "android-link-channel"
         private const val METHOD_HEARTBEAT = 1
         private const val METHOD_NOTIFY_FOREGROUND = 4
         private const val METHOD_GET_CONFIG_REQUEST = 24

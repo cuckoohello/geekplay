@@ -134,7 +134,7 @@ class AndroidLinkHostActivityTest {
         )
 
         val errorText = visibleText(root).joinToString("\n")
-        assertTrue(errorText.contains("AUTHENTICATION_FAILED"))
+        assertTrue(errorText.contains("ICCOA-AUTH-002"))
         assertTrue(
             errorText.contains(
                 "ICCOA authentication timed out while waiting for port 57209",
@@ -256,7 +256,7 @@ class AndroidLinkHostActivityTest {
         assertTrue(text.contains(activity.getString(R.string.android_link_connection_mode)))
         assertTrue(text.contains(activity.getString(R.string.retry_now)))
         assertTrue(text.contains(activity.getString(R.string.back_to_geekplay)))
-        assertTrue(text.contains("AUTHENTICATION_FAILED"))
+        assertTrue(text.contains("ICCOA-AUTH-002"))
         assertTrue(text.contains("!  ${activity.getString(R.string.android_link_step_authentication)}"))
         assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
         val content = root.getChildAt(0) as ViewGroup

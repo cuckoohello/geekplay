@@ -35,6 +35,18 @@ internal data class RtspMessage(
     fun header(name: String): String? = headers[name.lowercase(Locale.US)]
 }
 
+internal enum class WiredIccoaRtspStage {
+    CONNECTING,
+    WAITING_SOURCE_OPTIONS,
+    OPTIONS_EXCHANGE,
+    CAPABILITY_EXCHANGE,
+    PARAMETER_NEGOTIATION,
+    SETUP_TRIGGER_ACKNOWLEDGED,
+    SETUP_REQUEST,
+    PLAY_REQUEST,
+    PLAYING,
+}
+
 internal class RtspMessageReader(
     private val input: InputStream,
 ) {
@@ -109,6 +121,7 @@ internal class WiredIccoaRtspSession(
     private val onUibcNegotiated: (port: Int, encrypted: Boolean) -> Unit,
     private val onSessionReady: (sessionId: String) -> Unit,
     private val onStopped: (Throwable?) -> Unit,
+    private val onStageChanged: (WiredIccoaRtspStage) -> Unit = {},
 ) : Closeable {
     private enum class State {
         CONNECTING,
@@ -142,6 +155,7 @@ internal class WiredIccoaRtspSession(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         state = State.CONNECTING
+        updateStage(WiredIccoaRtspStage.CONNECTING)
         worker.execute(::runSession)
     }
 
@@ -164,6 +178,7 @@ internal class WiredIccoaRtspSession(
             socket = connected
             output = connected.getOutputStream()
             state = State.CONNECTED
+            updateStage(WiredIccoaRtspStage.WAITING_SOURCE_OPTIONS)
             val reader = RtspMessageReader(connected.getInputStream())
             while (running.get()) {
                 val message = reader.read() ?: throw EOFException("ICCOA RTSP socket ended")
@@ -218,9 +233,13 @@ internal class WiredIccoaRtspSession(
                     ?: throw IOException("RTSP SETUP response has an empty Session")
                 state = State.PAUSED
                 onSessionReady(requireNotNull(playbackSessionId))
+                updateStage(WiredIccoaRtspStage.PLAY_REQUEST)
                 sendPlay()
             }
-            PendingRequest.PLAY -> state = State.PLAYING
+            PendingRequest.PLAY -> {
+                state = State.PLAYING
+                updateStage(WiredIccoaRtspStage.PLAYING)
+            }
         }
     }
 
@@ -239,6 +258,7 @@ internal class WiredIccoaRtspSession(
         }
         when (method) {
             "OPTIONS" -> {
+                updateStage(WiredIccoaRtspStage.OPTIONS_EXCHANGE)
                 sendResponse(
                     status = "200 OK",
                     cseq = cseq,
@@ -251,7 +271,10 @@ internal class WiredIccoaRtspSession(
                     sendOptions()
                 }
             }
-            "GET_PARAMETER" -> sendCapabilities(cseq, message.body)
+            "GET_PARAMETER" -> {
+                updateStage(WiredIccoaRtspStage.CAPABILITY_EXCHANGE)
+                sendCapabilities(cseq, message.body)
+            }
             "SET_PARAMETER" -> handleSetParameter(cseq, message.body)
             else -> sendResponse("405 Method Not Allowed", cseq)
         }
@@ -259,6 +282,7 @@ internal class WiredIccoaRtspSession(
 
     private fun handleSetParameter(cseq: Int, bodyBytes: ByteArray) {
         val body = bodyBytes.toString(Charsets.US_ASCII)
+        updateStage(WiredIccoaRtspStage.PARAMETER_NEGOTIATION)
         parameterValue(body, UIBC_CAPABILITY)?.let { capability ->
             val negotiatedPort = PORT_PATTERN.find(capability)
                 ?.groupValues
@@ -273,8 +297,23 @@ internal class WiredIccoaRtspSession(
         }
 
         when (parameterValue(body, TRIGGER_METHOD)?.trim()?.uppercase(Locale.US)) {
-            "SETUP" -> if (!setupSent) sendSetup()
-            "PLAY" -> if (playbackSessionId != null) sendPlay()
+            "SETUP" -> {
+                sendResponse("200 OK", cseq)
+                updateStage(WiredIccoaRtspStage.SETUP_TRIGGER_ACKNOWLEDGED)
+                if (!setupSent) {
+                    updateStage(WiredIccoaRtspStage.SETUP_REQUEST)
+                    sendSetup()
+                }
+                return
+            }
+            "PLAY" -> {
+                sendResponse("200 OK", cseq)
+                if (playbackSessionId != null) {
+                    updateStage(WiredIccoaRtspStage.PLAY_REQUEST)
+                    sendPlay()
+                }
+                return
+            }
             "TEARDOWN" -> {
                 sendResponse("200 OK", cseq)
                 reportStopped(null)
@@ -307,7 +346,7 @@ internal class WiredIccoaRtspSession(
                 append("wfd_video_formats: ")
                 append(VIDEO_FORMAT_SPEC)
                 append(CRLF)
-                append("wfd_audio_codecs: AAC 00000001 00")
+                append("wfd_audio_codecs: AAC 0000000F 00")
                 append(CRLF)
                 append("wfd_client_rtp_ports: RTP/AVP/TCP;unicast ")
                 append(rtpPort)
@@ -318,10 +357,6 @@ internal class WiredIccoaRtspSession(
                         "generic_cap_list=Keyboard, Mouse, SingleTouch;" +
                         "hidc_cap_list=none;port=none;uibc_encrypted=true",
                 )
-                append(CRLF)
-                append("ovm_control_capability: supported")
-                append(CRLF)
-                append("wfd_standby_resume_capability: supported")
                 append(CRLF)
             }.toByteArray(Charsets.US_ASCII)
         } else {
@@ -416,6 +451,10 @@ internal class WiredIccoaRtspSession(
         running.set(false)
         state = State.STOPPED
         onStopped(error)
+    }
+
+    private fun updateStage(next: WiredIccoaRtspStage) {
+        onStageChanged(next)
     }
 
     private fun resolveHost(value: String): InetAddress =

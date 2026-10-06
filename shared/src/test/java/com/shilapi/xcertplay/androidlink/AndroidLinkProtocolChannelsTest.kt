@@ -1,9 +1,22 @@
 package com.shilapi.xcertplay.androidlink
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class AndroidLinkProtocolChannelsTest {
+    @Test
+    fun voiceWakeCapabilityIsDisabledByDefault() {
+        val config = AndroidLinkHeadUnitConfig(
+            carId = ByteArray(6),
+            display = AndroidLinkDisplayConfig(1920, 720, 160),
+            microphoneSupported = false,
+        )
+
+        assertFalse(config.microphoneSupported)
+        assertFalse(config.voiceWakeSupported)
+    }
+
     @Test
     fun closeBeforeStartIsFinalAndClearsSessionKey() {
         val sessionKey = ByteArray(16) { (it + 1).toByte() }
@@ -22,7 +35,7 @@ class AndroidLinkProtocolChannelsTest {
             ),
             onCertificateSent = {},
             onControlReady = {},
-            onFailure = { _, error -> throw AssertionError(error) },
+            onFailure = { _, _, error -> throw AssertionError(error) },
         )
 
         channels.close()

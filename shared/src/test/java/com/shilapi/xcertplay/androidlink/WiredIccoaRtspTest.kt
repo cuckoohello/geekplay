@@ -104,10 +104,12 @@ class WiredIccoaRtspTest {
                     val capabilities = requireNotNull(reader.read())
                     val capabilityBody = capabilities.body.toString(Charsets.US_ASCII)
                     assertTrue(capabilityBody.contains("display=1920:720;dpi=160;fps=30"))
-                    assertTrue(capabilityBody.contains("wfd_audio_codecs: AAC 00000001 00"))
+                    assertTrue(capabilityBody.contains("wfd_audio_codecs: AAC 0000000F 00"))
                     assertTrue(capabilityBody.contains("RTP/AVP/TCP;unicast 15550 0"))
                     assertTrue(capabilityBody.contains("uibc_encrypted=true"))
                     assertFalse(capabilityBody.contains("RTP/AVP/UDP"))
+                    assertFalse(capabilityBody.contains("ovm_control_capability"))
+                    assertFalse(capabilityBody.contains("wfd_standby_resume_capability"))
 
                     val uibc = (
                         "wfd_uibc_capability: input_category_list=GENERIC;" +
@@ -129,13 +131,13 @@ class WiredIccoaRtspTest {
                         listOf("CSeq" to "44"),
                         trigger,
                     )
+                    assertEquals(200, requireNotNull(reader.read()).statusCode)
                     val setup = requireNotNull(reader.read())
                     assertEquals("SETUP", setup.method)
                     assertEquals(
                         "RTP/AVP/TCP;unicast;client_port=15550",
                         setup.header("transport"),
                     )
-                    assertEquals(200, requireNotNull(reader.read()).statusCode)
                     send(
                         socket,
                         "RTSP/1.0 200 OK",

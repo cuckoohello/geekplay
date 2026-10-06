@@ -83,6 +83,9 @@ internal class WiredIccoaMediaReceiver(
     private val port: Int,
     private val listener: AndroidLinkProjectionListener,
     private val onFailure: (Throwable) -> Unit,
+    private val onConnected: () -> Unit = {},
+    private val onRtpPacket: () -> Unit = {},
+    private val onTransportStreamPayload: () -> Unit = {},
 ) : Closeable {
     private val running = AtomicBoolean(false)
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -131,6 +134,7 @@ internal class WiredIccoaMediaReceiver(
             clientSocket = accepted
             accepted.tcpNoDelay = true
             accepted.receiveBufferSize = SOCKET_BUFFER_SIZE
+            onConnected()
             val input = accepted.getInputStream()
             while (running.get()) {
                 val packetSize = input.readUnsignedShortOrNull()
@@ -150,12 +154,14 @@ internal class WiredIccoaMediaReceiver(
 
     private fun consumePacket(bytes: ByteArray) {
         val packet = RtpPacketParser.parse(bytes)
+        onRtpPacket()
         val previous = previousSequenceNumber
         if (previous != null && packet.sequenceNumber != (previous + 1) and 0xffff) {
             demuxer.signalDiscontinuity()
         }
         previousSequenceNumber = packet.sequenceNumber
         if (packet.payloadType == MPEG_TS_PAYLOAD_TYPE) {
+            onTransportStreamPayload()
             demuxer.consume(packet.payload)
         }
     }

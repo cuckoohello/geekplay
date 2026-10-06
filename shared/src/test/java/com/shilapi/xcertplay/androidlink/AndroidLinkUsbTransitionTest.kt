@@ -36,4 +36,15 @@ class AndroidLinkUsbTransitionTest {
 
         assertFalse(AndroidLinkUsbTransition.isExpected(context, nowMillis = 1_001L))
     }
+
+    @Test
+    fun explicitRetryRestartsTheAccessoryTrustWindow() {
+        AndroidLinkUsbTransition.markExpected(context, nowMillis = 1_000L)
+        AndroidLinkUsbTransition.clear(context)
+
+        prepareAndroidLinkRetry(context, nowMillis = 40_000L)
+
+        assertTrue(AndroidLinkUsbTransition.isExpected(context, nowMillis = 40_001L))
+        assertFalse(AndroidLinkUsbTransition.isExpected(context, nowMillis = 70_001L))
+    }
 }

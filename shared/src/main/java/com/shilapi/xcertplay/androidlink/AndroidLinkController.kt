@@ -20,10 +20,16 @@ import java.util.concurrent.atomic.AtomicInteger
 internal fun shouldResetExistingAccessory(expectedAccessoryReenumeration: Boolean): Boolean =
     !expectedAccessoryReenumeration
 
+internal fun prepareAndroidLinkRetry(
+    context: Context,
+    nowMillis: Long = System.currentTimeMillis(),
+) {
+    AndroidLinkUsbTransition.markExpected(context, nowMillis)
+}
+
 class AndroidLinkController(
     context: Context,
     private val displayConfig: AndroidLinkDisplayConfig,
-    private val microphoneSupported: Boolean,
     private val listener: AndroidLinkProjectionListener,
     private val reportStatus: (AndroidLinkStatus) -> Unit,
     private val projectionRuntime: AndroidLinkProjectionRuntime =
@@ -82,6 +88,7 @@ class AndroidLinkController(
                 generation,
                 AndroidLinkFailureKind.CERTIFICATE_MISSING,
                 error,
+                code = AndroidLinkFailureCode.CERTIFICATE_LOAD_FAILED,
                 retryable = false,
             )
             return
@@ -102,11 +109,14 @@ class AndroidLinkController(
             ?.discover(AndroidLinkUsbTransition.isExpected(appContext))
             ?.firstOrNull()
         if (device == null) {
-            fail(
-                generation,
-                AndroidLinkFailureKind.DEVICE_DETACHED,
-                IllegalStateException("Recognized Android phone is no longer attached"),
-            )
+            scheduleTimeout(generation, Phase.IDLE, ACCESSORY_REENUMERATION_TIMEOUT_MILLIS) {
+                fail(
+                    generation,
+                    AndroidLinkFailureKind.DEVICE_DETACHED,
+                    IllegalStateException("Recognized Android phone is no longer attached"),
+                    code = AndroidLinkFailureCode.USB_DEVICE_NOT_FOUND,
+                )
+            }
             return
         }
         beginPermission(device, generation)
@@ -122,9 +132,9 @@ class AndroidLinkController(
     fun retry() {
         if (closed.get()) return
         runGeneration.incrementAndGet()
-        AndroidLinkUsbTransition.clear(appContext)
         closeRunResources()
         synchronized(stateLock) { phase = Phase.IDLE }
+        prepareAndroidLinkRetry(appContext)
         start()
     }
 
@@ -154,7 +164,12 @@ class AndroidLinkController(
                 setOf(Phase.STARTING_CHANNELS, Phase.PREPARING_DISPLAY, Phase.RUNNING),
             )
         ) {
-            fail(generation, AndroidLinkFailureKind.INTERNAL, error)
+            fail(
+                generation,
+                AndroidLinkFailureKind.INTERNAL,
+                error,
+                code = AndroidLinkFailureCode.MEDIA_DECODER_FAILED,
+            )
         }
     }
 
@@ -222,6 +237,7 @@ class AndroidLinkController(
                             generation,
                             AndroidLinkFailureKind.USB_PERMISSION_DENIED,
                             IllegalStateException("USB permission was not granted"),
+                            code = AndroidLinkFailureCode.USB_PERMISSION_TIMEOUT,
                         )
                     }
                 }
@@ -229,7 +245,7 @@ class AndroidLinkController(
                 onPermissionGranted(device, generation)
             }
         } catch (error: Throwable) {
-            fail(generation, mapUsbFailure(error), error)
+            failMappedUsbError(generation, error)
         }
     }
 
@@ -252,6 +268,7 @@ class AndroidLinkController(
                 generation,
                 AndroidLinkFailureKind.USB_PERMISSION_DENIED,
                 IllegalStateException("USB permission was denied"),
+                code = AndroidLinkFailureCode.USB_PERMISSION_DENIED,
             )
         }
     }
@@ -290,11 +307,17 @@ class AndroidLinkController(
                             IllegalStateException(
                                 "Phone did not reappear in Android accessory mode",
                             ),
+                            code = AndroidLinkFailureCode.AOA_REENUMERATION_TIMEOUT,
                         )
                     }
                 }
                 is AndroidAccessoryHost.AccessoryTransition.Failed ->
-                    fail(generation, result.error.kind, result.error)
+                    fail(
+                        generation,
+                        result.error.kind,
+                        result.error,
+                        code = result.error.code,
+                    )
             }
         }
     }
@@ -326,6 +349,7 @@ class AndroidLinkController(
                 runGeneration.get(),
                 AndroidLinkFailureKind.DEVICE_DETACHED,
                 IllegalStateException("Android phone was disconnected"),
+                code = AndroidLinkFailureCode.USB_DEVICE_DETACHED,
             )
         }
     }
@@ -353,7 +377,14 @@ class AndroidLinkController(
                 val mux = AoaSocketMultiplexer(
                     stream = session,
                     onNetworkReady = { onAoaNetworkReady(generation) },
-                    onFailure = { fail(generation, AndroidLinkFailureKind.USB_IO, it) },
+                    onFailure = {
+                        fail(
+                            generation,
+                            AndroidLinkFailureKind.USB_IO,
+                            it,
+                            code = AndroidLinkFailureCode.AOA_MUX_FAILED,
+                        )
+                    },
                 )
                 val published = synchronized(stateLock) {
                     if (
@@ -380,11 +411,12 @@ class AndroidLinkController(
                         generation,
                         AndroidLinkFailureKind.PHONE_CONFIRMATION_TIMEOUT,
                         IllegalStateException(mux.networkReadiness().diagnosticDetail()),
+                        code = AndroidLinkFailureCode.AOA_BOOTSTRAP_TIMEOUT,
                     )
                 }
                 mux.start()
             } catch (error: Throwable) {
-                fail(generation, mapUsbFailure(error), error)
+                failMappedUsbError(generation, error)
             }
         }
     }
@@ -397,6 +429,7 @@ class AndroidLinkController(
                 generation,
                 AndroidLinkFailureKind.INTERNAL,
                 IllegalStateException("ICCOA AOA multiplexer is unavailable"),
+                code = AndroidLinkFailureCode.INTERNAL,
             )
             return
         }
@@ -422,13 +455,19 @@ class AndroidLinkController(
                             generation,
                             AndroidLinkFailureKind.PHONE_CONFIRMATION_TIMEOUT,
                             IllegalStateException("Phone confirmation timed out"),
+                            code = AndroidLinkFailureCode.AUTH_CONFIRMATION_TIMEOUT,
                         )
                     }
                 }
             },
             onAuthenticated = { onAuthenticated(it, generation) },
             onFailure = {
-                fail(generation, AndroidLinkFailureKind.AUTHENTICATION_FAILED, it)
+                fail(
+                    generation,
+                    AndroidLinkFailureKind.AUTHENTICATION_FAILED,
+                    it,
+                    code = AndroidLinkFailureCode.AUTH_PROTOCOL_FAILED,
+                )
             },
         )
         val published = synchronized(stateLock) {
@@ -448,6 +487,7 @@ class AndroidLinkController(
                 generation,
                 AndroidLinkFailureKind.AUTHENTICATION_FAILED,
                 IllegalStateException("ICCOA authentication timed out"),
+                code = AndroidLinkFailureCode.AUTH_TIMEOUT,
             )
         }
         server.start()
@@ -486,7 +526,7 @@ class AndroidLinkController(
             config = AndroidLinkHeadUnitConfig(
                 carId = carId.copyOf(),
                 display = displayConfig,
-                microphoneSupported = microphoneSupported,
+                microphoneSupported = false,
             ),
             onCertificateSent = {
                 if (transition(generation, Phase.STARTING_CHANNELS, Phase.PREPARING_DISPLAY)) {
@@ -507,7 +547,9 @@ class AndroidLinkController(
                 }
                 if (active) maybeSendForeground(generation)
             },
-            onFailure = { kind, error -> fail(generation, kind, error) },
+            onFailure = { kind, code, error ->
+                fail(generation, kind, error, code = code)
+            },
         )
         val published = synchronized(stateLock) {
             if (generation == runGeneration.get() && phase == Phase.STARTING_CHANNELS) {
@@ -536,10 +578,17 @@ class AndroidLinkController(
             RTSP_TIMEOUT_MILLIS,
         ) {
             if (!firstVideoDataSeen) {
+                val diagnostics = projectionRuntime.diagnosticDetail()
                 fail(
                     generation,
                     AndroidLinkFailureKind.RTSP_TIMEOUT,
-                    IllegalStateException("Timed out waiting for the ICCOA display stream"),
+                    IllegalStateException(
+                        buildString {
+                            append("Timed out waiting for the ICCOA display stream")
+                            if (!diagnostics.isNullOrBlank()) append("; $diagnostics")
+                        },
+                    ),
+                    code = AndroidLinkFailureCode.MEDIA_FIRST_FRAME_TIMEOUT,
                 )
             }
         }
@@ -575,35 +624,70 @@ class AndroidLinkController(
                         generation,
                         AndroidLinkFailureKind.RTSP_TIMEOUT,
                         IllegalStateException("ICCOA display session stopped"),
+                        code = AndroidLinkFailureCode.RTSP_PLAY_FAILED,
                     )
                 }
             }
+
+            override fun onProjectionFailed(failure: AndroidLinkProjectionFailure) {
+                if (!isCurrentRun(generation)) return
+                fail(
+                    generation,
+                    failureKind(failure.code),
+                    failure.error,
+                    code = failure.code,
+                )
+            }
         }
-        val started = synchronized(stateLock) {
-            if (
-                generation != runGeneration.get() ||
-                phase !in setOf(Phase.STARTING_CHANNELS, Phase.PREPARING_DISPLAY)
-            ) {
-                null
-            } else if (!projectionRuntime.start(
+        if (!isRunInPhase(
+                generation,
+                setOf(Phase.STARTING_CHANNELS, Phase.PREPARING_DISPLAY),
+            )
+        ) {
+            return
+        }
+        val started = try {
+            projectionRuntime.start(
                 display = displayConfig,
                 sessionKey = key,
                 listener = runtimeListener,
-            )) {
-                false
-            } else {
-                runtimeStarted = true
-                phase = Phase.PREPARING_DISPLAY
-                true
-            }
-        }
-        if (started == null) return
-        if (!started) {
+            )
+        } catch (error: Throwable) {
             fail(
                 generation,
                 AndroidLinkFailureKind.MEDIA_CHANNEL_START_FAILED,
-                IllegalStateException("Could not start the wired ICCOA media channel"),
+                error,
+                code = AndroidLinkFailureCode.RTSP_START_FAILED,
             )
+            return
+        }
+        if (!started) {
+            val startupFailure = projectionRuntime.startupFailure()
+            fail(
+                generation,
+                failureKind(
+                    startupFailure?.code ?: AndroidLinkFailureCode.RTSP_START_FAILED,
+                ),
+                startupFailure?.error
+                    ?: IllegalStateException("Could not start the wired ICCOA media channel"),
+                code = startupFailure?.code ?: AndroidLinkFailureCode.RTSP_START_FAILED,
+            )
+            return
+        }
+        val published = synchronized(stateLock) {
+            if (
+                generation == runGeneration.get() &&
+                phase in setOf(Phase.STARTING_CHANNELS, Phase.PREPARING_DISPLAY)
+            ) {
+                runtimeStarted = true
+                phase = Phase.PREPARING_DISPLAY
+                true
+            } else {
+                false
+            }
+        }
+        if (!published) {
+            runCatching { projectionRuntime.close() }
             return
         }
         report(generation, AndroidLinkStatus.PreparingDisplay)
@@ -644,10 +728,11 @@ class AndroidLinkController(
         generation: Int,
         kind: AndroidLinkFailureKind,
         error: Throwable,
+        code: AndroidLinkFailureCode = kind.defaultFailureCode(),
         retryable: Boolean = true,
     ) {
         if (closed.get()) return
-        val failureGeneration = synchronized(stateLock) {
+        val failureContext = synchronized(stateLock) {
             if (
                 generation != runGeneration.get() ||
                 phase == Phase.FAILED ||
@@ -656,20 +741,49 @@ class AndroidLinkController(
                 null
             }
             else {
+                val failedPhase = phase
                 phase = Phase.FAILED
-                runGeneration.incrementAndGet()
+                runGeneration.incrementAndGet() to failedPhase
             }
         }
-        if (failureGeneration == null) return
+        if (failureContext == null) return
+        val (failureGeneration, failedPhase) = failureContext
+        val projectionDiagnostics = projectionRuntime.diagnosticDetail()
+            ?.takeIf {
+                failedPhase in setOf(
+                    Phase.STARTING_CHANNELS,
+                    Phase.PREPARING_DISPLAY,
+                    Phase.RUNNING,
+                )
+            }
+        val detail = buildString {
+            append("phase=")
+            append(failedPhase.name)
+            error.message?.takeIf(String::isNotBlank)?.let {
+                append("; ")
+                append(it)
+            }
+            projectionDiagnostics?.takeIf(String::isNotBlank)?.let {
+                if (!contains(it)) {
+                    append("; ")
+                    append(it)
+                }
+            }
+        }
         AndroidLinkUsbTransition.clear(appContext)
-        Log.w(TAG, "ICCOA connection failed kind=$kind detail=${error.message}", error)
+        Log.w(
+            TAG,
+            "ICCOA connection failed code=${code.value} kind=$kind detail=$detail",
+            error,
+        )
         closeRunResources()
         report(
             failureGeneration,
             AndroidLinkStatus.Failed(
                 AndroidLinkFailure(
                     kind = kind,
-                    detail = error.message,
+                    code = code,
+                    detail = detail,
                     retryable = retryable,
                 ),
             ),
@@ -737,8 +851,31 @@ class AndroidLinkController(
         }
     }
 
-    private fun mapUsbFailure(error: Throwable): AndroidLinkFailureKind =
-        (error as? AndroidAccessoryException)?.kind ?: AndroidLinkFailureKind.USB_IO
+    private fun failMappedUsbError(generation: Int, error: Throwable) {
+        val accessoryError = error as? AndroidAccessoryException
+        fail(
+            generation,
+            accessoryError?.kind ?: AndroidLinkFailureKind.USB_IO,
+            error,
+            code = accessoryError?.code ?: AndroidLinkFailureCode.USB_IO_FAILED,
+        )
+    }
+
+    private fun failureKind(code: AndroidLinkFailureCode): AndroidLinkFailureKind = when (code) {
+        AndroidLinkFailureCode.RTSP_CONNECT_FAILED,
+        AndroidLinkFailureCode.RTSP_NEGOTIATION_FAILED,
+        AndroidLinkFailureCode.RTSP_SETUP_FAILED,
+        AndroidLinkFailureCode.RTSP_PLAY_FAILED,
+        AndroidLinkFailureCode.MEDIA_FIRST_FRAME_TIMEOUT ->
+            AndroidLinkFailureKind.RTSP_TIMEOUT
+        AndroidLinkFailureCode.RTP_LISTEN_FAILED,
+        AndroidLinkFailureCode.RTP_STREAM_FAILED,
+        AndroidLinkFailureCode.RTSP_START_FAILED ->
+            AndroidLinkFailureKind.MEDIA_CHANNEL_START_FAILED
+        AndroidLinkFailureCode.MEDIA_DECODER_FAILED ->
+            AndroidLinkFailureKind.INTERNAL
+        else -> AndroidLinkFailureKind.INTERNAL
+    }
 
     private fun loadOrCreateCarId(context: Context): ByteArray {
         val preferences = context.getSharedPreferences(CAR_ID_PREFERENCES, Context.MODE_PRIVATE)

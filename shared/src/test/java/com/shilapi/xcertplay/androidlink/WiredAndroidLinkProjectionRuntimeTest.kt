@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -69,6 +70,18 @@ class WiredAndroidLinkProjectionRuntimeTest {
         assertTrue(handshakeReady.await(3, TimeUnit.SECONDS))
         assertTrue(uibcReady.await(3, TimeUnit.SECONDS))
         assertNull(failure.get())
+        assertTrue(
+            waitUntil {
+                runtime.diagnosticDetail()?.contains("rtsp=PLAYING") == true
+            },
+        )
+        val diagnostics = requireNotNull(runtime.diagnosticDetail())
+        assertTrue(diagnostics.contains("rtsp=PLAYING"))
+        assertTrue(diagnostics.contains("rtpConnected=false"))
+        assertTrue(diagnostics.contains("rtpPackets=0"))
+        assertTrue(diagnostics.contains("tsPayloads=0"))
+        assertTrue(diagnostics.contains("videoConfigured=false"))
+        assertNull(runtime.startupFailure())
 
         assertTrue(
             runtime.sendTouch(
@@ -107,6 +120,31 @@ class WiredAndroidLinkProjectionRuntimeTest {
         assertNull(failure.get())
     }
 
+    @Test
+    fun occupiedRtpPortReportsStableListenerFailureCode() {
+        val occupiedRtpPort = serverSocket()
+        val runtime = WiredAndroidLinkProjectionRuntime(
+            host = LOOPBACK,
+            rtspPort = 9,
+            rtpPort = occupiedRtpPort.localPort,
+        )
+
+        assertFalse(
+            runtime.start(
+                display = AndroidLinkDisplayConfig(1920, 720, 160, 30),
+                sessionKey = ByteArray(16),
+                listener = NoOpProjectionListener,
+            ),
+        )
+
+        val failure = requireNotNull(runtime.startupFailure())
+        assertEquals(AndroidLinkFailureCode.RTP_LISTEN_FAILED, failure.code)
+        assertTrue(failure.error.message.orEmpty().contains(occupiedRtpPort.localPort.toString()))
+
+        runtime.close()
+        occupiedRtpPort.close()
+    }
+
     private fun runSourceHandshake(socket: Socket, uibcPort: Int) {
         val reader = RtspMessageReader(socket.getInputStream())
         send(socket, "OPTIONS * RTSP/1.0", listOf("CSeq" to "101"))
@@ -143,9 +181,9 @@ class WiredAndroidLinkProjectionRuntimeTest {
             listOf("CSeq" to "104"),
             trigger,
         )
+        require(requireNotNull(reader.read()).statusCode == 200)
         val setup = requireNotNull(reader.read())
         require(setup.method == "SETUP")
-        requireNotNull(reader.read())
         send(
             socket,
             "RTSP/1.0 200 OK",
@@ -218,6 +256,18 @@ class WiredAndroidLinkProjectionRuntimeTest {
 
     private fun loopback(): InetAddress =
         InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
+    private fun waitUntil(
+        timeoutMillis: Long = 3_000L,
+        condition: () -> Boolean,
+    ): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (System.nanoTime() < deadline) {
+            if (condition()) return true
+            Thread.sleep(10)
+        }
+        return condition()
+    }
 
     private object NoOpProjectionListener : AndroidLinkProjectionListener {
         override fun onVideoConfigured(mimeType: String, width: Int, height: Int) = Unit

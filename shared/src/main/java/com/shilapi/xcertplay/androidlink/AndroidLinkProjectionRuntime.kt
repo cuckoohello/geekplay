@@ -2,7 +2,9 @@ package com.shilapi.xcertplay.androidlink
 
 import android.util.Log
 import java.io.Closeable
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 data class AndroidLinkDisplayConfig(
     val width: Int,
@@ -17,7 +19,15 @@ interface AndroidLinkProjectionListener {
     fun onAudioConfigured(mimeType: String, sampleRate: Int, channelCount: Int)
     fun onAudioData(audioType: Int, data: ByteArray)
     fun onProjectionStopped()
+    fun onProjectionFailed(failure: AndroidLinkProjectionFailure) {
+        onProjectionStopped()
+    }
 }
+
+data class AndroidLinkProjectionFailure(
+    val code: AndroidLinkFailureCode,
+    val error: Throwable,
+)
 
 interface AndroidLinkProjectionRuntime : Closeable {
     fun start(
@@ -34,6 +44,10 @@ interface AndroidLinkProjectionRuntime : Closeable {
         sourceHeight: Int,
         pointers: List<AndroidLinkTouchPoint>,
     ): Boolean
+
+    fun startupFailure(): AndroidLinkProjectionFailure? = null
+
+    fun diagnosticDetail(): String? = null
 }
 
 data class AndroidLinkTouchPoint(
@@ -55,6 +69,13 @@ class WiredAndroidLinkProjectionRuntime(
     @Volatile private var uibcEncryptionConfigured = false
     @Volatile private var uibcEncrypted = false
     @Volatile private var negotiatedUibcPort: Int? = null
+    @Volatile private var lastStartupFailure: AndroidLinkProjectionFailure? = null
+    @Volatile private var rtspStage: WiredIccoaRtspStage? = null
+    @Volatile private var rtpConnected = false
+    @Volatile private var videoConfigured = false
+    private val rtpPacketCount = AtomicInteger(0)
+    private val transportStreamPayloadCount = AtomicInteger(0)
+    private val videoUnitCount = AtomicInteger(0)
     private var mediaReceiver: WiredIccoaMediaReceiver? = null
     private var rtspSession: WiredIccoaRtspSession? = null
     private var uibcClient: WiredIccoaUibcClient? = null
@@ -71,6 +92,7 @@ class WiredAndroidLinkProjectionRuntime(
             started.set(true)
             val generation = ++runGeneration
             try {
+                resetDiagnostics()
                 this.listener = listener
                 this.sessionKey = sessionKey.copyOf()
 
@@ -90,10 +112,37 @@ class WiredAndroidLinkProjectionRuntime(
                 val media = WiredIccoaMediaReceiver(
                     port = rtpPort,
                     listener = forwardingListener(generation),
-                    onFailure = { stopFromRuntime(generation, it) },
+                    onFailure = {
+                        stopFromRuntime(
+                            generation,
+                            AndroidLinkProjectionFailure(
+                                AndroidLinkFailureCode.RTP_STREAM_FAILED,
+                                it,
+                            ),
+                        )
+                    },
+                    onConnected = {
+                        if (isActiveRun(generation)) rtpConnected = true
+                    },
+                    onRtpPacket = {
+                        if (isActiveRun(generation)) rtpPacketCount.incrementAndGet()
+                    },
+                    onTransportStreamPayload = {
+                        if (isActiveRun(generation)) {
+                            transportStreamPayloadCount.incrementAndGet()
+                        }
+                    },
                 )
                 mediaReceiver = media
-                media.start()
+                try {
+                    media.start()
+                } catch (error: Throwable) {
+                    throw ProjectionStartupException(
+                        AndroidLinkFailureCode.RTP_LISTEN_FAILED,
+                        "Could not listen for the ICCOA RTP channel on port $rtpPort",
+                        error,
+                    )
+                }
 
                 val rtsp = WiredIccoaRtspSession(
                     host = host,
@@ -114,12 +163,28 @@ class WiredAndroidLinkProjectionRuntime(
                             if (isActiveRun(generation)) sessionId = id
                         }
                     },
-                    onStopped = { error -> stopFromRuntime(generation, error) },
+                    onStopped = { error ->
+                        stopFromRuntime(
+                            generation,
+                            rtspFailure(rtspStage, error),
+                        )
+                    },
+                    onStageChanged = { stage ->
+                        if (isActiveRun(generation)) rtspStage = stage
+                    },
                 )
                 rtspSession = rtsp
                 rtsp.start()
                 true
-            } catch (_: Throwable) {
+            } catch (error: Throwable) {
+                lastStartupFailure = when (error) {
+                    is ProjectionStartupException ->
+                        AndroidLinkProjectionFailure(error.code, error)
+                    else -> AndroidLinkProjectionFailure(
+                        AndroidLinkFailureCode.RTSP_START_FAILED,
+                        error,
+                    )
+                }
                 started.set(false)
                 ++runGeneration
                 closeResources()
@@ -165,6 +230,16 @@ class WiredAndroidLinkProjectionRuntime(
         return uibcClient?.send(wirePayload) == true
     }
 
+    override fun startupFailure(): AndroidLinkProjectionFailure? = lastStartupFailure
+
+    override fun diagnosticDetail(): String =
+        "rtsp=${rtspStage?.name ?: "NOT_STARTED"} " +
+            "rtpConnected=$rtpConnected " +
+            "rtpPackets=${rtpPacketCount.get()} " +
+            "tsPayloads=${transportStreamPayloadCount.get()} " +
+            "videoConfigured=$videoConfigured " +
+            "videoUnits=${videoUnitCount.get()}"
+
     override fun close() {
         synchronized(lifecycleLock) {
             started.set(false)
@@ -173,8 +248,11 @@ class WiredAndroidLinkProjectionRuntime(
         }
     }
 
-    private fun stopFromRuntime(generation: Int, error: Throwable?) {
-        if (error != null) Log.w(TAG, "ICCOA display transport stopped", error)
+    private fun stopFromRuntime(
+        generation: Int,
+        failure: AndroidLinkProjectionFailure,
+    ) {
+        Log.w(TAG, "ICCOA display transport stopped code=${failure.code.value}", failure.error)
         val currentListener = synchronized(lifecycleLock) {
             if (!isActiveRun(generation)) return
             started.set(false)
@@ -183,16 +261,20 @@ class WiredAndroidLinkProjectionRuntime(
             closeResources()
             target
         }
-        currentListener?.onProjectionStopped()
+        currentListener?.onProjectionFailed(failure)
     }
 
     private fun forwardingListener(generation: Int) = object : AndroidLinkProjectionListener {
         override fun onVideoConfigured(mimeType: String, width: Int, height: Int) {
-            listenerFor(generation)?.onVideoConfigured(mimeType, width, height)
+            val target = listenerFor(generation) ?: return
+            videoConfigured = true
+            target.onVideoConfigured(mimeType, width, height)
         }
 
         override fun onVideoData(data: ByteArray) {
-            listenerFor(generation)?.onVideoData(data)
+            val target = listenerFor(generation) ?: return
+            videoUnitCount.incrementAndGet()
+            target.onVideoData(data)
         }
 
         override fun onAudioConfigured(mimeType: String, sampleRate: Int, channelCount: Int) {
@@ -204,6 +286,38 @@ class WiredAndroidLinkProjectionRuntime(
         }
 
         override fun onProjectionStopped() = Unit
+    }
+
+    private fun resetDiagnostics() {
+        lastStartupFailure = null
+        rtspStage = null
+        rtpConnected = false
+        videoConfigured = false
+        rtpPacketCount.set(0)
+        transportStreamPayloadCount.set(0)
+        videoUnitCount.set(0)
+    }
+
+    private fun rtspFailure(
+        stage: WiredIccoaRtspStage?,
+        error: Throwable?,
+    ): AndroidLinkProjectionFailure {
+        val code = when (stage) {
+            WiredIccoaRtspStage.CONNECTING ->
+                AndroidLinkFailureCode.RTSP_CONNECT_FAILED
+            WiredIccoaRtspStage.SETUP_TRIGGER_ACKNOWLEDGED,
+            WiredIccoaRtspStage.SETUP_REQUEST ->
+                AndroidLinkFailureCode.RTSP_SETUP_FAILED
+            WiredIccoaRtspStage.PLAY_REQUEST,
+            WiredIccoaRtspStage.PLAYING ->
+                AndroidLinkFailureCode.RTSP_PLAY_FAILED
+            else ->
+                AndroidLinkFailureCode.RTSP_NEGOTIATION_FAILED
+        }
+        return AndroidLinkProjectionFailure(
+            code,
+            error ?: IOException("ICCOA RTSP session ended by the phone"),
+        )
     }
 
     private fun listenerFor(generation: Int): AndroidLinkProjectionListener? =
@@ -235,6 +349,12 @@ class WiredAndroidLinkProjectionRuntime(
         private const val LOOPBACK_ADDRESS = "127.0.0.1"
         private const val ICCOA_SESSION_KEY_SIZE = 16
     }
+
+    private class ProjectionStartupException(
+        val code: AndroidLinkFailureCode,
+        message: String,
+        cause: Throwable,
+    ) : IOException(message, cause)
 }
 
 internal object AndroidLinkUibcCodec {

@@ -57,6 +57,7 @@ data class AndroidAccessoryIdentity(
 
 class AndroidAccessoryException(
     val kind: AndroidLinkFailureKind,
+    val code: AndroidLinkFailureCode,
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
@@ -185,12 +186,14 @@ class AndroidAccessoryHost(
         if (!UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)) {
             throw AndroidAccessoryException(
                 AndroidLinkFailureKind.AOA_SWITCH_FAILED,
+                AndroidLinkFailureCode.AOA_START_FAILED,
                 "USB device has not entered Android accessory mode",
             )
         }
         if (!usbManager.hasPermission(device)) {
             throw AndroidAccessoryException(
                 AndroidLinkFailureKind.USB_PERMISSION_DENIED,
+                AndroidLinkFailureCode.USB_PERMISSION_DENIED,
                 "USB permission has not been granted",
             )
         }
@@ -200,11 +203,13 @@ class AndroidAccessoryHost(
             val endpoints = findBulkEndpoints(device)
                 ?: throw AndroidAccessoryException(
                     AndroidLinkFailureKind.AOA_SWITCH_FAILED,
+                    AndroidLinkFailureCode.USB_ENDPOINTS_MISSING,
                     "Android accessory exposes no bulk endpoint pair",
                 )
             if (!connection.claimInterface(endpoints.usbInterface, true)) {
                 throw AndroidAccessoryException(
                     AndroidLinkFailureKind.USB_IO,
+                    AndroidLinkFailureCode.USB_INTERFACE_CLAIM_FAILED,
                     "Android could not claim the accessory USB interface",
                 )
             }
@@ -247,6 +252,7 @@ class AndroidAccessoryHost(
             if (!usbManager.hasPermission(device)) {
                 throw AndroidAccessoryException(
                     AndroidLinkFailureKind.USB_PERMISSION_DENIED,
+                    AndroidLinkFailureCode.USB_PERMISSION_DENIED,
                     "USB permission has not been granted",
                 )
             }
@@ -265,6 +271,7 @@ class AndroidAccessoryHost(
                 if (versionLength != versionBytes.size) {
                     throw AndroidAccessoryException(
                         AndroidLinkFailureKind.AOA_UNSUPPORTED,
+                        AndroidLinkFailureCode.AOA_PROTOCOL_QUERY_FAILED,
                         "Phone did not return an Android Open Accessory protocol version",
                     )
                 }
@@ -274,6 +281,7 @@ class AndroidAccessoryHost(
                 if (version !in MINIMUM_AOA_VERSION..MAXIMUM_AOA_VERSION) {
                     throw AndroidAccessoryException(
                         AndroidLinkFailureKind.AOA_UNSUPPORTED,
+                        AndroidLinkFailureCode.AOA_PROTOCOL_UNSUPPORTED,
                         "Unsupported Android Open Accessory protocol version $version",
                     )
                 }
@@ -299,6 +307,7 @@ class AndroidAccessoryHost(
                     if (sent != bytes.size) {
                         throw AndroidAccessoryException(
                             AndroidLinkFailureKind.AOA_SWITCH_FAILED,
+                            AndroidLinkFailureCode.AOA_IDENTITY_FAILED,
                             "Android accessory identity field $index transferred $sent of ${bytes.size} bytes",
                         )
                     }
@@ -315,6 +324,7 @@ class AndroidAccessoryHost(
                 if (started < 0) {
                     throw AndroidAccessoryException(
                         AndroidLinkFailureKind.AOA_SWITCH_FAILED,
+                        AndroidLinkFailureCode.AOA_START_FAILED,
                         "Phone rejected the Android accessory mode request",
                     )
                 }
@@ -328,6 +338,7 @@ class AndroidAccessoryHost(
             AccessoryTransition.Failed(
                 AndroidAccessoryException(
                     AndroidLinkFailureKind.USB_PERMISSION_DENIED,
+                    AndroidLinkFailureCode.USB_PERMISSION_DENIED,
                     "USB permission was denied",
                     error,
                 ),
@@ -336,6 +347,7 @@ class AndroidAccessoryHost(
             AccessoryTransition.Failed(
                 AndroidAccessoryException(
                     AndroidLinkFailureKind.USB_IO,
+                    AndroidLinkFailureCode.USB_IO_FAILED,
                     "Android accessory USB operation failed",
                     error,
                 ),
@@ -347,6 +359,7 @@ class AndroidAccessoryHost(
         usbManager.openDevice(device)
             ?: throw AndroidAccessoryException(
                 AndroidLinkFailureKind.USB_IO,
+                AndroidLinkFailureCode.USB_OPEN_FAILED,
                 "UsbManager could not open the Android phone",
             )
 
@@ -354,6 +367,7 @@ class AndroidAccessoryHost(
         if (!UsbProjectionDeviceClassifier.isAndroidLinkDevice(device.vendorId, device.productId)) {
             throw AndroidAccessoryException(
                 AndroidLinkFailureKind.INTERNAL,
+                AndroidLinkFailureCode.INTERNAL,
                 "USB device is not a supported ICCOA identity",
             )
         }

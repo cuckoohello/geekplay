@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -211,7 +212,17 @@ class WiredIccoaMediaTest {
     fun tcpReceiverDecodesLengthPrefixedRtpStream() {
         val listener = RecordingProjectionListener(expectedMediaCallbacks = 2)
         val failure = AtomicReference<Throwable>()
-        val receiver = WiredIccoaMediaReceiver(0, listener, failure::set)
+        val connected = CountDownLatch(1)
+        val rtpPackets = AtomicInteger(0)
+        val transportStreamPayloads = AtomicInteger(0)
+        val receiver = WiredIccoaMediaReceiver(
+            port = 0,
+            listener = listener,
+            onFailure = failure::set,
+            onConnected = connected::countDown,
+            onRtpPacket = { rtpPackets.incrementAndGet() },
+            onTransportStreamPayload = { transportStreamPayloads.incrementAndGet() },
+        )
         receiver.start()
         val videoAccessUnit = byteArrayOf(0, 0, 0, 1, 0x67) +
             buildBaselineSps(widthInMacroblocks = 80, heightInMapUnits = 45) +
@@ -243,11 +254,14 @@ class WiredIccoaMediaTest {
             write(rtp)
             flush()
         }
+        assertTrue(connected.await(2, TimeUnit.SECONDS))
         assertTrue(listener.mediaCallbacks.await(2, TimeUnit.SECONDS))
 
         receiver.close()
         socket.close()
         assertNull(failure.get())
+        assertEquals(1, rtpPackets.get())
+        assertEquals(1, transportStreamPayloads.get())
         assertEquals(Triple("video/avc", 1280, 720), listener.videoFormat)
         assertArrayEquals(videoAccessUnit, listener.videoData.single())
         assertEquals(Triple("audio/mp4a-latm", 48_000, 2), listener.audioFormat)

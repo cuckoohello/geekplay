@@ -1,9 +1,7 @@
 package com.shilapi.xcertplay
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.SurfaceTexture
@@ -26,7 +24,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.androidlink.AndroidLinkController
 import com.shilapi.xcertplay.androidlink.AndroidLinkDisplayConfig
 import com.shilapi.xcertplay.androidlink.AndroidLinkFailure
@@ -146,9 +143,6 @@ class AndroidLinkHostActivity : ComponentActivity() {
                 height = height,
                 densityDpi = display.densityDpi.coerceIn(120, 640),
             ),
-            microphoneSupported =
-                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED,
             listener = object : AndroidLinkProjectionListener by mediaRenderer {
                 override fun onVideoConfigured(mimeType: String, width: Int, height: Int) {
                     sourceWidth = width
@@ -500,7 +494,7 @@ class AndroidLinkHostActivity : ComponentActivity() {
     private fun failureDescription(failure: AndroidLinkFailure): String = buildString {
         append(getString(failureText(failure.kind)))
         append("\n\n")
-        append(getString(R.string.android_link_error_code, failure.kind.name))
+        append(getString(R.string.android_link_error_code, failure.code.value))
         sanitizeAndroidLinkFailureDetail(failure.detail)?.let { detail ->
             append('\n')
             append(getString(R.string.android_link_error_detail, detail))
