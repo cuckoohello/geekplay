@@ -115,7 +115,7 @@ class CarLifeHostActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val nextTransport = intent.carLifeTransport()
-        if (nextTransport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (nextTransport == CarLifeTransport.WIFI_DIRECT) {
             if (!acceptsLaunch(nextTransport, null)) return
             setIntent(intent)
             restartController(nextTransport, null)
@@ -178,7 +178,7 @@ class CarLifeHostActivity : ComponentActivity() {
                 reportStatus = ::onStatus,
                 onProjectionView = ::showProjectionView,
             )
-            CarLifeTransport.WIFI_HOTSPOT -> WirelessCarLifeController(
+            CarLifeTransport.WIFI_DIRECT -> WirelessCarLifeController(
                 activity = this,
                 reportStatus = ::onStatus,
                 onProjectionView = ::showProjectionView,
@@ -576,11 +576,11 @@ class CarLifeHostActivity : ComponentActivity() {
         requestedTransport: CarLifeTransport,
         device: UsbDevice?,
     ): Boolean = when (requestedTransport) {
-        CarLifeTransport.WIFI_HOTSPOT ->
+        CarLifeTransport.WIFI_DIRECT ->
             AirPlayPersistence.loadWirelessEnabled(this) &&
                 AirPlayPersistence.loadWirelessProjectionMode(this) ==
                 WirelessProjectionMode.CARLIFE &&
-                HeadUnitCapabilityResolver.read(this).legacySoftAp
+                HeadUnitCapabilityResolver.read(this).gocBluetooth
         CarLifeTransport.USB_AOA -> {
             val mode = AirPlayPersistence.loadWiredProjectionMode(this)
             AirPlayPersistence.loadWiredEnabled(this) &&
@@ -595,35 +595,35 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     private fun initialStatus(): CarLifeStatus =
-        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
             CarLifeStatus.PreparingHotspot
         } else {
             CarLifeStatus.IdentifyingDevice
         }
 
     private fun initialStatusTitle(): Int =
-        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
             R.string.wireless_carlife_preparing_hotspot
         } else {
             R.string.carlife_identifying
         }
 
     private fun connectionModeLabel(): Int =
-        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
             R.string.wireless_carlife_connection_mode
         } else {
             R.string.carlife_connection_mode
         }
 
     private fun connectionInstruction(): Int =
-        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
             R.string.wireless_carlife_keep_connected
         } else {
             R.string.carlife_keep_connected
         }
 
     private fun phonePromptDetail(): Int =
-        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
             R.string.wireless_carlife_phone_prompt_detail
         } else {
             R.string.carlife_phone_prompt_detail
@@ -631,7 +631,7 @@ class CarLifeHostActivity : ComponentActivity() {
 
     private fun connectionStepLabels(): IntArray =
         intArrayOf(
-            if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            if (transport == CarLifeTransport.WIFI_DIRECT) {
                 R.string.wireless_carlife_step_network
             } else {
                 R.string.carlife_step_device
@@ -682,7 +682,7 @@ class CarLifeHostActivity : ComponentActivity() {
 
         internal fun wirelessHotspotIntent(context: Context): Intent =
             Intent(context, CarLifeHostActivity::class.java)
-                .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_HOTSPOT.intentValue)
+                .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_DIRECT.intentValue)
 
         private val BACKGROUND = GeekPlayTheme.BACKGROUND
         private val SURFACE = GeekPlayTheme.SURFACE

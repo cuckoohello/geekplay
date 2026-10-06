@@ -26,6 +26,30 @@ class GocSppTransportTest {
     }
 
     @Test
+    fun encodesServiceInThirteenByteAddressHandshake() {
+        val iap2 = GocSppTransport.serviceHandshake(
+            "AABBCCDDEEFF",
+            GocRfcommService.IAP2,
+        )
+        val serialPort = GocSppTransport.serviceHandshake(
+            "AABBCCDDEEFF",
+            GocRfcommService.SERIAL_PORT,
+        )
+
+        assertEquals(13, iap2.size)
+        assertEquals(1, iap2[0].toInt())
+        assertEquals(2, serialPort[0].toInt())
+        assertArrayEquals(
+            "AABBCCDDEEFF".toByteArray(Charsets.US_ASCII),
+            iap2.copyOfRange(1, iap2.size),
+        )
+        assertArrayEquals(
+            iap2.copyOfRange(1, iap2.size),
+            serialPort.copyOfRange(1, serialPort.size),
+        )
+    }
+
+    @Test
     fun rejectsMalformedBluetoothAddressesBeforeOpeningSocket() {
         var socketsCreated = 0
 
@@ -39,6 +63,7 @@ class GocSppTransportTest {
             expectFailure<IllegalArgumentException> {
                 GocSppTransport.connect(
                     bluetoothAddress = address,
+                    service = GocRfcommService.IAP2,
                     connectAttempts = 1,
                     retryDelayMillis = 0,
                     socketFactory = {
@@ -62,11 +87,12 @@ class GocSppTransportTest {
         assertSame(socket.inputStream, transport.inputStream)
         assertSame(socket.outputStream, transport.outputStream)
         assertEquals("AABBCCDDEEFF", transport.remoteAddress)
+        assertEquals(GocRfcommService.IAP2, transport.service)
         assertEquals(1, socket.recordingOutput.flushCount)
         assertEquals(1, socket.recordingOutput.writes.size)
         assertArrayEquals(
-            "AABBCCDDEEFF".toByteArray(Charsets.US_ASCII),
-            socket.recordingOutput.writes[0],
+            byteArrayOf(1) + "AABBCCDDEEFF".toByteArray(Charsets.US_ASCII),
+            socket.recordingOutput.writes.single(),
         )
 
         val marker = byteArrayOf(
@@ -87,6 +113,32 @@ class GocSppTransportTest {
     }
 
     @Test
+    fun writesSerialPortSelectorOnlyInsideAddressHandshake() {
+        val socket = FakeGocSppSocket()
+        val transport = GocSppTransport.connect(
+            bluetoothAddress = "AA:BB:CC:DD:EE:FF",
+            service = GocRfcommService.SERIAL_PORT,
+            connectAttempts = 1,
+            retryDelayMillis = 0,
+            socketFactory = { socket },
+            sleeper = {},
+        )
+
+        val handshake = socket.recordingOutput.writes.single()
+        assertEquals(13, handshake.size)
+        assertEquals(2, handshake[0].toInt())
+        assertArrayEquals(
+            "AABBCCDDEEFF".toByteArray(Charsets.US_ASCII),
+            handshake.copyOfRange(1, handshake.size),
+        )
+
+        val payload = byteArrayOf(0x01, 0x02, 0x03)
+        transport.send(payload)
+        assertArrayEquals(payload, socket.recordingOutput.writes[1])
+        assertEquals(GocRfcommService.SERIAL_PORT, transport.service)
+    }
+
+    @Test
     fun retriesOnlyFailuresBeforeSocketConnection() {
         val unavailable = FakeGocSppSocket(
             connectFailure = IOException("connect failed: ENOENT (No such file or directory)"),
@@ -97,6 +149,7 @@ class GocSppTransportTest {
 
         val transport = GocSppTransport.connect(
             bluetoothAddress = "AABBCCDDEEFF",
+            service = GocRfcommService.IAP2,
             connectAttempts = 2,
             retryDelayMillis = 25,
             socketFactory = { sockets.removeFirst() },
@@ -119,6 +172,7 @@ class GocSppTransportTest {
         expectFailure<IOException> {
             GocSppTransport.connect(
                 bluetoothAddress = "AABBCCDDEEFF",
+                service = GocRfcommService.IAP2,
                 connectAttempts = 2,
                 retryDelayMillis = 25,
                 socketFactory = { sockets.removeFirst() },
@@ -141,6 +195,7 @@ class GocSppTransportTest {
         val thrown = expectFailure<IOException> {
             GocSppTransport.connect(
                 bluetoothAddress = "AABBCCDDEEFF",
+                service = GocRfcommService.IAP2,
                 connectAttempts = 2,
                 retryDelayMillis = 0,
                 socketFactory = { sockets.removeFirst() },
@@ -220,6 +275,7 @@ class GocSppTransportTest {
     private fun connect(socket: FakeGocSppSocket, address: String): GocSppTransport =
         GocSppTransport.connect(
             bluetoothAddress = address,
+            service = GocRfcommService.IAP2,
             connectAttempts = 1,
             retryDelayMillis = 0,
             socketFactory = { socket },

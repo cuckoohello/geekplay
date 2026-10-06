@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import com.shilapi.xcertplay.transport.GocRfcommService
 import com.shilapi.xcertplay.transport.GocSppTransport
 import java.io.Closeable
 import java.io.IOException
@@ -124,7 +125,7 @@ private class GocWirelessBluetoothBackend(
                 message = "Invalid Bluetooth address: $bluetoothAddress",
             )
         val stream = try {
-            GocSppTransport.connect(normalizedAddress)
+            GocSppTransport.connect(normalizedAddress, GocRfcommService.IAP2)
         } catch (error: Throwable) {
             if (error is Error) throw error
             throw WirelessBluetoothException(

@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.opengl.GLSurfaceView
 import android.util.AttributeSet
@@ -33,6 +34,9 @@ internal interface CarLifeSdkListener {
 internal interface CarLifeSdkSession : Closeable {
     val projectionView: View
     fun start()
+    fun attachWireless(phoneIp: String) {
+        throw UnsupportedOperationException("This CarLife session does not support wireless IP attachment")
+    }
     fun onResume()
     fun onPause()
 }
@@ -60,6 +64,7 @@ private class ReflectiveCarLifeSdkSession(
 ) : CarLifeSdkSession {
     private val closed = AtomicBoolean(false)
     private val firstVideoPacket = AtomicBoolean(false)
+    private val wirelessAttached = AtomicBoolean(false)
     private lateinit var classLoader: DexClassLoader
     private lateinit var engine: Any
     private lateinit var messageInterface: Class<*>
@@ -163,11 +168,38 @@ private class ReflectiveCarLifeSdkSession(
 
     override fun start() {
         if (closed.get()) return
+        if (transport == CarLifeTransport.WIFI_DIRECT) return
         try {
             val manager = engine.javaClass.findField("G").get(engine)
             manager.javaClass.getMethod("k").invoke(manager)
         } catch (error: Throwable) {
             listener.onRuntimeFailure(error.unwrapReflection())
+        }
+    }
+
+    override fun attachWireless(phoneIp: String) {
+        check(transport == CarLifeTransport.WIFI_DIRECT) {
+            "Wireless IP attachment requires the CarLife Type 9 transport"
+        }
+        if (closed.get() || !wirelessAttached.compareAndSet(false, true)) return
+        try {
+            val manager = engine.javaClass.findField("G").get(engine)
+            @Suppress("UNCHECKED_CAST")
+            val transports = manager.javaClass.findField("f1200f").get(manager) as List<Any>
+            val instantTransport = transports.singleOrNull {
+                it.javaClass.name == INSTANT_TRANSPORT_CLASS
+            } ?: throw CarLifeSdkException(
+                CarLifeFailureKind.SDK_LOAD,
+                "CarLife Type 9 transport is unavailable",
+            )
+            val channelTransport = instantTransport.javaClass.getMethod("h")
+                .invoke(instantTransport)
+            channelTransport.javaClass.getMethod("d", String::class.java)
+                .invoke(channelTransport, phoneIp)
+            instantTransport.javaClass.getMethod("c").invoke(instantTransport)
+        } catch (error: Throwable) {
+            wirelessAttached.set(false)
+            throw error.unwrapReflection()
         }
     }
 
@@ -206,6 +238,9 @@ private class ReflectiveCarLifeSdkSession(
                 .invoke(engine, false)
         }
         runCatching { engine.javaClass.getMethod("c").invoke(engine) }
+        if (transport == CarLifeTransport.WIFI_DIRECT) {
+            unregisterType9Receiver()
+        }
         shutdownExecutor("u")
         shutdownExecutor("v")
         clearSdkSingleton(engine)
@@ -283,6 +318,24 @@ private class ReflectiveCarLifeSdkSession(
         }
     }
 
+    private fun unregisterType9Receiver() {
+        runCatching {
+            val manager = engine.javaClass.findField("G").get(engine)
+            @Suppress("UNCHECKED_CAST")
+            val transports = manager.javaClass.findField("f1200f").get(manager) as List<Any>
+            val instantTransport = transports.single {
+                it.javaClass.name == INSTANT_TRANSPORT_CLASS
+            }
+            val lazyBootstrap = instantTransport.javaClass.findField("f1249d")
+                .get(instantTransport)
+            val bootstrap = lazyBootstrap.javaClass.getMethod("getValue")
+                .invoke(lazyBootstrap)
+            val receiver = bootstrap.javaClass.findField("f1233c")
+                .get(bootstrap) as BroadcastReceiver
+            activity.applicationContext.unregisterReceiver(receiver)
+        }
+    }
+
     private fun cleanupAfterFailedInitialization() {
         if (::progressHandler.isInitialized && ::progressSet.isInitialized &&
             ::progressProxy.isInitialized
@@ -307,6 +360,9 @@ private class ReflectiveCarLifeSdkSession(
                     .invoke(engine, false)
             }
             runCatching { engine.javaClass.getMethod("c").invoke(engine) }
+            if (transport == CarLifeTransport.WIFI_DIRECT) {
+                unregisterType9Receiver()
+            }
             shutdownExecutor("u")
             shutdownExecutor("v")
             if (::classLoader.isInitialized) clearSdkSingleton(engine)
@@ -397,5 +453,7 @@ private class ReflectiveCarLifeSdkSession(
             "d.b.a.a.q.e.a"
         private const val PROJECTION_VIEW_CLASS =
             "com.baidu.carlife.sdk.receiver.view.RemoteDisplayGLView"
+        private const val INSTANT_TRANSPORT_CLASS =
+            "d.b.a.a.p.o.e.b"
     }
 }

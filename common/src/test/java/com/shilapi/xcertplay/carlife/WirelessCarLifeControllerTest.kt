@@ -6,9 +6,12 @@ import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessNetworkBlocker
 import com.shilapi.xcertplay.network.WirelessNetworkException
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.Iap2WirelessSecurity
+import java.io.IOException
 import java.net.InetAddress
 import java.time.Duration
+import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -40,15 +43,39 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
-    fun hotspotSessionUsesWifiTransportAndAdvancesToRunning() {
+    fun wifiDirectBootstrapUsesType9AndAttachesSdkWithPhoneIp() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sdkFactory = FakeSdkFactory()
-        val hotspot = FakeHotspotSession()
-        val controller = controller(statuses, sdkFactory, hotspot)
+        val network = FakeNetworkSession()
+        val spp = FakeSppStream(
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_INFO_REQUEST,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_TARGET_REQUEST,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_IP_RESPONSE,
+                byteArrayOf(0x0a, 0x0c) + "192.168.49.2".toByteArray(),
+            ),
+        )
+        val controller = controller(statuses, sdkFactory, network, spp)
 
-        awaitController(hotspot) { sdkFactory.createCount == 1 }
-        assertEquals(CarLifeTransport.WIFI_HOTSPOT, sdkFactory.transport)
-        assertEquals(CarLifeStatus.WaitingForWirelessPhone, statuses.last())
+        awaitController(network) {
+            sdkFactory.createCount > 0 && sdkFactory.session.attachedPhoneIp != null
+        }
+        assertEquals(CarLifeTransport.WIFI_DIRECT, sdkFactory.transport)
+        assertEquals("192.168.49.2", sdkFactory.session.attachedPhoneIp)
+        assertEquals(
+            listOf(
+                CarLifeWirelessBootstrapCodec.infoResponse().toList(),
+                CarLifeWirelessBootstrapCodec.targetResponse("Android_1234").toList(),
+                CarLifeWirelessBootstrapCodec.ipRequest().toList(),
+            ),
+            spp.sent.map { it.toList() },
+        )
 
         sdkFactory.listener.onAttached()
         shadowOf(activity.mainLooper).idle()
@@ -67,10 +94,10 @@ class WirelessCarLifeControllerTest {
     @Test
     fun phoneDiscoveryTimeoutUsesStableWirelessFailureCode() {
         val statuses = mutableListOf<CarLifeStatus>()
-        val hotspot = FakeHotspotSession()
+        val network = FakeNetworkSession()
         val sdkFactory = FakeSdkFactory()
-        val controller = controller(statuses, sdkFactory, hotspot)
-        awaitController(hotspot) { sdkFactory.createCount == 1 }
+        val controller = controller(statuses, sdkFactory, network, FakeSppStream())
+        awaitController(network) { sdkFactory.createCount == 1 }
 
         shadowOf(activity.mainLooper).idleFor(
             Duration.ofMillis(
@@ -88,18 +115,18 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
-    fun hotspotPreparationFailureIsRetryableAndDoesNotCreateSdk() {
+    fun wifiDirectPreparationFailureIsRetryableAndDoesNotCreateSdk() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sdkFactory = FakeSdkFactory()
-        val hotspot = FakeHotspotSession(
+        val network = FakeNetworkSession(
             prepareFailure = WirelessNetworkException(
                 WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE,
-                "hotspot unavailable",
+                "Wi-Fi Direct unavailable",
             ),
         )
-        val controller = controller(statuses, sdkFactory, hotspot)
+        val controller = controller(statuses, sdkFactory, network, FakeSppStream())
 
-        awaitController(hotspot) { statuses.lastOrNull() is CarLifeStatus.Failed }
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
 
         val failure = (statuses.last() as CarLifeStatus.Failed).error
         assertEquals(CarLifeFailureKind.HOTSPOT_UNAVAILABLE, failure.kind)
@@ -109,12 +136,34 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun sppConnectionFailureMapsToWirelessDiscoveryFailure() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val network = FakeNetworkSession()
+        val sdkFactory = FakeSdkFactory()
+        val controller = WirelessCarLifeController(
+            activity = activity,
+            reportStatus = statuses::add,
+            onProjectionView = {},
+            sessionFactory = sdkFactory,
+            networkFactory = CarLifeWirelessNetworkSessionFactory { network },
+            sppFactory = CarLifeSppStreamFactory { throw IOException("SPP unavailable") },
+        )
+        shadowOf(activity.mainLooper).idle()
+
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
+
+        val failure = (statuses.last() as CarLifeStatus.Failed).error
+        assertEquals(CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT, failure.kind)
+        controller.close()
+    }
+
+    @Test
     fun detachBeforeProtocolAttachMapsToWirelessNetworkFailure() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sdkFactory = FakeSdkFactory()
-        val hotspot = FakeHotspotSession()
-        val controller = controller(statuses, sdkFactory, hotspot)
-        awaitController(hotspot) { sdkFactory.createCount == 1 }
+        val network = FakeNetworkSession()
+        val controller = controller(statuses, sdkFactory, network, FakeSppStream())
+        awaitController(network) { sdkFactory.createCount == 1 }
 
         sdkFactory.listener.onDetached()
         shadowOf(activity.mainLooper).idle()
@@ -126,50 +175,51 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
-    fun hotspotWatchdogDetectsSilentNetworkLoss() {
+    fun sppReadWatchdogDetectsWifiDirectLoss() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sdkFactory = FakeSdkFactory()
-        val hotspot = FakeHotspotSession()
-        val controller = controller(statuses, sdkFactory, hotspot)
-        awaitController(hotspot) { sdkFactory.createCount == 1 }
+        val network = FakeNetworkSession()
+        val controller = controller(statuses, sdkFactory, network, FakeSppStream())
+        awaitController(network) { sdkFactory.createCount == 1 }
 
-        hotspot.ready = false
-        shadowOf(activity.mainLooper).idleFor(Duration.ofMillis(2_001))
-        awaitController(hotspot) { statuses.lastOrNull() is CarLifeStatus.Failed }
+        network.ready = false
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
 
         val failure = (statuses.last() as CarLifeStatus.Failed).error
-        assertEquals(CarLifeFailureKind.NETWORK_DISCONNECTED, failure.kind)
+        assertEquals(CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT, failure.kind)
         controller.close()
     }
 
     @Test
     fun sdkConnectTypesRemainPinnedToReferenceValues() {
         assertEquals(2, CarLifeTransport.USB_AOA.sdkConnectType)
-        assertEquals(5, CarLifeTransport.WIFI_HOTSPOT.sdkConnectType)
+        assertEquals(9, CarLifeTransport.WIFI_DIRECT.sdkConnectType)
     }
 
     private fun controller(
         statuses: MutableList<CarLifeStatus>,
         sdkFactory: FakeSdkFactory,
-        hotspot: FakeHotspotSession,
+        network: FakeNetworkSession,
+        spp: FakeSppStream,
     ): WirelessCarLifeController {
         val controller = WirelessCarLifeController(
             activity = activity,
             reportStatus = statuses::add,
             onProjectionView = {},
             sessionFactory = sdkFactory,
-            hotspotFactory = CarLifeHotspotSessionFactory { hotspot },
+            networkFactory = CarLifeWirelessNetworkSessionFactory { network },
+            sppFactory = CarLifeSppStreamFactory { spp },
         )
         shadowOf(activity.mainLooper).idle()
         return controller
     }
 
     private fun awaitController(
-        hotspot: FakeHotspotSession,
+        network: FakeNetworkSession,
         condition: () -> Boolean,
     ) {
-        assertTrue(hotspot.prepared.await(2, TimeUnit.SECONDS))
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        assertTrue(network.prepared.await(2, TimeUnit.SECONDS))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
         while (!condition() && System.nanoTime() < deadline) {
             shadowOf(activity.mainLooper).idle()
             Thread.sleep(10)
@@ -178,31 +228,62 @@ class WirelessCarLifeControllerTest {
         assertTrue(condition())
     }
 
-    private class FakeHotspotSession(
+    private class FakeNetworkSession(
         private val prepareFailure: Throwable? = null,
-    ) : CarLifeHotspotSession {
+    ) : CarLifeWirelessNetworkSession {
         val prepared = CountDownLatch(1)
-        var ready = true
+        @Volatile var ready = true
 
         override fun prepare(timeoutMillis: Long): WirelessHotspotInfo {
             prepared.countDown()
             prepareFailure?.let { throw it }
             return WirelessHotspotInfo(
-                ssid = "GEELY_TEST",
+                ssid = "DIRECT-test",
                 passphrase = "password",
                 security = Iap2WirelessSecurity.WPA_WPA2,
                 channel = 149,
                 frequencyMHz = 5745,
                 bssid = null,
-                interfaceName = "ap0",
-                hostAddress = InetAddress.getByName("192.168.43.1"),
+                interfaceName = "p2p0",
+                hostAddress = InetAddress.getByName("192.168.49.1"),
                 bandLabel = "5 GHz",
-                backend = WirelessHotspotBackend.GKUI_LEGACY_SOFT_AP,
+                backend = WirelessHotspotBackend.WIFI_P2P,
+                peerDeviceName = "Android_1234",
             )
         }
 
         override fun isReady(): Boolean = ready
         override fun close() = Unit
+    }
+
+    private class FakeSppStream(vararg frames: ByteArray) : BlockingDuplexByteStream {
+        private val incoming = ArrayDeque(frames.toList())
+        val sent = mutableListOf<ByteArray>()
+        @Volatile private var closed = false
+
+        override fun send(data: ByteArray) {
+            synchronized(sent) {
+                sent += data.copyOf()
+            }
+        }
+
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+            if (closed) return ByteArray(0)
+            val frame = synchronized(incoming) { incoming.pollFirst() }
+            if (frame == null) {
+                Thread.sleep(timeoutMillis.coerceAtMost(10))
+                return null
+            }
+            if (frame.size <= maxBytes) return frame
+            synchronized(incoming) {
+                incoming.addFirst(frame.copyOfRange(maxBytes, frame.size))
+            }
+            return frame.copyOf(maxBytes)
+        }
+
+        override fun close() {
+            closed = true
+        }
     }
 
     private class FakeSdkFactory : CarLifeSdkSessionFactory {
@@ -227,9 +308,15 @@ class WirelessCarLifeControllerTest {
     private class FakeSession(
         override val projectionView: View,
     ) : CarLifeSdkSession {
+        @Volatile var attachedPhoneIp: String? = null
         var closeCount = 0
 
         override fun start() = Unit
+
+        override fun attachWireless(phoneIp: String) {
+            attachedPhoneIp = phoneIp
+        }
+
         override fun onResume() = Unit
         override fun onPause() = Unit
 

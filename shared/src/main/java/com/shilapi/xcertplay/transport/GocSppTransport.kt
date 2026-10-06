@@ -9,15 +9,22 @@ import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.util.Locale
 
+enum class GocRfcommService(internal val selector: Int) {
+    IAP2(1),
+    SERIAL_PORT(2),
+}
+
 /**
  * Raw SPP byte stream exposed by the E01 GOC daemon through `/dev/socket/goc_spp`.
  *
- * The daemon consumes exactly twelve ASCII Bluetooth-address characters before treating later
- * writes as SPP payload. [connect] writes and flushes that handshake before returning the stream.
+ * The daemon consumes a one-byte RFCOMM service selector followed by the twelve-character
+ * Bluetooth address before treating later writes as payload. [connect] writes and flushes that
+ * handshake before returning the stream.
  */
 class GocSppTransport private constructor(
     private val socket: GocSppSocket,
     val remoteAddress: String,
+    val service: GocRfcommService,
 ) : BlockingDuplexByteStream {
     /** Diagnostic access only; do not read concurrently with [recv]. */
     val inputStream: InputStream = socket.inputStream
@@ -80,10 +87,10 @@ class GocSppTransport private constructor(
         if (shouldClose) socket.close()
     }
 
-    private fun writeHandshake(address: String) {
+    private fun writeHandshake(address: String, service: GocRfcommService) {
         synchronized(writeLock) {
             try {
-                outputStream.write(address.toByteArray(Charsets.US_ASCII))
+                outputStream.write(serviceHandshake(address, service))
                 outputStream.flush()
             } catch (failure: IOException) {
                 throw failAndClose(failure)
@@ -123,9 +130,13 @@ class GocSppTransport private constructor(
          * have started the remote SPP connection.
          */
         @JvmStatic
-        fun connect(bluetoothAddress: String): GocSppTransport =
+        fun connect(
+            bluetoothAddress: String,
+            service: GocRfcommService,
+        ): GocSppTransport =
             connect(
                 bluetoothAddress = bluetoothAddress,
+                service = service,
                 connectAttempts = DEFAULT_CONNECT_ATTEMPTS,
                 retryDelayMillis = DEFAULT_RETRY_DELAY_MILLIS,
                 socketFactory = ::AndroidGocSppSocket,
@@ -134,6 +145,7 @@ class GocSppTransport private constructor(
 
         internal fun connect(
             bluetoothAddress: String,
+            service: GocRfcommService,
             connectAttempts: Int,
             retryDelayMillis: Long,
             socketFactory: () -> GocSppSocket,
@@ -162,12 +174,12 @@ class GocSppTransport private constructor(
                 }
 
                 val transport = try {
-                    GocSppTransport(socket, address)
+                    GocSppTransport(socket, address, service)
                 } catch (failure: Throwable) {
                     closeAfterFailure(socket, failure)
                     throw failure
                 }
-                transport.writeHandshake(address)
+                transport.writeHandshake(address, service)
                 return transport
             }
 
@@ -183,6 +195,20 @@ class GocSppTransport private constructor(
                 "Bluetooth address must contain exactly 12 hexadecimal digits"
             }
             return address.replace(":", "").uppercase(Locale.US)
+        }
+
+        internal fun serviceHandshake(
+            normalizedAddress: String,
+            service: GocRfcommService,
+        ): ByteArray {
+            require(PLAIN_ADDRESS.matches(normalizedAddress)) {
+                "normalizedAddress must contain exactly 12 hexadecimal digits"
+            }
+            val addressBytes = normalizedAddress.toByteArray(Charsets.US_ASCII)
+            return ByteArray(SERVICE_HANDSHAKE_SIZE).also { handshake ->
+                handshake[0] = service.selector.toByte()
+                addressBytes.copyInto(handshake, destinationOffset = 1)
+            }
         }
 
         private fun isSocketNotReady(failure: IOException): Boolean {
@@ -222,6 +248,7 @@ class GocSppTransport private constructor(
             "Try again",
             "Resource temporarily unavailable",
         )
+        private const val SERVICE_HANDSHAKE_SIZE = 13
 
         internal fun isReadTimeoutIoException(failure: IOException): Boolean {
             var cause: Throwable? = failure

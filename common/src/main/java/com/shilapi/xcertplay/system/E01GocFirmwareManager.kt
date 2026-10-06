@@ -184,13 +184,13 @@ internal sealed class E01GocOperationResult {
  */
 internal object E01GocFirmwareManager {
     const val GEEKPLAY_SHA256 =
-        "e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c"
+        "ae95232d38356f335d86250b77a4f7728f4d73164ec3565226cf1b3a3e2a1bd9"
     const val SYSTEM_GOC_PATH = "/system/bin/gocsdk"
     const val SYSTEM_BACKUP_PATH = "/system/bin/gocsdk.original"
 
     private const val ASSET_DIRECTORY = "e01-goc"
     private const val PAYLOAD_DIRECTORY = "e01-goc"
-    private const val GEEKPLAY_FILE = "gocsdk-spp-uuid128-v2"
+    private const val GEEKPLAY_FILE = "gocsdk-spp-unified-v3"
     private const val INSPECT_SCRIPT = "inspect-goc.sh"
     private const val TEMPORARY_SCRIPT = "temporary-goc.sh"
     private const val FIRMWARE_SCRIPT = "firmware-goc.sh"

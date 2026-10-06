@@ -583,7 +583,7 @@ class GeekPlayActivity : ComponentActivity() {
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
         val wirelessProjectionMode =
             AirPlayPersistence.loadWirelessProjectionMode(this)
-        val wirelessCarLifeAvailable = headUnitCapabilities.legacySoftAp
+        val wirelessCarLifeAvailable = headUnitCapabilities.gocBluetooth
         val wirelessAvailable = wirelessCarPlayAvailable || wirelessCarLifeAvailable
         val wiredTarget = wiredProjectionTarget()
         val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
@@ -2034,14 +2034,14 @@ class GeekPlayActivity : ComponentActivity() {
             parent.addView(
                 label(
                     getString(
-                        if (headUnitCapabilities.legacySoftAp) {
+                        if (headUnitCapabilities.gocBluetooth) {
                             R.string.wireless_carlife_automatic_discovery
                         } else {
                             R.string.wireless_carlife_requires_gkui
                         },
                     ),
                     15,
-                    if (headUnitCapabilities.legacySoftAp) MUTED else WARNING,
+                    if (headUnitCapabilities.gocBluetooth) MUTED else WARNING,
                 ),
             )
             return
@@ -3588,7 +3588,7 @@ class GeekPlayActivity : ComponentActivity() {
         AirPlayPersistence.loadWirelessEnabled(this) &&
             AirPlayPersistence.loadWirelessProjectionMode(this) ==
             WirelessProjectionMode.CARLIFE &&
-            headUnitCapabilities.legacySoftAp &&
+            headUnitCapabilities.gocBluetooth &&
             wiredProjectionTarget() == UsbProjectionTarget.NONE
 
     private fun openWirelessCarLife() {
@@ -3601,7 +3601,7 @@ class GeekPlayActivity : ComponentActivity() {
             render()
             return
         }
-        if (!headUnitCapabilities.legacySoftAp) {
+        if (!headUnitCapabilities.gocBluetooth) {
             toast(getString(R.string.wireless_carlife_requires_gkui))
             render()
             return

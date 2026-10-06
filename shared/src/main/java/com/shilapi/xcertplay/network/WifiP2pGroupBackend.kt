@@ -167,6 +167,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             hostAddress = hostAddress,
             bandLabel = if (frequencyMHz != null && frequencyMHz >= 5000) "5 GHz" else "2.4 GHz",
             backend = WirelessHotspotBackend.WIFI_P2P,
+            peerDeviceName = group.owner?.deviceName?.trim()?.takeIf(String::isNotEmpty),
         )
     }
 

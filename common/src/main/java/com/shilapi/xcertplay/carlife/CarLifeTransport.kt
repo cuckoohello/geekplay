@@ -7,7 +7,7 @@ internal enum class CarLifeTransport(
     val intentValue: String,
 ) {
     USB_AOA(2, "usb_aoa"),
-    WIFI_HOTSPOT(5, "wifi_hotspot"),
+    WIFI_DIRECT(9, "wifi_direct"),
     ;
 
     companion object {

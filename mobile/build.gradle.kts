@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 76
-        versionName = "0.2.66"
+        versionCode = 77
+        versionName = "0.2.67"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "wired-carlife-usb-fix"
+val releaseTag = "wireless-carlife-type9"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -165,9 +165,9 @@ val rejectBundledCredentials by tasks.registering {
 
 val verifyGocPayload by tasks.registering(VerifyGocPayload::class) {
     group = "verification"
-    description = "Verify the exact E01 UUID128 v2 gocsdk payload."
-    payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-uuid128-v2"))
-    expectedSha256.set("e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c")
+    description = "Verify the exact E01 unified SPP service gocsdk payload."
+    payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-unified-v3"))
+    expectedSha256.set("ae95232d38356f335d86250b77a4f7728f4d73164ec3565226cf1b3a3e2a1bd9")
 }
 val verifyCarLifeSdk by tasks.registering(VerifyGocPayload::class) {
     group = "verification"

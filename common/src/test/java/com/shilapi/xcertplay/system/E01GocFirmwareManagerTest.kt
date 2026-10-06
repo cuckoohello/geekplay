@@ -245,7 +245,7 @@ class E01GocFirmwareManagerTest {
             script.indexOf("trap finish 0 1 2 15") <
                 script.indexOf("write_state starting verifying-candidate"),
         )
-        assertTrue(script.contains("CANDIDATE=\"\$BASE/gocsdk-spp-uuid128-v2\""))
+        assertTrue(script.contains("CANDIDATE=\"\$BASE/gocsdk-spp-unified-v3\""))
         assertFalse(script.contains("remount"))
         assertFalse(script.contains("cp \"\$CANDIDATE\" \"\$SYSTEM_GOC\""))
         assertFalse(script.contains("mv "))
