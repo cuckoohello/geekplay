@@ -87,14 +87,36 @@ class CarPlayHostLaunchPolicyTest {
     }
 
     @Test
-    fun startingCarPlayStopsRegisteredIccoaHost() {
+    fun startingCarPlayStopsRegisteredWiredAndroidHosts() {
         val iccoaHost = Robolectric.buildActivity(AndroidLinkHostActivity::class.java).get()
+        val carLifeHost = Robolectric.buildActivity(CarLifeHostActivity::class.java).get()
         ProjectionSessionCoordinator.registerIccoa(iccoaHost)
+        ProjectionSessionCoordinator.registerCarLife(carLifeHost)
 
-        ProjectionSessionCoordinator.stopIccoaForCarPlay()
+        ProjectionSessionCoordinator.stopWiredAndroidForCarPlay()
 
         assertTrue(iccoaHost.isFinishing)
+        assertTrue(carLifeHost.isFinishing)
         ProjectionSessionCoordinator.unregisterIccoa(iccoaHost)
+        ProjectionSessionCoordinator.unregisterCarLife(carLifeHost)
+    }
+
+    @Test
+    fun wiredAndroidHostsDisplaceEachOther() {
+        val firstIccoaHost = Robolectric.buildActivity(AndroidLinkHostActivity::class.java).get()
+        ProjectionSessionCoordinator.registerIccoa(firstIccoaHost)
+
+        ProjectionSessionCoordinator.stopIccoaForCarLife()
+
+        assertTrue(firstIccoaHost.isFinishing)
+        val firstCarLifeHost = Robolectric.buildActivity(CarLifeHostActivity::class.java).get()
+        ProjectionSessionCoordinator.registerCarLife(firstCarLifeHost)
+
+        ProjectionSessionCoordinator.stopCarLifeForIccoa()
+
+        assertTrue(firstCarLifeHost.isFinishing)
+        ProjectionSessionCoordinator.unregisterIccoa(firstIccoaHost)
+        ProjectionSessionCoordinator.unregisterCarLife(firstCarLifeHost)
     }
 
     @Test

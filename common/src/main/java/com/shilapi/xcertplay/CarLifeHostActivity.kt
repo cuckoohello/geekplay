@@ -1,0 +1,575 @@
+package com.shilapi.xcertplay
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import com.shilapi.xcertplay.carlife.CarLifeController
+import com.shilapi.xcertplay.carlife.CarLifeFailure
+import com.shilapi.xcertplay.carlife.CarLifeFailureKind
+import com.shilapi.xcertplay.carlife.CarLifeStatus
+import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
+import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
+
+private val CARLIFE_FAILURE_WHITESPACE = Regex("\\s+")
+private const val CARLIFE_FAILURE_DETAIL_LIMIT = 240
+
+internal fun sanitizeCarLifeFailureDetail(detail: String?): String? {
+    val normalized = detail
+        ?.replace(CARLIFE_FAILURE_WHITESPACE, " ")
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+        ?: return null
+    return DiagnosticRedactor.redact(normalized)
+        ?.take(CARLIFE_FAILURE_DETAIL_LIMIT)
+}
+
+class CarLifeHostActivity : ComponentActivity() {
+    private var controller: CarLifeController? = null
+    private var status: CarLifeStatus = CarLifeStatus.IdentifyingDevice
+    private var projectionContainer: FrameLayout? = null
+    private var statusPanel: LinearLayout? = null
+    private var connectionEyebrowView: TextView? = null
+    private var statusTitle: TextView? = null
+    private var statusDetail: TextView? = null
+    private var connectionRecoveryView: TextView? = null
+    private var connectionStepViews: List<TextView> = emptyList()
+    private var connectionStepIndex = 0
+    private var retryButton: Button? = null
+    private var hideTopBar = true
+    private var hideBottomBar = true
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val initialDevice = intent.usbDevice() ?: findAttachedCarLifePhone()
+        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        if (
+            !AirPlayPersistence.loadWiredEnabled(this) ||
+            !mode.allows(UsbProjectionTarget.CARLIFE) ||
+            initialDevice == null ||
+            UsbProjectionDeviceClassifier.classifyAttachment(
+                initialDevice,
+                mode.routingMode(),
+                expectedAccessoryTarget = expectedCarLifeAccessoryTarget(),
+            ) != UsbProjectionTarget.CARLIFE
+        ) {
+            finish()
+            return
+        }
+
+        ProjectionSessionCoordinator.stopIccoaForCarLife()
+        ProjectionSessionCoordinator.registerCarLife(this)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideTopBar = AirPlayPersistence.loadHideTopBar(this)
+        hideBottomBar = AirPlayPersistence.loadHideBottomBar(this)
+        applySystemBars()
+        setContentView(buildContentView())
+
+        val start = {
+            if (!isFinishing && !isDestroyed) startController(initialDevice)
+        }
+        if (CarPlayBackgroundSession.hasSession()) {
+            CarPlayBackgroundSession.stop(this) { runOnUiThread(start) }
+        } else {
+            start()
+        }
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = returnToHome()
+            },
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller?.onResume()
+    }
+
+    override fun onPause() {
+        controller?.onPause()
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val device = intent.usbDevice() ?: return
+        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        if (
+            UsbProjectionDeviceClassifier.classifyAttachment(
+                device,
+                mode.routingMode(),
+                expectedAccessoryTarget = expectedCarLifeAccessoryTarget(),
+            ) != UsbProjectionTarget.CARLIFE
+        ) {
+            return
+        }
+        setIntent(intent)
+        controller?.onUsbAttached(device)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemBars()
+    }
+
+    override fun onDestroy() {
+        ProjectionSessionCoordinator.unregisterCarLife(this)
+        controller?.close()
+        controller = null
+        projectionContainer?.removeAllViews()
+        projectionContainer = null
+        connectionEyebrowView = null
+        connectionRecoveryView = null
+        connectionStepViews = emptyList()
+        super.onDestroy()
+    }
+
+    internal fun stopForProtocolSwitch() {
+        controller?.close()
+        controller = null
+        finish()
+    }
+
+    private fun startController(initialDevice: UsbDevice) {
+        controller = CarLifeController(
+            activity = this,
+            initialDevice = initialDevice,
+            reportStatus = ::onStatus,
+            onProjectionView = ::showProjectionView,
+        )
+    }
+
+    private fun showProjectionView(view: View?) {
+        val container = projectionContainer ?: return
+        container.removeAllViews()
+        if (view != null) {
+            view.contentDescription = getString(R.string.carlife_content_description)
+            container.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    Gravity.CENTER,
+                ),
+            )
+            if (hasWindowFocus()) controller?.onResume()
+        }
+    }
+
+    private fun buildContentView(): View {
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(BACKGROUND)
+        }
+        projectionContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+        }.also {
+            root.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BACKGROUND)
+            isClickable = true
+        }
+        statusPanel = panel
+        val columns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val routeColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(24), dp(12), dp(24))
+            setBackgroundColor(SURFACE)
+            addView(
+                ImageView(this@CarLifeHostActivity).apply {
+                    setImageResource(com.shilapi.xcertplay.shared.R.mipmap.ic_launcher)
+                    contentDescription = getString(R.string.app_name)
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                },
+            )
+            addView(
+                TextView(this@CarLifeHostActivity).apply {
+                    text = getString(R.string.app_name)
+                    textSize = 20f
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setSingleLine(true)
+                    setPadding(0, dp(12), 0, 0)
+                },
+            )
+        }
+
+        val center = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(40), dp(24), dp(40), dp(24))
+        }
+        center.addView(
+            TextView(this).apply {
+                text = getString(R.string.connection_in_progress)
+                textSize = 15f
+                setTextColor(ACCENT)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }.also { connectionEyebrowView = it },
+        )
+        center.addView(
+            TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 34f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(8), 0, 0)
+                text = getString(R.string.carlife_identifying)
+            }.also { statusTitle = it },
+        )
+        center.addView(
+            TextView(this).apply {
+                setTextColor(MUTED)
+                textSize = 18f
+                setPadding(0, dp(8), 0, dp(30))
+                setTextIsSelectable(true)
+                text = getString(R.string.carlife_keep_connected)
+            }.also { statusDetail = it },
+        )
+        val stepLabels = intArrayOf(
+            R.string.carlife_step_device,
+            R.string.carlife_step_protocol,
+            R.string.carlife_step_authentication,
+            R.string.carlife_step_projection,
+        )
+        val steps = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        connectionStepViews = stepLabels.mapIndexed { index, label ->
+            TextView(this).apply {
+                text = "${if (index == 0) "●" else "○"}  ${getString(label)}"
+                textSize = 14f
+                setTextColor(if (index == 0) ACCENT else MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                setPadding(dp(2), dp(10), dp(2), dp(10))
+                steps.addView(
+                    this,
+                    LinearLayout.LayoutParams(0, dp(52), 1f),
+                )
+            }
+        }
+        center.addView(steps)
+
+        val detail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            setBackgroundColor(SURFACE)
+        }
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.current_connection)
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.carlife_connection_mode)
+                textSize = 24f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(0, dp(16), 0, dp(4))
+            },
+        )
+        detail.addView(
+            TextView(this).apply {
+                text = getString(R.string.carlife_recovery_hint)
+                textSize = 14f
+                setTextColor(MUTED)
+                setPadding(0, 0, 0, dp(24))
+            }.also { connectionRecoveryView = it },
+        )
+        retryButton = actionButton(getString(R.string.retry_now), primary = true) {
+            controller?.retry()
+        }.apply {
+            visibility = View.GONE
+        }.also {
+            detail.addView(
+                it,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)).apply {
+                    bottomMargin = dp(10)
+                },
+            )
+        }
+        detail.addView(
+            actionButton(getString(R.string.back_to_geekplay), primary = false) {
+                returnToHome()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
+        )
+
+        columns.addView(
+            routeColumn,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.18f),
+        )
+        columns.addView(
+            center,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.52f),
+        )
+        columns.addView(
+            detail,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.30f),
+        )
+        panel.addView(
+            columns,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+        root.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        return root
+    }
+
+    private fun onStatus(next: CarLifeStatus) {
+        status = next
+        if (next is CarLifeStatus.Running) {
+            connectionStepIndex = next.connectionStepIndex()
+            statusPanel?.visibility = View.GONE
+            applySystemBars()
+            return
+        }
+        if (next !is CarLifeStatus.Failed) {
+            connectionStepIndex = next.connectionStepIndex()
+        }
+        applySystemBars()
+        statusPanel?.visibility = View.VISIBLE
+        val failed = next is CarLifeStatus.Failed
+        connectionEyebrowView?.text = getString(
+            if (failed) R.string.connection_needs_attention else R.string.connection_in_progress,
+        )
+        connectionEyebrowView?.setTextColor(if (failed) WARNING else ACCENT)
+        connectionRecoveryView?.text = getString(
+            if (failed) R.string.carlife_retry_hint else R.string.carlife_recovery_hint,
+        )
+        retryButton?.visibility =
+            if (failed && next.error.retryable) View.VISIBLE else View.GONE
+        when (next) {
+            CarLifeStatus.IdentifyingDevice ->
+                showStatus(R.string.carlife_identifying, R.string.carlife_keep_connected)
+            CarLifeStatus.LoadingSdk ->
+                showStatus(R.string.carlife_loading_sdk, R.string.carlife_keep_connected)
+            CarLifeStatus.RequestingUsbPermission ->
+                showStatus(
+                    R.string.carlife_usb_permission,
+                    R.string.carlife_usb_permission_detail,
+                )
+            CarLifeStatus.SwitchingUsbMode ->
+                showStatus(R.string.carlife_switching_usb, R.string.carlife_phone_prompt_detail)
+            is CarLifeStatus.NegotiatingProtocol -> {
+                statusTitle?.text = getString(
+                    R.string.carlife_negotiating,
+                    next.progressPercent,
+                )
+                statusDetail?.text = getString(R.string.carlife_phone_prompt_detail)
+            }
+            CarLifeStatus.Authenticating ->
+                showStatus(R.string.carlife_authenticating, R.string.carlife_keep_connected)
+            CarLifeStatus.PreparingDisplay ->
+                showStatus(R.string.carlife_preparing_display, R.string.carlife_keep_connected)
+            is CarLifeStatus.Failed -> showFailure(next.error)
+            CarLifeStatus.Running -> Unit
+        }
+        updateConnectionSteps(failed)
+    }
+
+    private fun showStatus(title: Int, detail: Int) {
+        statusTitle?.text = getString(title)
+        statusDetail?.text = getString(detail)
+    }
+
+    private fun showFailure(failure: CarLifeFailure) {
+        statusPanel?.visibility = View.VISIBLE
+        statusTitle?.text = getString(R.string.carlife_connection_failed)
+        statusDetail?.text = failureDescription(failure)
+        retryButton?.visibility = if (failure.retryable) View.VISIBLE else View.GONE
+    }
+
+    private fun failureDescription(failure: CarLifeFailure): String = buildString {
+        append(getString(failureText(failure.kind)))
+        append("\n\n")
+        append(getString(R.string.android_link_error_code, failure.code))
+        sanitizeCarLifeFailureDetail(failure.detail)?.let { detail ->
+            append('\n')
+            append(getString(R.string.android_link_error_detail, detail))
+        }
+    }
+
+    private fun updateConnectionSteps(failed: Boolean) {
+        val labels = intArrayOf(
+            R.string.carlife_step_device,
+            R.string.carlife_step_protocol,
+            R.string.carlife_step_authentication,
+            R.string.carlife_step_projection,
+        )
+        connectionStepViews.forEachIndexed { index, view ->
+            val prefix = when {
+                failed && index == connectionStepIndex -> "!"
+                index < connectionStepIndex -> "✓"
+                index == connectionStepIndex -> "●"
+                else -> "○"
+            }
+            view.text = "$prefix  ${getString(labels[index])}"
+            view.setTextColor(
+                when {
+                    failed && index == connectionStepIndex -> WARNING
+                    index <= connectionStepIndex -> ACCENT
+                    else -> MUTED
+                },
+            )
+        }
+    }
+
+    private fun CarLifeStatus.connectionStepIndex(): Int = when (this) {
+        CarLifeStatus.IdentifyingDevice,
+        CarLifeStatus.LoadingSdk,
+        CarLifeStatus.RequestingUsbPermission,
+        CarLifeStatus.SwitchingUsbMode -> 0
+        is CarLifeStatus.NegotiatingProtocol -> 1
+        CarLifeStatus.Authenticating -> 2
+        CarLifeStatus.PreparingDisplay,
+        CarLifeStatus.Running -> 3
+        is CarLifeStatus.Failed -> connectionStepIndex
+    }
+
+    private fun failureText(kind: CarLifeFailureKind): Int = when (kind) {
+        CarLifeFailureKind.SDK_MISSING -> R.string.carlife_error_sdk_missing
+        CarLifeFailureKind.SDK_INTEGRITY -> R.string.carlife_error_sdk_integrity
+        CarLifeFailureKind.SDK_LOAD -> R.string.carlife_error_sdk_load
+        CarLifeFailureKind.USB_PERMISSION_DENIED -> R.string.carlife_error_usb_permission
+        CarLifeFailureKind.AOA_UNSUPPORTED -> R.string.carlife_error_aoa_unsupported
+        CarLifeFailureKind.AOA_SWITCH_TIMEOUT -> R.string.carlife_error_aoa_switch
+        CarLifeFailureKind.PROTOCOL_TIMEOUT -> R.string.carlife_error_protocol
+        CarLifeFailureKind.VERSION_UNSUPPORTED -> R.string.carlife_error_version
+        CarLifeFailureKind.AUTHENTICATION_FAILED -> R.string.carlife_error_authentication
+        CarLifeFailureKind.PHONE_UNSUPPORTED -> R.string.carlife_error_phone_unsupported
+        CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED -> R.string.carlife_error_screen_permission
+        CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
+        CarLifeFailureKind.HEARTBEAT_TIMEOUT -> R.string.carlife_error_heartbeat
+        CarLifeFailureKind.MEDIA_START_FAILED -> R.string.carlife_error_media
+        CarLifeFailureKind.INTERNAL -> R.string.carlife_error_internal
+    }
+
+    private fun actionButton(label: String, primary: Boolean, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 16f
+            isAllCaps = false
+            setTextColor(if (primary) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(6).toFloat()
+                setColor(if (primary) ACCENT else SURFACE)
+                setStroke(dp(1), if (primary) ACCENT else BORDER)
+            }
+            setOnClickListener { action() }
+        }
+
+    private fun returnToHome() {
+        controller?.close()
+        startActivity(
+            Intent(this, GeekPlayActivity::class.java)
+                .putExtra("page", "settings")
+                .putExtra("settings_category", "CONNECTION")
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+        finish()
+    }
+
+    private fun applySystemBars() {
+        applyProjectionSystemBars(
+            window = window,
+            hideTopBar = hideTopBar,
+            hideBottomBar = hideBottomBar,
+            visibleBarColor = BACKGROUND,
+        )
+    }
+
+    private fun findAttachedCarLifePhone(): UsbDevice? {
+        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        return (getSystemService(Context.USB_SERVICE) as? UsbManager)
+            ?.deviceList
+            ?.values
+            ?.firstOrNull {
+                UsbProjectionDeviceClassifier.classifyAttachment(
+                    it,
+                    mode.routingMode(),
+                    expectedAccessoryTarget = expectedCarLifeAccessoryTarget(),
+                ) == UsbProjectionTarget.CARLIFE
+            }
+    }
+
+    private fun expectedCarLifeAccessoryTarget(): UsbProjectionTarget =
+        if (CarLifeUsbTransition.isExpected(this)) {
+            UsbProjectionTarget.CARLIFE
+        } else {
+            UsbProjectionTarget.NONE
+        }
+
+    private fun Intent.usbDevice(): UsbDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private val BACKGROUND = GeekPlayTheme.BACKGROUND
+        private val SURFACE = GeekPlayTheme.SURFACE
+        private val BORDER = GeekPlayTheme.BORDER
+        private val MUTED = GeekPlayTheme.MUTED
+        private val ACCENT = GeekPlayTheme.ACCENT
+        private val WARNING = GeekPlayTheme.WARNING
+    }
+}

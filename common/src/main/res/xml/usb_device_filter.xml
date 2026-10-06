@@ -2,10 +2,15 @@
 <resources>
     <!-- Apple devices continue through the existing CarPlay path. -->
     <usb-device vendor-id="1452" />
+    <!-- Huawei and Honor use CarLife in automatic mode. -->
+    <usb-device vendor-id="4817" />
+    <usb-device vendor-id="13211" />
     <!-- Android phone vendors supported by the wired ICCOA Carlink path. -->
     <usb-device vendor-id="6353" />
     <usb-device vendor-id="8921" />
     <usb-device vendor-id="10007" />
     <usb-device vendor-id="10864" />
     <usb-device vendor-id="11669" />
+    <!-- Explicit CarLife mode accepts any non-Apple phone; the router silently filters USB media. -->
+    <usb-device />
 </resources>

@@ -86,6 +86,7 @@ class AndroidLinkHostActivity : ComponentActivity() {
             finish()
             return
         }
+        ProjectionSessionCoordinator.stopCarLifeForIccoa()
         ProjectionSessionCoordinator.registerIccoa(this)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideTopBar = AirPlayPersistence.loadHideTopBar(this)

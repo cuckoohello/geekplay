@@ -16,6 +16,7 @@ import android.os.Build
 import android.util.Log
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionRoutingMode
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import java.io.Closeable
 import java.io.IOException
@@ -109,11 +110,13 @@ class AndroidAccessoryHost(
     fun discover(expectedAccessoryReenumeration: Boolean = false): List<UsbDevice> =
         usbManager.deviceList.values.filter {
             UsbProjectionDeviceClassifier.classifyAttachment(
-                vendorId = it.vendorId,
-                productId = it.productId,
-                manufacturerName = runCatching { it.manufacturerName }.getOrNull(),
-                productName = runCatching { it.productName }.getOrNull(),
-                expectedAccessoryReenumeration = expectedAccessoryReenumeration,
+                device = it,
+                routingMode = UsbProjectionRoutingMode.ICCOA_ONLY,
+                expectedAccessoryTarget = if (expectedAccessoryReenumeration) {
+                    UsbProjectionTarget.ICCOA_CARLINK
+                } else {
+                    UsbProjectionTarget.NONE
+                },
             ) == UsbProjectionTarget.ICCOA_CARLINK
         }
 

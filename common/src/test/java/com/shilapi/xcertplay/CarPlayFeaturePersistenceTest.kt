@@ -187,6 +187,16 @@ class CarPlayFeaturePersistenceTest {
     }
 
     @Test
+    fun carLifeOnlyWiredModeRoundTripsWithoutChangingLegacyDefault() {
+        AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.CARLIFE_ONLY)
+
+        assertEquals(
+            WiredProjectionMode.CARLIFE_ONLY,
+            AirPlayPersistence.loadWiredProjectionMode(context),
+        )
+    }
+
+    @Test
     fun wirelessPreferenceIsNotDiscardedOnNonGkuiSystems() {
         AirPlayPersistence.saveWirelessEnabled(context, true)
 

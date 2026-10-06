@@ -432,7 +432,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         val launchMode = currentLaunchMode()
         if (shouldStopIccoaForCarPlay(launchMode)) {
-            ProjectionSessionCoordinator.stopIccoaForCarPlay()
+            ProjectionSessionCoordinator.stopWiredAndroidForCarPlay()
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()

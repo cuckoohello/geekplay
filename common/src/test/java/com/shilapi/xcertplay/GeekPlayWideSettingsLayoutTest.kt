@@ -91,6 +91,7 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.wired_projection_mode_both,
             R.string.wired_projection_mode_carplay,
             R.string.wired_projection_mode_iccoa,
+            R.string.wired_projection_mode_carlife,
             R.string.wireless_carplay_title,
             R.string.wired_waiting_for_iphone,
             R.string.wired_connect_instruction,
@@ -174,6 +175,41 @@ class GeekPlayWideSettingsLayoutTest {
         )
 
         assertNull(shadowOf(activity).nextStartedActivity)
+        activity.finish()
+    }
+
+    @Test
+    fun carLifeOnlySelectorPersistsAndManualConnectWaitsForPhone() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWiredEnabled(application, true)
+        AirPlayPersistence.saveWirelessEnabled(application, false)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        requireNotNull(
+            findText(
+                layoutRoot(activity),
+                activity.getString(R.string.wired_projection_mode_carlife),
+            ),
+        ).performClick()
+
+        assertEquals(
+            WiredProjectionMode.CARLIFE_ONLY,
+            AirPlayPersistence.loadWiredProjectionMode(application),
+        )
+        assertTrue(
+            visibleText(layoutRoot(activity))
+                .contains(activity.getString(R.string.wired_waiting_for_carlife)),
+        )
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "openProjection",
+            ReflectionHelpers.ClassParameter.from(
+                CarPlayLaunchMode::class.java,
+                CarPlayLaunchMode.WIRED,
+            ),
+        )
+        assertNull(shadowOf(activity).nextStartedActivity)
+        saveScreenshot(layoutRoot(activity), "connection-wired-carlife-only")
         activity.finish()
     }
 

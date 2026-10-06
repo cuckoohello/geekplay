@@ -48,6 +48,7 @@ import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.airplay.AudioTransportMode
 import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
+import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
@@ -611,10 +612,13 @@ class GeekPlayActivity : ComponentActivity() {
             wiredTarget == UsbProjectionTarget.CARPLAY -> R.string.wired_iphone_detected
             wiredTarget == UsbProjectionTarget.ICCOA_CARLINK ->
                 R.string.wired_android_phone_detected
+            wiredTarget == UsbProjectionTarget.CARLIFE ->
+                R.string.wired_carlife_phone_detected
             else -> when (wiredMode) {
                 WiredProjectionMode.BOTH -> R.string.wired_waiting_for_iphone
                 WiredProjectionMode.CARPLAY_ONLY -> R.string.wired_waiting_for_carplay
                 WiredProjectionMode.ICCOA_ONLY -> R.string.wired_waiting_for_iccoa
+                WiredProjectionMode.CARLIFE_ONLY -> R.string.wired_waiting_for_carlife
             }
         }
         wired.addView(
@@ -1000,6 +1004,7 @@ class GeekPlayActivity : ComponentActivity() {
             WiredProjectionMode.BOTH to R.string.wired_projection_mode_both,
             WiredProjectionMode.CARPLAY_ONLY to R.string.wired_projection_mode_carplay,
             WiredProjectionMode.ICCOA_ONLY to R.string.wired_projection_mode_iccoa,
+            WiredProjectionMode.CARLIFE_ONLY to R.string.wired_projection_mode_carlife,
         )
         modes.forEach { (mode, title) ->
             val selected = mode == currentMode
@@ -1013,7 +1018,7 @@ class GeekPlayActivity : ComponentActivity() {
                     alpha = if (enabled) 1f else 0.52f
                 },
                 LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                    marginEnd = if (mode == WiredProjectionMode.ICCOA_ONLY) 0 else dp(8)
+                    marginEnd = if (mode == WiredProjectionMode.CARLIFE_ONLY) 0 else dp(8)
                 },
             )
         }
@@ -1981,17 +1986,22 @@ class GeekPlayActivity : ComponentActivity() {
             ?.values
             ?.map {
                 UsbProjectionDeviceClassifier.classifyAttachment(
-                    vendorId = it.vendorId,
-                    productId = it.productId,
-                    manufacturerName = runCatching { it.manufacturerName }.getOrNull(),
-                    productName = runCatching { it.productName }.getOrNull(),
-                    expectedAccessoryReenumeration = false,
+                    device = it,
+                    routingMode = mode.routingMode(),
+                    expectedAccessoryTarget = when {
+                        CarLifeUsbTransition.isExpected(this) ->
+                            UsbProjectionTarget.CARLIFE
+                        AndroidLinkUsbTransition.isExpected(this) ->
+                            UsbProjectionTarget.ICCOA_CARLINK
+                        else -> UsbProjectionTarget.NONE
+                    },
                 )
             }
             .orEmpty()
             .filter(mode::allows)
         return when {
             UsbProjectionTarget.CARPLAY in targets -> UsbProjectionTarget.CARPLAY
+            UsbProjectionTarget.CARLIFE in targets -> UsbProjectionTarget.CARLIFE
             UsbProjectionTarget.ICCOA_CARLINK in targets -> UsbProjectionTarget.ICCOA_CARLINK
             else -> UsbProjectionTarget.NONE
         }
@@ -3468,14 +3478,19 @@ class GeekPlayActivity : ComponentActivity() {
             CarPlayLaunchMode.WIRELESS -> CarPlayHostActivity::class.java
             CarPlayLaunchMode.WIRED -> when (wiredProjectionTarget()) {
                 UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
+                UsbProjectionTarget.CARLIFE -> CarLifeHostActivity::class.java
                 UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
                 UsbProjectionTarget.NONE -> {
-                    if (
-                        AirPlayPersistence.loadWiredProjectionMode(this) ==
-                        WiredProjectionMode.ICCOA_ONLY
-                    ) {
-                        toast(getString(R.string.wired_waiting_for_iccoa))
-                        return
+                    when (AirPlayPersistence.loadWiredProjectionMode(this)) {
+                        WiredProjectionMode.ICCOA_ONLY -> {
+                            toast(getString(R.string.wired_waiting_for_iccoa))
+                            return
+                        }
+                        WiredProjectionMode.CARLIFE_ONLY -> {
+                            toast(getString(R.string.wired_waiting_for_carlife))
+                            return
+                        }
+                        else -> Unit
                     }
                     CarPlayHostActivity::class.java
                 }

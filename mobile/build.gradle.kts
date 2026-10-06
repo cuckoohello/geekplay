@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 70
-        versionName = "0.2.60"
+        versionCode = 71
+        versionName = "0.2.61"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "iccoa-link-diagnostics"
+val releaseTag = "wired-carlife"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -168,6 +168,18 @@ val verifyGocPayload by tasks.registering(VerifyGocPayload::class) {
     payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-uuid128-v2"))
     expectedSha256.set("e2b71f11ae17f701469f3b60982dbc7a273bcab947f18fd1979e43df6428c54c")
 }
+val verifyCarLifeSdk by tasks.registering(VerifyGocPayload::class) {
+    group = "verification"
+    description = "Verify the pinned Baidu CarLife receiver SDK 2.1.8 DEX."
+    payload.set(layout.projectDirectory.file("src/main/assets/carlife/carlife-sdk-2.1.8.dex"))
+    expectedSha256.set("2460b2e89736953ed8d61982fb1adfb6090b26b1a025d646081b58a6d2a63abb")
+}
+val verifyCarLifePrompt by tasks.registering(VerifyGocPayload::class) {
+    group = "verification"
+    description = "Verify the pinned CarLife voice-recognition prompt."
+    payload.set(layout.projectDirectory.file("src/main/assets/bdspeech_recognition_start.pcm"))
+    expectedSha256.set("580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc")
+}
 val verifyIccoaCertificate = localAuthenticationAssets
     ?.resolve("ccd.data")
     ?.takeIf { it.isFile }
@@ -182,5 +194,7 @@ val verifyIccoaCertificate = localAuthenticationAssets
 tasks.named("preBuild") {
     dependsOn(rejectBundledCredentials)
     dependsOn(verifyGocPayload)
+    dependsOn(verifyCarLifeSdk)
+    dependsOn(verifyCarLifePrompt)
     verifyIccoaCertificate?.let { dependsOn(it) }
 }

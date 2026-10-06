@@ -1,3 +1,12 @@
+# 0.2.61 有线 CarLife — 2026-10-06
+
+- 有线协议增加 CarLife；自动模式将 Huawei/Honor 路由到 CarLife，其余现有
+  Android 厂商继续使用 ICCOA，显式 CarLife 模式对所有非 Apple 手机尝试 CarLife。
+- 以固定 SHA-256 隔离加载 CarLife SDK 2.1.8，接入 AOA、协议版本、鉴权、
+  心跳、H.264、触控及媒体/TTS/语音音频，并适配现代 USB 权限与 Receiver 规则。
+- 新增与 ICCOA 一致的 CarLife 连接页、阶段进度、脱敏详情、稳定 `CL-*` 错误码、
+  重试和三协议会话互斥；Apple、单接口 U 盘和未知 AUTO 设备保持静默边界。
+
 # 0.2.60 ICCOA 联通与诊断 — 2026-10-06
 
 - 修正 WFD M5/M6 顺序，先回复 `wfd_trigger_method: SETUP` 的 `200 OK`，
