@@ -30,7 +30,7 @@ class CarPlayFeaturePersistenceTest {
             .remove("wired_enabled")
             .remove("wired_projection_mode")
             .remove("wireless_enabled")
-            .remove("wireless_carlife_enabled")
+            .remove("wireless_projection_mode")
             .remove("hud_enabled")
             .remove("steering_wheel_siri_enabled")
             .remove("wireless_bluetooth_address")
@@ -157,7 +157,10 @@ class CarPlayFeaturePersistenceTest {
         assertTrue(AirPlayPersistence.loadWiredEnabled(context))
         assertEquals(WiredProjectionMode.BOTH, AirPlayPersistence.loadWiredProjectionMode(context))
         assertFalse(AirPlayPersistence.loadWirelessEnabled(context))
-        assertFalse(AirPlayPersistence.loadWirelessCarLifeEnabled(context))
+        assertEquals(
+            WirelessProjectionMode.CARPLAY,
+            AirPlayPersistence.loadWirelessProjectionMode(context),
+        )
         assertTrue(AirPlayPersistence.loadHudEnabled(context))
         assertTrue(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
     }
@@ -168,7 +171,10 @@ class CarPlayFeaturePersistenceTest {
         AirPlayPersistence.saveWiredEnabled(context, false)
         AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.ICCOA_ONLY)
         AirPlayPersistence.saveWirelessEnabled(context, true)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(context, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            context,
+            WirelessProjectionMode.CARLIFE,
+        )
         AirPlayPersistence.saveHudEnabled(context, false)
         AirPlayPersistence.saveSteeringWheelSiriEnabled(context, false)
 
@@ -178,7 +184,10 @@ class CarPlayFeaturePersistenceTest {
             AirPlayPersistence.loadWiredProjectionMode(context),
         )
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
-        assertTrue(AirPlayPersistence.loadWirelessCarLifeEnabled(context))
+        assertEquals(
+            WirelessProjectionMode.CARLIFE,
+            AirPlayPersistence.loadWirelessProjectionMode(context),
+        )
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
     }
@@ -205,6 +214,16 @@ class CarPlayFeaturePersistenceTest {
         AirPlayPersistence.saveWirelessEnabled(context, true)
 
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))
+    }
+
+    @Test
+    fun invalidWirelessProjectionModeFallsBackToCarPlay() {
+        preferences.edit().putString("wireless_projection_mode", "AUTO").commit()
+
+        assertEquals(
+            WirelessProjectionMode.CARPLAY,
+            AirPlayPersistence.loadWirelessProjectionMode(context),
+        )
     }
 
     @Test

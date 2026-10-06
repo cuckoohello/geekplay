@@ -74,6 +74,7 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessCarPlayAutoConnectPolicy.shouldStart(
                 hasSession = false,
                 wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
                 wiredIphoneAttached = false,
                 wirelessConfigured = true,
@@ -83,6 +84,7 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessCarPlayAutoConnectPolicy.shouldStart(
                 hasSession = true,
                 wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
                 wiredIphoneAttached = false,
                 wirelessConfigured = true,
@@ -92,6 +94,7 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessCarPlayAutoConnectPolicy.shouldStart(
                 hasSession = false,
                 wirelessEnabled = false,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
                 wiredIphoneAttached = false,
                 wirelessConfigured = true,
@@ -101,6 +104,7 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessCarPlayAutoConnectPolicy.shouldStart(
                 hasSession = false,
                 wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
                 wiredIphoneAttached = true,
                 wirelessConfigured = true,
@@ -110,9 +114,20 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessCarPlayAutoConnectPolicy.shouldStart(
                 hasSession = false,
                 wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = false,
                 wiredIphoneAttached = false,
                 wirelessConfigured = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarPlayAutoConnectPolicy.shouldStart(
+                hasSession = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                wiredEnabled = false,
+                wiredIphoneAttached = false,
+                wirelessConfigured = true,
             ),
         )
     }

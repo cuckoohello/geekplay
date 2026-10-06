@@ -348,9 +348,16 @@ class GeekPlayActivity : ComponentActivity() {
         }
         if (initialLaunch) {
             initialLaunch = false
-            if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
-                GeekPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null) {
-                handler.post { connect() }
+            if (
+                !CarPlayBackgroundSession.hasSession() &&
+                intent.getStringExtra("page") == null
+            ) {
+                when {
+                    shouldAutoStartWirelessCarLife() ->
+                        handler.post(::openWirelessCarLife)
+                    setupError == null && GeekPlayPreferences.autoConnect(this) ->
+                        handler.post(::connect)
+                }
             }
         }
     }
@@ -566,19 +573,26 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideConnectionSettings(parent: LinearLayout) {
         val wirelessBackend = WirelessBluetoothBackendResolver.type(this)
-        val wirelessAvailable = wirelessBackend != WirelessBluetoothBackendType.UNAVAILABLE
+        val wirelessCarPlayAvailable =
+            wirelessBackend != WirelessBluetoothBackendType.UNAVAILABLE
         val wirelessPermissionGranted =
             wirelessBackend != WirelessBluetoothBackendType.ANDROID_RFCOMM ||
                 hasBluetoothConnectPermission(this)
         val wiredEnabled = AirPlayPersistence.loadWiredEnabled(this)
         val wiredMode = AirPlayPersistence.loadWiredProjectionMode(this)
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
-        val wirelessCarLifeEnabled =
-            AirPlayPersistence.loadWirelessCarLifeEnabled(this)
+        val wirelessProjectionMode =
+            AirPlayPersistence.loadWirelessProjectionMode(this)
         val wirelessCarLifeAvailable = headUnitCapabilities.legacySoftAp
+        val wirelessAvailable = wirelessCarPlayAvailable || wirelessCarLifeAvailable
         val wiredTarget = wiredProjectionTarget()
         val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
-        if (wirelessAvailable && wirelessPermissionGranted && wirelessEnabled) {
+        if (
+            wirelessProjectionMode == WirelessProjectionMode.CARPLAY &&
+            wirelessCarPlayAvailable &&
+            wirelessPermissionGranted &&
+            wirelessEnabled
+        ) {
             startWirelessLookupsIfNeeded(AirPlayPersistence.loadWirelessHotspotMode(this))
         }
         val session = CarPlayBackgroundSession.snapshot()
@@ -655,149 +669,140 @@ class GeekPlayActivity : ComponentActivity() {
         val wireless = column().apply { setPadding(dp(28), dp(8), dp(8), dp(8)) }
         connectionMethodHeader(
             wireless,
-            title = getString(R.string.wireless_carplay_title),
+            title = getString(R.string.wireless_projection_title),
             enabled = wirelessEnabled,
             available = wirelessAvailable,
         ) { enabled ->
             AirPlayPersistence.saveWirelessEnabled(this, enabled)
-            if (enabled && !wirelessPermissionGranted) {
-                requestBluetoothConnectPermission(connectAfterGrant = false)
+            when {
+                !enabled -> render()
+                wirelessProjectionMode == WirelessProjectionMode.CARLIFE ->
+                    openWirelessCarLife()
+                !wirelessPermissionGranted ->
+                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                else -> render()
             }
-            render()
         }
-        if (wirelessAvailable) {
-            wirelessModeSelectorCompact(
-                wireless,
-                AirPlayPersistence.loadWirelessHotspotMode(this),
-                enabled = !hasSession && wirelessEnabled,
-            )
-        }
-        val selectedDevice = selectedWirelessCandidate()
-        val wirelessStatus = when {
-            !wirelessAvailable -> getString(R.string.wireless_bluetooth_unavailable)
-            !wirelessEnabled -> getString(R.string.common_disabled)
-            !wirelessPermissionGranted -> getString(R.string.stage_connection_permission)
-            wirelessOwnsSession && CarPlayBackgroundSession.active ->
-                getString(R.string.status_carplay_connected)
-            wirelessOwnsSession -> getString(R.string.status_connecting_iphone)
-            hasSession -> getString(R.string.connection_in_use)
-            iphoneLookupState == AutomaticLookupState.IDLE ||
-                iphoneLookupState == AutomaticLookupState.LOADING ->
-                getString(R.string.paired_iphone_detecting)
-            iphoneLookupState == AutomaticLookupState.FAILED ->
-                getString(R.string.paired_iphone_lookup_failed)
-            selectedDevice != null -> selectedDevice.name.ifBlank {
-                getString(R.string.unnamed_iphone)
-            }
-            connectedIphoneCandidates.size > 1 ->
-                getString(R.string.select_iphone_to_connect)
-            else -> getString(R.string.connect_iphone_to_vehicle_bluetooth)
-        }
-        val wirelessHint = if (
-            wirelessAvailable &&
-            wirelessPermissionGranted &&
-            wirelessEnabled &&
-            !hasSession &&
-            selectedDevice == null &&
-            connectedIphoneCandidates.isEmpty() &&
-            iphoneLookupState == AutomaticLookupState.READY
-        ) {
-            getString(R.string.bluetooth_connection_required)
-        } else {
-            null
-        }
-        wireless.addView(
-            centeredConnectionStatus(
-                wirelessStatus,
-                wirelessHint,
-                emphasized = wirelessOwnsSession,
-            ),
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            ),
+        wirelessProjectionModeSelectorCompact(
+            parent = wireless,
+            currentMode = wirelessProjectionMode,
+            enabled = !hasSession,
         )
-        when {
-            wirelessOwnsSession -> connectionSessionActions(wireless)
-            wirelessAvailable && wirelessEnabled && !wirelessPermissionGranted ->
-                wireless.addView(
-                    button(getString(R.string.grant_bluetooth_permission), true) {
-                        requestBluetoothConnectPermission(connectAfterGrant = false)
-                    },
-                    matchButton(0, 60),
-                )
-            wirelessAvailable && wirelessEnabled && !hasSession &&
-                connectedIphoneCandidates.size > 1 -> {
-                wireless.addView(
-                    button(getString(R.string.choose_iphone), false) {
-                        showWirelessDevicePicker()
-                    },
-                    matchButton(0, 56),
-                )
-                addWirelessConnectAction(wireless, selectedDevice, topMargin = 10)
-            }
-            wirelessAvailable && wirelessEnabled && !hasSession ->
-                addWirelessConnectAction(wireless, selectedDevice)
-        }
-
-        val wirelessCarLife = column().apply {
-            setPadding(dp(20), dp(8), dp(8), dp(8))
-        }
-        connectionMethodHeader(
-            wirelessCarLife,
-            title = getString(R.string.wireless_carlife_title),
-            enabled = wirelessCarLifeEnabled,
-            available = wirelessCarLifeAvailable,
-        ) { enabled ->
-            AirPlayPersistence.saveWirelessCarLifeEnabled(this, enabled)
-            render()
-        }
-        val wirelessCarLifeStatus = when {
-            !wirelessCarLifeAvailable ->
-                getString(R.string.wireless_carlife_requires_gkui)
-            !wirelessCarLifeEnabled -> getString(R.string.common_disabled)
-            hasSession -> getString(R.string.connection_in_use)
-            else -> getString(R.string.wireless_carlife_ready)
-        }
-        wirelessCarLife.addView(
-            centeredConnectionStatus(
-                wirelessCarLifeStatus,
-                if (
-                    wirelessCarLifeAvailable &&
-                    wirelessCarLifeEnabled &&
-                    !hasSession
+        when (wirelessProjectionMode) {
+            WirelessProjectionMode.CARPLAY -> {
+                if (wirelessCarPlayAvailable) {
+                    wirelessModeSelectorCompact(
+                        wireless,
+                        AirPlayPersistence.loadWirelessHotspotMode(this),
+                        enabled = !hasSession && wirelessEnabled,
+                    )
+                }
+                val selectedDevice = selectedWirelessCandidate()
+                val wirelessStatus = when {
+                    !wirelessCarPlayAvailable ->
+                        getString(R.string.wireless_bluetooth_unavailable)
+                    !wirelessEnabled -> getString(R.string.common_disabled)
+                    !wirelessPermissionGranted ->
+                        getString(R.string.stage_connection_permission)
+                    wirelessOwnsSession && CarPlayBackgroundSession.active ->
+                        getString(R.string.status_carplay_connected)
+                    wirelessOwnsSession -> getString(R.string.status_connecting_iphone)
+                    hasSession -> getString(R.string.connection_in_use)
+                    iphoneLookupState == AutomaticLookupState.IDLE ||
+                        iphoneLookupState == AutomaticLookupState.LOADING ->
+                        getString(R.string.paired_iphone_detecting)
+                    iphoneLookupState == AutomaticLookupState.FAILED ->
+                        getString(R.string.paired_iphone_lookup_failed)
+                    selectedDevice != null -> selectedDevice.name.ifBlank {
+                        getString(R.string.unnamed_iphone)
+                    }
+                    connectedIphoneCandidates.size > 1 ->
+                        getString(R.string.select_iphone_to_connect)
+                    else -> getString(R.string.connect_iphone_to_vehicle_bluetooth)
+                }
+                val wirelessHint = if (
+                    wirelessCarPlayAvailable &&
+                    wirelessPermissionGranted &&
+                    wirelessEnabled &&
+                    !hasSession &&
+                    selectedDevice == null &&
+                    connectedIphoneCandidates.isEmpty() &&
+                    iphoneLookupState == AutomaticLookupState.READY
                 ) {
-                    getString(R.string.wireless_carlife_connect_instruction)
+                    getString(R.string.bluetooth_connection_required)
                 } else {
                     null
-                },
-                emphasized = false,
-            ),
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            ),
-        )
-        if (
-            wirelessCarLifeAvailable &&
-            wirelessCarLifeEnabled &&
-            !hasSession
-        ) {
-            wirelessCarLife.addView(
-                button(
-                    getString(R.string.wireless_carlife_connect),
-                    true,
-                    ::openWirelessCarLife,
-                ),
-                matchButton(0, 60),
-            )
+                }
+                wireless.addView(
+                    centeredConnectionStatus(
+                        wirelessStatus,
+                        wirelessHint,
+                        emphasized = wirelessOwnsSession,
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f,
+                    ),
+                )
+                when {
+                    wirelessOwnsSession -> connectionSessionActions(wireless)
+                    wirelessCarPlayAvailable && wirelessEnabled &&
+                        !wirelessPermissionGranted ->
+                        wireless.addView(
+                            button(getString(R.string.grant_bluetooth_permission), true) {
+                                requestBluetoothConnectPermission(connectAfterGrant = false)
+                            },
+                            matchButton(0, 60),
+                        )
+                    wirelessCarPlayAvailable && wirelessEnabled && !hasSession &&
+                        connectedIphoneCandidates.size > 1 -> {
+                        wireless.addView(
+                            button(getString(R.string.choose_iphone), false) {
+                                showWirelessDevicePicker()
+                            },
+                            matchButton(0, 56),
+                        )
+                        addWirelessConnectAction(wireless, selectedDevice, topMargin = 10)
+                    }
+                    wirelessCarPlayAvailable && wirelessEnabled && !hasSession ->
+                        addWirelessConnectAction(wireless, selectedDevice)
+                }
+            }
+            WirelessProjectionMode.CARLIFE -> {
+                val wirelessStatus = when {
+                    !wirelessCarLifeAvailable ->
+                        getString(R.string.wireless_carlife_requires_gkui)
+                    !wirelessEnabled -> getString(R.string.common_disabled)
+                    hasSession -> getString(R.string.connection_in_use)
+                    else -> getString(R.string.wireless_carlife_ready)
+                }
+                wireless.addView(
+                    centeredConnectionStatus(
+                        wirelessStatus,
+                        if (
+                            wirelessCarLifeAvailable &&
+                            wirelessEnabled &&
+                            !hasSession
+                        ) {
+                            getString(R.string.wireless_carlife_automatic_discovery)
+                        } else {
+                            null
+                        },
+                        emphasized = false,
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0,
+                        1f,
+                    ),
+                )
+            }
         }
 
         columns.addView(
             wired,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f),
         )
         columns.addView(
             divider(),
@@ -805,15 +810,7 @@ class GeekPlayActivity : ComponentActivity() {
         )
         columns.addView(
             wireless,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.35f),
-        )
-        columns.addView(
-            divider(),
-            LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT),
-        )
-        columns.addView(
-            wirelessCarLife,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.29f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f),
         )
         parent.addView(
             columns,
@@ -1052,6 +1049,63 @@ class GeekPlayActivity : ComponentActivity() {
             )
         }
         parent.addView(choices)
+    }
+
+    private fun wirelessProjectionModeSelectorCompact(
+        parent: LinearLayout,
+        currentMode: WirelessProjectionMode,
+        enabled: Boolean,
+    ) {
+        parent.addView(
+            label(getString(R.string.wireless_projection_mode), 13, MUTED).apply {
+                setPadding(0, dp(16), 0, dp(8))
+            },
+        )
+        val choices = row()
+        val modes = listOf(
+            WirelessProjectionMode.CARPLAY to
+                R.string.wireless_projection_mode_carplay,
+            WirelessProjectionMode.CARLIFE to
+                R.string.wireless_projection_mode_carlife,
+        )
+        modes.forEachIndexed { index, (mode, title) ->
+            val selected = mode == currentMode
+            choices.addView(
+                button(getString(title), selected) {
+                    selectWirelessProjectionMode(mode)
+                }.apply {
+                    isEnabled = enabled
+                    alpha = if (enabled) 1f else 0.52f
+                },
+                LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                    if (index > 0) marginStart = dp(8)
+                },
+            )
+        }
+        parent.addView(choices)
+    }
+
+    private fun selectWirelessProjectionMode(mode: WirelessProjectionMode) {
+        if (mode == AirPlayPersistence.loadWirelessProjectionMode(this)) return
+        AirPlayPersistence.saveWirelessProjectionMode(this, mode)
+        if (!AirPlayPersistence.loadWirelessEnabled(this)) {
+            render()
+            return
+        }
+        when (mode) {
+            WirelessProjectionMode.CARLIFE -> openWirelessCarLife()
+            WirelessProjectionMode.CARPLAY -> {
+                if (
+                    WirelessBluetoothBackendResolver.type(this) ==
+                    WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+                    !hasBluetoothConnectPermission(this)
+                ) {
+                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                } else {
+                    render()
+                }
+            }
+        }
     }
 
     private fun wiredProjectionModeSelectorCompact(
@@ -1939,6 +1993,25 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideWirelessSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.wireless_settings))
+        if (
+            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            WirelessProjectionMode.CARLIFE
+        ) {
+            parent.addView(
+                label(
+                    getString(
+                        if (headUnitCapabilities.legacySoftAp) {
+                            R.string.wireless_carlife_automatic_discovery
+                        } else {
+                            R.string.wireless_carlife_requires_gkui
+                        },
+                    ),
+                    15,
+                    if (headUnitCapabilities.legacySoftAp) MUTED else WARNING,
+                ),
+            )
+            return
+        }
         val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
         if (bluetoothBackend == WirelessBluetoothBackendType.UNAVAILABLE) {
             parent.addView(label(getString(R.string.wireless_bluetooth_unavailable), 18, WARNING, true))
@@ -3472,19 +3545,34 @@ class GeekPlayActivity : ComponentActivity() {
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(this),
             wirelessEnabled =
                 AirPlayPersistence.loadWirelessEnabled(this) &&
+                    AirPlayPersistence.loadWirelessProjectionMode(this) ==
+                    WirelessProjectionMode.CARPLAY &&
                     WirelessBluetoothBackendResolver.isAvailable(this),
             wiredIphoneAttached = wiredProjectionTarget() != UsbProjectionTarget.NONE,
             wirelessConfigured = wirelessConfigured,
         )
     }
 
+    private fun shouldAutoStartWirelessCarLife(): Boolean =
+        AirPlayPersistence.loadWirelessEnabled(this) &&
+            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            WirelessProjectionMode.CARLIFE &&
+            headUnitCapabilities.legacySoftAp &&
+            wiredProjectionTarget() == UsbProjectionTarget.NONE
+
     private fun openWirelessCarLife() {
-        if (!AirPlayPersistence.loadWirelessCarLifeEnabled(this)) {
+        if (
+            !AirPlayPersistence.loadWirelessEnabled(this) ||
+            AirPlayPersistence.loadWirelessProjectionMode(this) !=
+            WirelessProjectionMode.CARLIFE
+        ) {
             toast(getString(R.string.wireless_carlife_disabled))
+            render()
             return
         }
         if (!headUnitCapabilities.legacySoftAp) {
             toast(getString(R.string.wireless_carlife_requires_gkui))
+            render()
             return
         }
         val open = {
@@ -3612,7 +3700,7 @@ class GeekPlayActivity : ComponentActivity() {
                 AirPlayPersistence.loadWiredEnabled(this),
                 AirPlayPersistence.loadWiredProjectionMode(this),
                 AirPlayPersistence.loadWirelessEnabled(this),
-                AirPlayPersistence.loadWirelessCarLifeEnabled(this),
+                AirPlayPersistence.loadWirelessProjectionMode(this),
                 iphoneLookupState,
                 connectedIphoneCandidates.map { it.address },
                 selectedWirelessCandidateAddress,
@@ -3655,9 +3743,9 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine(
                         "Enabled transports: wired=${AirPlayPersistence.loadWiredEnabled(appContext)} " +
                             "wiredMode=${AirPlayPersistence.loadWiredProjectionMode(appContext)} " +
-                            "wirelessCarPlay=${AirPlayPersistence.loadWirelessEnabled(appContext)} " +
-                            "wirelessCarLife=" +
-                            AirPlayPersistence.loadWirelessCarLifeEnabled(appContext),
+                            "wireless=${AirPlayPersistence.loadWirelessEnabled(appContext)} " +
+                            "wirelessMode=" +
+                            AirPlayPersistence.loadWirelessProjectionMode(appContext),
                     )
                     appendLine(
                         "Wireless network mode: " +

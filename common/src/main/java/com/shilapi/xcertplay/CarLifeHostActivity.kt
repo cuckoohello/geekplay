@@ -578,7 +578,9 @@ class CarLifeHostActivity : ComponentActivity() {
         device: UsbDevice?,
     ): Boolean = when (requestedTransport) {
         CarLifeTransport.WIFI_HOTSPOT ->
-            AirPlayPersistence.loadWirelessCarLifeEnabled(this) &&
+            AirPlayPersistence.loadWirelessEnabled(this) &&
+                AirPlayPersistence.loadWirelessProjectionMode(this) ==
+                WirelessProjectionMode.CARLIFE &&
                 HeadUnitCapabilityResolver.read(this).legacySoftAp
         CarLifeTransport.USB_AOA -> {
             val mode = AirPlayPersistence.loadWiredProjectionMode(this)

@@ -196,7 +196,8 @@ internal object CarPlayBackgroundSession {
     }
 
     private val CONFIG_KEYS = setOf(
-        "wired_enabled", "wireless_enabled", "wireless_bluetooth_address", "wireless_hotspot_mode",
+        "wired_enabled", "wireless_enabled", "wireless_projection_mode",
+        "wireless_bluetooth_address", "wireless_hotspot_mode",
         "manual_hotspot_ssid", "manual_hotspot_passphrase", "manual_hotspot_band",
         "manual_hotspot_channel", "manual_hotspot_security",
     )

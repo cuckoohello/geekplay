@@ -6,7 +6,7 @@
 
 - 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
-- 目标基线：`774c3440ff9ba9645208d5f23f3c16477773336a`
+- 目标基线：`d3f5db892a858d18780f1b5fb4f99b106b48d372`
 - CarLife SDK：2.1.8，DEX SHA-256
   `2460b2e89736953ed8d61982fb1adfb6090b26b1a025d646081b58a6d2a63abb`
 - 不纳入本次变更：
@@ -24,9 +24,8 @@
 本次不实现：
 
 - 蓝牙 SPP 自动引导和 Wi-Fi Direct `CONNECT_TYPE=9`。
-- 自动识别并切换手机 Wi-Fi。
+- 无线协议自动识别；无线协议必须由用户显式选择 CarPlay 或 CarLife。
 - 修改现有有线 CarPlay、ICCOA、CarLife 四选一。
-- 把无线 CarLife 合并进无线 CarPlay 开关。
 - 后台常驻自动拉起无线 CarLife。
 
 ## 2. 证据与数据流
@@ -46,8 +45,9 @@
 
 ```text
 GeekPlay 连接设置
-  -> 开启“无线 CarLife”
-  -> 点击“连接无线 CarLife”
+  -> 开启“无线连接”
+  -> 显式选择“CarLife”
+  -> 自动启动 CarLife Host 与 UDP 监听
   -> 停止 CarPlay / ICCOA / 有线 CarLife
   -> 确认 GKUI SoftAP 已开启
   -> CarLifeHostActivity（无线热点模式）
@@ -62,7 +62,10 @@ GeekPlay 连接设置
 
 ### 3.1 输入
 
-- 持久化字段 `xcertplay_airplay/wireless_carlife_enabled`。
+- 无线总开关 `xcertplay_airplay/wireless_enabled`。
+- 无线协议字段 `xcertplay_airplay/wireless_projection_mode`：
+  - `CARPLAY`
+  - `CARLIFE`
 - GKUI SoftAP 状态、SSID、主机地址。
 - Android 网络状态变化。
 - SDK attach、progress、established、video、detach 和异常回调。
@@ -82,7 +85,10 @@ GeekPlay 连接设置
 | SDK transport | 固定 `CONNECT_TYPE=2` | 显式 USB `2` / 热点 `5` | 支持同一引擎双传输 | 有线默认不变 |
 | CarLife controller | 强依赖 `UsbDevice` | 有线、无线两个控制器，共同生命周期接口 | 无线没有 USB | 状态/UI 可复用 |
 | CarLife Host | 仅接受 USB 路由 | 接受显式无线热点启动 | 统一体验 | 仍为单一 Activity |
-| 设置 | 只有无线 CarPlay | 新增独立无线 CarLife 开关和连接动作 | 避免协议语义混淆 | 默认关闭 |
+| 设置布局 | 有线/无线 CarPlay/无线 CarLife 三栏 | 左侧有线、右侧无线两栏 | 保持连接层级清晰 | 无线栏内切换协议 |
+| 无线开关 | CarPlay 与 CarLife 独立开关 | 共用 `wireless_enabled` 总开关 | 无线是连接方式 | 默认关闭 |
+| 无线协议 | 两套独立入口 | `CARPLAY/CARLIFE` 显式二选一 | 无线不做自动识别 | 默认 CarPlay |
+| CarPlay 自动连接 | 只判断无线开关 | 同时要求模式为 `CARPLAY` | 防止选择 CarLife 后串线 | 蓝牙广播不再误启动 |
 | 热点 | 只服务无线 CarPlay | 无线 CarLife复用 GKUI SoftAP 管理器 | E01 已有稳定实现 | 会话互斥 |
 | 会话互斥 | CarPlay/ICCOA/有线 CarLife | 三者加无线 CarLife 全互斥 | 避免端口、音频和画面冲突 | 切换时主动释放 |
 | 状态 | USB 识别/权限/AOA | 增加热点准备/等待无线手机 | 提供准确反馈 | 新增文案 |
@@ -99,7 +105,7 @@ GeekPlay 连接设置
    - 监听网络断开；
    - 关闭时释放资源。
 4. 参数化 `CarLifeHostActivity` 的有线/无线入口与文案。
-5. 新增独立持久化开关、设置行和手动连接按钮。
+5. 新增无线协议二选一持久化与两栏设置；CarLife 不显示手动连接按钮。
 6. 补齐会话互斥、错误映射和诊断输出。
 7. 增加单元测试与 UI 截图测试。
 8. 执行全量测试、lint、release 构建、DEX 与签名校验。
@@ -120,7 +126,8 @@ GeekPlay 连接设置
 
 ### 7.1 运行时回滚
 
-- 在连接设置关闭“无线 CarLife”。
+- 在连接设置关闭“无线连接”。
+- 将无线协议切回 CarPlay，可停用无线 CarLife。
 - 有线 CarPlay、ICCOA、CarLife 行为保持不变。
 
 ### 7.2 代码回滚
@@ -145,7 +152,13 @@ git revert <wireless-carlife-commit>
 
 ### 8.1 静态与自动化
 
-- [x] 无线 CarLife 默认关闭，且与无线 CarPlay 开关互不覆盖。
+- [x] 无线总开关默认关闭，无线协议默认 CarPlay。
+- [x] 设置页只显示“有线/无线”两栏。
+- [x] 无线协议只提供 CarPlay/CarLife，不提供自动模式。
+- [x] 选择 CarLife 后，蓝牙广播和普通连接按钮均不会启动无线 CarPlay。
+- [x] 选择 CarLife 后开启无线总开关会直接进入热点等待页。
+- [x] 冷启动时无线 CarLife 已启用会自动进入等待页。
+- [x] 无线 CarLife 设置栏不显示额外连接按钮。
 - [x] 有线 SDK 会话仍固定 `CONNECT_TYPE=2`。
 - [x] 无线热点 SDK 会话固定 `CONNECT_TYPE=5`。
 - [x] 无 USB 设备也能启动无线 CarLife Host。
@@ -182,7 +195,7 @@ git revert <wireless-carlife-commit>
 
 日期：2026-10-06。
 
-- `./gradlew test`：589 项，0 failure，0 error，0 skipped。
+- `./gradlew test`：593 项，0 failure，0 error，0 skipped。
 - `./gradlew lintRelease`：通过。
 - `./gradlew assembleRelease`：通过。
 - 构建期资产校验：
@@ -191,19 +204,19 @@ git revert <wireless-carlife-commit>
   - CarLife PCM：
     `580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc`
 - UI 截图：
-  - 中文 `1920x720` 三列连接设置页。
+  - 中文 `1920x720` 两列连接设置页及 CarPlay/CarLife 二选一。
   - 中文 `1920x720` 无线 CarLife 热点准备页。
   - 英文 `800x480` 无线 CarLife 热点准备页。
 - 正式 APK：
-  - `geekplay-0.2.62-wireless-carlife-hotspot.apk`
+  - `geekplay-0.2.63-wireless-protocol-selector.apk`
   - SHA-256：
-    `51800a9252e641288a74df839364c5e547e6677fff18fa48b5397d318b87b4ea`
-  - `versionCode=72`，`versionName=0.2.62`，`minSdk=21`，`targetSdk=37`
+    `b0a00bf5ec9918f9ff7934598c14368686ffb72a13f014cf818020c7fcdcdfa6`
+  - `versionCode=73`，`versionName=0.2.63`，`minSdk=21`，`targetSdk=37`
   - v1/v2 签名通过。
   - 证书 SHA-256：
     `c963d635b0cbad92a64aa2ef79734d4c2a4c3a506dc32d6ccbe2da509552b6c8`
 
-本轮首次 release 构建因签名环境变量未注入而在 `validateSigningRelease`
+`0.2.62` 首次 release 构建因签名环境变量未注入而在 `validateSigningRelease`
 停止。确认 `.private/android-signing/geekplay-release.jks` 的证书指纹与
 `0.2.61` 一致后，从 macOS Keychain 临时注入口令完成构建；口令未输出或落盘。
 

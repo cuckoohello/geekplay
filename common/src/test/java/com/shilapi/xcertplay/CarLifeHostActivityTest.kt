@@ -45,9 +45,13 @@ class CarLifeHostActivityTest {
     @After
     fun resetWiredMode() {
         AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(
+        AirPlayPersistence.saveWirelessEnabled(
             RuntimeEnvironment.getApplication(),
             false,
+        )
+        AirPlayPersistence.saveWirelessProjectionMode(
+            RuntimeEnvironment.getApplication(),
+            WirelessProjectionMode.CARPLAY,
         )
         AirPlayPersistence.saveAppLanguage(
             RuntimeEnvironment.getApplication(),
@@ -172,7 +176,11 @@ class CarLifeHostActivityTest {
     fun wirelessHotspotLaunchNeedsNoUsbAndUsesTheSharedConnectionUi() {
         val application = RuntimeEnvironment.getApplication()
         installGkuiSystemApp(application)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(application, true)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
         val controller = Robolectric.buildActivity(
             CarLifeHostActivity::class.java,
             CarLifeHostActivity.wirelessHotspotIntent(application),
@@ -196,7 +204,11 @@ class CarLifeHostActivityTest {
     fun compactWirelessHotspotPageKeepsConnectionGuidanceVisible() {
         val application = RuntimeEnvironment.getApplication()
         installGkuiSystemApp(application)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(application, true)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
         AirPlayPersistence.saveAppLanguage(application, AppLanguage.ENGLISH)
         val controller = Robolectric.buildActivity(
             CarLifeHostActivity::class.java,
@@ -216,10 +228,15 @@ class CarLifeHostActivityTest {
 
     @Test
     fun disabledWirelessCarLifeLaunchFinishesWithoutStartingUsbFallback() {
-        installGkuiSystemApp(RuntimeEnvironment.getApplication())
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
         val activity = Robolectric.buildActivity(
             CarLifeHostActivity::class.java,
-            CarLifeHostActivity.wirelessHotspotIntent(RuntimeEnvironment.getApplication()),
+            CarLifeHostActivity.wirelessHotspotIntent(application),
         ).create().get()
 
         assertTrue(activity.isFinishing)

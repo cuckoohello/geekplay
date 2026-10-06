@@ -53,7 +53,11 @@ class GeekPlayWideSettingsLayoutTest {
         val application = RuntimeEnvironment.getApplication()
         installGkuiSystemApp(application)
         AirPlayPersistence.saveWiredProjectionMode(application, WiredProjectionMode.BOTH)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(application, false)
+        AirPlayPersistence.saveWirelessEnabled(application, false)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARPLAY,
+        )
     }
 
     @After
@@ -94,8 +98,10 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.wired_projection_mode_carplay,
             R.string.wired_projection_mode_iccoa,
             R.string.wired_projection_mode_carlife,
-            R.string.wireless_carplay_title,
-            R.string.wireless_carlife_title,
+            R.string.wireless_projection_title,
+            R.string.wireless_projection_mode,
+            R.string.wireless_projection_mode_carplay,
+            R.string.wireless_projection_mode_carlife,
             R.string.wired_waiting_for_iphone,
             R.string.wired_connect_instruction,
             R.string.connect_iphone_to_vehicle_bluetooth,
@@ -119,7 +125,7 @@ class GeekPlayWideSettingsLayoutTest {
         assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
         assertEquals(4, workspaceContent.childCount)
-        assertEquals(5, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
+        assertEquals(3, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
         val wiredPrompt = requireNotNull(
             findText(root, activity.getString(R.string.wired_waiting_for_iphone)),
         )
@@ -217,30 +223,93 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
-    fun wirelessCarLifeSwitchIsIndependentAndLaunchesWithoutUsb() {
+    fun wirelessCarLifeModeUsesSharedSwitchAndAutoLaunchesWithoutUsb() {
         val application = RuntimeEnvironment.getApplication()
         AirPlayPersistence.saveWirelessEnabled(application, false)
-        AirPlayPersistence.saveWirelessCarLifeEnabled(application, false)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARPLAY,
+        )
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
-        val title = activity.getString(R.string.wireless_carlife_title)
+        val title = activity.getString(R.string.wireless_projection_title)
 
-        val wirelessCarLifeSwitch = requireNotNull(findSwitch(layoutRoot(activity), title))
-        assertFalse(wirelessCarLifeSwitch.isChecked)
-        wirelessCarLifeSwitch.performClick()
-
-        assertTrue(AirPlayPersistence.loadWirelessCarLifeEnabled(application))
-        assertFalse(AirPlayPersistence.loadWirelessEnabled(application))
         requireNotNull(
             findText(
                 layoutRoot(activity),
-                activity.getString(R.string.wireless_carlife_connect),
+                activity.getString(R.string.wireless_projection_mode_carlife),
             ),
         ).performClick()
+
+        assertFalse(AirPlayPersistence.loadWirelessEnabled(application))
+        assertEquals(
+            WirelessProjectionMode.CARLIFE,
+            AirPlayPersistence.loadWirelessProjectionMode(application),
+        )
+        assertEquals(
+            1,
+            visibleText(layoutRoot(activity)).count {
+                it == activity.getString(R.string.wireless_projection_mode_carlife)
+            },
+        )
+        assertTrue(
+            visibleText(layoutRoot(activity))
+                .contains(activity.getString(R.string.common_disabled)),
+        )
+        assertTrue(
+            visibleText(layoutRoot(activity))
+                .none { it == activity.getString(R.string.connect_selected_iphone) },
+        )
+        saveScreenshot(layoutRoot(activity), "connection-wireless-carlife-mode")
+
+        val wirelessSwitch = requireNotNull(findSwitch(layoutRoot(activity), title))
+        assertFalse(wirelessSwitch.isChecked)
+        wirelessSwitch.performClick()
+
+        assertTrue(AirPlayPersistence.loadWirelessEnabled(application))
+        val launch = shadowOf(activity).nextStartedActivity
+        assertEquals(CarLifeHostActivity::class.java.name, launch.component?.className)
+        assertFalse(launch.hasExtra(UsbManager.EXTRA_DEVICE))
+        activity.finish()
+    }
+
+    @Test
+    fun enabledCarLifeModeAutoStartsDiscoveryOnColdLaunch() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
 
         val launch = shadowOf(activity).nextStartedActivity
         assertEquals(CarLifeHostActivity::class.java.name, launch.component?.className)
         assertFalse(launch.hasExtra(UsbManager.EXTRA_DEVICE))
-        saveScreenshot(layoutRoot(activity), "connection-wireless-carlife-enabled")
+        activity.finish()
+    }
+
+    @Test
+    fun carLifeModeCannotResolveToWirelessCarPlay() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+        AirPlayPersistence.saveWirelessBluetoothAddress(
+            application,
+            "AA:BB:CC:DD:EE:01",
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).create().get()
+
+        val launchMode = ReflectionHelpers.callInstanceMethod<CarPlayLaunchMode>(
+            activity,
+            "currentLaunchMode",
+        )
+
+        assertFalse(launchMode == CarPlayLaunchMode.WIRELESS)
         activity.finish()
     }
 
@@ -256,7 +325,7 @@ class GeekPlayWideSettingsLayoutTest {
         val root = layoutRoot(activity)
         val text = visibleText(root)
         val wirelessSwitch = requireNotNull(
-            findSwitch(root, activity.getString(R.string.wireless_carplay_title)),
+            findSwitch(root, activity.getString(R.string.wireless_projection_title)),
         )
 
         assertFalse(text.contains(activity.getString(R.string.wireless_bluetooth_unavailable)))

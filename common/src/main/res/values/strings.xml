@@ -118,12 +118,14 @@
     <string name="carlife_error_heartbeat">The CarLife phone stopped responding. Reconnect the phone and retry.</string>
     <string name="carlife_error_media">The CarLife video or audio stream could not start.</string>
     <string name="carlife_error_internal">CarLife stopped because of an internal connection error.</string>
-    <string name="wireless_carlife_title">Wireless CarLife</string>
+    <string name="wireless_projection_title">Wireless</string>
+    <string name="wireless_projection_mode">Wireless protocol</string>
+    <string name="wireless_projection_mode_carplay">CarPlay</string>
+    <string name="wireless_projection_mode_carlife">CarLife</string>
     <string name="wireless_carlife_disabled">Wireless CarLife is disabled.</string>
     <string name="wireless_carlife_requires_gkui">The GKUI head-unit hotspot is unavailable</string>
     <string name="wireless_carlife_ready">Ready for wireless CarLife</string>
-    <string name="wireless_carlife_connect_instruction">Connect the Android phone to the vehicle hotspot, then open CarLife.</string>
-    <string name="wireless_carlife_connect">Connect wireless CarLife</string>
+    <string name="wireless_carlife_automatic_discovery">GeekPlay starts listening automatically. Connect the Android phone to the vehicle hotspot and open CarLife.</string>
     <string name="wireless_carlife_connection_mode">Wireless Baidu CarLife</string>
     <string name="wireless_carlife_preparing_hotspot">Preparing the vehicle hotspot…</string>
     <string name="wireless_carlife_preparing_hotspot_detail">GeekPlay is enabling the local GKUI hotspot.</string>

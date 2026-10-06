@@ -224,12 +224,17 @@ class CarPlayHostActivity : ComponentActivity() {
                 AirPlayPersistence.loadWiredEnabled(this) &&
                     wiredProjectionMode.allows(UsbProjectionTarget.CARPLAY),
             wirelessEnabled =
-                AirPlayPersistence.loadWirelessEnabled(this) &&
+                wirelessCarPlayEnabled() &&
                     WirelessBluetoothBackendResolver.isAvailable(this),
             wiredIphoneAttached = wiredIphoneAttached,
             wirelessConfigured = wirelessConfigured,
         )
     }
+
+    private fun wirelessCarPlayEnabled(): Boolean =
+        AirPlayPersistence.loadWirelessEnabled(this) &&
+            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            WirelessProjectionMode.CARPLAY
 
     private fun isOneClickRepairTest(): Boolean =
         headUnitCapabilities.gocFirmwareManagement &&
@@ -576,7 +581,7 @@ class CarPlayHostActivity : ComponentActivity() {
             )) return false
         val automatic = intent.getStringExtra("automatic_device") ?: return true
         return !CarPlayBackgroundSession.automaticSuppressed(automatic) &&
-            AirPlayPersistence.loadWirelessEnabled(this) &&
+            wirelessCarPlayEnabled() &&
             automatic.equals(AirPlayPersistence.loadWirelessBluetoothAddress(this).trim(), true)
     }
 
@@ -1823,7 +1828,7 @@ class CarPlayHostActivity : ComponentActivity() {
         val launch = currentLaunchMode()
         if (request.targetAddress.isNotBlank() && request.launchMode == CarPlayLaunchMode.WIRELESS &&
             launch != CarPlayLaunchMode.WIRED &&
-            (!AirPlayPersistence.loadWirelessEnabled(this) ||
+            (!wirelessCarPlayEnabled() ||
                 !target.equals(request.targetAddress, true))) {
             shutdown(false, "Wireless request was disabled or its target was removed")
             return

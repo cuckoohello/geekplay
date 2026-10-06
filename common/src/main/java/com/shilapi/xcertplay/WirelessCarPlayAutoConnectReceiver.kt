@@ -35,6 +35,12 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             return
         }
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
+        if (
+            AirPlayPersistence.loadWirelessProjectionMode(context) !=
+            WirelessProjectionMode.CARPLAY
+        ) {
+            return
+        }
         if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
         if (CarPlayBackgroundSession.hasSession()) return
@@ -120,6 +126,8 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         return WirelessCarPlayAutoConnectPolicy.shouldStart(
             hasSession = CarPlayBackgroundSession.hasSession(),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(context),
+            wirelessProjectionMode =
+                AirPlayPersistence.loadWirelessProjectionMode(context),
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(context),
             wiredIphoneAttached = usbIphoneAttached,
             wirelessConfigured = wirelessConfigured,
@@ -280,12 +288,14 @@ internal object WirelessCarPlayAutoConnectPolicy {
     fun shouldStart(
         hasSession: Boolean,
         wirelessEnabled: Boolean,
+        wirelessProjectionMode: WirelessProjectionMode,
         wiredEnabled: Boolean,
         wiredIphoneAttached: Boolean,
         wirelessConfigured: Boolean,
     ): Boolean =
         !hasSession &&
             wirelessEnabled &&
+            wirelessProjectionMode == WirelessProjectionMode.CARPLAY &&
             wirelessConfigured &&
             !(wiredEnabled && wiredIphoneAttached)
 

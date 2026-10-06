@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 72
-        versionName = "0.2.62"
+        versionCode = 73
+        versionName = "0.2.63"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "wireless-carlife-hotspot"
+val releaseTag = "wireless-protocol-selector"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

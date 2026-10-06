@@ -90,7 +90,7 @@ object AirPlayPersistence {
     private const val KEY_WIRED_ENABLED = "wired_enabled"
     private const val KEY_WIRED_PROJECTION_MODE = "wired_projection_mode"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
-    private const val KEY_WIRELESS_CARLIFE_ENABLED = "wireless_carlife_enabled"
+    private const val KEY_WIRELESS_PROJECTION_MODE = "wireless_projection_mode"
     private const val KEY_HUD_ENABLED = "hud_enabled"
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
@@ -430,13 +430,15 @@ object AirPlayPersistence {
             .apply()
     }
 
-    fun loadWirelessCarLifeEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_WIRELESS_CARLIFE_ENABLED, false)
+    fun loadWirelessProjectionMode(context: Context): WirelessProjectionMode =
+        WirelessProjectionMode.fromPersistedValue(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_WIRELESS_PROJECTION_MODE, null),
+        )
 
-    fun saveWirelessCarLifeEnabled(context: Context, enabled: Boolean) {
+    fun saveWirelessProjectionMode(context: Context, mode: WirelessProjectionMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_WIRELESS_CARLIFE_ENABLED, enabled)
+            .putString(KEY_WIRELESS_PROJECTION_MODE, mode.name)
             .apply()
     }
 
