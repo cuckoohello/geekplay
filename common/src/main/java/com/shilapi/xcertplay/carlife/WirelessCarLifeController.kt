@@ -1,0 +1,372 @@
+package com.shilapi.xcertplay.carlife
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import androidx.core.content.ContextCompat
+import java.net.SocketException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal class WirelessCarLifeController(
+    private val activity: Activity,
+    private val reportStatus: (CarLifeStatus) -> Unit,
+    private val onProjectionView: (View?) -> Unit,
+    private val sessionFactory: CarLifeSdkSessionFactory = ReflectiveCarLifeSdkSessionFactory,
+    private val hotspotFactory: CarLifeHotspotSessionFactory =
+        GkuiCarLifeHotspotSessionFactory,
+) : CarLifeConnectionController {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "carlife-hotspot").apply { isDaemon = true }
+    }
+    private val closed = AtomicBoolean(false)
+    private var generation = 0
+    private var hotspotSession: CarLifeHotspotSession? = null
+    private var session: CarLifeSdkSession? = null
+    private var attached = false
+    private var established = false
+    private var running = false
+    private var status: CarLifeStatus = CarLifeStatus.PreparingHotspot
+    private var receiverRegistered = false
+
+    private val attemptTimeout = Runnable {
+        if (closed.get() || status is CarLifeStatus.Failed || running) return@Runnable
+        val failure = when (status) {
+            CarLifeStatus.PreparingHotspot -> CarLifeFailureKind.HOTSPOT_UNAVAILABLE
+            CarLifeStatus.LoadingSdk,
+            CarLifeStatus.WaitingForWirelessPhone -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+            else -> when {
+                !attached -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+                !established -> CarLifeFailureKind.PROTOCOL_TIMEOUT
+                else -> CarLifeFailureKind.MEDIA_START_FAILED
+            }
+        }
+        fail(failure, "Wireless CarLife timed out at ${status.javaClass.simpleName}")
+    }
+
+    private val networkCheck = Runnable {
+        val attemptGeneration = generation
+        val hotspot = hotspotSession ?: return@Runnable
+        if (closed.get() || status is CarLifeStatus.Failed) return@Runnable
+        worker.execute {
+            val ready = runCatching { hotspot.isReady() }.getOrDefault(false)
+            dispatch(attemptGeneration) {
+                if (!ready) {
+                    fail(
+                        CarLifeFailureKind.NETWORK_DISCONNECTED,
+                        "The head-unit hotspot is no longer available",
+                    )
+                } else {
+                    scheduleNetworkCheck(NETWORK_MONITOR_INTERVAL_MILLIS)
+                }
+            }
+        }
+    }
+
+    private val networkReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (closed.get() || status is CarLifeStatus.Failed) return
+            scheduleNetworkCheck(NETWORK_SETTLE_MILLIS)
+        }
+    }
+
+    init {
+        updateStatus(CarLifeStatus.PreparingHotspot)
+        mainHandler.post(::beginAttempt)
+    }
+
+    override fun retry() {
+        if (!closed.get()) beginAttempt()
+    }
+
+    override fun onResume() {
+        session?.onResume()
+    }
+
+    override fun onPause() {
+        session?.onPause()
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        generation++
+        clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
+        closeSession()
+        releaseHotspot()
+        worker.shutdown()
+    }
+
+    private fun beginAttempt() {
+        if (closed.get()) return
+        generation++
+        val attemptGeneration = generation
+        clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
+        closeSession()
+        releaseHotspot()
+        attached = false
+        established = false
+        running = false
+        updateStatus(CarLifeStatus.PreparingHotspot)
+        scheduleTimeout(HOTSPOT_TIMEOUT_MILLIS)
+
+        val nextHotspot = try {
+            hotspotFactory.create(activity.applicationContext)
+        } catch (error: Throwable) {
+            fail(
+                CarLifeFailureKind.HOTSPOT_UNAVAILABLE,
+                error.message ?: error.javaClass.simpleName,
+            )
+            return
+        }
+        hotspotSession = nextHotspot
+        worker.execute {
+            val result = runCatching {
+                nextHotspot.prepare(HOTSPOT_TIMEOUT_MILLIS)
+                check(nextHotspot.isReady()) { "Head-unit hotspot has no usable local interface" }
+            }
+            dispatch(attemptGeneration) {
+                result.fold(
+                    onSuccess = {
+                        registerNetworkReceiver()
+                        scheduleNetworkCheck(NETWORK_MONITOR_INTERVAL_MILLIS)
+                        startSdkAttempt(attemptGeneration)
+                    },
+                    onFailure = { error ->
+                        fail(
+                            CarLifeFailureKind.HOTSPOT_UNAVAILABLE,
+                            error.message ?: error.javaClass.simpleName,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    private fun startSdkAttempt(attemptGeneration: Int) {
+        if (closed.get() || generation != attemptGeneration) return
+        clearTimeout()
+        updateStatus(CarLifeStatus.LoadingSdk)
+        try {
+            val nextSession = sessionFactory.create(
+                activity,
+                CarLifeTransport.WIFI_HOTSPOT,
+                listenerFor(attemptGeneration),
+            )
+            if (closed.get() || generation != attemptGeneration) {
+                nextSession.close()
+                return
+            }
+            session = nextSession
+            onProjectionView(nextSession.projectionView)
+            updateStatus(CarLifeStatus.WaitingForWirelessPhone)
+            nextSession.start()
+            scheduleTimeout(WIRELESS_DISCOVERY_TIMEOUT_MILLIS)
+        } catch (error: CarLifeSdkException) {
+            fail(error.failureKind, error.message)
+        } catch (error: Throwable) {
+            fail(
+                CarLifeFailureKind.SDK_LOAD,
+                "Wireless CarLife SDK initialization failed: ${error.javaClass.simpleName}",
+            )
+        }
+    }
+
+    private fun listenerFor(attemptGeneration: Int): CarLifeSdkListener =
+        object : CarLifeSdkListener {
+            override fun onAttached() = dispatch(attemptGeneration) {
+                attached = true
+                updateStatus(CarLifeStatus.NegotiatingProtocol(0))
+                scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+            }
+
+            override fun onReattached() = onAttached()
+
+            override fun onProgress(progressPercent: Int) = dispatch(attemptGeneration) {
+                when {
+                    progressPercent >= 70 -> {
+                        established = true
+                        updateStatus(CarLifeStatus.PreparingDisplay)
+                        scheduleTimeout(MEDIA_TIMEOUT_MILLIS)
+                    }
+                    progressPercent >= 30 -> {
+                        updateStatus(CarLifeStatus.Authenticating)
+                        scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+                    }
+                    else -> updateStatus(
+                        CarLifeStatus.NegotiatingProtocol(progressPercent.coerceIn(0, 100)),
+                    )
+                }
+            }
+
+            override fun onEstablished() = dispatch(attemptGeneration) {
+                attached = true
+                established = true
+                updateStatus(CarLifeStatus.PreparingDisplay)
+                scheduleTimeout(MEDIA_TIMEOUT_MILLIS)
+            }
+
+            override fun onFirstVideoPacket() = dispatch(attemptGeneration) {
+                attached = true
+                established = true
+                running = true
+                clearTimeout()
+                updateStatus(CarLifeStatus.Running)
+            }
+
+            override fun onDetached() = dispatch(attemptGeneration) {
+                if (status is CarLifeStatus.Failed) return@dispatch
+                val failure = when {
+                    established -> CarLifeFailureKind.HEARTBEAT_TIMEOUT
+                    attached -> CarLifeFailureKind.PROTOCOL_TIMEOUT
+                    else -> CarLifeFailureKind.NETWORK_DISCONNECTED
+                }
+                fail(failure, "Wireless CarLife SDK reported a detached connection")
+            }
+
+            override fun onAuthenticationFailed() = dispatch(attemptGeneration) {
+                fail(
+                    CarLifeFailureKind.AUTHENTICATION_FAILED,
+                    "CarLife phone authentication was rejected",
+                )
+            }
+
+            override fun onVersionUnsupported() = dispatch(attemptGeneration) {
+                fail(
+                    CarLifeFailureKind.VERSION_UNSUPPORTED,
+                    "CarLife protocol version 4 was not accepted",
+                )
+            }
+
+            override fun onConnectException(exceptionType: Int) = dispatch(attemptGeneration) {
+                val kind = when (exceptionType) {
+                    1 -> CarLifeFailureKind.PHONE_UNSUPPORTED
+                    2, 3 -> CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED
+                    else -> CarLifeFailureKind.INTERNAL
+                }
+                fail(kind, "CarLife phone exception type=$exceptionType")
+            }
+
+            override fun onUsbPermissionResult(granted: Boolean) = Unit
+
+            override fun onRuntimeFailure(error: Throwable) = dispatch(attemptGeneration) {
+                fail(runtimeFailureKind(error), error.message ?: error.javaClass.simpleName)
+            }
+        }
+
+    private fun runtimeFailureKind(error: Throwable): CarLifeFailureKind {
+        if (error is CarLifeSdkException) return error.failureKind
+        val message = error.message.orEmpty()
+        return when {
+            error is SocketException ||
+                message.contains("socket", ignoreCase = true) ->
+                if (attached) {
+                    CarLifeFailureKind.NETWORK_DISCONNECTED
+                } else {
+                    CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+                }
+            message.contains("MediaCodec", ignoreCase = true) ||
+                message.contains("AudioTrack", ignoreCase = true) ||
+                message.contains("decoder", ignoreCase = true) ->
+                CarLifeFailureKind.MEDIA_START_FAILED
+            else -> CarLifeFailureKind.INTERNAL
+        }
+    }
+
+    private fun fail(kind: CarLifeFailureKind, detail: String?) {
+        if (closed.get()) return
+        generation++
+        clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
+        running = false
+        updateStatus(CarLifeStatus.Failed(CarLifeFailure(kind, detail)))
+        closeSession()
+        releaseHotspot()
+    }
+
+    private fun updateStatus(next: CarLifeStatus) {
+        status = next
+        reportStatus(next)
+    }
+
+    private fun scheduleTimeout(delayMillis: Long) {
+        clearTimeout()
+        mainHandler.postDelayed(attemptTimeout, delayMillis)
+    }
+
+    private fun clearTimeout() {
+        mainHandler.removeCallbacks(attemptTimeout)
+    }
+
+    private fun scheduleNetworkCheck(delayMillis: Long) {
+        mainHandler.removeCallbacks(networkCheck)
+        mainHandler.postDelayed(networkCheck, delayMillis)
+    }
+
+    private fun dispatch(attemptGeneration: Int, action: () -> Unit) {
+        mainHandler.post {
+            if (!closed.get() && generation == attemptGeneration) action()
+        }
+    }
+
+    private fun closeSession() {
+        onProjectionView(null)
+        runCatching { session?.close() }
+        session = null
+    }
+
+    private fun releaseHotspot() {
+        val owned = hotspotSession ?: return
+        hotspotSession = null
+        runCatching {
+            worker.execute {
+                runCatching { owned.close() }
+            }
+        }
+    }
+
+    private fun registerNetworkReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(ACTION_WIFI_AP_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            activity,
+            networkReceiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        receiverRegistered = true
+    }
+
+    private fun unregisterNetworkReceiver() {
+        if (!receiverRegistered) return
+        runCatching { activity.unregisterReceiver(networkReceiver) }
+        receiverRegistered = false
+    }
+
+    companion object {
+        internal const val HOTSPOT_TIMEOUT_MILLIS = 15_000L
+        internal const val WIRELESS_DISCOVERY_TIMEOUT_MILLIS = 30_000L
+        internal const val PROTOCOL_TIMEOUT_MILLIS = 20_000L
+        internal const val MEDIA_TIMEOUT_MILLIS = 15_000L
+        private const val NETWORK_SETTLE_MILLIS = 1_000L
+        private const val NETWORK_MONITOR_INTERVAL_MILLIS = 2_000L
+        private const val ACTION_WIFI_AP_STATE_CHANGED =
+            "android.net.wifi.WIFI_AP_STATE_CHANGED"
+    }
+}

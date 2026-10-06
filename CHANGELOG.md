@@ -1,3 +1,12 @@
+# 0.2.62 车机热点无线 CarLife — 2026-10-06
+
+- 新增独立的无线 CarLife 开关和手动连接入口；不改变有线
+  CarPlay/ICCOA/CarLife 四选一及无线 CarPlay 设置。
+- 复用 GKUI SoftAP，CarLife SDK 使用参考实现的 `CONNECT_TYPE=5`，通过
+  UDP `7999` 发现手机并复用七路 TCP、鉴权、H.264、音频与触控能力。
+- 无线连接页复用有线 CarLife 视觉结构，新增热点准备、手机发现、网络掉线阶段，
+  以及 `CL-104`、`CL-206`、`CL-303` 稳定错误码和静默掉线 watchdog。
+
 # 0.2.61 有线 CarLife — 2026-10-06
 
 - 有线协议增加 CarLife；自动模式将 Huawei/Honor 路由到 CarLife，其余现有

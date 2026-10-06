@@ -57,6 +57,7 @@ class CarLifeControllerTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertTrue(statuses.last() is CarLifeStatus.SwitchingUsbMode)
+        assertEquals(CarLifeTransport.USB_AOA, factory.transport)
         factory.listener.onAttached()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(CarLifeStatus.NegotiatingProtocol(0), statuses.last())
@@ -152,6 +153,9 @@ class CarLifeControllerTest {
             CarLifeFailureKind.PROTOCOL_TIMEOUT,
             (statuses.last() as CarLifeStatus.Failed).error.kind,
         )
+        factory.listener.onFirstVideoPacket()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(statuses.last() is CarLifeStatus.Failed)
         controller.close()
     }
 
@@ -202,13 +206,16 @@ class CarLifeControllerTest {
     private class FakeFactory : CarLifeSdkSessionFactory {
         lateinit var listener: CarLifeSdkListener
         lateinit var session: FakeSession
+        lateinit var transport: CarLifeTransport
         var createCount = 0
 
         override fun create(
             context: Activity,
+            transport: CarLifeTransport,
             listener: CarLifeSdkListener,
         ): CarLifeSdkSession {
             createCount++
+            this.transport = transport
             this.listener = listener
             session = FakeSession(View(context))
             return session

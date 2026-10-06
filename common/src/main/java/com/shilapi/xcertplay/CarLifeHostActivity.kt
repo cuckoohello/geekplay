@@ -20,12 +20,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import com.shilapi.xcertplay.carlife.CarLifeConnectionController
 import com.shilapi.xcertplay.carlife.CarLifeController
 import com.shilapi.xcertplay.carlife.CarLifeFailure
 import com.shilapi.xcertplay.carlife.CarLifeFailureKind
 import com.shilapi.xcertplay.carlife.CarLifeStatus
+import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
+import com.shilapi.xcertplay.carlife.WirelessCarLifeController
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
 
@@ -43,7 +47,8 @@ internal fun sanitizeCarLifeFailureDetail(detail: String?): String? {
 }
 
 class CarLifeHostActivity : ComponentActivity() {
-    private var controller: CarLifeController? = null
+    private var controller: CarLifeConnectionController? = null
+    private var transport = CarLifeTransport.USB_AOA
     private var status: CarLifeStatus = CarLifeStatus.IdentifyingDevice
     private var projectionContainer: FrameLayout? = null
     private var statusPanel: LinearLayout? = null
@@ -63,18 +68,13 @@ class CarLifeHostActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initialDevice = intent.usbDevice() ?: findAttachedCarLifePhone()
-        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
-        if (
-            !AirPlayPersistence.loadWiredEnabled(this) ||
-            !mode.allows(UsbProjectionTarget.CARLIFE) ||
-            initialDevice == null ||
-            UsbProjectionDeviceClassifier.classifyAttachment(
-                initialDevice,
-                mode.routingMode(),
-                expectedAccessoryTarget = expectedCarLifeAccessoryTarget(),
-            ) != UsbProjectionTarget.CARLIFE
-        ) {
+        transport = intent.carLifeTransport()
+        val initialDevice = if (transport == CarLifeTransport.USB_AOA) {
+            intent.usbDevice() ?: findAttachedCarLifePhone()
+        } else {
+            null
+        }
+        if (!acceptsLaunch(transport, initialDevice)) {
             finish()
             return
         }
@@ -115,7 +115,20 @@ class CarLifeHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val nextTransport = intent.carLifeTransport()
+        if (nextTransport == CarLifeTransport.WIFI_HOTSPOT) {
+            if (!acceptsLaunch(nextTransport, null)) return
+            setIntent(intent)
+            restartController(nextTransport, null)
+            return
+        }
         val device = intent.usbDevice() ?: return
+        if (!acceptsLaunch(nextTransport, device)) return
+        if (transport != nextTransport) {
+            setIntent(intent)
+            restartController(nextTransport, device)
+            return
+        }
         val mode = AirPlayPersistence.loadWiredProjectionMode(this)
         if (
             UsbProjectionDeviceClassifier.classifyAttachment(
@@ -158,13 +171,33 @@ class CarLifeHostActivity : ComponentActivity() {
         finish()
     }
 
-    private fun startController(initialDevice: UsbDevice) {
-        controller = CarLifeController(
-            activity = this,
-            initialDevice = initialDevice,
-            reportStatus = ::onStatus,
-            onProjectionView = ::showProjectionView,
-        )
+    private fun startController(initialDevice: UsbDevice?) {
+        controller = when (transport) {
+            CarLifeTransport.USB_AOA -> CarLifeController(
+                activity = this,
+                initialDevice = requireNotNull(initialDevice),
+                reportStatus = ::onStatus,
+                onProjectionView = ::showProjectionView,
+            )
+            CarLifeTransport.WIFI_HOTSPOT -> WirelessCarLifeController(
+                activity = this,
+                reportStatus = ::onStatus,
+                onProjectionView = ::showProjectionView,
+            )
+        }
+    }
+
+    private fun restartController(
+        nextTransport: CarLifeTransport,
+        initialDevice: UsbDevice?,
+    ) {
+        controller?.close()
+        controller = null
+        transport = nextTransport
+        status = initialStatus()
+        connectionStepIndex = 0
+        setContentView(buildContentView())
+        startController(initialDevice)
     }
 
     private fun showProjectionView(view: View?) {
@@ -256,7 +289,7 @@ class CarLifeHostActivity : ComponentActivity() {
                 textSize = 34f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(0, dp(8), 0, 0)
-                text = getString(R.string.carlife_identifying)
+                text = getString(initialStatusTitle())
             }.also { statusTitle = it },
         )
         center.addView(
@@ -265,15 +298,10 @@ class CarLifeHostActivity : ComponentActivity() {
                 textSize = 18f
                 setPadding(0, dp(8), 0, dp(30))
                 setTextIsSelectable(true)
-                text = getString(R.string.carlife_keep_connected)
+                text = getString(connectionInstruction())
             }.also { statusDetail = it },
         )
-        val stepLabels = intArrayOf(
-            R.string.carlife_step_device,
-            R.string.carlife_step_protocol,
-            R.string.carlife_step_authentication,
-            R.string.carlife_step_projection,
-        )
+        val stepLabels = connectionStepLabels()
         val steps = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -308,7 +336,7 @@ class CarLifeHostActivity : ComponentActivity() {
         )
         detail.addView(
             TextView(this).apply {
-                text = getString(R.string.carlife_connection_mode)
+                text = getString(connectionModeLabel())
                 textSize = 24f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -393,9 +421,19 @@ class CarLifeHostActivity : ComponentActivity() {
             if (failed && next.error.retryable) View.VISIBLE else View.GONE
         when (next) {
             CarLifeStatus.IdentifyingDevice ->
-                showStatus(R.string.carlife_identifying, R.string.carlife_keep_connected)
+                showStatus(R.string.carlife_identifying, connectionInstruction())
+            CarLifeStatus.PreparingHotspot ->
+                showStatus(
+                    R.string.wireless_carlife_preparing_hotspot,
+                    R.string.wireless_carlife_preparing_hotspot_detail,
+                )
             CarLifeStatus.LoadingSdk ->
-                showStatus(R.string.carlife_loading_sdk, R.string.carlife_keep_connected)
+                showStatus(R.string.carlife_loading_sdk, connectionInstruction())
+            CarLifeStatus.WaitingForWirelessPhone ->
+                showStatus(
+                    R.string.wireless_carlife_waiting_phone,
+                    R.string.wireless_carlife_waiting_phone_detail,
+                )
             CarLifeStatus.RequestingUsbPermission ->
                 showStatus(
                     R.string.carlife_usb_permission,
@@ -408,12 +446,12 @@ class CarLifeHostActivity : ComponentActivity() {
                     R.string.carlife_negotiating,
                     next.progressPercent,
                 )
-                statusDetail?.text = getString(R.string.carlife_phone_prompt_detail)
+                statusDetail?.text = getString(phonePromptDetail())
             }
             CarLifeStatus.Authenticating ->
-                showStatus(R.string.carlife_authenticating, R.string.carlife_keep_connected)
+                showStatus(R.string.carlife_authenticating, connectionInstruction())
             CarLifeStatus.PreparingDisplay ->
-                showStatus(R.string.carlife_preparing_display, R.string.carlife_keep_connected)
+                showStatus(R.string.carlife_preparing_display, connectionInstruction())
             is CarLifeStatus.Failed -> showFailure(next.error)
             CarLifeStatus.Running -> Unit
         }
@@ -443,12 +481,7 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     private fun updateConnectionSteps(failed: Boolean) {
-        val labels = intArrayOf(
-            R.string.carlife_step_device,
-            R.string.carlife_step_protocol,
-            R.string.carlife_step_authentication,
-            R.string.carlife_step_projection,
-        )
+        val labels = connectionStepLabels()
         connectionStepViews.forEachIndexed { index, view ->
             val prefix = when {
                 failed && index == connectionStepIndex -> "!"
@@ -469,7 +502,9 @@ class CarLifeHostActivity : ComponentActivity() {
 
     private fun CarLifeStatus.connectionStepIndex(): Int = when (this) {
         CarLifeStatus.IdentifyingDevice,
+        CarLifeStatus.PreparingHotspot,
         CarLifeStatus.LoadingSdk,
+        CarLifeStatus.WaitingForWirelessPhone,
         CarLifeStatus.RequestingUsbPermission,
         CarLifeStatus.SwitchingUsbMode -> 0
         is CarLifeStatus.NegotiatingProtocol -> 1
@@ -486,13 +521,19 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeFailureKind.USB_PERMISSION_DENIED -> R.string.carlife_error_usb_permission
         CarLifeFailureKind.AOA_UNSUPPORTED -> R.string.carlife_error_aoa_unsupported
         CarLifeFailureKind.AOA_SWITCH_TIMEOUT -> R.string.carlife_error_aoa_switch
+        CarLifeFailureKind.HOTSPOT_UNAVAILABLE ->
+            R.string.wireless_carlife_error_hotspot
         CarLifeFailureKind.PROTOCOL_TIMEOUT -> R.string.carlife_error_protocol
         CarLifeFailureKind.VERSION_UNSUPPORTED -> R.string.carlife_error_version
         CarLifeFailureKind.AUTHENTICATION_FAILED -> R.string.carlife_error_authentication
         CarLifeFailureKind.PHONE_UNSUPPORTED -> R.string.carlife_error_phone_unsupported
         CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED -> R.string.carlife_error_screen_permission
+        CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT ->
+            R.string.wireless_carlife_error_discovery
         CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
         CarLifeFailureKind.HEARTBEAT_TIMEOUT -> R.string.carlife_error_heartbeat
+        CarLifeFailureKind.NETWORK_DISCONNECTED ->
+            R.string.wireless_carlife_error_network
         CarLifeFailureKind.MEDIA_START_FAILED -> R.string.carlife_error_media
         CarLifeFailureKind.INTERNAL -> R.string.carlife_error_internal
     }
@@ -532,6 +573,73 @@ class CarLifeHostActivity : ComponentActivity() {
         )
     }
 
+    private fun acceptsLaunch(
+        requestedTransport: CarLifeTransport,
+        device: UsbDevice?,
+    ): Boolean = when (requestedTransport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            AirPlayPersistence.loadWirelessCarLifeEnabled(this) &&
+                HeadUnitCapabilityResolver.read(this).legacySoftAp
+        CarLifeTransport.USB_AOA -> {
+            val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+            AirPlayPersistence.loadWiredEnabled(this) &&
+                mode.allows(UsbProjectionTarget.CARLIFE) &&
+                device != null &&
+                UsbProjectionDeviceClassifier.classifyAttachment(
+                    device,
+                    mode.routingMode(),
+                    expectedAccessoryTarget = expectedCarLifeAccessoryTarget(),
+                ) == UsbProjectionTarget.CARLIFE
+        }
+    }
+
+    private fun initialStatus(): CarLifeStatus =
+        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            CarLifeStatus.PreparingHotspot
+        } else {
+            CarLifeStatus.IdentifyingDevice
+        }
+
+    private fun initialStatusTitle(): Int =
+        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            R.string.wireless_carlife_preparing_hotspot
+        } else {
+            R.string.carlife_identifying
+        }
+
+    private fun connectionModeLabel(): Int =
+        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            R.string.wireless_carlife_connection_mode
+        } else {
+            R.string.carlife_connection_mode
+        }
+
+    private fun connectionInstruction(): Int =
+        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            R.string.wireless_carlife_keep_connected
+        } else {
+            R.string.carlife_keep_connected
+        }
+
+    private fun phonePromptDetail(): Int =
+        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            R.string.wireless_carlife_phone_prompt_detail
+        } else {
+            R.string.carlife_phone_prompt_detail
+        }
+
+    private fun connectionStepLabels(): IntArray =
+        intArrayOf(
+            if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+                R.string.wireless_carlife_step_network
+            } else {
+                R.string.carlife_step_device
+            },
+            R.string.carlife_step_protocol,
+            R.string.carlife_step_authentication,
+            R.string.carlife_step_projection,
+        )
+
     private fun findAttachedCarLifePhone(): UsbDevice? {
         val mode = AirPlayPersistence.loadWiredProjectionMode(this)
         return (getSystemService(Context.USB_SERVICE) as? UsbManager)
@@ -561,10 +669,20 @@ class CarLifeHostActivity : ComponentActivity() {
             getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
 
+    private fun Intent.carLifeTransport(): CarLifeTransport =
+        CarLifeTransport.fromIntentValue(getStringExtra(EXTRA_TRANSPORT))
+
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val EXTRA_TRANSPORT =
+            "com.shilapi.xcertplay.extra.CARLIFE_TRANSPORT"
+
+        internal fun wirelessHotspotIntent(context: Context): Intent =
+            Intent(context, CarLifeHostActivity::class.java)
+                .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_HOTSPOT.intentValue)
+
         private val BACKGROUND = GeekPlayTheme.BACKGROUND
         private val SURFACE = GeekPlayTheme.SURFACE
         private val BORDER = GeekPlayTheme.BORDER

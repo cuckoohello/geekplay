@@ -573,6 +573,9 @@ class GeekPlayActivity : ComponentActivity() {
         val wiredEnabled = AirPlayPersistence.loadWiredEnabled(this)
         val wiredMode = AirPlayPersistence.loadWiredProjectionMode(this)
         val wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(this)
+        val wirelessCarLifeEnabled =
+            AirPlayPersistence.loadWirelessCarLifeEnabled(this)
+        val wirelessCarLifeAvailable = headUnitCapabilities.legacySoftAp
         val wiredTarget = wiredProjectionTarget()
         val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
         if (wirelessAvailable && wirelessPermissionGranted && wirelessEnabled) {
@@ -738,9 +741,63 @@ class GeekPlayActivity : ComponentActivity() {
                 addWirelessConnectAction(wireless, selectedDevice)
         }
 
+        val wirelessCarLife = column().apply {
+            setPadding(dp(20), dp(8), dp(8), dp(8))
+        }
+        connectionMethodHeader(
+            wirelessCarLife,
+            title = getString(R.string.wireless_carlife_title),
+            enabled = wirelessCarLifeEnabled,
+            available = wirelessCarLifeAvailable,
+        ) { enabled ->
+            AirPlayPersistence.saveWirelessCarLifeEnabled(this, enabled)
+            render()
+        }
+        val wirelessCarLifeStatus = when {
+            !wirelessCarLifeAvailable ->
+                getString(R.string.wireless_carlife_requires_gkui)
+            !wirelessCarLifeEnabled -> getString(R.string.common_disabled)
+            hasSession -> getString(R.string.connection_in_use)
+            else -> getString(R.string.wireless_carlife_ready)
+        }
+        wirelessCarLife.addView(
+            centeredConnectionStatus(
+                wirelessCarLifeStatus,
+                if (
+                    wirelessCarLifeAvailable &&
+                    wirelessCarLifeEnabled &&
+                    !hasSession
+                ) {
+                    getString(R.string.wireless_carlife_connect_instruction)
+                } else {
+                    null
+                },
+                emphasized = false,
+            ),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ),
+        )
+        if (
+            wirelessCarLifeAvailable &&
+            wirelessCarLifeEnabled &&
+            !hasSession
+        ) {
+            wirelessCarLife.addView(
+                button(
+                    getString(R.string.wireless_carlife_connect),
+                    true,
+                    ::openWirelessCarLife,
+                ),
+                matchButton(0, 60),
+            )
+        }
+
         columns.addView(
             wired,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.36f),
         )
         columns.addView(
             divider(),
@@ -748,7 +805,15 @@ class GeekPlayActivity : ComponentActivity() {
         )
         columns.addView(
             wireless,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.35f),
+        )
+        columns.addView(
+            divider(),
+            LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        columns.addView(
+            wirelessCarLife,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.29f),
         )
         parent.addView(
             columns,
@@ -3413,6 +3478,28 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
+    private fun openWirelessCarLife() {
+        if (!AirPlayPersistence.loadWirelessCarLifeEnabled(this)) {
+            toast(getString(R.string.wireless_carlife_disabled))
+            return
+        }
+        if (!headUnitCapabilities.legacySoftAp) {
+            toast(getString(R.string.wireless_carlife_requires_gkui))
+            return
+        }
+        val open = {
+            startActivity(
+                CarLifeHostActivity.wirelessHotspotIntent(this)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+        }
+        if (CarPlayBackgroundSession.hasSession()) {
+            CarPlayBackgroundSession.stop(this) { runOnUiThread(open) }
+        } else {
+            open()
+        }
+    }
+
     private fun connect() {
         if (setupError != null) { toast(setupError!!); return }
         val launchMode = currentLaunchMode()
@@ -3525,6 +3612,7 @@ class GeekPlayActivity : ComponentActivity() {
                 AirPlayPersistence.loadWiredEnabled(this),
                 AirPlayPersistence.loadWiredProjectionMode(this),
                 AirPlayPersistence.loadWirelessEnabled(this),
+                AirPlayPersistence.loadWirelessCarLifeEnabled(this),
                 iphoneLookupState,
                 connectedIphoneCandidates.map { it.address },
                 selectedWirelessCandidateAddress,
@@ -3567,7 +3655,9 @@ class GeekPlayActivity : ComponentActivity() {
                     appendLine(
                         "Enabled transports: wired=${AirPlayPersistence.loadWiredEnabled(appContext)} " +
                             "wiredMode=${AirPlayPersistence.loadWiredProjectionMode(appContext)} " +
-                            "wireless=${AirPlayPersistence.loadWirelessEnabled(appContext)}",
+                            "wirelessCarPlay=${AirPlayPersistence.loadWirelessEnabled(appContext)} " +
+                            "wirelessCarLife=" +
+                            AirPlayPersistence.loadWirelessCarLifeEnabled(appContext),
                     )
                     appendLine(
                         "Wireless network mode: " +

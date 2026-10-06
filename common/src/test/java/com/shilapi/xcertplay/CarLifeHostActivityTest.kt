@@ -45,11 +45,20 @@ class CarLifeHostActivityTest {
     @After
     fun resetWiredMode() {
         AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
+        AirPlayPersistence.saveWirelessCarLifeEnabled(
+            RuntimeEnvironment.getApplication(),
+            false,
+        )
+        AirPlayPersistence.saveAppLanguage(
+            RuntimeEnvironment.getApplication(),
+            AppLanguage.SIMPLIFIED_CHINESE,
+        )
         AirPlayPersistence.saveWiredProjectionMode(
             RuntimeEnvironment.getApplication(),
             WiredProjectionMode.BOTH,
         )
         CarLifeUsbTransition.clear(RuntimeEnvironment.getApplication())
+        removeGkuiSystemApp(RuntimeEnvironment.getApplication())
     }
 
     @Test
@@ -157,6 +166,63 @@ class CarLifeHostActivityTest {
             "peer=[ip]",
             sanitizeCarLifeFailureDetail("peer=192.168.1.12"),
         )
+    }
+
+    @Test
+    fun wirelessHotspotLaunchNeedsNoUsbAndUsesTheSharedConnectionUi() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessCarLifeEnabled(application, true)
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessHotspotIntent(application),
+        )
+        val activity = controller.create().get()
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+
+        assertFalse(activity.isFinishing)
+        val text = visibleText(root).joinToString("\n")
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_connection_mode)))
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_preparing_hotspot)))
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_step_network)))
+        assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
+        saveScreenshot(root, "wireless-carlife-preparing-hotspot")
+
+        controller.destroy()
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w800dp-h480dp-land")
+    fun compactWirelessHotspotPageKeepsConnectionGuidanceVisible() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessCarLifeEnabled(application, true)
+        AirPlayPersistence.saveAppLanguage(application, AppLanguage.ENGLISH)
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessHotspotIntent(application),
+        )
+        val activity = controller.create().get()
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        val text = visibleText(root)
+
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_connection_mode)))
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_preparing_hotspot)))
+        assertTrue(text.contains(activity.getString(R.string.back_to_geekplay)))
+        saveScreenshot(root, "wireless-carlife-preparing-hotspot-800x480")
+
+        controller.destroy()
+    }
+
+    @Test
+    fun disabledWirelessCarLifeLaunchFinishesWithoutStartingUsbFallback() {
+        installGkuiSystemApp(RuntimeEnvironment.getApplication())
+        val activity = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessHotspotIntent(RuntimeEnvironment.getApplication()),
+        ).create().get()
+
+        assertTrue(activity.isFinishing)
     }
 
     private fun attachIntent(vendorId: Int, productId: Int): Intent =

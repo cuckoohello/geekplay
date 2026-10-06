@@ -24,7 +24,7 @@ internal class CarLifeController(
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
     private val sessionFactory: CarLifeSdkSessionFactory = ReflectiveCarLifeSdkSessionFactory,
-) : AutoCloseable {
+) : CarLifeConnectionController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val usbManager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
     private val permissionAction = "${activity.packageName}.CARLIFE_USB_PERMISSION"
@@ -94,7 +94,7 @@ internal class CarLifeController(
         mainHandler.post { beginAttempt(initialDevice) }
     }
 
-    fun retry() {
+    override fun retry() {
         if (closed.get()) return
         val candidate = findAttachedCandidate()
         if (candidate == null) {
@@ -107,15 +107,15 @@ internal class CarLifeController(
         beginAttempt(candidate)
     }
 
-    fun onResume() {
+    override fun onResume() {
         session?.onResume()
     }
 
-    fun onPause() {
+    override fun onPause() {
         session?.onPause()
     }
 
-    fun onUsbAttached(device: UsbDevice) {
+    override fun onUsbAttached(device: UsbDevice) {
         if (closed.get() || !isCarLifeCandidate(device)) return
         selectedDevice = device
         physicalDetach = false
@@ -190,6 +190,7 @@ internal class CarLifeController(
         try {
             val nextSession = sessionFactory.create(
                 activity,
+                CarLifeTransport.USB_AOA,
                 listenerFor(attemptGeneration),
             )
             if (closed.get() || generation != attemptGeneration) {
@@ -341,6 +342,7 @@ internal class CarLifeController(
 
     private fun fail(kind: CarLifeFailureKind, detail: String?) {
         if (closed.get()) return
+        generation++
         clearTimeout()
         running = false
         CarLifeUsbTransition.clear(activity)

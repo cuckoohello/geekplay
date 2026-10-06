@@ -40,6 +40,7 @@ internal interface CarLifeSdkSession : Closeable {
 internal fun interface CarLifeSdkSessionFactory {
     fun create(
         context: Activity,
+        transport: CarLifeTransport,
         listener: CarLifeSdkListener,
     ): CarLifeSdkSession
 }
@@ -47,12 +48,14 @@ internal fun interface CarLifeSdkSessionFactory {
 internal object ReflectiveCarLifeSdkSessionFactory : CarLifeSdkSessionFactory {
     override fun create(
         context: Activity,
+        transport: CarLifeTransport,
         listener: CarLifeSdkListener,
-    ): CarLifeSdkSession = ReflectiveCarLifeSdkSession(context, listener)
+    ): CarLifeSdkSession = ReflectiveCarLifeSdkSession(context, transport, listener)
 }
 
 private class ReflectiveCarLifeSdkSession(
     private val activity: Activity,
+    private val transport: CarLifeTransport,
     private val listener: CarLifeSdkListener,
 ) : CarLifeSdkSession {
     private val closed = AtomicBoolean(false)
@@ -90,7 +93,7 @@ private class ReflectiveCarLifeSdkSession(
             val features = linkedMapOf<String, Int>(
                 "USB_MTU" to 16_384,
                 "I_FRAME_INTERVAL" to 300,
-                "CONNECT_TYPE" to 2,
+                "CONNECT_TYPE" to transport.sdkConnectType,
             )
             val configs = linkedMapOf<String, Any>(
                 "CONFIG_LOG_LEVEL" to 3,
