@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 75
-        versionName = "0.2.65"
+        versionCode = 76
+        versionName = "0.2.66"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "remove-legacy-android-projection"
+val releaseTag = "wired-carlife-usb-fix"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

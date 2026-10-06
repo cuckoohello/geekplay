@@ -417,17 +417,11 @@ internal class CarLifeController(
     }
 
     private fun permissionPendingIntent(): PendingIntent {
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_IMMUTABLE
-            } else {
-                0
-            }
         return PendingIntent.getBroadcast(
             activity,
             PERMISSION_REQUEST_CODE,
             Intent(permissionAction).setPackage(activity.packageName),
-            flags,
+            usbPermissionPendingIntentFlags(),
         )
     }
 

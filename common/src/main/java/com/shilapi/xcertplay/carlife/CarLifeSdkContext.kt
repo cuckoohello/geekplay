@@ -12,6 +12,14 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import java.util.IdentityHashMap
 
+internal fun usbPermissionPendingIntentFlags(): Int =
+    PendingIntent.FLAG_UPDATE_CURRENT or
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
+        }
+
 /**
  * Adapts the pinned 2022 SDK's USB receiver to current PendingIntent and receiver-export rules.
  */
@@ -94,17 +102,11 @@ internal class CarLifeSdkContext(
     }
 
     private fun permissionPendingIntent(): PendingIntent {
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_IMMUTABLE
-            } else {
-                0
-            }
         return PendingIntent.getBroadcast(
             baseContext,
             SDK_PERMISSION_REQUEST_CODE,
             Intent(permissionAction).setPackage(packageName),
-            flags,
+            usbPermissionPendingIntentFlags(),
         )
     }
 

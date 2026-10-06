@@ -97,7 +97,7 @@ private class ReflectiveCarLifeSdkSession(
             )
             val configs = linkedMapOf<String, Any>(
                 "CONFIG_LOG_LEVEL" to 3,
-                "CONFIG_USE_ASYNC_USB_MODE" to false,
+                "CONFIG_USE_ASYNC_USB_MODE" to true,
                 "VEHICLE_PROTOCOL_VERSION" to 4,
                 "CONFIG_CONTENT_ENCRYPTION" to false,
                 "CONFIG_BLUETOOTH_AUDIO" to false,

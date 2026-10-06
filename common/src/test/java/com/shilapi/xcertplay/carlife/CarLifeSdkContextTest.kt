@@ -1,14 +1,17 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Looper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -57,6 +60,26 @@ class CarLifeSdkContextTest {
         assertEquals(listOf(LEGACY_SDK_PERMISSION_ACTION), receivedActions)
         assertEquals(listOf(true), permissionResults)
         sdkContext.unregisterReceiver(sdkReceiver)
+        activity.finish()
+    }
+
+    @Test
+    fun permissionPendingIntentAllowsUsbManagerToFillResultExtras() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val sdkContext = CarLifeSdkContext(activity.applicationContext) {}
+        val pendingIntent = ReflectionHelpers.callInstanceMethod<PendingIntent>(
+            sdkContext,
+            "permissionPendingIntent",
+        )
+        val flags = shadowOf(pendingIntent).flags
+
+        assertTrue(flags and PendingIntent.FLAG_UPDATE_CURRENT != 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            assertTrue(flags and PendingIntent.FLAG_MUTABLE != 0)
+        } else {
+            assertEquals(0, flags and PendingIntent.FLAG_MUTABLE)
+        }
+        assertEquals(0, flags and PendingIntent.FLAG_IMMUTABLE)
         activity.finish()
     }
 
