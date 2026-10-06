@@ -89,7 +89,7 @@ class CarLifeHostActivityTest {
     }
 
     @Test
-    fun autoModeAcceptsHuaweiAndShowsTypedSdkAssetFailure() {
+    fun autoModeAcceptsHuaweiAndShowsTypedProtocolFailure() {
         val device = usbDevice(
             UsbProjectionDeviceClassifier.HUAWEI_VENDOR_ID,
             0x103a,
@@ -105,10 +105,27 @@ class CarLifeHostActivityTest {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
 
         shadowOf(Looper.getMainLooper()).idle()
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "onStatus",
+            ReflectionHelpers.ClassParameter.from(
+                CarLifeStatus::class.java,
+                CarLifeStatus.Failed(
+                    CarLifeFailure(
+                        CarLifeFailureKind.PROTOCOL_INITIALIZATION,
+                        "native protocol unavailable",
+                    ),
+                ),
+            ),
+        )
 
         val text = visibleText(root).joinToString("\n")
         assertTrue(text.contains(activity.getString(R.string.carlife_connection_failed)))
-        assertTrue(text.contains(activity.getString(R.string.carlife_error_sdk_missing)))
+        assertTrue(
+            text.contains(
+                activity.getString(R.string.carlife_error_protocol_initialization),
+            ),
+        )
         assertTrue(text.contains("CL-001"))
         assertTrue(text.contains(activity.getString(R.string.carlife_connection_mode)))
         assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
@@ -116,7 +133,7 @@ class CarLifeHostActivityTest {
         val panel = content.getChildAt(1) as ViewGroup
         val columns = panel.getChildAt(0) as ViewGroup
         assertEquals(3, columns.childCount)
-        saveScreenshot(root, "carlife-sdk-missing")
+        saveScreenshot(root, "carlife-native-protocol-failure")
 
         controller.pause().stop().destroy()
     }

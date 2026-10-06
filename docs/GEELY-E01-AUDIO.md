@@ -1,134 +1,115 @@
-# Geely E01 CarPlay audio routing
+# 几何 E01 CarPlay 音频路由
 
-Status: 2026-09-28
+状态：2026-09-28
 
-The firmware-level navigation focus and DSP findings in
-`GE13-NAVIGATION-AUDIO-20261002.zh-CN.md` supersede this document's historical
-implementation and build-status sections.
+`GE13-NAVIGATION-AUDIO-20261002.zh-CN.md` 中的固件级导航焦点和 DSP 结论已取代本文
+关于历史实现及构建状态的内容。
 
-## Scope
+## 范围
 
-This note records the wired CarPlay audio-routing investigation on a Geely E01
-head unit running Android 5.1 / API 22. It covers main audio, alternate
-navigation audio, Android stream selection, and the remaining app-specific
-limitation.
+本文记录搭载 Android 5.1 / API 22 的几何 E01 车机有线 CarPlay 音频路由调查，
+涵盖主音频、备用导航音频、Android 音频流选择，以及仍然存在的应用特定限制。
 
-No MFi certificate or private-key material is included.
+本文不包含 MFi 证书或私钥材料。
 
-## Data flow
+## 数据流
 
-1. `AirPlayInfoPlist` advertises supported CarPlay audio stream formats.
-2. The iPhone selects stream type 100 for main audio and type 101 for
-   alternate audio.
-3. `CarPlayMediaEngine` parses the RTSP `SETUP` metadata.
-4. `AndroidMediaSink` creates a legacy `AudioTrack` on API 22.
-5. `navigation_audio_stream_type` selects the legacy navigation stream on any
-   head unit. The default is 10; the settings page also exposes 16, 4, and 3
-   for device-specific testing.
-6. AudioFlinger and the head-unit audio policy route stream 3 as media and the
-   selected navigation stream independently.
-7. Standard Android uses `navigation_audio_ducking_enabled`: disabled requests
-   no navigation focus, while enabled requests
-   `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`. GKUI always requests the same
-   duckable focus and uses the UI switch only to read or write the OEM
-   `NAVI_MIX_SWITCH` value. The GKUI framework and DSP decide whether the
-   accepted focus request reduces entertainment audio.
-8. Media never requests audio focus. Phone and Siri always request
-   `AUDIOFOCUS_GAIN_TRANSIENT` on their selected stream on both GKUI and
-   standard Android. GeekPlay does not change AudioTrack gain in response to
-   external duck events.
+1. `AirPlayInfoPlist` 声明支持的 CarPlay 音频流格式。
+2. iPhone 为主音频选择 stream type 100，为备用音频选择 stream type 101。
+3. `CarPlayMediaEngine` 解析 RTSP `SETUP` 元数据。
+4. `AndroidMediaSink` 在 API 22 上创建旧版 `AudioTrack`。
+5. `navigation_audio_stream_type` 用于在任意车机上选择旧版导航音频流。默认值为
+   10；设置页面还提供 16、4 和 3，用于特定设备测试。
+6. AudioFlinger 和车机音频策略将 stream 3 作为媒体音频路由，并独立路由所选的
+   导航音频流。
+7. 标准 Android 使用 `navigation_audio_ducking_enabled`：关闭时不请求导航音频
+   焦点，开启时请求 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`。GKUI 始终请求相同的
+   可压低焦点，界面开关只负责读写 OEM `NAVI_MIX_SWITCH` 值。是否在焦点请求获准后
+   降低娱乐音频音量，由 GKUI 框架和 DSP 决定。
+8. 媒体音频从不请求音频焦点。在 GKUI 和标准 Android 上，电话和 Siri 始终在各自
+   选择的音频流上请求 `AUDIOFOCUS_GAIN_TRANSIENT`。GeekPlay 不会响应外部 duck
+   事件而修改 `AudioTrack` 增益。
 
-## Verified evidence
+## 已验证证据
 
-| Observation | Evidence | Conclusion |
+| 观察项 | 证据 | 结论 |
 | --- | --- | --- |
-| E01 vendor streams | Framework `AudioPolicy` maps `NAVIGATION_GUIDE` to 10 and `NAVIGATION_TURN_HINT` to 4; `AudioManager` separately defines `STREAM_NAVI_ALERT` as 16 | Stream 10 is the main navigation TTS channel; stream 4 and stream 16 are distinct |
-| Amap navigation | RTSP repeatedly negotiated `type=100`, `audioType=media`; prepared route was 3 | Amap mixes its navigation into main audio in the tested flow |
-| Apple Maps navigation | RTSP negotiated `type=101`, `audioType=default`; prepared route was 10 | Apple Maps uses CarPlay alternateAudio |
-| Android routing | AudioFlinger simultaneously showed active GeekPlay tracks with Type 3 and Type 10 | Stream 10 was not remapped to media |
-| Volume-key selection | During active Type 3 and Type 10 playback, media volume changed 15 -> 16 -> 18 while navigation stayed 18 | The Activity still directed hardware volume keys to media |
-| Stability | No fatal exception or audio-renderer failure during either navigation run | The concurrent streams are stable |
+| E01 厂商音频流 | Framework `AudioPolicy` 将 `NAVIGATION_GUIDE` 映射到 10，将 `NAVIGATION_TURN_HINT` 映射到 4；`AudioManager` 另行将 `STREAM_NAVI_ALERT` 定义为 16 | Stream 10 是主要导航 TTS 声道；stream 4 和 stream 16 是不同声道 |
+| 高德地图导航 | RTSP 重复协商得到 `type=100`、`audioType=media`；预备路由为 3 | 在已测试流程中，高德地图把导航音频混入主音频 |
+| Apple 地图导航 | RTSP 协商得到 `type=101`、`audioType=default`；预备路由为 10 | Apple 地图使用 CarPlay `alternateAudio` |
+| Android 路由 | AudioFlinger 同时显示 GeekPlay 的 Type 3 和 Type 10 音轨处于活动状态 | Stream 10 没有被重新映射到媒体声道 |
+| 音量键选择 | Type 3 和 Type 10 同时播放时，媒体音量从 15 变为 16、18，而导航音量保持 18 | Activity 仍将硬件音量键指向媒体声道 |
+| 稳定性 | 两次导航测试均未出现致命异常或音频渲染器故障 | 并发音频流运行稳定 |
 
-The supporting temporary captures were:
+辅助验证使用了以下临时抓取文件：
 
 - `/tmp/e01-audio-route-postfix.txt`
 - `/tmp/e01-audio-route-apple-maps.txt`
 - `/tmp/e01-audioflinger-apple-maps.txt`
 
-They are not repository artifacts; the durable findings are recorded here.
+这些文件不属于仓库制品；可持久追溯的结论已记录在本文中。
 
-## Change matrix
+## 变更矩阵
 
-| Area | Before | After | Reason | Impact |
+| 范围 | 变更前 | 变更后 | 原因 | 影响 |
 | --- | --- | --- | --- | --- |
-| Type 101 capability | Only labeled `compatibility` and `default` entries | Adds one unqualified type 101 entry and retains labeled entries | Match the observed wired receiver capability shape | Apple Maps can negotiate alternateAudio |
-| API 22 AudioTrack | Non-phone audio used stream 3 | Navigation uses the user-selected stream on every model, defaulting to vendor stream 10; media remains stream 3 | Preserve separate media/navigation mixer channels without overriding explicit settings by model | AudioFlinger receives independent tracks |
-| Volume keys | Activity explicitly selected navigation stream and later forced stream 3 | No Activity override; Android/GKUI selects from active audio and focus | Stream selection belongs to the vehicle audio policy | No `setVolumeControlStream` or hidden `forceVolumeControlStream` call |
-| Activity recreation | No audio stream state handoff | Active audio types are replayed to a newly attached Activity listener | Preserve the volume target across Activity recreation | Avoids falling back to media during an active prompt |
-| Navigation stream setting | E01 navigation was hardcoded to stream 10 and other models fell back to stream 3 | `navigation_audio_stream_type` persists 10, 16, 4, or 3; unsupported values sanitize to 10 and explicit choices apply on every model | Allow direct comparison with each head unit's routing choices | Applies to the next CarPlay connection |
-| Music ducking setting | All platforms used app preferences to control focus | GKUI controls `NAVI_MIX_SWITCH`; standard Android keeps the app preference | GKUI and standard Android implement reduction at different layers | One UI meaning with platform-specific storage |
-| Settings test | Required a CarPlay Type 101 source | Disconnected settings can play a short tone on the selected stream using the selected mode 1/3 policy | Isolate Android routing and focus behavior from iPhone/app behavior | Refuses to run while a CarPlay session exists, preventing focus interference |
-| AudioFocus | All platforms skipped focus when ducking was disabled | GKUI always uses `MAY_DUCK`; standard Android remains conditional | GKUI requires navigation focus events even when DSP reduction is disabled | GKUI focus lifecycle no longer depends on the switch |
-| Non-navigation focus | User switch controlled media, phone and standard-Android Siri | Media never requests focus; phone and Siri always request gain 2 | Replace a broad compatibility switch with category policy | Same behavior on GKUI and standard Android |
-| Local gain | External duck set active tracks to 20%; previews were fixed at 50% | No `AudioTrack.setVolume` calls | Keep output policy simple | System and source control audible level |
+| Type 101 能力 | 只有带 `compatibility` 和 `default` 标签的条目 | 增加一个不带标签的 type 101 条目，同时保留原有带标签条目 | 匹配实测有线接收端的能力结构 | Apple 地图可以协商 `alternateAudio` |
+| API 22 `AudioTrack` | 非电话音频使用 stream 3 | 所有车型的导航均使用用户选择的音频流，默认使用厂商 stream 10；媒体仍使用 stream 3 | 保持媒体和导航使用独立混音声道，同时避免车型判断覆盖显式设置 | AudioFlinger 接收到相互独立的音轨 |
+| 音量键 | Activity 显式选择导航音频流，随后强制切回 stream 3 | Activity 不再覆盖；Android/GKUI 根据活动音频和焦点进行选择 | 音频流选择应由车辆音频策略负责 | 不再调用 `setVolumeControlStream` 或隐藏的 `forceVolumeControlStream` |
+| Activity 重建 | 没有音频流状态交接 | 将活动音频类型重新通知新挂接的 Activity 监听器 | Activity 重建后继续保持正确的音量控制目标 | 避免活动提示音期间回退到媒体声道 |
+| 导航声道设置 | E01 导航固定使用 stream 10，其他车型回退到 stream 3 | `navigation_audio_stream_type` 持久化 10、16、4 或 3；不支持的值规整为 10，显式选择对所有车型生效 | 支持直接比较不同车机的路由选择 | 在下一次 CarPlay 连接时生效 |
+| 音乐压低设置 | 所有平台均通过应用偏好控制焦点 | GKUI 控制 `NAVI_MIX_SWITCH`；标准 Android 保留应用偏好 | GKUI 和标准 Android 在不同层级实现音量压低 | 界面语义统一，底层存储随平台变化 |
+| 设置测试 | 必须存在 CarPlay Type 101 音源 | 断开连接时，可按所选音频流和所选 mode 1/3 策略播放短提示音 | 将 Android 路由和焦点行为与 iPhone/应用行为隔离验证 | CarPlay 会话存在时拒绝测试，避免焦点干扰 |
+| `AudioFocus` | 关闭压低时，所有平台均跳过焦点请求 | GKUI 始终使用 `MAY_DUCK`；标准 Android 仍按条件请求 | 即使 DSP 音量压低已关闭，GKUI 仍需要导航焦点事件 | GKUI 焦点生命周期不再依赖界面开关 |
+| 非导航焦点 | 用户开关同时控制媒体、电话和标准 Android 上的 Siri | 媒体从不请求焦点；电话和 Siri 始终请求 gain 2 | 使用按类别划分的策略替代宽泛的兼容开关 | GKUI 和标准 Android 行为一致 |
+| 本地增益 | 外部 duck 事件将活动音轨设为 20%；预览音量固定为 50% | 不再调用 `AudioTrack.setVolume` | 保持输出策略简单 | 可听音量由系统和音源控制 |
 
-## Known limitation
+## 已知限制
 
-Amap used type 100/media for both music and navigation in the tested session.
-Once iOS mixes those sources into one PCM stream, the receiver cannot separate
-them into independent E01 channels. Apple Maps is the reference validation path
-because it supplied type 101 alternateAudio.
+在已测试会话中，高德地图将音乐和导航都放入 type 100/media。iOS 一旦将这些音源
+混合为同一条 PCM 音频流，接收端就无法再将它们拆分到独立的 E01 声道。Apple 地图
+可以提供独立的 type 101 `alternateAudio`，因此将其作为参考验证路径。
 
-The analyzed Amap Auto 9.1 configuration confirms that its local TTS engine
-passes the selected Android stream type to both legacy `AudioTrack` and
-`requestAudioFocus`. That validates the settings-test method, but it does not
-change the CarPlay limitation above: a receiver-side stream choice only applies
-after iOS supplies a separate Type 101 stream.
+对高德地图车机版 9.1 配置的分析确认，其本地 TTS 引擎会将所选 Android stream type
+同时传给旧版 `AudioTrack` 和 `requestAudioFocus`。这验证了设置页测试方法，但不会
+改变上述 CarPlay 限制：只有 iOS 提供独立的 Type 101 音频流后，接收端选择声道才会
+生效。
 
-## Validation checklist
+## 验收清单
 
-- Disconnect CarPlay, open GeekPlay Settings -> Navigation audio, and select
-  stream 10.
-- Tap `Test selected channel`; confirm a short tone is audible and
-  `dumpsys audio` attributes it to `STREAM_NAVI_TTS`.
-- Repeat the local test for streams 16, 4, and 3. Record audibility, mixer
-  behavior, and the hardware volume category for every option.
-- Re-select the preferred stream, close and reopen GeekPlay, and confirm the
-  selection persists.
-- On standard Android, leave `Lower music during directions` disabled and
-  confirm the channel test does not request audio focus.
-- On GKUI, leave the switch disabled and confirm the system value is `0` while
-  the channel test still requests stream 10 / gain 3.
-- Enable the switch on GKUI, confirm the system value becomes `1`, and verify
-  that the same focus request now activates the head unit's reduction policy.
-- Start wired CarPlay and keep music playing. Confirm main audio creates
-  AudioFlinger Type 3.
-- Start Apple Maps navigation and trigger at least one spoken instruction.
-- Confirm Type 101 creates the selected AudioFlinger stream concurrently with
-  Type 3.
-- With ducking disabled on GKUI, confirm the next Type 101 prompt logs
-  `mixingMode=3 mixControl=GKUI_SYSTEM focusGain=MAY_DUCK focus=granted`,
-  while music remains at full volume.
-- With ducking enabled, confirm the focus log is unchanged and that music
-  follows the E01 reduction policy.
-- Press a hardware volume key during each mode and record the stream selected
-  by the vehicle; GeekPlay does not override the vehicle's volume target.
-- After Type 101 teardown, confirm the navigation focus owner is absent and the
-  vehicle selects the remaining active stream without an Activity override.
-- Repeat after one Activity recreation and one CarPlay reconnect to confirm
-  that focus is restored while active and never remains after teardown.
-- Confirm CarPlay remains visible and no `AndroidRuntime`, `AudioTrack`, or
-  audio-focus exception is logged.
+- 断开 CarPlay，打开 GeekPlay 设置 -> 导航音频，然后选择 stream 10。
+- 点击 `测试所选声道`；确认可以听到短提示音，且 `dumpsys audio` 将其归入
+  `STREAM_NAVI_TTS`。
+- 对 stream 16、4 和 3 重复本地测试。记录每个选项的可听性、混音行为和硬件音量
+  类别。
+- 重新选择首选音频流，关闭并重新打开 GeekPlay，确认选择结果得到保留。
+- 在标准 Android 上保持 `导航时降低音乐音量` 关闭，确认声道测试不会请求音频焦点。
+- 在 GKUI 上保持该开关关闭，确认系统值为 `0`，同时声道测试仍请求
+  stream 10 / gain 3。
+- 在 GKUI 上开启该开关，确认系统值变为 `1`，并验证相同的焦点请求会激活车机的
+  音量压低策略。
+- 启动有线 CarPlay 并保持音乐播放，确认主音频创建 AudioFlinger Type 3。
+- 启动 Apple 地图导航，并至少触发一次语音播报。
+- 确认 Type 101 与 Type 3 对应的 AudioFlinger 音轨同时存在。
+- 在 GKUI 上关闭音量压低，确认下一次 Type 101 提示音记录
+  `mixingMode=3 mixControl=GKUI_SYSTEM focusGain=MAY_DUCK focus=granted`，
+  同时音乐保持完整音量。
+- 开启音量压低后，确认焦点日志不变，且音乐遵循 E01 的音量压低策略。
+- 在每种模式下按下硬件音量键并记录车辆选中的音频流；GeekPlay 不覆盖车辆的音量
+  控制目标。
+- Type 101 拆除后，确认导航焦点持有者已不存在，且车辆无需 Activity 覆盖即可选择
+  剩余的活动音频流。
+- 在一次 Activity 重建和一次 CarPlay 重连后重复测试，确认焦点在音频活动期间恢复，
+  并且在拆除后不会残留。
+- 确认 CarPlay 始终可见，且日志中没有 `AndroidRuntime`、`AudioTrack` 或音频焦点
+  异常。
 
-## Historical build status
+## 历史构建状态
 
-The original implementation was validated in its own release, but its focus
-policy has since been replaced. Use
-`GE13-NAVIGATION-AUDIO-20261002.zh-CN.md` for current build evidence and
-acceptance criteria.
+原始实现已在对应版本中完成验证，但其焦点策略后来已经替换。当前构建证据和验收
+标准请参阅 `GE13-NAVIGATION-AUDIO-20261002.zh-CN.md`。
 
-## Rollback
+## 回滚
 
-Reinstall the previous release APK to restore the prior behavior. For source
-rollback, revert the navigation-audio implementation commit. No preference
-migration or database rollback is required.
+重新安装上一版本 APK 即可恢复此前行为。源码回滚时，撤销导航音频实现提交即可。
+无需迁移偏好设置或回滚数据库。

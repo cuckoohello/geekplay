@@ -1,0 +1,323 @@
+package com.shilapi.xcertplay.carlife
+
+import java.io.ByteArrayOutputStream
+
+internal data class CarLifeProtocolVersion(
+    val majorVersion: Int,
+    val minorVersion: Int,
+)
+
+internal data class CarLifeProtocolVersionMatchStatus(
+    val matchStatus: Int,
+)
+
+internal data class CarLifeStatisticsInfo(
+    val cuid: String,
+    val versionName: String,
+    val versionCode: Int,
+    val channel: String,
+    val connectCount: Int,
+    val connectSuccessCount: Int,
+    val connectTimeMillis: Int,
+    val crashLog: String? = null,
+)
+
+internal data class CarLifeDeviceInfo(
+    val os: String? = null,
+    val board: String? = null,
+    val bootloader: String? = null,
+    val brand: String? = null,
+    val cpuAbi: String? = null,
+    val cpuAbi2: String? = null,
+    val device: String? = null,
+    val display: String? = null,
+    val fingerprint: String? = null,
+    val hardware: String? = null,
+    val host: String? = null,
+    val cid: String? = null,
+    val manufacturer: String? = null,
+    val model: String? = null,
+    val product: String? = null,
+    val serial: String? = null,
+    val codename: String? = null,
+    val incremental: String? = null,
+    val release: String? = null,
+    val sdk: String? = null,
+    val sdkInt: Int? = null,
+    val token: String? = null,
+    val bluetoothAddress: String? = null,
+)
+
+internal data class CarLifeAuthenticationResult(
+    val authenticated: Boolean,
+)
+
+internal data class CarLifeVideoEncoderInfo(
+    val width: Int,
+    val height: Int,
+    val frameRate: Int,
+)
+
+internal object CarLifeProtoCodec {
+    fun encode(message: CarLifeProtocolVersion): ByteArray =
+        ProtoWriter()
+            .int32(1, message.majorVersion)
+            .int32(2, message.minorVersion)
+            .toByteArray()
+
+    fun decodeProtocolVersionMatchStatus(
+        payload: ByteArray,
+    ): CarLifeProtocolVersionMatchStatus {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeProtocolVersionMatchStatus(fields.requiredInt32(1))
+    }
+
+    fun encode(message: CarLifeStatisticsInfo): ByteArray =
+        ProtoWriter()
+            .string(1, message.cuid)
+            .string(2, message.versionName)
+            .int32(3, message.versionCode)
+            .string(4, message.channel)
+            .int32(5, message.connectCount)
+            .int32(6, message.connectSuccessCount)
+            .int32(7, message.connectTimeMillis)
+            .apply { message.crashLog?.let { string(8, it) } }
+            .toByteArray()
+
+    fun encode(message: CarLifeDeviceInfo): ByteArray =
+        ProtoWriter()
+            .optionalString(1, message.os)
+            .optionalString(2, message.board)
+            .optionalString(3, message.bootloader)
+            .optionalString(4, message.brand)
+            .optionalString(5, message.cpuAbi)
+            .optionalString(6, message.cpuAbi2)
+            .optionalString(7, message.device)
+            .optionalString(8, message.display)
+            .optionalString(9, message.fingerprint)
+            .optionalString(10, message.hardware)
+            .optionalString(11, message.host)
+            .optionalString(12, message.cid)
+            .optionalString(13, message.manufacturer)
+            .optionalString(14, message.model)
+            .optionalString(15, message.product)
+            .optionalString(16, message.serial)
+            .optionalString(17, message.codename)
+            .optionalString(18, message.incremental)
+            .optionalString(19, message.release)
+            .optionalString(20, message.sdk)
+            .apply { message.sdkInt?.let { int32(21, it) } }
+            .optionalString(22, message.token)
+            .optionalString(23, message.bluetoothAddress)
+            .toByteArray()
+
+    fun decodeDeviceInfo(payload: ByteArray): CarLifeDeviceInfo {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeDeviceInfo(
+            os = fields.optionalString(1),
+            board = fields.optionalString(2),
+            bootloader = fields.optionalString(3),
+            brand = fields.optionalString(4),
+            cpuAbi = fields.optionalString(5),
+            cpuAbi2 = fields.optionalString(6),
+            device = fields.optionalString(7),
+            display = fields.optionalString(8),
+            fingerprint = fields.optionalString(9),
+            hardware = fields.optionalString(10),
+            host = fields.optionalString(11),
+            cid = fields.optionalString(12),
+            manufacturer = fields.optionalString(13),
+            model = fields.optionalString(14),
+            product = fields.optionalString(15),
+            serial = fields.optionalString(16),
+            codename = fields.optionalString(17),
+            incremental = fields.optionalString(18),
+            release = fields.optionalString(19),
+            sdk = fields.optionalString(20),
+            sdkInt = fields.optionalInt32(21),
+            token = fields.optionalString(22),
+            bluetoothAddress = fields.optionalString(23),
+        )
+    }
+
+    fun decodeAuthenticationResult(payload: ByteArray): CarLifeAuthenticationResult {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeAuthenticationResult(fields.requiredInt32(1) != 0)
+    }
+
+    fun encode(message: CarLifeVideoEncoderInfo): ByteArray =
+        ProtoWriter()
+            .int32(1, message.width)
+            .int32(2, message.height)
+            .int32(3, message.frameRate)
+            .toByteArray()
+
+    fun decodeVideoEncoderInfo(payload: ByteArray): CarLifeVideoEncoderInfo {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeVideoEncoderInfo(
+            width = fields.requiredInt32(1),
+            height = fields.requiredInt32(2),
+            frameRate = fields.requiredInt32(3),
+        )
+    }
+
+    private class ProtoWriter {
+        private val output = ByteArrayOutputStream()
+
+        fun int32(fieldNumber: Int, value: Int): ProtoWriter {
+            require(value >= 0) { "Negative protobuf int32 values are not supported" }
+            tag(fieldNumber, WIRE_VARINT)
+            varint(value.toLong())
+            return this
+        }
+
+        fun string(fieldNumber: Int, value: String): ProtoWriter {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            tag(fieldNumber, WIRE_LENGTH_DELIMITED)
+            varint(bytes.size.toLong())
+            output.write(bytes)
+            return this
+        }
+
+        fun optionalString(fieldNumber: Int, value: String?): ProtoWriter {
+            if (value != null) string(fieldNumber, value)
+            return this
+        }
+
+        fun toByteArray(): ByteArray = output.toByteArray()
+
+        private fun tag(fieldNumber: Int, wireType: Int) {
+            require(fieldNumber > 0) { "Protobuf field numbers must be positive" }
+            varint(((fieldNumber shl 3) or wireType).toLong())
+        }
+
+        private fun varint(value: Long) {
+            var remaining = value
+            while (remaining and -0x80L != 0L) {
+                output.write(((remaining and 0x7f) or 0x80).toInt())
+                remaining = remaining ushr 7
+            }
+            output.write(remaining.toInt())
+        }
+    }
+
+    private class ProtoFields private constructor(
+        private val values: Map<Int, List<ProtoValue>>,
+    ) {
+        fun requiredInt32(fieldNumber: Int): Int =
+            optionalInt32(fieldNumber)
+                ?: throw CarLifeProtocolException(
+                    "Missing required protobuf varint field $fieldNumber",
+                )
+
+        fun optionalInt32(fieldNumber: Int): Int? {
+            val value = values[fieldNumber]?.lastOrNull() ?: return null
+            val number = (value as? ProtoValue.Varint)?.value
+                ?: throw CarLifeProtocolException(
+                    "Protobuf field $fieldNumber has the wrong wire type",
+                )
+            if (number !in 0..Int.MAX_VALUE.toLong()) {
+                throw CarLifeProtocolException(
+                    "Protobuf field $fieldNumber is outside the supported int32 range",
+                )
+            }
+            return number.toInt()
+        }
+
+        fun optionalString(fieldNumber: Int): String? {
+            val value = values[fieldNumber]?.lastOrNull() ?: return null
+            val bytes = (value as? ProtoValue.Bytes)?.value
+                ?: throw CarLifeProtocolException(
+                    "Protobuf field $fieldNumber has the wrong wire type",
+                )
+            return bytes.toString(Charsets.UTF_8)
+        }
+
+        companion object {
+            fun parse(payload: ByteArray): ProtoFields {
+                val values = linkedMapOf<Int, MutableList<ProtoValue>>()
+                var offset = 0
+                while (offset < payload.size) {
+                    val tag = readVarint(payload, offset)
+                    offset = tag.nextOffset
+                    val fieldNumber = (tag.value ushr 3).toInt()
+                    val wireType = (tag.value and 0x07).toInt()
+                    if (fieldNumber <= 0) {
+                        throw CarLifeProtocolException("Invalid protobuf field number")
+                    }
+                    val value = when (wireType) {
+                        WIRE_VARINT -> {
+                            val decoded = readVarint(payload, offset)
+                            offset = decoded.nextOffset
+                            ProtoValue.Varint(decoded.value)
+                        }
+                        WIRE_FIXED_64 -> {
+                            requireRemaining(payload, offset, 8)
+                            offset += 8
+                            ProtoValue.Ignored
+                        }
+                        WIRE_LENGTH_DELIMITED -> {
+                            val length = readVarint(payload, offset)
+                            offset = length.nextOffset
+                            if (length.value !in 0..Int.MAX_VALUE.toLong()) {
+                                throw CarLifeProtocolException(
+                                    "Invalid protobuf length ${length.value}",
+                                )
+                            }
+                            val byteCount = length.value.toInt()
+                            requireRemaining(payload, offset, byteCount)
+                            val bytes = payload.copyOfRange(offset, offset + byteCount)
+                            offset += byteCount
+                            ProtoValue.Bytes(bytes)
+                        }
+                        WIRE_FIXED_32 -> {
+                            requireRemaining(payload, offset, 4)
+                            offset += 4
+                            ProtoValue.Ignored
+                        }
+                        else -> throw CarLifeProtocolException(
+                            "Unsupported protobuf wire type $wireType",
+                        )
+                    }
+                    values.getOrPut(fieldNumber, ::mutableListOf).add(value)
+                }
+                return ProtoFields(values)
+            }
+
+            private fun readVarint(payload: ByteArray, startOffset: Int): VarintResult {
+                var value = 0L
+                var offset = startOffset
+                var shift = 0
+                while (offset < payload.size && shift < 64) {
+                    val next = payload[offset++].toInt() and 0xff
+                    value = value or ((next and 0x7f).toLong() shl shift)
+                    if (next and 0x80 == 0) return VarintResult(value, offset)
+                    shift += 7
+                }
+                throw CarLifeProtocolException("Malformed protobuf varint")
+            }
+
+            private fun requireRemaining(payload: ByteArray, offset: Int, byteCount: Int) {
+                if (byteCount < 0 || offset > payload.size - byteCount) {
+                    throw CarLifeProtocolException("Truncated protobuf field")
+                }
+            }
+        }
+    }
+
+    private sealed interface ProtoValue {
+        data class Varint(val value: Long) : ProtoValue
+        data class Bytes(val value: ByteArray) : ProtoValue
+        data object Ignored : ProtoValue
+    }
+
+    private data class VarintResult(
+        val value: Long,
+        val nextOffset: Int,
+    )
+
+    private const val WIRE_VARINT = 0
+    private const val WIRE_FIXED_64 = 1
+    private const val WIRE_LENGTH_DELIMITED = 2
+    private const val WIRE_FIXED_32 = 5
+}

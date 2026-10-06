@@ -138,6 +138,18 @@ class UsbProjectionDeviceClassifierTest {
     }
 
     @Test
+    fun allAoaAccessoryProductIdsAreRecognized() {
+        (0x2d00..0x2d05).forEach { productId ->
+            assertTrue(
+                UsbProjectionDeviceClassifier.isAccessoryMode(
+                    UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
+                    productId,
+                ),
+            )
+        }
+    }
+
+    @Test
     fun carLifeOnlyRejectsAppleAndSingleInterfaceMassStorage() {
         assertEquals(
             UsbProjectionTarget.NONE,

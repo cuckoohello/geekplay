@@ -50,7 +50,7 @@
     <string name="carlife_recovery_hint">The connection remains local to the phone and head unit.</string>
     <string name="carlife_retry_hint">Review the failure detail, then reconnect or retry.</string>
     <string name="carlife_identifying">Identifying CarLife phone…</string>
-    <string name="carlife_loading_sdk">Loading CarLife protocol engine…</string>
+    <string name="carlife_starting_protocol">Starting native CarLife protocol…</string>
     <string name="carlife_usb_permission">USB permission required</string>
     <string name="carlife_usb_permission_detail">Allow GeekPlay to access the connected Android phone.</string>
     <string name="carlife_switching_usb">Switching to CarLife USB mode…</string>
@@ -66,9 +66,7 @@
     <string name="carlife_step_protocol">Protocol</string>
     <string name="carlife_step_authentication">Secure</string>
     <string name="carlife_step_projection">Display</string>
-    <string name="carlife_error_sdk_missing">This build does not contain the verified CarLife protocol engine.</string>
-    <string name="carlife_error_sdk_integrity">The CarLife protocol engine did not pass its integrity check.</string>
-    <string name="carlife_error_sdk_load">The CarLife protocol engine could not be initialized.</string>
+    <string name="carlife_error_protocol_initialization">The native CarLife protocol transport could not be initialized.</string>
     <string name="carlife_error_usb_permission">USB access was not granted. Reconnect and allow access to continue.</string>
     <string name="carlife_error_aoa_unsupported">This Android phone does not support the USB accessory mode required by CarLife.</string>
     <string name="carlife_error_aoa_switch">The phone did not switch to CarLife USB mode. Unlock it and reconnect the data cable.</string>
@@ -121,6 +119,7 @@
     <string name="wireless_carlife_p2p_error_discovery">No CarLife phone was discovered. Connect the selected phone to vehicle Bluetooth and open CarLife.</string>
     <string name="wireless_carlife_hotspot_error_disconnected">The head-unit hotspot or CarLife network link was disconnected.</string>
     <string name="wireless_carlife_p2p_error_disconnected">The CarLife Bluetooth or Wi-Fi Direct link was disconnected.</string>
+    <string name="wireless_carlife_error_protocol_unavailable">Native wireless CarLife is not available in this build. Use wired USB CarLife.</string>
     <string name="wireless_carplay_title">Wireless CarPlay</string>
     <string name="wireless_requires_gkui">Wireless CarPlay is available only on GKUI head units</string>
     <string name="wireless_platform_unrecognized">This system was not identified as GKUI. Wired CarPlay remains available.</string>

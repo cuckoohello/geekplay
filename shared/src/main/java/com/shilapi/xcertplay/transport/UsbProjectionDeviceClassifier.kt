@@ -29,6 +29,8 @@ object UsbProjectionDeviceClassifier {
 
     const val AOA_ACCESSORY_PRODUCT_ID = 0x2d00
     const val AOA_ACCESSORY_ADB_PRODUCT_ID = 0x2d01
+    const val AOA_AUDIO_PRODUCT_ID = 0x2d02
+    const val AOA_AUDIO_ADB_PRODUCT_ID = 0x2d03
     const val AOA_AUDIO_ACCESSORY_PRODUCT_ID = 0x2d04
     const val AOA_AUDIO_ACCESSORY_ADB_PRODUCT_ID = 0x2d05
 
@@ -44,6 +46,8 @@ object UsbProjectionDeviceClassifier {
     private val accessoryProductIds = setOf(
         AOA_ACCESSORY_PRODUCT_ID,
         AOA_ACCESSORY_ADB_PRODUCT_ID,
+        AOA_AUDIO_PRODUCT_ID,
+        AOA_AUDIO_ADB_PRODUCT_ID,
         AOA_AUDIO_ACCESSORY_PRODUCT_ID,
         AOA_AUDIO_ACCESSORY_ADB_PRODUCT_ID,
     )

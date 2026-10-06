@@ -10,8 +10,11 @@ import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.WiredProjectionMode
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,15 +52,17 @@ class CarLifeControllerTest {
     }
 
     @Test
-    fun sdkCallbacksAdvanceThroughProtocolToRunning() {
+    fun nativeCallbacksAdvanceThroughProtocolToRunning() {
+        device = accessoryDevice()
         attachDevice(hasPermission = true)
         val statuses = mutableListOf<CarLifeStatus>()
         val factory = FakeFactory()
         val controller = controller(factory, statuses)
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertTrue(statuses.last() is CarLifeStatus.SwitchingUsbMode)
+        assertEquals(CarLifeStatus.StartingProtocol, statuses.last())
         assertEquals(CarLifeTransport.USB_AOA, factory.transport)
+        assertSame(device, factory.usbDevice)
         factory.listener.onAttached()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(CarLifeStatus.NegotiatingProtocol(0), statuses.last())
@@ -79,19 +84,20 @@ class CarLifeControllerTest {
     }
 
     @Test
-    fun phoneExceptionTypesMapToStableFailureCodes() {
+    fun authenticationFailureMapsToStableFailureCode() {
+        device = accessoryDevice()
         attachDevice(hasPermission = true)
         val statuses = mutableListOf<CarLifeStatus>()
         val factory = FakeFactory()
         val controller = controller(factory, statuses)
         shadowOf(Looper.getMainLooper()).idle()
 
-        factory.listener.onConnectException(3)
+        factory.listener.onAuthenticationFailed()
         shadowOf(Looper.getMainLooper()).idle()
 
         val failure = (statuses.last() as CarLifeStatus.Failed).error
-        assertEquals(CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED, failure.kind)
-        assertEquals("CL-205", failure.code)
+        assertEquals(CarLifeFailureKind.AUTHENTICATION_FAILED, failure.kind)
+        assertEquals("CL-203", failure.code)
         assertEquals(1, factory.session.closeCount)
         controller.close()
     }
@@ -117,6 +123,45 @@ class CarLifeControllerTest {
     }
 
     @Test
+    fun permittedPhoneRunsAoaSwitchWithoutCreatingSession() {
+        attachDevice(hasPermission = true)
+        val statuses = mutableListOf<CarLifeStatus>()
+        val factory = FakeFactory()
+        val switcher = RecordingAoaSwitcher()
+        val controller = controller(factory, statuses, switcher)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(switcher.called.await(2, TimeUnit.SECONDS))
+        assertSame(device, switcher.device)
+        assertEquals(0, factory.createCount)
+        assertEquals(CarLifeStatus.SwitchingUsbMode, statuses.last())
+        assertTrue(CarLifeUsbTransition.isExpected(activity))
+        controller.close()
+    }
+
+    @Test
+    fun lateOriginalDeviceDetachDoesNotTearDownReenumeratedAccessory() {
+        val originalDevice = device
+        attachDevice(hasPermission = true)
+        val statuses = mutableListOf<CarLifeStatus>()
+        val factory = FakeFactory()
+        val controller = controller(factory, statuses)
+        shadowOf(Looper.getMainLooper()).idle()
+        val accessory = accessoryDevice()
+        val manager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
+        shadowOf(manager).addOrUpdateUsbDevice(accessory, true)
+
+        controller.onUsbAttached(accessory)
+        shadowOf(Looper.getMainLooper()).idle()
+        controller.onUsbDetached(originalDevice)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(CarLifeStatus.StartingProtocol, statuses.last())
+        assertEquals(0, factory.session.closeCount)
+        controller.close()
+    }
+
+    @Test
     fun permittedPhoneThatDoesNotReenumerateGetsAoaTimeout() {
         attachDevice(hasPermission = true)
         val statuses = mutableListOf<CarLifeStatus>()
@@ -136,7 +181,8 @@ class CarLifeControllerTest {
     }
 
     @Test
-    fun attachedPhoneThatDoesNotFinishHandshakeGetsProtocolTimeout() {
+    fun attachedAccessoryThatDoesNotFinishHandshakeGetsProtocolTimeout() {
+        device = accessoryDevice()
         attachDevice(hasPermission = true)
         val statuses = mutableListOf<CarLifeStatus>()
         val factory = FakeFactory()
@@ -161,6 +207,7 @@ class CarLifeControllerTest {
 
     @Test
     fun establishedPhoneWithoutVideoGetsMediaTimeout() {
+        device = accessoryDevice()
         attachDevice(hasPermission = true)
         val statuses = mutableListOf<CarLifeStatus>()
         val factory = FakeFactory()
@@ -183,18 +230,26 @@ class CarLifeControllerTest {
     private fun controller(
         factory: FakeFactory,
         statuses: MutableList<CarLifeStatus>,
+        switcher: CarLifeAoaSwitcher = CarLifeAoaSwitcher { _, _ -> },
     ): CarLifeController = CarLifeController(
         activity = activity,
         initialDevice = device,
         reportStatus = statuses::add,
         onProjectionView = {},
         sessionFactory = factory,
+        aoaSwitcher = switcher,
     )
 
     private fun attachDevice(hasPermission: Boolean) {
         val manager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
         shadowOf(manager).addOrUpdateUsbDevice(device, hasPermission)
     }
+
+    private fun accessoryDevice(): UsbDevice =
+        usbDevice(
+            UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
+            UsbProjectionDeviceClassifier.AOA_ACCESSORY_PRODUCT_ID,
+        )
 
     private fun usbDevice(vendorId: Int, productId: Int): UsbDevice =
         Shadow.newInstanceOf(UsbDevice::class.java).also { usb ->
@@ -203,19 +258,32 @@ class CarLifeControllerTest {
             ReflectionHelpers.setField(usb, "mProductId", productId)
         }
 
-    private class FakeFactory : CarLifeSdkSessionFactory {
-        lateinit var listener: CarLifeSdkListener
+    private class RecordingAoaSwitcher : CarLifeAoaSwitcher {
+        val called = CountDownLatch(1)
+        @Volatile var device: UsbDevice? = null
+
+        override fun switchToAccessory(usbManager: UsbManager, device: UsbDevice) {
+            this.device = device
+            called.countDown()
+        }
+    }
+
+    private class FakeFactory : CarLifeSessionFactory {
+        lateinit var listener: CarLifeSessionListener
         lateinit var session: FakeSession
         lateinit var transport: CarLifeTransport
+        var usbDevice: UsbDevice? = null
         var createCount = 0
 
         override fun create(
             context: Activity,
             transport: CarLifeTransport,
-            listener: CarLifeSdkListener,
-        ): CarLifeSdkSession {
+            usbDevice: UsbDevice?,
+            listener: CarLifeSessionListener,
+        ): CarLifeSession {
             createCount++
             this.transport = transport
+            this.usbDevice = usbDevice
             this.listener = listener
             session = FakeSession(View(context))
             return session
@@ -224,7 +292,7 @@ class CarLifeControllerTest {
 
     private class FakeSession(
         override val projectionView: View,
-    ) : CarLifeSdkSession {
+    ) : CarLifeSession {
         var closeCount = 0
 
         override fun start() = Unit

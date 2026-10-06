@@ -23,7 +23,7 @@ internal class WirelessCarLifeController(
     private val transport: CarLifeTransport,
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
-    private val sessionFactory: CarLifeSdkSessionFactory = ReflectiveCarLifeSdkSessionFactory,
+    private val sessionFactory: CarLifeSessionFactory = NativeCarLifeSessionFactory,
     private val networkFactory: CarLifeWirelessNetworkSessionFactory =
         defaultNetworkFactory(transport),
     private val sppFactory: CarLifeSppStreamFactory = GocCarLifeSppStreamFactory,
@@ -38,7 +38,7 @@ internal class WirelessCarLifeController(
     private var networkSession: CarLifeWirelessNetworkSession? = null
     @Volatile
     private var sppStream: BlockingDuplexByteStream? = null
-    private var session: CarLifeSdkSession? = null
+    private var session: CarLifeSession? = null
     private var attached = false
     private var established = false
     private var running = false
@@ -49,7 +49,7 @@ internal class WirelessCarLifeController(
         if (closed.get() || status is CarLifeStatus.Failed || running) return@Runnable
         val failure = when (status) {
             CarLifeStatus.PreparingHotspot -> CarLifeFailureKind.HOTSPOT_UNAVAILABLE
-            CarLifeStatus.LoadingSdk,
+            CarLifeStatus.StartingProtocol,
             CarLifeStatus.WaitingForWirelessPhone -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
             else -> when {
                 !attached -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
@@ -162,7 +162,7 @@ internal class WirelessCarLifeController(
                             registerNetworkReceiver()
                             scheduleNetworkCheck(NETWORK_MONITOR_INTERVAL_MILLIS)
                         }
-                        startSdkAttempt(attemptGeneration, info.peerDeviceName)
+                        startProtocolAttempt(attemptGeneration, info.peerDeviceName)
                     },
                     onFailure = { error ->
                         fail(
@@ -175,14 +175,15 @@ internal class WirelessCarLifeController(
         }
     }
 
-    private fun startSdkAttempt(attemptGeneration: Int, peerDeviceName: String?) {
+    private fun startProtocolAttempt(attemptGeneration: Int, peerDeviceName: String?) {
         if (closed.get() || generation != attemptGeneration) return
         clearTimeout()
-        updateStatus(CarLifeStatus.LoadingSdk)
+        updateStatus(CarLifeStatus.StartingProtocol)
         try {
             val nextSession = sessionFactory.create(
                 activity,
                 transport,
+                null,
                 listenerFor(attemptGeneration),
             )
             if (closed.get() || generation != attemptGeneration) {
@@ -203,12 +204,13 @@ internal class WirelessCarLifeController(
                     )
                 }
             }
-        } catch (error: CarLifeSdkException) {
+        } catch (error: CarLifeConnectionException) {
             fail(error.failureKind, error.message)
         } catch (error: Throwable) {
             fail(
-                CarLifeFailureKind.SDK_LOAD,
-                "Wireless CarLife SDK initialization failed: ${error.javaClass.simpleName}",
+                CarLifeFailureKind.PROTOCOL_INITIALIZATION,
+                "Wireless CarLife protocol initialization failed: " +
+                    error.javaClass.simpleName,
             )
         }
     }
@@ -216,7 +218,7 @@ internal class WirelessCarLifeController(
     private fun runBootstrap(
         attemptGeneration: Int,
         peerDeviceName: String,
-        sdkSession: CarLifeSdkSession,
+        session: CarLifeSession,
     ) {
         while (!closed.get() && generation == attemptGeneration) {
             val stream = try {
@@ -264,7 +266,7 @@ internal class WirelessCarLifeController(
                         }
                         CarLifeWirelessBootstrapCodec.WIRELESS_IP_RESPONSE -> {
                             val phoneIp = CarLifeWirelessBootstrapCodec.phoneIpv4(frame.payload)
-                            sdkSession.attachWireless(phoneIp)
+                            session.attachWireless(phoneIp)
                         }
                     }
                 }
@@ -297,29 +299,23 @@ internal class WirelessCarLifeController(
         }
     }
 
-    private fun listenerFor(attemptGeneration: Int): CarLifeSdkListener =
-        object : CarLifeSdkListener {
+    private fun listenerFor(attemptGeneration: Int): CarLifeSessionListener =
+        object : CarLifeSessionListener {
             override fun onAttached() = dispatch(attemptGeneration) {
                 attached = true
                 updateStatus(CarLifeStatus.NegotiatingProtocol(0))
                 scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
             }
 
-            override fun onReattached() = onAttached()
-
             override fun onProgress(progressPercent: Int) = dispatch(attemptGeneration) {
-                when {
-                    progressPercent >= 70 -> {
-                        established = true
-                        updateStatus(CarLifeStatus.PreparingDisplay)
-                        scheduleTimeout(MEDIA_TIMEOUT_MILLIS)
-                    }
-                    progressPercent >= 30 -> {
-                        updateStatus(CarLifeStatus.Authenticating)
-                        scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
-                    }
-                    else -> updateStatus(
-                        CarLifeStatus.NegotiatingProtocol(progressPercent.coerceIn(0, 100)),
+                if (progressPercent >= 30) {
+                    updateStatus(CarLifeStatus.Authenticating)
+                    scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+                } else {
+                    updateStatus(
+                        CarLifeStatus.NegotiatingProtocol(
+                            progressPercent.coerceIn(0, 100),
+                        ),
                     )
                 }
             }
@@ -346,7 +342,7 @@ internal class WirelessCarLifeController(
                     attached -> CarLifeFailureKind.PROTOCOL_TIMEOUT
                     else -> CarLifeFailureKind.NETWORK_DISCONNECTED
                 }
-                fail(failure, "Wireless CarLife SDK reported a detached connection")
+                fail(failure, "Wireless CarLife protocol transport detached")
             }
 
             override fun onAuthenticationFailed() = dispatch(attemptGeneration) {
@@ -363,24 +359,13 @@ internal class WirelessCarLifeController(
                 )
             }
 
-            override fun onConnectException(exceptionType: Int) = dispatch(attemptGeneration) {
-                val kind = when (exceptionType) {
-                    1 -> CarLifeFailureKind.PHONE_UNSUPPORTED
-                    2, 3 -> CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED
-                    else -> CarLifeFailureKind.INTERNAL
-                }
-                fail(kind, "CarLife phone exception type=$exceptionType")
-            }
-
-            override fun onUsbPermissionResult(granted: Boolean) = Unit
-
             override fun onRuntimeFailure(error: Throwable) = dispatch(attemptGeneration) {
                 fail(runtimeFailureKind(error), error.message ?: error.javaClass.simpleName)
             }
         }
 
     private fun runtimeFailureKind(error: Throwable): CarLifeFailureKind {
-        if (error is CarLifeSdkException) return error.failureKind
+        if (error is CarLifeConnectionException) return error.failureKind
         val message = error.message.orEmpty()
         return when {
             error is SocketException ||

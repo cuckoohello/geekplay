@@ -3,7 +3,7 @@ package com.shilapi.xcertplay.carlife
 sealed interface CarLifeStatus {
     data object IdentifyingDevice : CarLifeStatus
     data object PreparingHotspot : CarLifeStatus
-    data object LoadingSdk : CarLifeStatus
+    data object StartingProtocol : CarLifeStatus
     data object WaitingForWirelessPhone : CarLifeStatus
     data object RequestingUsbPermission : CarLifeStatus
     data object SwitchingUsbMode : CarLifeStatus
@@ -18,13 +18,12 @@ enum class CarLifeFailureKind(
     val code: String,
     val retryable: Boolean,
 ) {
-    SDK_MISSING("CL-001", false),
-    SDK_INTEGRITY("CL-002", false),
-    SDK_LOAD("CL-003", false),
+    PROTOCOL_INITIALIZATION("CL-001", true),
     USB_PERMISSION_DENIED("CL-101", true),
     AOA_UNSUPPORTED("CL-102", true),
     AOA_SWITCH_TIMEOUT("CL-103", true),
     HOTSPOT_UNAVAILABLE("CL-104", true),
+    WIRELESS_PROTOCOL_UNSUPPORTED("CL-105", false),
     PROTOCOL_TIMEOUT("CL-201", true),
     VERSION_UNSUPPORTED("CL-202", false),
     AUTHENTICATION_FAILED("CL-203", false),

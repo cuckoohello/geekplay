@@ -429,8 +429,8 @@ class CarLifeHostActivity : ComponentActivity() {
                     wirelessPreparingTitle(),
                     wirelessPreparingDetail(),
                 )
-            CarLifeStatus.LoadingSdk ->
-                showStatus(R.string.carlife_loading_sdk, connectionInstruction())
+            CarLifeStatus.StartingProtocol ->
+                showStatus(R.string.carlife_starting_protocol, connectionInstruction())
             CarLifeStatus.WaitingForWirelessPhone ->
                 showStatus(
                     R.string.wireless_carlife_waiting_phone,
@@ -505,7 +505,7 @@ class CarLifeHostActivity : ComponentActivity() {
     private fun CarLifeStatus.connectionStepIndex(): Int = when (this) {
         CarLifeStatus.IdentifyingDevice,
         CarLifeStatus.PreparingHotspot,
-        CarLifeStatus.LoadingSdk,
+        CarLifeStatus.StartingProtocol,
         CarLifeStatus.WaitingForWirelessPhone,
         CarLifeStatus.RequestingUsbPermission,
         CarLifeStatus.SwitchingUsbMode -> 0
@@ -517,13 +517,14 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     private fun failureText(kind: CarLifeFailureKind): Int = when (kind) {
-        CarLifeFailureKind.SDK_MISSING -> R.string.carlife_error_sdk_missing
-        CarLifeFailureKind.SDK_INTEGRITY -> R.string.carlife_error_sdk_integrity
-        CarLifeFailureKind.SDK_LOAD -> R.string.carlife_error_sdk_load
+        CarLifeFailureKind.PROTOCOL_INITIALIZATION ->
+            R.string.carlife_error_protocol_initialization
         CarLifeFailureKind.USB_PERMISSION_DENIED -> R.string.carlife_error_usb_permission
         CarLifeFailureKind.AOA_UNSUPPORTED -> R.string.carlife_error_aoa_unsupported
         CarLifeFailureKind.AOA_SWITCH_TIMEOUT -> R.string.carlife_error_aoa_switch
         CarLifeFailureKind.HOTSPOT_UNAVAILABLE -> wirelessNetworkUnavailableText()
+        CarLifeFailureKind.WIRELESS_PROTOCOL_UNSUPPORTED ->
+            R.string.wireless_carlife_error_protocol_unavailable
         CarLifeFailureKind.PROTOCOL_TIMEOUT -> R.string.carlife_error_protocol
         CarLifeFailureKind.VERSION_UNSUPPORTED -> R.string.carlife_error_version
         CarLifeFailureKind.AUTHENTICATION_FAILED -> R.string.carlife_error_authentication

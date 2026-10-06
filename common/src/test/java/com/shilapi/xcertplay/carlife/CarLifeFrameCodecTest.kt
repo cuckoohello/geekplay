@@ -1,0 +1,146 @@
+package com.shilapi.xcertplay.carlife
+
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import java.util.ArrayDeque
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class CarLifeFrameCodecTest {
+    @Test
+    fun protocolVersionFrameMatchesKnownCarLifeWireBytes() {
+        val packet = CarLifeFrameCodec.encode(
+            CarLifeFrame(
+                channel = CarLifeChannel.COMMAND,
+                serviceType = CarLifeService.HU_PROTOCOL_VERSION,
+                payload = CarLifeProtoCodec.encode(CarLifeProtocolVersion(4, 0)),
+            ),
+        )
+
+        assertArrayEquals(
+            hex(
+                "00000001" +
+                    "0000000c" +
+                    "00040000" +
+                    "00018001" +
+                    "08041000",
+            ),
+            packet,
+        )
+        assertFrameEquals(
+            CarLifeFrame(
+                channel = CarLifeChannel.COMMAND,
+                serviceType = CarLifeService.HU_PROTOCOL_VERSION,
+                payload = hex("08041000"),
+            ),
+            CarLifeFrameCodec.decode(packet),
+        )
+    }
+
+    @Test
+    fun mediaFrameUsesTwelveByteInnerHeader() {
+        val packet = CarLifeFrameCodec.encode(
+            CarLifeFrame(
+                channel = CarLifeChannel.VIDEO,
+                serviceType = CarLifeService.VIDEO_DATA,
+                payload = byteArrayOf(1, 2),
+                timestamp = 0x01020304,
+            ),
+        )
+
+        assertArrayEquals(
+            hex(
+                "00000002" +
+                    "0000000e" +
+                    "00000002" +
+                    "01020304" +
+                    "00020001" +
+                    "0102",
+            ),
+            packet,
+        )
+        assertFrameEquals(
+            CarLifeFrame(
+                channel = CarLifeChannel.VIDEO,
+                serviceType = CarLifeService.VIDEO_DATA,
+                payload = byteArrayOf(1, 2),
+                timestamp = 0x01020304,
+            ),
+            CarLifeFrameCodec.decode(packet),
+        )
+    }
+
+    @Test
+    fun readerHandlesFragmentedAndCoalescedUsbReads() {
+        val first = CarLifeFrameCodec.encode(
+            CarLifeFrame(
+                channel = CarLifeChannel.COMMAND,
+                serviceType = CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+                payload = hex("0801"),
+            ),
+        )
+        val second = CarLifeFrameCodec.encode(
+            CarLifeFrame(
+                channel = CarLifeChannel.VIDEO,
+                serviceType = CarLifeService.VIDEO_HEARTBEAT,
+                timestamp = 1234,
+            ),
+        )
+        val combined = first + second
+        val stream = FakeStream(
+            combined.copyOfRange(0, 3),
+            combined.copyOfRange(3, 11),
+            combined.copyOfRange(11, combined.size),
+        )
+        val reader = CarLifeFrameReader(stream)
+
+        assertEquals(
+            CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+            reader.read(1_000).serviceType,
+        )
+        val heartbeat = reader.read(1_000)
+        assertEquals(CarLifeChannel.VIDEO, heartbeat.channel)
+        assertEquals(CarLifeService.VIDEO_HEARTBEAT, heartbeat.serviceType)
+        assertEquals(1234, heartbeat.timestamp)
+    }
+
+    @Test
+    fun oversizedOuterBodyIsRejectedBeforeAllocation() {
+        val stream = FakeStream(
+            hex("0000000104000001"),
+        )
+
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeFrameReader(stream).read(1_000)
+        }
+    }
+
+    private fun assertFrameEquals(expected: CarLifeFrame, actual: CarLifeFrame) {
+        assertEquals(expected.channel, actual.channel)
+        assertEquals(expected.serviceType, actual.serviceType)
+        assertEquals(expected.timestamp, actual.timestamp)
+        assertEquals(expected.reserved, actual.reserved)
+        assertArrayEquals(expected.payload, actual.payload)
+    }
+
+    private class FakeStream(vararg chunks: ByteArray) : BlockingDuplexByteStream {
+        private val chunks = ArrayDeque(chunks.toList())
+
+        override fun send(data: ByteArray) = Unit
+
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+            val next = chunks.pollFirst() ?: return null
+            if (next.size <= maxBytes) return next
+            chunks.addFirst(next.copyOfRange(maxBytes, next.size))
+            return next.copyOf(maxBytes)
+        }
+
+        override fun close() = Unit
+    }
+
+    companion object {
+        private fun hex(value: String): ByteArray =
+            value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+}

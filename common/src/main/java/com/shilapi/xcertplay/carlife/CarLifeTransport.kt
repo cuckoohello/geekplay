@@ -3,12 +3,11 @@ package com.shilapi.xcertplay.carlife
 import android.hardware.usb.UsbDevice
 
 internal enum class CarLifeTransport(
-    val sdkConnectType: Int,
     val intentValue: String,
 ) {
-    USB_AOA(2, "usb_aoa"),
-    WIFI_HOTSPOT(5, "wifi_hotspot"),
-    WIFI_DIRECT(9, "wifi_direct"),
+    USB_AOA("usb_aoa"),
+    WIFI_HOTSPOT("wifi_hotspot"),
+    WIFI_DIRECT("wifi_direct"),
     ;
 
     companion object {

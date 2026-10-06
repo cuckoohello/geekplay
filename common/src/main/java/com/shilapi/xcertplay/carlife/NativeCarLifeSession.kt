@@ -1,0 +1,250 @@
+package com.shilapi.xcertplay.carlife
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.util.Log
+import android.view.View
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import java.io.EOFException
+import java.net.SocketTimeoutException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
+    override fun create(
+        context: Activity,
+        transport: CarLifeTransport,
+        usbDevice: UsbDevice?,
+        listener: CarLifeSessionListener,
+    ): CarLifeSession {
+        if (transport != CarLifeTransport.USB_AOA) {
+            throw CarLifeConnectionException(
+                CarLifeFailureKind.WIRELESS_PROTOCOL_UNSUPPORTED,
+                "Native wireless CarLife transport is not implemented",
+            )
+        }
+        return NativeCarLifeSession(
+            activity = context,
+            usbDevice = requireNotNull(usbDevice) {
+                "A CarLife USB session requires an accessory device"
+            },
+            listener = listener,
+            streamFactory = AndroidCarLifeUsbStreamFactory,
+            handshake = CarLifeHandshake(handshakeConfig(context)),
+        )
+    }
+
+    private fun handshakeConfig(activity: Activity): CarLifeHandshakeConfig {
+        val metrics = activity.resources.displayMetrics
+        val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
+        val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
+        val packageInfo = runCatching {
+            activity.packageManager.getPackageInfo(activity.packageName, 0)
+        }.getOrNull()
+        val versionName = packageInfo?.versionName ?: "unknown"
+        val versionCode = packageInfo?.let {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                it.longVersionCode.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                it.versionCode
+            }
+        } ?: 0
+        val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
+        return CarLifeHandshakeConfig(
+            statistics = CarLifeStatisticsInfo(
+                cuid = activity.packageName,
+                versionName = versionName,
+                versionCode = versionCode,
+                channel = GEOMETRY_VEHICLE_CHANNEL,
+                connectCount = 1,
+                connectSuccessCount = 1,
+                connectTimeMillis = 0,
+            ),
+            deviceInfo = CarLifeDeviceInfo(
+                os = "Android",
+                board = Build.BOARD,
+                bootloader = Build.BOOTLOADER,
+                brand = Build.BRAND,
+                cpuAbi = supportedAbis.getOrNull(0),
+                cpuAbi2 = supportedAbis.getOrNull(1),
+                device = Build.DEVICE,
+                display = Build.DISPLAY,
+                fingerprint = Build.FINGERPRINT,
+                hardware = Build.HARDWARE,
+                host = Build.HOST,
+                cid = Build.ID,
+                manufacturer = Build.MANUFACTURER,
+                model = Build.MODEL,
+                product = Build.PRODUCT,
+                serial = "unknown",
+                codename = Build.VERSION.CODENAME,
+                incremental = Build.VERSION.INCREMENTAL,
+                release = Build.VERSION.RELEASE,
+                sdk = Build.VERSION.SDK_INT.toString(),
+                sdkInt = Build.VERSION.SDK_INT,
+                bluetoothAddress = "unknown",
+            ),
+            videoEncoderInfo = CarLifeVideoEncoderInfo(
+                width = width,
+                height = height,
+                frameRate = 30,
+            ),
+        )
+    }
+
+    private const val GEOMETRY_VEHICLE_CHANNEL = "20312173"
+}
+
+internal class NativeCarLifeSession(
+    activity: Activity,
+    private val usbDevice: UsbDevice,
+    private val listener: CarLifeSessionListener,
+    private val streamFactory: CarLifeUsbStreamFactory,
+    private val handshake: CarLifeHandshake,
+) : CarLifeSession {
+    override val projectionView: View = View(activity).apply {
+        setBackgroundColor(Color.BLACK)
+    }
+
+    private val usbManager =
+        activity.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "carlife-native-usb").apply { isDaemon = true }
+    }
+    private val started = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+
+    @Volatile
+    private var stream: BlockingDuplexByteStream? = null
+
+    override fun start() {
+        if (closed.get() || !started.compareAndSet(false, true)) return
+        worker.execute(::runSession)
+    }
+
+    override fun onResume() = Unit
+
+    override fun onPause() = Unit
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        stream?.let { runCatching { it.close() } }
+        stream = null
+        worker.shutdownNow()
+    }
+
+    private fun runSession() {
+        var terminalEventReported = false
+        try {
+            val activeStream = streamFactory.open(usbManager, usbDevice)
+            if (closed.get()) {
+                activeStream.close()
+                return
+            }
+            stream = activeStream
+            Log.i(TAG, "USB transport attached")
+            listener.onAttached()
+            if (!applyOutput(activeStream, handshake.start())) {
+                terminalEventReported = true
+                return
+            }
+
+            val reader = CarLifeFrameReader(activeStream)
+            var nextHeartbeatMillis = System.currentTimeMillis() + HEARTBEAT_INTERVAL_MILLIS
+            while (!closed.get()) {
+                val output = try {
+                    val frame = reader.read(FRAME_READ_TIMEOUT_MILLIS)
+                    if (
+                        frame.channel == CarLifeChannel.COMMAND ||
+                        (
+                            frame.serviceType == CarLifeService.VIDEO_DATA &&
+                                handshake.state != CarLifeHandshakeState.STREAMING
+                            )
+                    ) {
+                        Log.i(
+                            TAG,
+                            "rx channel=${frame.channel} " +
+                                "service=${frame.serviceType} payload=${frame.payload.size}",
+                        )
+                    }
+                    handshake.accept(frame)
+                } catch (_: SocketTimeoutException) {
+                    CarLifeHandshakeOutput()
+                }
+                if (!applyOutput(activeStream, output)) {
+                    terminalEventReported = true
+                    return
+                }
+                val nowMillis = System.currentTimeMillis()
+                if (
+                    nowMillis >= nextHeartbeatMillis &&
+                    handshake.state != CarLifeHandshakeState.NEW &&
+                    handshake.state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH &&
+                    handshake.state != CarLifeHandshakeState.FAILED
+                ) {
+                    activeStream.send(
+                        CarLifeFrameCodec.encode(
+                            handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
+                        ),
+                    )
+                    nextHeartbeatMillis = nowMillis + HEARTBEAT_INTERVAL_MILLIS
+                }
+            }
+        } catch (_: EOFException) {
+            if (!closed.get() && !terminalEventReported) listener.onDetached()
+        } catch (error: Throwable) {
+            if (!closed.get() && !terminalEventReported) {
+                Log.w(TAG, "Native CarLife session stopped", error)
+                listener.onRuntimeFailure(error)
+            }
+        } finally {
+            val owned = stream
+            stream = null
+            runCatching { owned?.close() }
+        }
+    }
+
+    private fun applyOutput(
+        activeStream: BlockingDuplexByteStream,
+        output: CarLifeHandshakeOutput,
+    ): Boolean {
+        output.frames.forEach { frame ->
+            Log.i(
+                TAG,
+                "tx channel=${frame.channel} " +
+                    "service=${frame.serviceType} payload=${frame.payload.size}",
+            )
+            activeStream.send(CarLifeFrameCodec.encode(frame))
+        }
+        output.events.forEach { event ->
+            when (event) {
+                is CarLifeHandshakeEvent.Progress -> listener.onProgress(event.percent)
+                CarLifeHandshakeEvent.Established -> listener.onEstablished()
+                CarLifeHandshakeEvent.FirstVideoPacket -> {
+                    Log.i(TAG, "first video packet received")
+                    listener.onFirstVideoPacket()
+                }
+                CarLifeHandshakeEvent.VersionUnsupported -> {
+                    listener.onVersionUnsupported()
+                    return false
+                }
+                CarLifeHandshakeEvent.AuthenticationFailed -> {
+                    listener.onAuthenticationFailed()
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    companion object {
+        private const val TAG = "NativeCarLife"
+        private const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
+        private const val HEARTBEAT_INTERVAL_MILLIS = 1_000L
+    }
+}

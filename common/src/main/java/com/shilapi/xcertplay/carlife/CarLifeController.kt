@@ -16,22 +16,35 @@ import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+
+private fun usbPermissionPendingIntentFlags(): Int =
+    PendingIntent.FLAG_UPDATE_CURRENT or
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
+        }
 
 internal class CarLifeController(
     private val activity: Activity,
     initialDevice: UsbDevice,
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
-    private val sessionFactory: CarLifeSdkSessionFactory = ReflectiveCarLifeSdkSessionFactory,
+    private val sessionFactory: CarLifeSessionFactory = NativeCarLifeSessionFactory,
+    private val aoaSwitcher: CarLifeAoaSwitcher = AndroidCarLifeAoaSwitcher,
 ) : CarLifeConnectionController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val usbManager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "carlife-aoa-switch").apply { isDaemon = true }
+    }
     private val permissionAction = "${activity.packageName}.CARLIFE_USB_PERMISSION"
     private val closed = AtomicBoolean(false)
     private var generation = 0
     private var selectedDevice: UsbDevice? = initialDevice
-    private var session: CarLifeSdkSession? = null
+    private var session: CarLifeSession? = null
     private var attached = false
     private var established = false
     private var running = false
@@ -75,7 +88,7 @@ internal class CarLifeController(
                             session == null &&
                             status is CarLifeStatus.RequestingUsbPermission
                         ) {
-                            startSdkAttempt(device, generation)
+                            handlePermittedDevice(device, generation)
                         }
                     } else {
                         fail(
@@ -120,13 +133,27 @@ internal class CarLifeController(
         selectedDevice = device
         physicalDetach = false
         if (UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)) {
+            val shouldBeginAttempt =
+                awaitingAccessoryReenumeration || status is CarLifeStatus.Failed
             awaitingAccessoryReenumeration = false
             CarLifeUsbTransition.clear(activity)
+            if (shouldBeginAttempt) beginAttempt(device)
+            return
         }
         if (status is CarLifeStatus.Failed) beginAttempt(device)
     }
 
     fun onUsbDetached(device: UsbDevice) {
+        val selected = selectedDevice ?: return
+        if (
+            UsbProjectionDeviceClassifier.isAccessoryMode(
+                selected.vendorId,
+                selected.productId,
+            ) &&
+            !UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)
+        ) {
+            return
+        }
         if (closed.get() || !isSelectedDevice(device)) return
         if (
             !attached &&
@@ -150,6 +177,7 @@ internal class CarLifeController(
         unregisterUsbReceiver()
         closeSession()
         CarLifeUsbTransition.clear(activity)
+        worker.shutdownNow()
     }
 
     private fun beginAttempt(device: UsbDevice) {
@@ -177,20 +205,45 @@ internal class CarLifeController(
             }
             return
         }
-        startSdkAttempt(device, attemptGeneration)
+        handlePermittedDevice(device, attemptGeneration)
     }
 
-    private fun startSdkAttempt(device: UsbDevice, attemptGeneration: Int) {
+    private fun handlePermittedDevice(device: UsbDevice, attemptGeneration: Int) {
         if (closed.get() || generation != attemptGeneration) return
-        if (!UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)) {
-            CarLifeUsbTransition.markExpected(activity)
+        if (UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId)) {
+            startNativeSession(device, attemptGeneration)
+        } else {
+            switchToAccessoryMode(device, attemptGeneration)
         }
-        updateStatus(CarLifeStatus.LoadingSdk)
+    }
 
+    private fun switchToAccessoryMode(device: UsbDevice, attemptGeneration: Int) {
+        CarLifeUsbTransition.markExpected(activity)
+        awaitingAccessoryReenumeration = true
+        updateStatus(CarLifeStatus.SwitchingUsbMode)
+        scheduleTimeout(INITIAL_CONNECTION_TIMEOUT_MILLIS)
+        worker.execute {
+            try {
+                aoaSwitcher.switchToAccessory(usbManager, device)
+            } catch (error: Throwable) {
+                dispatch(attemptGeneration) {
+                    val failure = error as? CarLifeConnectionException
+                    fail(
+                        failure?.failureKind ?: runtimeFailureKind(error),
+                        error.message ?: error.javaClass.simpleName,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startNativeSession(device: UsbDevice, attemptGeneration: Int) {
+        updateStatus(CarLifeStatus.StartingProtocol)
         try {
             val nextSession = sessionFactory.create(
                 activity,
                 CarLifeTransport.USB_AOA,
+                device,
                 listenerFor(attemptGeneration),
             )
             if (closed.get() || generation != attemptGeneration) {
@@ -199,21 +252,20 @@ internal class CarLifeController(
             }
             session = nextSession
             onProjectionView(nextSession.projectionView)
-            updatePreAttachStatus(device)
             nextSession.start()
             scheduleTimeout(INITIAL_CONNECTION_TIMEOUT_MILLIS)
-        } catch (error: CarLifeSdkException) {
+        } catch (error: CarLifeConnectionException) {
             fail(error.failureKind, error.message)
         } catch (error: Throwable) {
             fail(
-                CarLifeFailureKind.SDK_LOAD,
-                "CarLife SDK initialization failed: ${error.javaClass.simpleName}",
+                CarLifeFailureKind.PROTOCOL_INITIALIZATION,
+                "CarLife protocol initialization failed: ${error.javaClass.simpleName}",
             )
         }
     }
 
-    private fun listenerFor(attemptGeneration: Int): CarLifeSdkListener =
-        object : CarLifeSdkListener {
+    private fun listenerFor(attemptGeneration: Int): CarLifeSessionListener =
+        object : CarLifeSessionListener {
             override fun onAttached() = dispatch(attemptGeneration) {
                 attached = true
                 awaitingAccessoryReenumeration = false
@@ -222,21 +274,15 @@ internal class CarLifeController(
                 scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
             }
 
-            override fun onReattached() = onAttached()
-
             override fun onProgress(progressPercent: Int) = dispatch(attemptGeneration) {
-                when {
-                    progressPercent >= 70 -> {
-                        established = true
-                        updateStatus(CarLifeStatus.PreparingDisplay)
-                        scheduleTimeout(MEDIA_TIMEOUT_MILLIS)
-                    }
-                    progressPercent >= 30 -> {
-                        updateStatus(CarLifeStatus.Authenticating)
-                        scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
-                    }
-                    else -> updateStatus(
-                        CarLifeStatus.NegotiatingProtocol(progressPercent.coerceIn(0, 100)),
+                if (progressPercent >= 30) {
+                    updateStatus(CarLifeStatus.Authenticating)
+                    scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+                } else {
+                    updateStatus(
+                        CarLifeStatus.NegotiatingProtocol(
+                            progressPercent.coerceIn(0, 100),
+                        ),
                     )
                 }
             }
@@ -264,7 +310,7 @@ internal class CarLifeController(
                     attached -> CarLifeFailureKind.PROTOCOL_TIMEOUT
                     else -> CarLifeFailureKind.DEVICE_DETACHED
                 }
-                fail(failure, "CarLife SDK reported a detached connection")
+                fail(failure, "CarLife protocol transport detached")
             }
 
             override fun onAuthenticationFailed() = dispatch(attemptGeneration) {
@@ -281,48 +327,13 @@ internal class CarLifeController(
                 )
             }
 
-            override fun onConnectException(exceptionType: Int) = dispatch(attemptGeneration) {
-                val kind = when (exceptionType) {
-                    1 -> CarLifeFailureKind.PHONE_UNSUPPORTED
-                    2, 3 -> CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED
-                    else -> CarLifeFailureKind.INTERNAL
-                }
-                fail(kind, "CarLife phone exception type=$exceptionType")
-            }
-
-            override fun onUsbPermissionResult(granted: Boolean) =
-                dispatch(attemptGeneration) {
-                    if (granted) {
-                        updateStatus(CarLifeStatus.SwitchingUsbMode)
-                        scheduleTimeout(INITIAL_CONNECTION_TIMEOUT_MILLIS)
-                    } else {
-                        fail(
-                            CarLifeFailureKind.USB_PERMISSION_DENIED,
-                            "USB permission for the CarLife accessory was denied",
-                        )
-                    }
-                }
-
             override fun onRuntimeFailure(error: Throwable) = dispatch(attemptGeneration) {
                 fail(runtimeFailureKind(error), error.message ?: error.javaClass.simpleName)
             }
         }
 
-    private fun updatePreAttachStatus(device: UsbDevice) {
-        when {
-            !usbManager.hasPermission(device) ->
-                updateStatus(CarLifeStatus.RequestingUsbPermission)
-            UsbProjectionDeviceClassifier.isAccessoryMode(device.vendorId, device.productId) ->
-                updateStatus(CarLifeStatus.NegotiatingProtocol(0))
-            else -> {
-                awaitingAccessoryReenumeration = true
-                updateStatus(CarLifeStatus.SwitchingUsbMode)
-            }
-        }
-    }
-
     private fun runtimeFailureKind(error: Throwable): CarLifeFailureKind {
-        if (error is CarLifeSdkException) return error.failureKind
+        if (error is CarLifeConnectionException) return error.failureKind
         val message = error.message.orEmpty()
         return when {
             error is SecurityException && selectedDevice?.let(usbManager::hasPermission) == false ->
@@ -383,6 +394,11 @@ internal class CarLifeController(
         UsbProjectionDeviceClassifier.classifyAttachment(
             device = device,
             routingMode = AirPlayPersistence.loadWiredProjectionMode(activity).routingMode(),
+            expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(activity)) {
+                UsbProjectionTarget.CARLIFE
+            } else {
+                UsbProjectionTarget.NONE
+            },
         ) == UsbProjectionTarget.CARLIFE
 
     private fun isSelectedDevice(device: UsbDevice): Boolean {

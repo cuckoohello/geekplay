@@ -42,3 +42,8 @@ release-signing.properties
 # Local E01 firmware input/output. The reviewed candidate is committed only as an APK asset.
 /gocsdk-original
 /gocsdk-spp-uuid128-v2
+
+# Local debug server scratch and probe artifacts
+/.dbg/
+/artifacts/wireless-carplay/unified-spp-service-validation/
+/debug-carlife-protocol-timeout.md

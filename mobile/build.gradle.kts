@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 78
-        versionName = "0.2.68"
+        versionCode = 81
+        versionName = "0.2.71"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "wireless-carlife-hotspot-p2p"
+val releaseTag = "native-carlife-usb"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -169,21 +169,7 @@ val verifyGocPayload by tasks.registering(VerifyGocPayload::class) {
     payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-unified-v3"))
     expectedSha256.set("ae95232d38356f335d86250b77a4f7728f4d73164ec3565226cf1b3a3e2a1bd9")
 }
-val verifyCarLifeSdk by tasks.registering(VerifyGocPayload::class) {
-    group = "verification"
-    description = "Verify the pinned Baidu CarLife receiver SDK 2.1.8 DEX."
-    payload.set(layout.projectDirectory.file("src/main/assets/carlife/carlife-sdk-2.1.8.dex"))
-    expectedSha256.set("2460b2e89736953ed8d61982fb1adfb6090b26b1a025d646081b58a6d2a63abb")
-}
-val verifyCarLifePrompt by tasks.registering(VerifyGocPayload::class) {
-    group = "verification"
-    description = "Verify the pinned CarLife voice-recognition prompt."
-    payload.set(layout.projectDirectory.file("src/main/assets/bdspeech_recognition_start.pcm"))
-    expectedSha256.set("580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc")
-}
 tasks.named("preBuild") {
     dependsOn(rejectBundledCredentials)
     dependsOn(verifyGocPayload)
-    dependsOn(verifyCarLifeSdk)
-    dependsOn(verifyCarLifePrompt)
 }

@@ -1,0 +1,71 @@
+package com.shilapi.xcertplay.carlife
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CarLifeProtoCodecTest {
+    @Test
+    fun protocolAndVideoMessagesMatchKnownProtobufBytes() {
+        assertArrayEquals(
+            hex("08041000"),
+            CarLifeProtoCodec.encode(CarLifeProtocolVersion(4, 0)),
+        )
+        assertArrayEquals(
+            hex("08800f10d005181e"),
+            CarLifeProtoCodec.encode(
+                CarLifeVideoEncoderInfo(
+                    width = 1920,
+                    height = 720,
+                    frameRate = 30,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun typedDecodersReadPhoneHandshakeMessages() {
+        assertEquals(
+            1,
+            CarLifeProtoCodec.decodeProtocolVersionMatchStatus(hex("0801")).matchStatus,
+        )
+        assertTrue(
+            CarLifeProtoCodec.decodeAuthenticationResult(hex("0801")).authenticated,
+        )
+        assertFalse(
+            CarLifeProtoCodec.decodeAuthenticationResult(hex("0800")).authenticated,
+        )
+        assertEquals(
+            CarLifeVideoEncoderInfo(1280, 720, 0),
+            CarLifeProtoCodec.decodeVideoEncoderInfo(hex("08800a10d0051800")),
+        )
+    }
+
+    @Test
+    fun deviceInfoDecoderIgnoresUnknownFieldsButKeepsKnownOnes() {
+        val info = CarLifeProtoCodec.decodeDeviceInfo(
+            hex("0a07416e64726f696480061da80107"),
+        )
+
+        assertEquals("Android", info.os)
+        assertEquals(7, info.sdkInt)
+    }
+
+    @Test
+    fun malformedOrMissingRequiredFieldsAreRejected() {
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeAuthenticationResult(byteArrayOf())
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeProtocolVersionMatchStatus(hex("0880"))
+        }
+    }
+
+    companion object {
+        private fun hex(value: String): ByteArray =
+            value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+}

@@ -1,0 +1,189 @@
+package com.shilapi.xcertplay.carlife
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CarLifeHandshakeTest {
+    @Test
+    fun handshakeProducesProtocolSequenceAndFirstVideoProof() {
+        val handshake = CarLifeHandshake(config())
+
+        val start = handshake.start()
+        assertEquals(
+            listOf(CarLifeService.HU_PROTOCOL_VERSION),
+            start.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.Progress(0)),
+            start.events,
+        )
+
+        val negotiated = handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+        assertEquals(
+            listOf(
+                CarLifeService.HU_STATISTICS,
+                CarLifeService.HU_DEVICE_INFO,
+                CarLifeService.VIDEO_ENCODER_INIT,
+            ),
+            negotiated.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.Progress(30)),
+            negotiated.events,
+        )
+
+        handshake.accept(
+            command(
+                CarLifeService.MOBILE_DEVICE_INFO,
+                CarLifeProtoCodec.encode(
+                    CarLifeDeviceInfo(os = "Android", sdkInt = 33),
+                ),
+            ),
+        )
+        handshake.accept(
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+        )
+        val ready = handshake.accept(
+            command(
+                CarLifeService.VIDEO_ENCODER_INIT_DONE,
+                CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1280, 720, 30)),
+            ),
+        )
+
+        assertEquals(
+            listOf(CarLifeService.VIDEO_ENCODER_START),
+            ready.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.Established),
+            ready.events,
+        )
+        assertEquals(CarLifeHandshakeState.WAITING_FOR_VIDEO, handshake.state)
+
+        val firstVideo = handshake.accept(
+            CarLifeFrame(
+                channel = CarLifeChannel.VIDEO,
+                serviceType = CarLifeService.VIDEO_DATA,
+                payload = byteArrayOf(0, 0, 0, 1),
+            ),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.FirstVideoPacket),
+            firstVideo.events,
+        )
+        assertEquals(CarLifeHandshakeState.STREAMING, handshake.state)
+        assertTrue(
+            handshake.accept(
+                CarLifeFrame(
+                    channel = CarLifeChannel.VIDEO,
+                    serviceType = CarLifeService.VIDEO_DATA,
+                ),
+            ).events.isEmpty(),
+        )
+    }
+
+    @Test
+    fun acknowledgementsCanArriveInAnyOrderWithoutStartingVideoEarly() {
+        val handshake = CarLifeHandshake(config())
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        assertTrue(
+            handshake.accept(
+                command(
+                    CarLifeService.VIDEO_ENCODER_INIT_DONE,
+                    CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1920, 720, 0)),
+                ),
+            ).frames.isEmpty(),
+        )
+        handshake.accept(
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+        )
+        val completed = handshake.accept(
+            command(
+                CarLifeService.MOBILE_DEVICE_INFO,
+                CarLifeProtoCodec.encode(CarLifeDeviceInfo(os = "Android")),
+            ),
+        )
+
+        assertEquals(
+            listOf(CarLifeService.VIDEO_ENCODER_START),
+            completed.frames.map(CarLifeFrame::serviceType),
+        )
+        assertTrue(completed.events.contains(CarLifeHandshakeEvent.Established))
+    }
+
+    @Test
+    fun rejectedVersionAndAuthenticationBecomeTypedEvents() {
+        val versionHandshake = CarLifeHandshake(config())
+        versionHandshake.start()
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.VersionUnsupported),
+            versionHandshake.accept(
+                command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0802")),
+            ).events,
+        )
+
+        val authenticationHandshake = CarLifeHandshake(config())
+        authenticationHandshake.start()
+        authenticationHandshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.AuthenticationFailed),
+            authenticationHandshake.accept(
+                command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0800")),
+            ).events,
+        )
+    }
+
+    @Test
+    fun heartbeatUsesVideoChannelAndEmptyPayload() {
+        val frame = CarLifeHandshake(config()).heartbeat(0x12345678)
+
+        assertEquals(CarLifeChannel.VIDEO, frame.channel)
+        assertEquals(CarLifeService.VIDEO_HEARTBEAT, frame.serviceType)
+        assertEquals(0x12345678, frame.timestamp)
+        assertEquals(0, frame.payload.size)
+    }
+
+    private fun config(): CarLifeHandshakeConfig =
+        CarLifeHandshakeConfig(
+            statistics = CarLifeStatisticsInfo(
+                cuid = "GeekPlay",
+                versionName = "0.2.68",
+                versionCode = 78,
+                channel = "GeekPlay",
+                connectCount = 1,
+                connectSuccessCount = 0,
+                connectTimeMillis = 0,
+            ),
+            deviceInfo = CarLifeDeviceInfo(
+                os = "Android",
+                model = "E01",
+                sdkInt = 22,
+            ),
+            videoEncoderInfo = CarLifeVideoEncoderInfo(
+                width = 1920,
+                height = 720,
+                frameRate = 30,
+            ),
+        )
+
+    private fun command(serviceType: Int, payload: ByteArray): CarLifeFrame =
+        CarLifeFrame(
+            channel = CarLifeChannel.COMMAND,
+            serviceType = serviceType,
+            payload = payload,
+        )
+
+    companion object {
+        private fun hex(value: String): ByteArray =
+            value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
+}

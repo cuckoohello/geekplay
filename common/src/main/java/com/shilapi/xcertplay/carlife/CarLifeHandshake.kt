@@ -1,0 +1,233 @@
+package com.shilapi.xcertplay.carlife
+
+internal data class CarLifeHandshakeConfig(
+    val statistics: CarLifeStatisticsInfo,
+    val deviceInfo: CarLifeDeviceInfo,
+    val videoEncoderInfo: CarLifeVideoEncoderInfo,
+)
+
+internal enum class CarLifeHandshakeState {
+    NEW,
+    WAITING_FOR_VERSION_MATCH,
+    WAITING_FOR_PHONE_CAPABILITIES,
+    WAITING_FOR_VIDEO,
+    STREAMING,
+    FAILED,
+}
+
+internal sealed interface CarLifeHandshakeEvent {
+    data class Progress(val percent: Int) : CarLifeHandshakeEvent
+    data object Established : CarLifeHandshakeEvent
+    data object FirstVideoPacket : CarLifeHandshakeEvent
+    data object VersionUnsupported : CarLifeHandshakeEvent
+    data object AuthenticationFailed : CarLifeHandshakeEvent
+}
+
+internal data class CarLifeHandshakeOutput(
+    val frames: List<CarLifeFrame> = emptyList(),
+    val events: List<CarLifeHandshakeEvent> = emptyList(),
+)
+
+internal class CarLifeHandshake(
+    private val config: CarLifeHandshakeConfig,
+) {
+    var state: CarLifeHandshakeState = CarLifeHandshakeState.NEW
+        private set
+
+    private var receivedDeviceInfo = false
+    private var authenticated = false
+    private var videoInitialized = false
+    private var videoStartSent = false
+    private var firstVideoReported = false
+
+    fun start(): CarLifeHandshakeOutput {
+        check(state == CarLifeHandshakeState.NEW) {
+            "CarLife handshake has already started"
+        }
+        state = CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH
+        return CarLifeHandshakeOutput(
+            frames = listOf(
+                command(
+                    CarLifeService.HU_PROTOCOL_VERSION,
+                    CarLifeProtoCodec.encode(
+                        CarLifeProtocolVersion(
+                            majorVersion = PROTOCOL_MAJOR_VERSION,
+                            minorVersion = PROTOCOL_MINOR_VERSION,
+                        ),
+                    ),
+                ),
+            ),
+            events = listOf(CarLifeHandshakeEvent.Progress(0)),
+        )
+    }
+
+    fun accept(frame: CarLifeFrame): CarLifeHandshakeOutput {
+        if (state == CarLifeHandshakeState.FAILED) return CarLifeHandshakeOutput()
+        return when {
+            frame.channel == CarLifeChannel.COMMAND -> acceptCommand(frame)
+            frame.channel == CarLifeChannel.VIDEO &&
+                frame.serviceType == CarLifeService.VIDEO_DATA -> acceptVideo()
+            else -> CarLifeHandshakeOutput()
+        }
+    }
+
+    fun heartbeat(timestamp: Int): CarLifeFrame =
+        CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_HEARTBEAT,
+            timestamp = timestamp,
+        )
+
+    private fun acceptCommand(frame: CarLifeFrame): CarLifeHandshakeOutput =
+        when (frame.serviceType) {
+            CarLifeService.PROTOCOL_VERSION_MATCH_STATUS -> acceptVersionMatch(frame.payload)
+            CarLifeService.MOBILE_DEVICE_INFO -> acceptDeviceInfo(frame.payload)
+            CarLifeService.MOBILE_AUTHENTICATION_RESULT ->
+                acceptAuthentication(frame.payload)
+            CarLifeService.VIDEO_ENCODER_INIT_DONE ->
+                acceptVideoInitialization(frame.payload)
+            else -> CarLifeHandshakeOutput()
+        }
+
+    private fun acceptVersionMatch(payload: ByteArray): CarLifeHandshakeOutput {
+        if (state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH) {
+            return CarLifeHandshakeOutput()
+        }
+        val match = CarLifeProtoCodec.decodeProtocolVersionMatchStatus(payload)
+        if (match.matchStatus != PROTOCOL_VERSION_MATCH) {
+            state = CarLifeHandshakeState.FAILED
+            return CarLifeHandshakeOutput(
+                events = listOf(CarLifeHandshakeEvent.VersionUnsupported),
+            )
+        }
+        state = CarLifeHandshakeState.WAITING_FOR_PHONE_CAPABILITIES
+        return CarLifeHandshakeOutput(
+            frames = listOf(
+                command(
+                    CarLifeService.HU_STATISTICS,
+                    CarLifeProtoCodec.encode(config.statistics),
+                ),
+                command(
+                    CarLifeService.HU_DEVICE_INFO,
+                    CarLifeProtoCodec.encode(config.deviceInfo),
+                ),
+                command(
+                    CarLifeService.VIDEO_ENCODER_INIT,
+                    CarLifeProtoCodec.encode(config.videoEncoderInfo),
+                ),
+            ),
+            events = listOf(CarLifeHandshakeEvent.Progress(30)),
+        )
+    }
+
+    private fun acceptDeviceInfo(payload: ByteArray): CarLifeHandshakeOutput {
+        if (!isWaitingForCapabilities() || receivedDeviceInfo) {
+            return CarLifeHandshakeOutput()
+        }
+        CarLifeProtoCodec.decodeDeviceInfo(payload)
+        receivedDeviceInfo = true
+        return completeCapabilitiesOr(
+            CarLifeHandshakeOutput(
+                events = listOf(CarLifeHandshakeEvent.Progress(50)),
+            ),
+        )
+    }
+
+    private fun acceptAuthentication(payload: ByteArray): CarLifeHandshakeOutput {
+        if (!isWaitingForCapabilities() || authenticated) {
+            return CarLifeHandshakeOutput()
+        }
+        val result = CarLifeProtoCodec.decodeAuthenticationResult(payload)
+        if (!result.authenticated) {
+            state = CarLifeHandshakeState.FAILED
+            return CarLifeHandshakeOutput(
+                events = listOf(CarLifeHandshakeEvent.AuthenticationFailed),
+            )
+        }
+        authenticated = true
+        return completeCapabilitiesOr(
+            CarLifeHandshakeOutput(
+                events = listOf(CarLifeHandshakeEvent.Progress(70)),
+            ),
+        )
+    }
+
+    private fun acceptVideoInitialization(payload: ByteArray): CarLifeHandshakeOutput {
+        if (!isWaitingForCapabilities() || videoInitialized) {
+            return CarLifeHandshakeOutput()
+        }
+        val videoInfo = CarLifeProtoCodec.decodeVideoEncoderInfo(payload)
+        if (videoInfo.width <= 0 || videoInfo.height <= 0) {
+            throw CarLifeProtocolException(
+                "Phone returned invalid video dimensions " +
+                    "${videoInfo.width}x${videoInfo.height}",
+            )
+        }
+        videoInitialized = true
+        return completeCapabilitiesOr(CarLifeHandshakeOutput())
+    }
+
+    private fun completeCapabilitiesOr(
+        pendingOutput: CarLifeHandshakeOutput,
+    ): CarLifeHandshakeOutput {
+        if (
+            videoStartSent ||
+            !receivedDeviceInfo ||
+            !authenticated ||
+            !videoInitialized
+        ) {
+            return pendingOutput
+        }
+        videoStartSent = true
+        state = CarLifeHandshakeState.WAITING_FOR_VIDEO
+        return CarLifeHandshakeOutput(
+            frames = pendingOutput.frames + command(CarLifeService.VIDEO_ENCODER_START),
+            events = pendingOutput.events + CarLifeHandshakeEvent.Established,
+        )
+    }
+
+    private fun acceptVideo(): CarLifeHandshakeOutput {
+        if (
+            state != CarLifeHandshakeState.WAITING_FOR_VIDEO &&
+            state != CarLifeHandshakeState.STREAMING
+        ) {
+            return CarLifeHandshakeOutput()
+        }
+        if (firstVideoReported) return CarLifeHandshakeOutput()
+        firstVideoReported = true
+        state = CarLifeHandshakeState.STREAMING
+        return CarLifeHandshakeOutput(
+            events = listOf(CarLifeHandshakeEvent.FirstVideoPacket),
+        )
+    }
+
+    private fun isWaitingForCapabilities(): Boolean =
+        state == CarLifeHandshakeState.WAITING_FOR_PHONE_CAPABILITIES
+
+    private fun command(serviceType: Int, payload: ByteArray = ByteArray(0)): CarLifeFrame =
+        CarLifeFrame(
+            channel = CarLifeChannel.COMMAND,
+            serviceType = serviceType,
+            payload = payload,
+        )
+
+    companion object {
+        const val PROTOCOL_MAJOR_VERSION = 4
+        const val PROTOCOL_MINOR_VERSION = 0
+        private const val PROTOCOL_VERSION_MATCH = 1
+    }
+}
+
+internal object CarLifeService {
+    const val HU_PROTOCOL_VERSION = 0x00018001
+    const val PROTOCOL_VERSION_MATCH_STATUS = 0x00010002
+    const val HU_DEVICE_INFO = 0x00018003
+    const val MOBILE_DEVICE_INFO = 0x00010004
+    const val VIDEO_ENCODER_INIT = 0x00018007
+    const val VIDEO_ENCODER_INIT_DONE = 0x00010008
+    const val VIDEO_ENCODER_START = 0x00018009
+    const val HU_STATISTICS = 0x00018027
+    const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
+    const val VIDEO_DATA = 0x00020001
+    const val VIDEO_HEARTBEAT = 0x00020002
+}

@@ -32,15 +32,22 @@ Gradle dependency declarations and version catalog accompany the source. License
 
 The public preview APK includes an accessory certificate/key pair recovered from public Carlinkit C2Air Allwinner V821 firmware during the owner's local investigation. These data are not newly generated Apple-issued credentials for GeekPlay and are not relicensed as project source code. They are bundled in the preview APK to reproduce the offline experiment; continued acceptance and suitability for general distribution are unresolved. The source archive does not contain the private key, and the separate Android APK-signing key is never distributed.
 
-## Baidu CarLife receiver SDK
+## Baidu CarLife protocol
 
-The private test build contains the unmodified `classes.dex` and voice prompt extracted from the user-supplied `carlife+车机版4.0.apk` (`com.baidu.carlifevehiclef`, version 4.0.0). The embedded receiver identifies itself as CarLife SDK 2.1.8.
+The native USB CarLife receiver implementation was informed by the official
+[ApolloAuto/CarLife](https://github.com/ApolloAuto/CarLife) vehicle sample at
+commit `f9522db31a5244b89a2f3f555b2e0ad882b48674`. That project is licensed under
+Apache License 2.0. The AOA identity values, channel framing, service identifiers,
+heartbeat shape, and protobuf message schemas are reimplemented in Kotlin; no
+binary SDK or media asset is bundled. The Apache License 2.0 text is included at
+`docs/licenses/dependencies/Apache-2.0.txt`.
 
-- Source APK SHA-256: `1701f8514c465b14ab057c0abb490bce007b014a269f15ebab3947465143891e`
-- Embedded DEX SHA-256: `2460b2e89736953ed8d61982fb1adfb6090b26b1a025d646081b58a6d2a63abb`
-- Voice prompt SHA-256: `580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc`
-
-These binary assets are used as a pinned interoperability component and are not relicensed under GeekPlay's source-code license. Baidu's redistribution terms have not been established in this repository. Distribution beyond authorized private testing requires separate permission or replacement with a properly licensed CarLife receiver SDK.
+[674809/carlife](https://github.com/674809/carlife) at the same commit was used
+as the accessible repository location during implementation. The unlicensed
+[aa112901/CarProjection](https://github.com/aa112901/CarProjection) project at
+commit `b1ae81117e4baaf809d594fd11af25a0534051fa` was consulted only to
+cross-check observed phone-side message order and wire bytes. No source code or
+asset from CarProjection was copied.
 
 ## Download website
 
