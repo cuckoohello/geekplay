@@ -495,7 +495,8 @@ class GeekPlayActivity : ComponentActivity() {
         }
         val workspace: View = if (
             page == "settings" &&
-            settingsCategory == SettingsCategory.CONNECTION
+            settingsCategory == SettingsCategory.CONNECTION &&
+            resources.configuration.screenWidthDp >= COMPACT_CONNECTION_BREAKPOINT_DP
         ) {
             FrameLayout(this).apply {
                 addView(
@@ -599,14 +600,20 @@ class GeekPlayActivity : ComponentActivity() {
         val hasSession = CarPlayBackgroundSession.hasSession()
         val wiredOwnsSession = hasSession && session?.launchMode == CarPlayLaunchMode.WIRED
         val wirelessOwnsSession = hasSession && session?.launchMode == CarPlayLaunchMode.WIRELESS
+        val compactLayout =
+            resources.configuration.screenWidthDp < COMPACT_CONNECTION_BREAKPOINT_DP
 
-        val columns = row().apply {
-            gravity = Gravity.FILL_VERTICAL
+        val columns = if (compactLayout) {
+            column()
+        } else {
+            row().apply { gravity = Gravity.FILL_VERTICAL }
         }
-        val wired = column().apply { setPadding(dp(8), dp(8), dp(28), dp(8)) }
+        val wired = column().apply {
+            setPadding(dp(8), dp(8), dp(if (compactLayout) 8 else 28), dp(8))
+        }
         connectionMethodHeader(
             wired,
-            title = getString(R.string.wired_carplay_title),
+            title = getString(R.string.wired_projection_title),
             enabled = wiredEnabled,
         ) { enabled ->
             AirPlayPersistence.saveWiredEnabled(this, enabled)
@@ -666,12 +673,24 @@ class GeekPlayActivity : ComponentActivity() {
             )
         }
 
-        val wireless = column().apply { setPadding(dp(28), dp(8), dp(8), dp(8)) }
+        val wireless = column().apply {
+            setPadding(dp(if (compactLayout) 8 else 28), dp(8), dp(8), dp(8))
+        }
         connectionMethodHeader(
             wireless,
             title = getString(R.string.wireless_projection_title),
             enabled = wirelessEnabled,
             available = wirelessAvailable,
+            settingsAction = if (
+                wirelessProjectionMode == WirelessProjectionMode.CARPLAY
+            ) {
+                {
+                    page = PAGE_WIRELESS_SETTINGS
+                    render()
+                }
+            } else {
+                null
+            },
         ) { enabled ->
             AirPlayPersistence.saveWirelessEnabled(this, enabled)
             when {
@@ -800,83 +819,59 @@ class GeekPlayActivity : ComponentActivity() {
             }
         }
 
-        columns.addView(
-            wired,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f),
-        )
-        columns.addView(
-            divider(),
-            LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT),
-        )
-        columns.addView(
-            wireless,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f),
-        )
-        parent.addView(
-            columns,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(440),
-            ),
-        )
-        buildConnectionAutomationSettings(parent)
-    }
-
-    private fun buildConnectionAutomationSettings(parent: LinearLayout) {
-        wideSection(parent, getString(R.string.automatic_connection)) { content ->
-            val controls = row()
-            val openBehavior = column()
-            toggle(
-                openBehavior,
-                getString(R.string.connect_when_open),
-                getString(R.string.connect_when_open_description),
-                GeekPlayPreferences.autoConnect(this),
-            ) { enabled ->
-                GeekPlayPreferences.saveAutoConnect(this, enabled)
-            }
-            controls.addView(
-                openBehavior,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(24)
+        if (compactLayout) {
+            columns.addView(
+                wired,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(COMPACT_CONNECTION_PANEL_HEIGHT_DP),
+                ),
+            )
+            columns.addView(
+                divider(),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(1),
+                ).apply {
+                    topMargin = dp(12)
+                    bottomMargin = dp(12)
                 },
             )
-
-            val bootBehavior = column()
-            toggle(
-                bootBehavior,
-                getString(R.string.open_after_car_starts),
-                getString(R.string.open_after_car_starts_description),
-                AirPlayPersistence.loadAutoStartOnBoot(this),
-            ) { enabled ->
-                AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
-            }
-            controls.addView(
-                bootBehavior,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(24)
-                },
+            columns.addView(
+                wireless,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(COMPACT_CONNECTION_PANEL_HEIGHT_DP),
+                ),
             )
-
-            controls.addView(
-                column().apply {
-                    addView(
-                        button(getString(R.string.wireless_settings), false) {
-                            page = PAGE_WIRELESS_SETTINGS
-                            render()
-                        },
-                        matchButton(0, 56),
-                    )
-                    addView(
-                        label(
-                            getString(R.string.wireless_settings_description),
-                            13,
-                            MUTED,
-                        ).apply { setPadding(0, dp(6), 0, 0) },
-                    )
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            parent.addView(
+                columns,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
             )
-            content.addView(controls)
+        } else {
+            columns.addView(
+                wired,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.44f),
+            )
+            columns.addView(
+                divider(),
+                LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            columns.addView(
+                wireless,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.56f),
+            )
+            parent.addView(
+                columns,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f,
+                ),
+            )
         }
     }
 
@@ -885,6 +880,7 @@ class GeekPlayActivity : ComponentActivity() {
         title: String,
         enabled: Boolean,
         available: Boolean = true,
+        settingsAction: (() -> Unit)? = null,
         onChanged: (Boolean) -> Unit,
     ) {
         parent.addView(
@@ -894,6 +890,28 @@ class GeekPlayActivity : ComponentActivity() {
                     label(title, 22, if (available) TEXT else MUTED, true),
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
                 )
+                settingsAction?.let { openSettings ->
+                    addView(
+                        ImageButton(this@GeekPlayActivity).apply {
+                            setImageResource(R.drawable.ic_settings)
+                            imageTintList = ColorStateList.valueOf(TEXT)
+                            contentDescription = getString(R.string.wireless_settings)
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            setPadding(dp(16), dp(16), dp(16), dp(16))
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(0x335CD692),
+                                rounded(SURFACE, BORDER, radiusDp = 8),
+                                null,
+                            )
+                            stateListAnimator = null
+                            isFocusable = true
+                            setOnClickListener { openSettings() }
+                        },
+                        LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+                            marginEnd = dp(12)
+                        },
+                    )
+                }
                 addView(
                     Switch(this@GeekPlayActivity).apply {
                         contentDescription = title
@@ -1700,6 +1718,28 @@ class GeekPlayActivity : ComponentActivity() {
             description = R.string.diagnostics_maintenance_description,
             targetPage = PAGE_DIAGNOSTICS_MAINTENANCE,
         )
+        wideSection(parent, getString(R.string.startup_behavior)) { content ->
+            toggle(
+                content,
+                getString(R.string.open_after_car_starts),
+                getString(R.string.open_after_car_starts_description),
+                AirPlayPersistence.loadAutoStartOnBoot(this),
+            ) { enabled ->
+                AirPlayPersistence.saveAutoStartOnBoot(this, enabled)
+            }
+            content.addView(
+                divider(),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
+            )
+            toggle(
+                content,
+                getString(R.string.connect_when_open),
+                getString(R.string.connect_when_open_description),
+                GeekPlayPreferences.autoConnect(this),
+            ) { enabled ->
+                GeekPlayPreferences.saveAutoConnect(this, enabled)
+            }
+        }
         wideSection(parent, getString(R.string.language_section)) {
             val languages = listOf(AppLanguage.SIMPLIFIED_CHINESE, AppLanguage.ENGLISH)
             choice(
@@ -3933,6 +3973,8 @@ class GeekPlayActivity : ComponentActivity() {
         private const val NAVIGATION_TEST_SECOND_NOTE_START_MILLIS = 420
         private const val NAVIGATION_TEST_FIRST_NOTE_HZ = 523
         private const val NAVIGATION_TEST_SECOND_NOTE_HZ = 659
+        private const val COMPACT_CONNECTION_BREAKPOINT_DP = 1_000
+        private const val COMPACT_CONNECTION_PANEL_HEIGHT_DP = 360
         private const val NAVIGATION_TEST_AMPLITUDE = Short.MAX_VALUE * 0.22
         private const val MILLIS_PER_SECOND = 1_000
         private const val BLUETOOTH_PROFILE_SETTLE_MILLIS = 250L

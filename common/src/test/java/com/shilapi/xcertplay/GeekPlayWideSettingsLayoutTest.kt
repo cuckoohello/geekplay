@@ -92,7 +92,7 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.settings_category_display,
             R.string.settings_category_audio,
             R.string.settings_category_diagnostics,
-            R.string.wired_carplay_title,
+            R.string.wired_projection_title,
             R.string.wired_projection_mode,
             R.string.wired_projection_mode_both,
             R.string.wired_projection_mode_carplay,
@@ -107,10 +107,17 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.connect_iphone_to_vehicle_bluetooth,
             R.string.fixed_head_unit_hotspot,
             R.string.wifi_direct,
-            R.string.connect_when_open,
-            R.string.open_after_car_starts,
-            R.string.wireless_settings,
         )
+        val wirelessSettings = requireNotNull(
+            findViewWithContentDescription(
+                root,
+                activity.getString(R.string.wireless_settings),
+            ),
+        )
+        val expectedActionSize =
+            (56 * activity.resources.displayMetrics.density).toInt()
+        assertEquals(expectedActionSize, wirelessSettings.width)
+        assertEquals(expectedActionSize, wirelessSettings.height)
         assertEquals(
             1,
             visibleText.count { it == activity.getString(R.string.settings_category_carplay) },
@@ -124,7 +131,7 @@ class GeekPlayWideSettingsLayoutTest {
         val workspaceContent = workspace.getChildAt(0) as ViewGroup
         assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
-        assertEquals(4, workspaceContent.childCount)
+        assertEquals(1, workspaceContent.childCount)
         assertEquals(3, (workspaceContent.getChildAt(0) as ViewGroup).childCount)
         val wiredPrompt = requireNotNull(
             findText(root, activity.getString(R.string.wired_waiting_for_iphone)),
@@ -138,6 +145,42 @@ class GeekPlayWideSettingsLayoutTest {
         )
         assertTrue(globalBounds(wiredPrompt).top > globalBounds(modeControl).bottom)
         saveScreenshot(root, "connection-no-bluetooth-iphone")
+        activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w800dp-h480dp-land")
+    fun compactConnectionPageKeepsTheTwoMethodsReadable() {
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(activity, emptyList())
+        val root = layoutRoot(activity, width = 800, height = 480)
+
+        assertNoTruncatedText(root)
+        assertFalse(visibleText(root).contains(activity.getString(R.string.connect_when_open)))
+        assertFalse(visibleText(root).contains(activity.getString(R.string.open_after_car_starts)))
+        saveScreenshot(root, "connection-compact-wired", width = 800, height = 480)
+
+        val body = (root as ViewGroup).getChildAt(0) as ViewGroup
+        val workspace = body.getChildAt(1) as ScrollView
+        val wirelessTitle = requireNotNull(
+            findText(root, activity.getString(R.string.wireless_projection_title)),
+        )
+        val position = Rect()
+        wirelessTitle.getDrawingRect(position)
+        workspace.offsetDescendantRectToMyCoords(wirelessTitle, position)
+        workspace.scrollTo(0, position.top - 24)
+        layoutAtTestViewport(root, width = 800, height = 480)
+
+        assertFullyVisible(wirelessTitle)
+        assertFullyVisible(
+            requireNotNull(
+                findViewWithContentDescription(
+                    root,
+                    activity.getString(R.string.wireless_settings),
+                ),
+            ),
+        )
+        saveScreenshot(root, "connection-compact-wireless", width = 800, height = 480)
         activity.finish()
     }
 
@@ -259,6 +302,12 @@ class GeekPlayWideSettingsLayoutTest {
             visibleText(layoutRoot(activity))
                 .none { it == activity.getString(R.string.connect_selected_iphone) },
         )
+        assertNull(
+            findViewWithContentDescription(
+                layoutRoot(activity),
+                activity.getString(R.string.wireless_settings),
+            ),
+        )
         saveScreenshot(layoutRoot(activity), "connection-wireless-carlife-mode")
 
         val wirelessSwitch = requireNotNull(findSwitch(layoutRoot(activity), title))
@@ -354,7 +403,10 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.wifi_direct,
         )
         requireNotNull(
-            findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
+            findViewWithContentDescription(
+                layoutRoot(activity),
+                activity.getString(R.string.wireless_settings),
+            ),
         ).performClick()
         val root = layoutRoot(activity)
         val text = visibleText(root)
@@ -986,22 +1038,18 @@ class GeekPlayWideSettingsLayoutTest {
         setWirelessCandidates(activity, emptyList())
 
         val connectionText = visibleText(layoutRoot(activity))
-        assertContains(
-            activity,
-            connectionText,
-            R.string.connect_when_open,
-            R.string.open_after_car_starts,
-            R.string.wireless_settings,
+        assertFalse(connectionText.contains(activity.getString(R.string.connect_when_open)))
+        assertFalse(connectionText.contains(activity.getString(R.string.open_after_car_starts)))
+        assertFalse(connectionText.contains(activity.getString(R.string.startup_behavior)))
+        assertNull(findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)))
+        assertFullyVisible(
+            requireNotNull(
+                findViewWithContentDescription(
+                    layoutRoot(activity),
+                    activity.getString(R.string.wireless_settings),
+                ),
+            ),
         )
-        listOf(
-            R.string.connect_when_open,
-            R.string.open_after_car_starts,
-            R.string.wireless_settings,
-        ).forEach { resource ->
-            assertFullyVisible(
-                requireNotNull(findText(layoutRoot(activity), activity.getString(resource))),
-            )
-        }
         assertNoTruncatedText(layoutRoot(activity))
         saveScreenshot(layoutRoot(activity), "settings-connection")
 
@@ -1088,6 +1136,9 @@ class GeekPlayWideSettingsLayoutTest {
             R.string.head_info_title,
             R.string.carplay_identity,
             R.string.diagnostics_maintenance,
+            R.string.startup_behavior,
+            R.string.connect_when_open,
+            R.string.open_after_car_starts,
             R.string.app_language,
             R.string.app_permissions,
             R.string.about_geekplay,
@@ -1131,6 +1182,47 @@ class GeekPlayWideSettingsLayoutTest {
         saveScreenshot(layoutRoot(activity), "settings-diagnostics-maintenance")
         captureSetting(activity, R.string.media_metrics, "migration-diagnostics")
         activity.finish()
+    }
+
+    @Test
+    fun startupBehaviorLivesInSystemAndKeepsExistingPreferences() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveAutoStartOnBoot(application, false)
+        GeekPlayPreferences.saveAutoConnect(application, false)
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        assertNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.open_after_car_starts),
+            ),
+        )
+        assertNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.connect_when_open),
+            ),
+        )
+
+        openCategory(activity, R.string.settings_category_diagnostics)
+        requireNotNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.open_after_car_starts),
+            ),
+        ).performClick()
+        requireNotNull(
+            findSwitch(
+                layoutRoot(activity),
+                activity.getString(R.string.connect_when_open),
+            ),
+        ).performClick()
+
+        assertTrue(AirPlayPersistence.loadAutoStartOnBoot(application))
+        assertTrue(GeekPlayPreferences.autoConnect(application))
+        activity.finish()
+        AirPlayPersistence.saveAutoStartOnBoot(application, false)
+        GeekPlayPreferences.saveAutoConnect(application, false)
     }
 
     @Test
@@ -1195,7 +1287,10 @@ class GeekPlayWideSettingsLayoutTest {
         )
         AirPlayPersistence.rememberWirelessCarPlayDevice(activity, rememberedDevice)
         requireNotNull(
-            findText(layoutRoot(activity), activity.getString(R.string.wireless_settings)),
+            findViewWithContentDescription(
+                layoutRoot(activity),
+                activity.getString(R.string.wireless_settings),
+            ),
         ).performClick()
         val root = layoutRoot(activity)
         val visibleText = visibleText(root)
@@ -1232,18 +1327,26 @@ class GeekPlayWideSettingsLayoutTest {
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "render")
     }
 
-    private fun layoutRoot(activity: GeekPlayActivity): View {
+    private fun layoutRoot(
+        activity: GeekPlayActivity,
+        width: Int = 1920,
+        height: Int = 720,
+    ): View {
         val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        layoutAtTestViewport(root)
+        layoutAtTestViewport(root, width, height)
         return root
     }
 
-    private fun layoutAtTestViewport(root: View) {
+    private fun layoutAtTestViewport(
+        root: View,
+        width: Int = 1920,
+        height: Int = 720,
+    ) {
         root.measure(
-            View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
-        root.layout(0, 0, 1920, 720)
+        root.layout(0, 0, width, height)
     }
 
     private fun assertFullyVisible(view: View) {
@@ -1359,6 +1462,18 @@ class GeekPlayWideSettingsLayoutTest {
         if (view is ViewGroup) {
             repeat(view.childCount) { index ->
                 findText(view.getChildAt(index), text)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findViewWithContentDescription(view: View, description: String): View? {
+        if (view.contentDescription == description) return view
+        if (view is ViewGroup) {
+            repeat(view.childCount) { index ->
+                findViewWithContentDescription(view.getChildAt(index), description)?.let {
+                    return it
+                }
             }
         }
         return null

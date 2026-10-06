@@ -6,7 +6,7 @@
 
 - 仓库：`/Users/bytedance/Projects/WirelessDiPlay`
 - 分支：`feat/e01-wireless-on-7b3667c`
-- 目标基线：`d3f5db892a858d18780f1b5fb4f99b106b48d372`
+- 目标基线：`043af008a61c1fe3b17db3666e95209166347d09`
 - CarLife SDK：2.1.8，DEX SHA-256
   `2460b2e89736953ed8d61982fb1adfb6090b26b1a025d646081b58a6d2a63abb`
 - 不纳入本次变更：
@@ -89,6 +89,9 @@ GeekPlay 连接设置
 | 无线开关 | CarPlay 与 CarLife 独立开关 | 共用 `wireless_enabled` 总开关 | 无线是连接方式 | 默认关闭 |
 | 无线协议 | 两套独立入口 | `CARPLAY/CARLIFE` 显式二选一 | 无线不做自动识别 | 默认 CarPlay |
 | CarPlay 自动连接 | 只判断无线开关 | 同时要求模式为 `CARPLAY` | 防止选择 CarLife 后串线 | 蓝牙广播不再误启动 |
+| 连接页次要操作 | 底部混排启动行为与无线设置 | 连接页只保留协议、状态和连接动作 | 保持页面单一职责 | 主工作区不再被低频设置分割 |
+| 无线设置入口 | 底部高权重文字按钮 | CarPlay 无线标题栏内的设置图标 | 配置入口就近归属 | CarLife 模式不显示无效入口 |
+| 启动行为 | 连接页底部两个开关 | 移至“系统 / 启动行为” | 属于应用生命周期设置 | 偏好键和值保持不变 |
 | 热点 | 只服务无线 CarPlay | 无线 CarLife复用 GKUI SoftAP 管理器 | E01 已有稳定实现 | 会话互斥 |
 | 会话互斥 | CarPlay/ICCOA/有线 CarLife | 三者加无线 CarLife 全互斥 | 避免端口、音频和画面冲突 | 切换时主动释放 |
 | 状态 | USB 识别/权限/AOA | 增加热点准备/等待无线手机 | 提供准确反馈 | 新增文案 |
@@ -110,6 +113,8 @@ GeekPlay 连接设置
 7. 增加单元测试与 UI 截图测试。
 8. 执行全量测试、lint、release 构建、DEX 与签名校验。
 9. 实车验证热点、首帧、音频、触控及循环稳定性。
+10. 删除连接页底部混合设置区，将启动行为移至系统页。
+11. 将无线设置改为 CarPlay 标题栏内的设置图标，CarLife 模式隐藏。
 
 ## 6. 注意事项
 
@@ -159,6 +164,11 @@ git revert <wireless-carlife-commit>
 - [x] 选择 CarLife 后开启无线总开关会直接进入热点等待页。
 - [x] 冷启动时无线 CarLife 已启用会自动进入等待页。
 - [x] 无线 CarLife 设置栏不显示额外连接按钮。
+- [x] 连接页不再显示底部自动连接与无线设置混合区。
+- [x] 两个启动行为开关移至系统页，原有偏好值不变。
+- [x] CarPlay 模式在无线标题栏显示 56dp 设置图标并可进入原设置页。
+- [x] CarLife 模式不显示无线设置入口。
+- [x] 新入口具有明确的无障碍描述。
 - [x] 有线 SDK 会话仍固定 `CONNECT_TYPE=2`。
 - [x] 无线热点 SDK 会话固定 `CONNECT_TYPE=5`。
 - [x] 无 USB 设备也能启动无线 CarLife Host。
@@ -195,7 +205,7 @@ git revert <wireless-carlife-commit>
 
 日期：2026-10-06。
 
-- `./gradlew test`：593 项，0 failure，0 error，0 skipped。
+- `./gradlew test`：595 项，0 failure，0 error，0 skipped。
 - `./gradlew lintRelease`：通过。
 - `./gradlew assembleRelease`：通过。
 - 构建期资产校验：
@@ -204,14 +214,17 @@ git revert <wireless-carlife-commit>
   - CarLife PCM：
     `580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc`
 - UI 截图：
-  - 中文 `1920x720` 两列连接设置页及 CarPlay/CarLife 二选一。
+  - 中文 `1920x720` 两列连接设置页，CarPlay 显示设置图标。
+  - 中文 `1920x720` CarLife 模式不显示无线设置入口。
+  - 中文 `1920x720` 系统页启动行为分组。
+  - 中文 `800x480` 有线、无线纵向滚动分区。
   - 中文 `1920x720` 无线 CarLife 热点准备页。
   - 英文 `800x480` 无线 CarLife 热点准备页。
 - 正式 APK：
-  - `geekplay-0.2.63-wireless-protocol-selector.apk`
+  - `geekplay-0.2.64-connection-page-hierarchy.apk`
   - SHA-256：
-    `b0a00bf5ec9918f9ff7934598c14368686ffb72a13f014cf818020c7fcdcdfa6`
-  - `versionCode=73`，`versionName=0.2.63`，`minSdk=21`，`targetSdk=37`
+    `257647ff4e3e5194b1bdd966fe7fe18bd243ead7a182e638360efcc0879a7985`
+  - `versionCode=74`，`versionName=0.2.64`，`minSdk=21`，`targetSdk=37`
   - v1/v2 签名通过。
   - 证书 SHA-256：
     `c963d635b0cbad92a64aa2ef79734d4c2a4c3a506dc32d6ccbe2da509552b6c8`
@@ -219,6 +232,10 @@ git revert <wireless-carlife-commit>
 `0.2.62` 首次 release 构建因签名环境变量未注入而在 `validateSigningRelease`
 停止。确认 `.private/android-signing/geekplay-release.jks` 的证书指纹与
 `0.2.61` 一致后，从 macOS Keychain 临时注入口令完成构建；口令未输出或落盘。
+
+`0.2.64` 首次全量测试发现 `HeadUnitInfoScreenTest` 仍断言旧的有线标题资源；
+将断言更新为 `wired_projection_title` 后，595 项测试全部通过。该失败未涉及
+生产逻辑。
 
 模拟测试不能证明手机 UDP 广播、七路 TCP、真实 H.264/音频/触控及循环稳定性。
 第 8.2 节必须在 E01 与 Android 手机在线时逐项执行。

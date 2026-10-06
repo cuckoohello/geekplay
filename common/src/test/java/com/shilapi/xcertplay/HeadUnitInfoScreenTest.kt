@@ -136,7 +136,7 @@ class HeadUnitInfoScreenTest {
         val activity = controller.get()
         click(activity, R.string.settings_category_carplay)
         awaitIdle { !ReflectionHelpers.getField<Boolean>(activity, "headUnitInfoLoading") }
-        assertTrue(allText(activity).contains(activity.getString(R.string.wired_carplay_title)))
+        assertTrue(allText(activity).contains(activity.getString(R.string.wired_projection_title)))
         assertFalse(allText(activity).contains(activity.getString(R.string.head_info_refresh)))
         controller.pause().stop().destroy()
     }

@@ -31,7 +31,8 @@
     <string name="settings_category_audio">Sound</string>
     <string name="settings_category_advanced">Driving</string>
     <string name="settings_category_diagnostics">System</string>
-    <string name="automatic_connection">Automatic connection</string>
+    <string name="startup_behavior">Startup behavior</string>
+    <string name="wired_projection_title">Wired</string>
     <string name="wired_carplay_title">Wired CarPlay / ICCOA / CarLife</string>
     <string name="wired_iphone_detected">Supported phone detected</string>
     <string name="wired_android_phone_detected">Android phone detected</string>
@@ -149,7 +150,6 @@
     <string name="bluetooth_connection_required">The iPhone will appear here automatically</string>
     <string name="choose_iphone">Choose iPhone</string>
     <string name="wireless_settings">Wireless settings</string>
-    <string name="wireless_settings_description">Manage hotspot details and previously connected devices.</string>
     <string name="applies_next_connection">Applies to the next connection.</string>
     <string name="carplay_controls">Car controls</string>
     <string name="steering_wheel_siri">Steering-wheel Siri</string>
@@ -227,9 +227,9 @@
     <string name="app_language">App language</string>
     <string name="language_simplified_chinese">简体中文</string>
     <string name="language_english">English</string>
-    <string name="connect_when_open">Connect when GeekPlay opens</string>
-    <string name="connect_when_open_description">Start an enabled CarPlay connection automatically.</string>
-    <string name="open_after_car_starts">Open after the car starts</string>
+    <string name="connect_when_open">Connect CarPlay after opening</string>
+    <string name="connect_when_open_description">Start an enabled wired or wireless CarPlay connection when GeekPlay opens.</string>
+    <string name="open_after_car_starts">Open GeekPlay after the car starts</string>
     <string name="open_after_car_starts_description">Availability depends on your head unit’s startup settings.</string>
     <string name="navigation_audio">Navigation audio</string>
     <string name="carplay_theme_mode">CarPlay day/night mode</string>
