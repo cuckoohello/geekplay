@@ -79,7 +79,6 @@ class CarLifeHostActivity : ComponentActivity() {
             return
         }
 
-        ProjectionSessionCoordinator.stopIccoaForCarLife()
         ProjectionSessionCoordinator.registerCarLife(this)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideTopBar = AirPlayPersistence.loadHideTopBar(this)
@@ -473,10 +472,10 @@ class CarLifeHostActivity : ComponentActivity() {
     private fun failureDescription(failure: CarLifeFailure): String = buildString {
         append(getString(failureText(failure.kind)))
         append("\n\n")
-        append(getString(R.string.android_link_error_code, failure.code))
+        append(getString(R.string.carlife_error_code, failure.code))
         sanitizeCarLifeFailureDetail(failure.detail)?.let { detail ->
             append('\n')
-            append(getString(R.string.android_link_error_detail, detail))
+            append(getString(R.string.carlife_error_detail, detail))
         }
     }
 

@@ -12,54 +12,30 @@ class UsbProjectionDeviceClassifierTest {
             UsbProjectionTarget.CARPLAY,
             UsbProjectionDeviceClassifier.classify(IphoneUsbMatcher.APPLE_VENDOR_ID, 0x12a8),
         )
-        listOf(
-            UsbProjectionRoutingMode.ICCOA_ONLY,
-            UsbProjectionRoutingMode.CARLIFE_ONLY,
-        ).forEach { mode ->
-            assertEquals(
-                UsbProjectionTarget.NONE,
-                UsbProjectionDeviceClassifier.classify(
-                    IphoneUsbMatcher.APPLE_VENDOR_ID,
-                    0x12a8,
-                    mode,
-                ),
-            )
-        }
+        assertEquals(
+            UsbProjectionTarget.NONE,
+            UsbProjectionDeviceClassifier.classify(
+                IphoneUsbMatcher.APPLE_VENDOR_ID,
+                0x12a8,
+                UsbProjectionRoutingMode.CARLIFE_ONLY,
+            ),
+        )
     }
 
     @Test
-    fun routesSupportedAndroidVendorsToIccoa() {
+    fun autoRoutesSupportedAndroidVendorsToCarLife() {
         listOf(
             UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
+            UsbProjectionDeviceClassifier.HUAWEI_VENDOR_ID,
+            UsbProjectionDeviceClassifier.HONOR_VENDOR_ID,
             UsbProjectionDeviceClassifier.OPPO_VENDOR_ID,
             UsbProjectionDeviceClassifier.XIAOMI_VENDOR_ID,
             UsbProjectionDeviceClassifier.ONEPLUS_VENDOR_ID,
             UsbProjectionDeviceClassifier.VIVO_VENDOR_ID,
         ).forEach { vendorId ->
             assertEquals(
-                UsbProjectionTarget.ICCOA_CARLINK,
-                UsbProjectionDeviceClassifier.classify(vendorId, 0x1234),
-            )
-        }
-    }
-
-    @Test
-    fun autoRoutesHuaweiAndHonorToCarLife() {
-        listOf(
-            UsbProjectionDeviceClassifier.HUAWEI_VENDOR_ID,
-            UsbProjectionDeviceClassifier.HONOR_VENDOR_ID,
-        ).forEach { vendorId ->
-            assertEquals(
                 UsbProjectionTarget.CARLIFE,
-                UsbProjectionDeviceClassifier.classify(vendorId, 0x103a),
-            )
-            assertEquals(
-                UsbProjectionTarget.NONE,
-                UsbProjectionDeviceClassifier.classify(
-                    vendorId,
-                    0x103a,
-                    UsbProjectionRoutingMode.ICCOA_ONLY,
-                ),
+                UsbProjectionDeviceClassifier.classify(vendorId, 0x1234),
             )
         }
     }
@@ -120,7 +96,7 @@ class UsbProjectionDeviceClassifierTest {
     }
 
     @Test
-    fun genericAoaAccessoryUsesProtocolDescriptorOrExpectedTransition() {
+    fun genericAoaAccessoryRequiresCarLifeDescriptorOrExpectedTransition() {
         assertEquals(
             UsbProjectionTarget.NONE,
             UsbProjectionDeviceClassifier.classifyAttachment(
@@ -131,22 +107,13 @@ class UsbProjectionDeviceClassifierTest {
             ),
         )
         assertEquals(
-            UsbProjectionTarget.ICCOA_CARLINK,
+            UsbProjectionTarget.CARLIFE,
             UsbProjectionDeviceClassifier.classifyAttachment(
                 UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
                 UsbProjectionDeviceClassifier.AOA_ACCESSORY_PRODUCT_ID,
                 manufacturerName = null,
                 productName = null,
-                expectedAccessoryTarget = UsbProjectionTarget.ICCOA_CARLINK,
-            ),
-        )
-        assertEquals(
-            UsbProjectionTarget.ICCOA_CARLINK,
-            UsbProjectionDeviceClassifier.classifyAttachment(
-                UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
-                UsbProjectionDeviceClassifier.AOA_ACCESSORY_ADB_PRODUCT_ID,
-                manufacturerName = "ICCOA",
-                productName = "CarLink",
+                expectedAccessoryTarget = UsbProjectionTarget.CARLIFE,
             ),
         )
         assertEquals(
@@ -159,12 +126,12 @@ class UsbProjectionDeviceClassifierTest {
             ),
         )
         assertEquals(
-            UsbProjectionTarget.NONE,
+            UsbProjectionTarget.CARLIFE,
             UsbProjectionDeviceClassifier.classifyAttachment(
                 UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
                 UsbProjectionDeviceClassifier.AOA_ACCESSORY_PRODUCT_ID,
-                manufacturerName = "ICCOA",
-                productName = "CarLink",
+                manufacturerName = "Other",
+                productName = "Accessory",
                 routingMode = UsbProjectionRoutingMode.CARLIFE_ONLY,
             ),
         )

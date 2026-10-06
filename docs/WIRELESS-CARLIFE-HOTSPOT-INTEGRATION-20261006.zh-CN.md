@@ -25,7 +25,7 @@
 
 - 蓝牙 SPP 自动引导和 Wi-Fi Direct `CONNECT_TYPE=9`。
 - 无线协议自动识别；无线协议必须由用户显式选择 CarPlay 或 CarLife。
-- 修改现有有线 CarPlay、ICCOA、CarLife 四选一。
+- 修改现有有线 CarPlay/CarLife 三选一。
 - 后台常驻自动拉起无线 CarLife。
 
 ## 2. 证据与数据流
@@ -48,7 +48,7 @@ GeekPlay 连接设置
   -> 开启“无线连接”
   -> 显式选择“CarLife”
   -> 自动启动 CarLife Host 与 UDP 监听
-  -> 停止 CarPlay / ICCOA / 有线 CarLife
+  -> 停止 CarPlay / 有线 CarLife
   -> 确认 GKUI SoftAP 已开启
   -> CarLifeHostActivity（无线热点模式）
   -> CarLife SDK CONNECT_TYPE=5
@@ -93,7 +93,7 @@ GeekPlay 连接设置
 | 无线设置入口 | 底部高权重文字按钮 | CarPlay 无线标题栏内的设置图标 | 配置入口就近归属 | CarLife 模式不显示无效入口 |
 | 启动行为 | 连接页底部两个开关 | 移至“系统 / 启动行为” | 属于应用生命周期设置 | 偏好键和值保持不变 |
 | 热点 | 只服务无线 CarPlay | 无线 CarLife复用 GKUI SoftAP 管理器 | E01 已有稳定实现 | 会话互斥 |
-| 会话互斥 | CarPlay/ICCOA/有线 CarLife | 三者加无线 CarLife 全互斥 | 避免端口、音频和画面冲突 | 切换时主动释放 |
+| 会话互斥 | CarPlay/有线 CarLife | 增加无线 CarLife 后全互斥 | 避免端口、音频和画面冲突 | 切换时主动释放 |
 | 状态 | USB 识别/权限/AOA | 增加热点准备/等待无线手机 | 提供准确反馈 | 新增文案 |
 | 错误码 | `CL-001..CL-900` | 增加热点、发现和网络断开错误 | 可定位失败层级 | 保留原码 |
 
@@ -123,7 +123,7 @@ GeekPlay 连接设置
 - 不能把 UDP 包内容当作可信输入；参考 SDK只使用来源 IP，日志必须脱敏。
 - 手机必须与车机在同一热点网段，且系统不能启用客户端隔离。
 - GKUI SoftAP 地址通常是 `192.168.43.1`，代码不得写死该地址。
-- 无线 CarPlay 和无线 CarLife不能同时持有热点、音频或投屏窗口。
+- 无线 CarPlay 和无线 CarLife 不能同时持有热点、音频或投屏窗口。
 - SDK detach 在无线模式下应映射为网络/心跳错误，不能显示“USB 已拔出”。
 - Android 5.1 动态 Receiver 注销必须容忍重复关闭。
 
@@ -133,7 +133,7 @@ GeekPlay 连接设置
 
 - 在连接设置关闭“无线连接”。
 - 将无线协议切回 CarPlay，可停用无线 CarLife。
-- 有线 CarPlay、ICCOA、CarLife 行为保持不变。
+- 有线 CarPlay、CarLife 行为保持不变。
 
 ### 7.2 代码回滚
 
@@ -150,7 +150,7 @@ git revert <wireless-carlife-commit>
 - 有线 CarLife 的 `CONNECT_TYPE` 不再是 `2`。
 - 无线模式未使用 `CONNECT_TYPE=5`。
 - 关闭页面后 UDP `7999` 或七个 TCP socket 未释放。
-- 原有 CarPlay/ICCOA/有线 CarLife 任一路径回归。
+- 原有 CarPlay/有线 CarLife 任一路径回归。
 - 全量测试、lint、DEX 哈希或 APK 签名失败。
 
 ## 8. 验收标准
@@ -176,7 +176,7 @@ git revert <wireless-carlife-commit>
 - [x] 30 秒未发现手机显示独立超时错误。
 - [x] attach、协议、鉴权、首帧状态顺序正确。
 - [x] 网络断开后关闭 SDK 并显示可重试错误。
-- [x] CarPlay、ICCOA、有线/无线 CarLife 全互斥。
+- [x] CarPlay、有线/无线 CarLife 全互斥。
 - [x] 中英文连接页和错误页在 `1920x720`、`800x480` 无溢出。
 - [x] 全量 `test`、`lintRelease`、release 构建通过。
 - [x] APK 内 SDK DEX 哈希与签名保持不变。

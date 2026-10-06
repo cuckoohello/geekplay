@@ -103,7 +103,7 @@ internal fun shouldOfferE01GocFirmwareManagement(status: CarPlayStatus): Boolean
             WirelessBluetoothFailureKind.IAP2_READY,
         )
 
-internal fun shouldStopIccoaForCarPlay(launchMode: CarPlayLaunchMode): Boolean =
+internal fun shouldStopCarLifeForCarPlay(launchMode: CarPlayLaunchMode): Boolean =
     launchMode == CarPlayLaunchMode.WIRED || launchMode == CarPlayLaunchMode.WIRELESS
 
 /**
@@ -436,8 +436,8 @@ class CarPlayHostActivity : ComponentActivity() {
             finish(); return
         }
         val launchMode = currentLaunchMode()
-        if (shouldStopIccoaForCarPlay(launchMode)) {
-            ProjectionSessionCoordinator.stopWiredAndroidForCarPlay()
+        if (shouldStopCarLifeForCarPlay(launchMode)) {
+            ProjectionSessionCoordinator.stopCarLifeForCarPlay()
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()

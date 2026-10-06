@@ -38,14 +38,6 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name="com.shilapi.xcertplay.AndroidLinkHostActivity"
-            android:configChanges="density|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:screenOrientation="fullSensor"
-            android:theme="@style/Theme.Xcertplay" />
-
-        <activity
             android:name="com.shilapi.xcertplay.CarLifeHostActivity"
             android:configChanges="density|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="false"

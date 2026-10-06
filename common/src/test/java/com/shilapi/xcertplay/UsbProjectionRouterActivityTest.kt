@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
@@ -35,7 +34,6 @@ class UsbProjectionRouterActivityTest {
             .remove("wired_enabled")
             .remove("wired_projection_mode")
             .commit()
-        AndroidLinkUsbTransition.clear(RuntimeEnvironment.getApplication())
         CarLifeUsbTransition.clear(RuntimeEnvironment.getApplication())
     }
 
@@ -44,14 +42,6 @@ class UsbProjectionRouterActivityTest {
         assertEquals(
             CarPlayHostActivity::class.java,
             destination(UsbProjectionTarget.CARPLAY),
-        )
-    }
-
-    @Test
-    fun routesKnownAndroidVendorToAndroidLinkHost() {
-        assertEquals(
-            AndroidLinkHostActivity::class.java,
-            destination(UsbProjectionTarget.ICCOA_CARLINK),
         )
     }
 
@@ -70,17 +60,14 @@ class UsbProjectionRouterActivityTest {
 
     @Test
     fun wiredModeMatrixFiltersDisallowedTargets() {
-        assertNull(destination(UsbProjectionTarget.ICCOA_CARLINK, WiredProjectionMode.CARPLAY_ONLY))
-        assertNull(destination(UsbProjectionTarget.CARPLAY, WiredProjectionMode.ICCOA_ONLY))
-        assertNull(destination(UsbProjectionTarget.CARLIFE, WiredProjectionMode.ICCOA_ONLY))
         assertNull(destination(UsbProjectionTarget.CARPLAY, WiredProjectionMode.CARLIFE_ONLY))
         assertEquals(
             CarPlayHostActivity::class.java,
             destination(UsbProjectionTarget.CARPLAY, WiredProjectionMode.BOTH),
         )
         assertEquals(
-            AndroidLinkHostActivity::class.java,
-            destination(UsbProjectionTarget.ICCOA_CARLINK, WiredProjectionMode.BOTH),
+            CarLifeHostActivity::class.java,
+            destination(UsbProjectionTarget.CARLIFE, WiredProjectionMode.BOTH),
         )
         assertEquals(
             CarLifeHostActivity::class.java,
@@ -107,7 +94,7 @@ class UsbProjectionRouterActivityTest {
     }
 
     @Test
-    fun androidAttachLaunchesOnlyAndroidLinkScreen() {
+    fun androidAttachLaunchesCarLifeScreen() {
         val activity = Robolectric.buildActivity(
             UsbProjectionRouterActivity::class.java,
             usbAttachIntent(UsbProjectionDeviceClassifier.OPPO_VENDOR_ID, 0xff96),
@@ -115,7 +102,7 @@ class UsbProjectionRouterActivityTest {
 
         val launched = shadowOf(activity).nextStartedActivity
         assertEquals(
-            AndroidLinkHostActivity::class.java.name,
+            CarLifeHostActivity::class.java.name,
             launched.component?.className,
         )
     }

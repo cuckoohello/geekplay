@@ -4,7 +4,6 @@ import android.hardware.usb.UsbDevice
 
 enum class UsbProjectionTarget {
     CARPLAY,
-    ICCOA_CARLINK,
     CARLIFE,
     NONE,
 }
@@ -12,7 +11,6 @@ enum class UsbProjectionTarget {
 enum class UsbProjectionRoutingMode {
     AUTO,
     CARPLAY_ONLY,
-    ICCOA_ONLY,
     CARLIFE_ONLY,
 }
 
@@ -34,8 +32,10 @@ object UsbProjectionDeviceClassifier {
     const val AOA_AUDIO_ACCESSORY_PRODUCT_ID = 0x2d04
     const val AOA_AUDIO_ACCESSORY_ADB_PRODUCT_ID = 0x2d05
 
-    private val iccoaAndroidVendorIds = setOf(
+    private val androidPhoneVendorIds = setOf(
         GOOGLE_VENDOR_ID,
+        HUAWEI_VENDOR_ID,
+        HONOR_VENDOR_ID,
         OPPO_VENDOR_ID,
         XIAOMI_VENDOR_ID,
         ONEPLUS_VENDOR_ID,
@@ -99,19 +99,13 @@ object UsbProjectionDeviceClassifier {
         return when (routingMode) {
             UsbProjectionRoutingMode.CARPLAY_ONLY -> UsbProjectionTarget.NONE
             UsbProjectionRoutingMode.CARLIFE_ONLY -> UsbProjectionTarget.CARLIFE
-            UsbProjectionRoutingMode.ICCOA_ONLY ->
-                if (vendorId in iccoaAndroidVendorIds) {
-                    UsbProjectionTarget.ICCOA_CARLINK
+            UsbProjectionRoutingMode.AUTO ->
+                if (isSupportedAndroidPhone(vendorId, manufacturerName, productName)) {
+                    UsbProjectionTarget.CARLIFE
                 } else {
                     UsbProjectionTarget.NONE
                 }
-            UsbProjectionRoutingMode.AUTO -> when {
-                isHuaweiOrHonor(vendorId, manufacturerName, productName) ->
-                    UsbProjectionTarget.CARLIFE
-                vendorId in iccoaAndroidVendorIds -> UsbProjectionTarget.ICCOA_CARLINK
-                else -> UsbProjectionTarget.NONE
             }
-        }
     }
 
     fun classifyAttachment(
@@ -128,13 +122,6 @@ object UsbProjectionDeviceClassifier {
         singleMassStorageInterface = isSingleMassStorageDevice(device),
     )
 
-    fun isAndroidLinkDevice(vendorId: Int, productId: Int): Boolean =
-        classify(
-            vendorId,
-            productId,
-            UsbProjectionRoutingMode.ICCOA_ONLY,
-        ) == UsbProjectionTarget.ICCOA_CARLINK
-
     fun isAccessoryMode(vendorId: Int, productId: Int): Boolean =
         vendorId == GOOGLE_VENDOR_ID && productId in accessoryProductIds
 
@@ -148,13 +135,12 @@ object UsbProjectionDeviceClassifier {
         }.getOrDefault(false)
     }
 
-    fun isHuaweiOrHonor(
+    fun isSupportedAndroidPhone(
         vendorId: Int,
         manufacturerName: String?,
         productName: String?,
     ): Boolean =
-        vendorId == HUAWEI_VENDOR_ID ||
-            vendorId == HONOR_VENDOR_ID ||
+        vendorId in androidPhoneVendorIds ||
             manufacturerName.isHuaweiOrHonorDescriptor() ||
             productName.isHuaweiOrHonorDescriptor()
 
@@ -162,10 +148,6 @@ object UsbProjectionDeviceClassifier {
         manufacturerName: String?,
         productName: String?,
     ): UsbProjectionTarget = when {
-        manufacturerName.containsDescriptor("ICCOA") ||
-            productName.containsDescriptor("ICCOA") ||
-            productName.equals("CarLink", ignoreCase = true) ->
-            UsbProjectionTarget.ICCOA_CARLINK
         manufacturerName.containsDescriptor("Baidu") ||
             productName.containsDescriptor("CarLife") ->
             UsbProjectionTarget.CARLIFE
@@ -176,8 +158,6 @@ object UsbProjectionDeviceClassifier {
         when (this) {
             UsbProjectionRoutingMode.AUTO -> target != UsbProjectionTarget.NONE
             UsbProjectionRoutingMode.CARPLAY_ONLY -> target == UsbProjectionTarget.CARPLAY
-            UsbProjectionRoutingMode.ICCOA_ONLY ->
-                target == UsbProjectionTarget.ICCOA_CARLINK
             UsbProjectionRoutingMode.CARLIFE_ONLY -> target == UsbProjectionTarget.CARLIFE
         }
 

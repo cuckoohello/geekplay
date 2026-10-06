@@ -47,7 +47,6 @@ import com.shilapi.xcertplay.location.GpsStatusSubscription
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.media.NavigationAudioRoute
 import com.shilapi.xcertplay.airplay.AudioTransportMode
-import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
@@ -624,8 +623,7 @@ class GeekPlayActivity : ComponentActivity() {
             currentMode = wiredMode,
             enabled =
                 wiredEnabled &&
-                    !hasSession &&
-                    !AndroidLinkUsbTransition.isExpected(this),
+                    !hasSession,
         )
         val wiredStatus = when {
             !wiredEnabled -> R.string.common_disabled
@@ -634,14 +632,11 @@ class GeekPlayActivity : ComponentActivity() {
             wiredOwnsSession -> R.string.status_connecting_iphone
             hasSession -> R.string.connection_in_use
             wiredTarget == UsbProjectionTarget.CARPLAY -> R.string.wired_iphone_detected
-            wiredTarget == UsbProjectionTarget.ICCOA_CARLINK ->
-                R.string.wired_android_phone_detected
             wiredTarget == UsbProjectionTarget.CARLIFE ->
                 R.string.wired_carlife_phone_detected
             else -> when (wiredMode) {
                 WiredProjectionMode.BOTH -> R.string.wired_waiting_for_iphone
                 WiredProjectionMode.CARPLAY_ONLY -> R.string.wired_waiting_for_carplay
-                WiredProjectionMode.ICCOA_ONLY -> R.string.wired_waiting_for_iccoa
                 WiredProjectionMode.CARLIFE_ONLY -> R.string.wired_waiting_for_carlife
             }
         }
@@ -1140,7 +1135,6 @@ class GeekPlayActivity : ComponentActivity() {
         val modes = listOf(
             WiredProjectionMode.BOTH to R.string.wired_projection_mode_both,
             WiredProjectionMode.CARPLAY_ONLY to R.string.wired_projection_mode_carplay,
-            WiredProjectionMode.ICCOA_ONLY to R.string.wired_projection_mode_iccoa,
             WiredProjectionMode.CARLIFE_ONLY to R.string.wired_projection_mode_carlife,
         )
         modes.forEach { (mode, title) ->
@@ -2169,8 +2163,6 @@ class GeekPlayActivity : ComponentActivity() {
                     expectedAccessoryTarget = when {
                         CarLifeUsbTransition.isExpected(this) ->
                             UsbProjectionTarget.CARLIFE
-                        AndroidLinkUsbTransition.isExpected(this) ->
-                            UsbProjectionTarget.ICCOA_CARLINK
                         else -> UsbProjectionTarget.NONE
                     },
                 )
@@ -2180,7 +2172,6 @@ class GeekPlayActivity : ComponentActivity() {
         return when {
             UsbProjectionTarget.CARPLAY in targets -> UsbProjectionTarget.CARPLAY
             UsbProjectionTarget.CARLIFE in targets -> UsbProjectionTarget.CARLIFE
-            UsbProjectionTarget.ICCOA_CARLINK in targets -> UsbProjectionTarget.ICCOA_CARLINK
             else -> UsbProjectionTarget.NONE
         }
     }
@@ -3692,15 +3683,10 @@ class GeekPlayActivity : ComponentActivity() {
         val destination = when (launchMode) {
             CarPlayLaunchMode.WIRELESS -> CarPlayHostActivity::class.java
             CarPlayLaunchMode.WIRED -> when (wiredProjectionTarget()) {
-                UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
                 UsbProjectionTarget.CARLIFE -> CarLifeHostActivity::class.java
                 UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
                 UsbProjectionTarget.NONE -> {
                     when (AirPlayPersistence.loadWiredProjectionMode(this)) {
-                        WiredProjectionMode.ICCOA_ONLY -> {
-                            toast(getString(R.string.wired_waiting_for_iccoa))
-                            return
-                        }
                         WiredProjectionMode.CARLIFE_ONLY -> {
                             toast(getString(R.string.wired_waiting_for_carlife))
                             return

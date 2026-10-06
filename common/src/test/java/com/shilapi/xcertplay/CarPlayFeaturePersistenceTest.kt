@@ -169,7 +169,7 @@ class CarPlayFeaturePersistenceTest {
     fun featureSwitchesRoundTripIndependently() {
         installGkuiSystemApp(context)
         AirPlayPersistence.saveWiredEnabled(context, false)
-        AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.ICCOA_ONLY)
+        AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.CARPLAY_ONLY)
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveWirelessProjectionMode(
             context,
@@ -180,7 +180,7 @@ class CarPlayFeaturePersistenceTest {
 
         assertFalse(AirPlayPersistence.loadWiredEnabled(context))
         assertEquals(
-            WiredProjectionMode.ICCOA_ONLY,
+            WiredProjectionMode.CARPLAY_ONLY,
             AirPlayPersistence.loadWiredProjectionMode(context),
         )
         assertTrue(AirPlayPersistence.loadWirelessEnabled(context))

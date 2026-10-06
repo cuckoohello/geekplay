@@ -1,3 +1,12 @@
+# 0.2.65 Android 有线投屏收敛 — 2026-10-06
+
+- 完全移除废弃的 Android 有线投屏协议栈、Host、媒体渲染器、证书资产、
+  构建任务、测试、脚本和专属文档。
+- 有线模式只保留自动、CarPlay、CarLife；自动模式下 iPhone 进入 CarPlay，
+  已识别 Android 手机统一进入 CarLife，未知 USB 外设继续静默。
+- 旧的有线模式持久化值回退为自动模式；CarPlay 与 CarLife 会话互斥、
+  CarLife AOA 重枚举和 MFi 本地资产保持不变。
+
 # 0.2.64 连接页信息层级 — 2026-10-06
 
 - 删除连接页底部混排的自动连接与无线设置区域，让有线、无线状态区完整占据
@@ -19,7 +28,7 @@
 # 0.2.62 车机热点无线 CarLife — 2026-10-06
 
 - 新增独立的无线 CarLife 开关和手动连接入口；不改变有线
-  CarPlay/ICCOA/CarLife 四选一及无线 CarPlay 设置。
+  CarPlay/CarLife 三选一及无线 CarPlay 设置。
 - 复用 GKUI SoftAP，CarLife SDK 使用参考实现的 `CONNECT_TYPE=5`，通过
   UDP `7999` 发现手机并复用七路 TCP、鉴权、H.264、音频与触控能力。
 - 无线连接页复用有线 CarLife 视觉结构，新增热点准备、手机发现、网络掉线阶段，
@@ -27,30 +36,12 @@
 
 # 0.2.61 有线 CarLife — 2026-10-06
 
-- 有线协议增加 CarLife；自动模式将 Huawei/Honor 路由到 CarLife，其余现有
-  Android 厂商继续使用 ICCOA，显式 CarLife 模式对所有非 Apple 手机尝试 CarLife。
+- 有线协议增加 CarLife；自动模式首先支持 Huawei/Honor，显式 CarLife 模式
+  对所有非 Apple 手机尝试 CarLife。
 - 以固定 SHA-256 隔离加载 CarLife SDK 2.1.8，接入 AOA、协议版本、鉴权、
   心跳、H.264、触控及媒体/TTS/语音音频，并适配现代 USB 权限与 Receiver 规则。
-- 新增与 ICCOA 一致的 CarLife 连接页、阶段进度、脱敏详情、稳定 `CL-*` 错误码、
-  重试和三协议会话互斥；Apple、单接口 U 盘和未知 AUTO 设备保持静默边界。
-
-# 0.2.60 ICCOA 联通与诊断 — 2026-10-06
-
-- 修正 WFD M5/M6 顺序，先回复 `wfd_trigger_method: SETUP` 的 `200 OK`，
-  再发送 SETUP；AAC capability 对齐参考实现为 `0000000F`。
-- 不再宣告未实现的 OVM control、standby/resume、麦克风和 voice wake；
-  MEDIA/SENSOR 可选通道失败不再终止基础投屏主链。
-- 为 USB、AOA、AUTH、CERT、CONTROL、RTSP、RTP 和首帧阶段增加稳定错误码，
-  失败详情附带 controller phase、RTSP 阶段及 RTP/TS/视频计数。
-
-# 0.2.59 ICCOA 重试恢复 — 2026-10-06
-
-- 修复有线 ICCOA 失败页重试时丢失 AOA 重枚举信任窗口，导致仍连接的 Android
-  手机被误报为 `Recognized Android phone is no longer attached`。
-- 重试后扫描瞬时为空时等待 USB attach 事件，10 秒后仍无匹配设备才报告断开；
-  未知通用 AOA 配件的冷启动静默过滤保持不变。
-- 新增有线 ICCOA 与原版 Carlink APK 的静态对照审查文档，记录视频、音频、
-  心跳、OVM control 与配对私钥等后续完善项。
+- 新增独立 CarLife 连接页、阶段进度、脱敏详情、稳定 `CL-*` 错误码和重试；
+  Apple、单接口 U 盘和未知 AUTO 设备保持静默边界。
 
 # 0.2.58 历史兼容清理 — 2026-10-05
 
@@ -83,42 +74,9 @@
 
 # 0.2.54 统一页面主题 — 2026-10-05
 
-- 设置页、有线/无线 CarPlay 连接页和有线 ICCOA 连接页统一使用同一套背景、
+- 设置页及有线/无线投屏连接页统一使用同一套背景、
   侧栏、边框、强调色、正文、弱化文字和警告色常量。
 - CarPlay 无画面背景同步为应用主背景色，消除连接阶段与投屏阶段的色调跳变。
-
-# 0.2.53 ICCOA 关闭竞态闭环 — 2026-10-05
-
-- 将认证服务、协议通道和 AOA multiplexer 的关闭状态改为不可逆，阻止
-  close-before-start 及迟到 socket 发布重新占用旧会话资源。
-- 媒体首帧与错误回调携带渲染会话代际；旧帧、旧错误和旧 codec 清理不再
-  影响重试后的新连接。
-- 会话密钥副本只在当前代际内发布，并在认证交接及所有关闭路径及时清零。
-
-# 0.2.52 ICCOA 全链路加固与连接页品牌统一 — 2026-10-05
-
-- 为 ICCOA USB、认证、控制和投屏状态机增加会话代际校验与分阶段超时，
-  防止失败或重试后旧回调恢复已终止会话。
-- 支持 USB Bulk OUT 短写续传，限制 AOA/UCar 单帧内存，并确保认证监听、
-  RTSP、RTP、UIBC、编解码器和音频队列在关闭与重试时完整释放。
-- 修复 MPEG-TS discontinuity、H.264 队列溢出恢复、AAC 能力声明和认证失败
-  误删长期配对问题。
-- 强制 CarPlay 与 ICCOA 会话互斥；仅 ICCOA 模式未连接 Android 手机时不再
-  错误打开 CarPlay 页面，通用 AOA 配件不再由静态入口误接管。
-- 补齐 Android 5.1 网络权限版本保护，并处理 Wi-Fi Direct 清理期间权限被撤销
-  的异常路径，使 release lint 不再被既有权限告警阻断。
-- 主设置页移除左上角 GeekPlay 标志；有线 CarPlay、无线 CarPlay 和有线
-  ICCOA 连接页左栏统一显示 GeekPlay 图标与名称。
-
-# 0.2.51 ICCOA AOA 会话恢复与诊断 — 2026-10-05
-
-- 对已处于 AOA accessory 模式的遗留会话和重试路径执行一次 best-effort USB
-  `resetDevice()`；当前 App 主动触发的正常 AOA 重枚举保持不变。
-- 手机确认超时时显示已接收 AOA 帧数、已就绪及缺失的 RTSP/UIBC 端口，
-  用于区分手机端未启动、单通道缺失和后续认证问题。
-- 保留 AOA 8 字节 header 与 body 分两次 Bulk OUT 的参考实现边界。
-- 首次改用 GeekPlay 本地专用正式发布证书签名；证书与旧 Debug 版本不同，
-  首次迁移需卸载旧版后安装，后续版本必须保持同一正式签名。
 
 # 0.2.28 Host network recovery — 2026-10-02
 

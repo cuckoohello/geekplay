@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 74
-        versionName = "0.2.64"
+        versionCode = 75
+        versionName = "0.2.65"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "connection-page-hierarchy"
+val releaseTag = "remove-legacy-android-projection"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
@@ -143,7 +143,8 @@ val credentialAssets = files(android.sourceSets.flatMap { source ->
     source.assets.directories.map { directory ->
         fileTree(directory) {
             include("**/offline-mfi/**", "**/*.pk8", "**/*.p7b", "**/*.key",
-                "**/*.pem", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore")
+                "**/*.pem", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore",
+                "**/ccd.data")
         }
     }
 })
@@ -180,21 +181,9 @@ val verifyCarLifePrompt by tasks.registering(VerifyGocPayload::class) {
     payload.set(layout.projectDirectory.file("src/main/assets/bdspeech_recognition_start.pcm"))
     expectedSha256.set("580de30a3a06024c14b13258bb04831b1ca71ec1334b4460d466b81409fc17dc")
 }
-val verifyIccoaCertificate = localAuthenticationAssets
-    ?.resolve("ccd.data")
-    ?.takeIf { it.isFile }
-    ?.let { certificate ->
-        tasks.register<VerifyGocPayload>("verifyIccoaCertificate") {
-            group = "verification"
-            description = "Verify the local ICCOA sample vehicle certificate."
-            payload.set(certificate)
-            expectedSha256.set("90b0a1b0d4c7e471a86bf7c7098832071750673967efc650dbe6d5a381584665")
-        }
-    }
 tasks.named("preBuild") {
     dependsOn(rejectBundledCredentials)
     dependsOn(verifyGocPayload)
     dependsOn(verifyCarLifeSdk)
     dependsOn(verifyCarLifePrompt)
-    verifyIccoaCertificate?.let { dependsOn(it) }
 }

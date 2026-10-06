@@ -66,7 +66,7 @@ class CarLifeHostActivityTest {
     }
 
     @Test
-    fun autoModeRejectsExistingIccoaVendorFromDirectCarLifeLaunch() {
+    fun autoModeAcceptsSupportedAndroidVendorForDirectCarLifeLaunch() {
         val activity = Robolectric.buildActivity(
             CarLifeHostActivity::class.java,
             attachIntent(
@@ -75,7 +75,8 @@ class CarLifeHostActivityTest {
             ),
         ).create().get()
 
-        assertTrue(activity.isFinishing)
+        assertFalse(activity.isFinishing)
+        activity.finish()
     }
 
     @Test

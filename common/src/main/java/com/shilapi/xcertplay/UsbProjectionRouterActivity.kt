@@ -6,7 +6,6 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
-import com.shilapi.xcertplay.androidlink.AndroidLinkUsbTransition
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
@@ -40,8 +39,6 @@ class UsbProjectionRouterActivity : Activity() {
             routingMode = mode.routingMode(),
             expectedAccessoryTarget = when {
                 CarLifeUsbTransition.isExpected(this) -> UsbProjectionTarget.CARLIFE
-                AndroidLinkUsbTransition.isExpected(this) ->
-                    UsbProjectionTarget.ICCOA_CARLINK
                 else -> UsbProjectionTarget.NONE
             },
         )
@@ -76,7 +73,6 @@ class UsbProjectionRouterActivity : Activity() {
             } else {
                 when (target) {
                     UsbProjectionTarget.CARPLAY -> CarPlayHostActivity::class.java
-                    UsbProjectionTarget.ICCOA_CARLINK -> AndroidLinkHostActivity::class.java
                     UsbProjectionTarget.CARLIFE -> CarLifeHostActivity::class.java
                     UsbProjectionTarget.NONE -> null
                 }

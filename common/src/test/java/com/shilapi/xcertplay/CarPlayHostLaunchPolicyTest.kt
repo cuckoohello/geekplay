@@ -104,45 +104,23 @@ class CarPlayHostLaunchPolicyTest {
     }
 
     @Test
-    fun startingCarPlayStopsRegisteredWiredAndroidHosts() {
-        val iccoaHost = Robolectric.buildActivity(AndroidLinkHostActivity::class.java).get()
+    fun startingCarPlayStopsRegisteredCarLifeHost() {
         val carLifeHost = Robolectric.buildActivity(CarLifeHostActivity::class.java).get()
-        ProjectionSessionCoordinator.registerIccoa(iccoaHost)
         ProjectionSessionCoordinator.registerCarLife(carLifeHost)
 
-        ProjectionSessionCoordinator.stopWiredAndroidForCarPlay()
+        ProjectionSessionCoordinator.stopCarLifeForCarPlay()
 
-        assertTrue(iccoaHost.isFinishing)
         assertTrue(carLifeHost.isFinishing)
-        ProjectionSessionCoordinator.unregisterIccoa(iccoaHost)
         ProjectionSessionCoordinator.unregisterCarLife(carLifeHost)
     }
 
     @Test
-    fun wiredAndroidHostsDisplaceEachOther() {
-        val firstIccoaHost = Robolectric.buildActivity(AndroidLinkHostActivity::class.java).get()
-        ProjectionSessionCoordinator.registerIccoa(firstIccoaHost)
-
-        ProjectionSessionCoordinator.stopIccoaForCarLife()
-
-        assertTrue(firstIccoaHost.isFinishing)
-        val firstCarLifeHost = Robolectric.buildActivity(CarLifeHostActivity::class.java).get()
-        ProjectionSessionCoordinator.registerCarLife(firstCarLifeHost)
-
-        ProjectionSessionCoordinator.stopCarLifeForIccoa()
-
-        assertTrue(firstCarLifeHost.isFinishing)
-        ProjectionSessionCoordinator.unregisterIccoa(firstIccoaHost)
-        ProjectionSessionCoordinator.unregisterCarLife(firstCarLifeHost)
-    }
-
-    @Test
-    fun onlyRunnableCarPlayModesCanDisplaceIccoa() {
-        assertTrue(shouldStopIccoaForCarPlay(CarPlayLaunchMode.WIRED))
-        assertTrue(shouldStopIccoaForCarPlay(CarPlayLaunchMode.WIRELESS))
-        assertFalse(shouldStopIccoaForCarPlay(CarPlayLaunchMode.DISABLED))
+    fun onlyRunnableCarPlayModesCanDisplaceCarLife() {
+        assertTrue(shouldStopCarLifeForCarPlay(CarPlayLaunchMode.WIRED))
+        assertTrue(shouldStopCarLifeForCarPlay(CarPlayLaunchMode.WIRELESS))
+        assertFalse(shouldStopCarLifeForCarPlay(CarPlayLaunchMode.DISABLED))
         assertFalse(
-            shouldStopIccoaForCarPlay(CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED),
+            shouldStopCarLifeForCarPlay(CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED),
         )
     }
 
