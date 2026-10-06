@@ -1,9 +1,16 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.EOFException
 import java.net.SocketException
@@ -13,11 +20,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class WirelessCarLifeController(
     private val activity: Activity,
+    private val transport: CarLifeTransport,
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
     private val sessionFactory: CarLifeSdkSessionFactory = ReflectiveCarLifeSdkSessionFactory,
     private val networkFactory: CarLifeWirelessNetworkSessionFactory =
-        WifiDirectCarLifeNetworkSessionFactory,
+        defaultNetworkFactory(transport),
     private val sppFactory: CarLifeSppStreamFactory = GocCarLifeSppStreamFactory,
 ) : CarLifeConnectionController {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -35,6 +43,7 @@ internal class WirelessCarLifeController(
     private var established = false
     private var running = false
     private var status: CarLifeStatus = CarLifeStatus.PreparingHotspot
+    private var receiverRegistered = false
 
     private val attemptTimeout = Runnable {
         if (closed.get() || status is CarLifeStatus.Failed || running) return@Runnable
@@ -51,7 +60,36 @@ internal class WirelessCarLifeController(
         fail(failure, "Wireless CarLife timed out at ${status.javaClass.simpleName}")
     }
 
+    private val networkCheck = Runnable {
+        val attemptGeneration = generation
+        val network = networkSession ?: return@Runnable
+        if (closed.get() || status is CarLifeStatus.Failed) return@Runnable
+        worker.execute {
+            val ready = runCatching { network.isReady() }.getOrDefault(false)
+            dispatch(attemptGeneration) {
+                if (!ready) {
+                    fail(
+                        CarLifeFailureKind.NETWORK_DISCONNECTED,
+                        "The head-unit hotspot is no longer available",
+                    )
+                } else {
+                    scheduleNetworkCheck(NETWORK_MONITOR_INTERVAL_MILLIS)
+                }
+            }
+        }
+    }
+
+    private val networkReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (closed.get() || status is CarLifeStatus.Failed) return
+            scheduleNetworkCheck(NETWORK_SETTLE_MILLIS)
+        }
+    }
+
     init {
+        require(transport != CarLifeTransport.USB_AOA) {
+            "WirelessCarLifeController requires a wireless transport"
+        }
         updateStatus(CarLifeStatus.PreparingHotspot)
         mainHandler.post(::beginAttempt)
     }
@@ -72,6 +110,8 @@ internal class WirelessCarLifeController(
         if (!closed.compareAndSet(false, true)) return
         generation++
         clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
         closeSpp()
         closeSession()
         releaseNetwork()
@@ -83,6 +123,8 @@ internal class WirelessCarLifeController(
         generation++
         val attemptGeneration = generation
         clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
         closeSpp()
         closeSession()
         releaseNetwork()
@@ -105,15 +147,22 @@ internal class WirelessCarLifeController(
         worker.execute {
             val result = runCatching {
                 val info = nextNetwork.prepare(NETWORK_TIMEOUT_MILLIS)
-                check(nextNetwork.isReady()) { "Head-unit Wi-Fi Direct group is unavailable" }
-                requireNotNull(info.peerDeviceName) {
-                    "Wi-Fi Direct did not report the head-unit device name"
+                check(nextNetwork.isReady()) { "Head-unit wireless network is unavailable" }
+                if (transport == CarLifeTransport.WIFI_DIRECT) {
+                    requireNotNull(info.peerDeviceName) {
+                        "Wi-Fi Direct did not report the head-unit device name"
+                    }
                 }
+                info
             }
             dispatch(attemptGeneration) {
                 result.fold(
-                    onSuccess = { peerDeviceName ->
-                        startSdkAttempt(attemptGeneration, peerDeviceName)
+                    onSuccess = { info ->
+                        if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+                            registerNetworkReceiver()
+                            scheduleNetworkCheck(NETWORK_MONITOR_INTERVAL_MILLIS)
+                        }
+                        startSdkAttempt(attemptGeneration, info.peerDeviceName)
                     },
                     onFailure = { error ->
                         fail(
@@ -126,14 +175,14 @@ internal class WirelessCarLifeController(
         }
     }
 
-    private fun startSdkAttempt(attemptGeneration: Int, peerDeviceName: String) {
+    private fun startSdkAttempt(attemptGeneration: Int, peerDeviceName: String?) {
         if (closed.get() || generation != attemptGeneration) return
         clearTimeout()
         updateStatus(CarLifeStatus.LoadingSdk)
         try {
             val nextSession = sessionFactory.create(
                 activity,
-                CarLifeTransport.WIFI_DIRECT,
+                transport,
                 listenerFor(attemptGeneration),
             )
             if (closed.get() || generation != attemptGeneration) {
@@ -145,8 +194,14 @@ internal class WirelessCarLifeController(
             nextSession.start()
             updateStatus(CarLifeStatus.WaitingForWirelessPhone)
             scheduleTimeout(WIRELESS_DISCOVERY_TIMEOUT_MILLIS)
-            worker.execute {
-                runBootstrap(attemptGeneration, peerDeviceName, nextSession)
+            if (transport == CarLifeTransport.WIFI_DIRECT) {
+                worker.execute {
+                    runBootstrap(
+                        attemptGeneration,
+                        requireNotNull(peerDeviceName),
+                        nextSession,
+                    )
+                }
             }
         } catch (error: CarLifeSdkException) {
             fail(error.failureKind, error.message)
@@ -347,6 +402,8 @@ internal class WirelessCarLifeController(
         if (closed.get()) return
         generation++
         clearTimeout()
+        mainHandler.removeCallbacks(networkCheck)
+        unregisterNetworkReceiver()
         running = false
         updateStatus(CarLifeStatus.Failed(CarLifeFailure(kind, detail)))
         closeSpp()
@@ -366,6 +423,11 @@ internal class WirelessCarLifeController(
 
     private fun clearTimeout() {
         mainHandler.removeCallbacks(attemptTimeout)
+    }
+
+    private fun scheduleNetworkCheck(delayMillis: Long) {
+        mainHandler.removeCallbacks(networkCheck)
+        mainHandler.postDelayed(networkCheck, delayMillis)
     }
 
     private fun dispatch(attemptGeneration: Int, action: () -> Unit) {
@@ -396,12 +458,47 @@ internal class WirelessCarLifeController(
         }
     }
 
+    private fun registerNetworkReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(ConnectivityManager.CONNECTIVITY_ACTION)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(ACTION_WIFI_AP_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            activity,
+            networkReceiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        receiverRegistered = true
+    }
+
+    private fun unregisterNetworkReceiver() {
+        if (!receiverRegistered) return
+        runCatching { activity.unregisterReceiver(networkReceiver) }
+        receiverRegistered = false
+    }
+
     companion object {
         internal const val NETWORK_TIMEOUT_MILLIS = 15_000L
         internal const val WIRELESS_DISCOVERY_TIMEOUT_MILLIS = 120_000L
         internal const val PROTOCOL_TIMEOUT_MILLIS = 20_000L
         internal const val MEDIA_TIMEOUT_MILLIS = 15_000L
+        private const val NETWORK_SETTLE_MILLIS = 1_000L
+        private const val NETWORK_MONITOR_INTERVAL_MILLIS = 2_000L
         private const val SPP_READ_TIMEOUT_MILLIS = 2_000L
         private const val SPP_RECONNECT_DELAY_MILLIS = 2_000L
+        private const val ACTION_WIFI_AP_STATE_CHANGED =
+            "android.net.wifi.WIFI_AP_STATE_CHANGED"
+
+        private fun defaultNetworkFactory(
+            transport: CarLifeTransport,
+        ): CarLifeWirelessNetworkSessionFactory = when (transport) {
+            CarLifeTransport.WIFI_HOTSPOT -> HotspotCarLifeNetworkSessionFactory
+            CarLifeTransport.WIFI_DIRECT -> WifiDirectCarLifeNetworkSessionFactory
+            CarLifeTransport.USB_AOA ->
+                throw IllegalArgumentException("USB is not a wireless CarLife transport")
+        }
     }
 }

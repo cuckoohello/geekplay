@@ -91,11 +91,17 @@ object AirPlayPersistence {
     private const val KEY_WIRED_PROJECTION_MODE = "wired_projection_mode"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
     private const val KEY_WIRELESS_PROJECTION_MODE = "wireless_projection_mode"
+    private const val KEY_WIRELESS_CARLIFE_NETWORK_MODE =
+        "wireless_carlife_network_mode"
     private const val KEY_HUD_ENABLED = "hud_enabled"
     private const val KEY_STEERING_WHEEL_SIRI_ENABLED = "steering_wheel_siri_enabled"
     private const val KEY_WIRELESS_HOTSPOT_MODE = "wireless_hotspot_mode"
     private const val KEY_WIRELESS_BLUETOOTH_ADDRESS = "wireless_bluetooth_address"
     private const val KEY_WIRELESS_BLUETOOTH_NAME = "wireless_bluetooth_name"
+    private const val KEY_WIRELESS_CARLIFE_BLUETOOTH_ADDRESS =
+        "wireless_carlife_bluetooth_address"
+    private const val KEY_WIRELESS_CARLIFE_BLUETOOTH_NAME =
+        "wireless_carlife_bluetooth_name"
     private const val KEY_WIRELESS_CARPLAY_DEVICES = "wireless_carplay_devices"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
@@ -442,6 +448,18 @@ object AirPlayPersistence {
             .apply()
     }
 
+    fun loadWirelessCarLifeNetworkMode(context: Context): WirelessHotspotMode =
+        WirelessHotspotMode.entries.firstOrNull {
+            it.name == context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_WIRELESS_CARLIFE_NETWORK_MODE, null)
+        } ?: WirelessHotspotMode.HEAD_UNIT_HOTSPOT
+
+    fun saveWirelessCarLifeNetworkMode(context: Context, mode: WirelessHotspotMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_CARLIFE_NETWORK_MODE, mode.name)
+            .apply()
+    }
+
     fun loadHudEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_HUD_ENABLED, true)
@@ -500,6 +518,26 @@ object AirPlayPersistence {
     fun saveWirelessBluetoothName(context: Context, name: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_WIRELESS_BLUETOOTH_NAME, name.trim())
+            .apply()
+    }
+
+    fun loadWirelessCarLifeBluetoothAddress(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_CARLIFE_BLUETOOTH_ADDRESS, "").orEmpty()
+
+    fun saveWirelessCarLifeBluetoothAddress(context: Context, address: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_CARLIFE_BLUETOOTH_ADDRESS, address.trim())
+            .apply()
+    }
+
+    fun loadWirelessCarLifeBluetoothName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_CARLIFE_BLUETOOTH_NAME, "").orEmpty()
+
+    fun saveWirelessCarLifeBluetoothName(context: Context, name: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_CARLIFE_BLUETOOTH_NAME, name.trim())
             .apply()
     }
 
@@ -599,6 +637,29 @@ object AirPlayPersistence {
             .putInt(KEY_MANUAL_HOTSPOT_CHANNEL, 0)
             .putString(
                 KEY_WIRELESS_HOTSPOT_MODE,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT.name,
+            )
+            .apply()
+    }
+
+    fun saveAndSelectManualCarLifeHotspot(
+        context: Context,
+        ssid: String,
+        passphrase: String,
+    ) {
+        val validationError = ManualHotspotValidation.validate(ssid, passphrase)
+        require(validationError == null) { validationError.orEmpty() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_MANUAL_HOTSPOT_SSID, ssid)
+            .putString(KEY_MANUAL_HOTSPOT_PASSPHRASE, passphrase)
+            .putString(
+                KEY_MANUAL_HOTSPOT_SECURITY,
+                ManualHotspotValidation.securityFor(passphrase).name,
+            )
+            .putString(KEY_MANUAL_HOTSPOT_BAND, ManualHotspotBand.AUTO.name)
+            .putInt(KEY_MANUAL_HOTSPOT_CHANNEL, 0)
+            .putString(
+                KEY_WIRELESS_CARLIFE_NETWORK_MODE,
                 WirelessHotspotMode.HEAD_UNIT_HOTSPOT.name,
             )
             .apply()

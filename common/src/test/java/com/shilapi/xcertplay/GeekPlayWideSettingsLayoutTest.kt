@@ -58,6 +58,12 @@ class GeekPlayWideSettingsLayoutTest {
             application,
             WirelessProjectionMode.CARPLAY,
         )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            application,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(application, "")
+        AirPlayPersistence.saveWirelessCarLifeBluetoothName(application, "")
     }
 
     @After
@@ -280,6 +286,17 @@ class GeekPlayWideSettingsLayoutTest {
             visibleText(layoutRoot(activity))
                 .none { it == activity.getString(R.string.connect_selected_iphone) },
         )
+        assertContains(
+            activity,
+            visibleText(layoutRoot(activity)),
+            R.string.fixed_head_unit_hotspot,
+            R.string.wifi_direct,
+        )
+        assertFalse(
+            visibleText(layoutRoot(activity)).contains(
+                activity.getString(R.string.connect_android_phone_to_vehicle_bluetooth),
+            ),
+        )
         assertNull(
             findViewWithContentDescription(
                 layoutRoot(activity),
@@ -296,6 +313,58 @@ class GeekPlayWideSettingsLayoutTest {
         val launch = shadowOf(activity).nextStartedActivity
         assertEquals(CarLifeHostActivity::class.java.name, launch.component?.className)
         assertFalse(launch.hasExtra(UsbManager.EXTRA_DEVICE))
+        activity.finish()
+    }
+
+    @Test
+    fun carLifeWifiDirectRequiresPhoneSelectionAndExplicitConnect() {
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            application,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        AirPlayPersistence.saveWirelessBluetoothAddress(application, "")
+        val phone = WirelessBluetoothDevice(
+            "AA:BB:CC:DD:EE:02",
+            "Honor Phone",
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        assertNull(shadowOf(activity).nextStartedActivity)
+
+        setWirelessCandidates(activity, listOf(phone))
+        val root = layoutRoot(activity)
+        val text = visibleText(root)
+
+        assertContains(
+            activity,
+            text,
+            R.string.fixed_head_unit_hotspot,
+            R.string.wifi_direct,
+            R.string.connect_selected_android_phone,
+        )
+        assertTrue(text.contains(phone.name))
+        assertFalse(text.contains(activity.getString(R.string.wireless_carlife_hotspot_instruction)))
+        assertNoTruncatedText(root)
+        saveScreenshot(root, "connection-wireless-carlife-wifi-direct")
+
+        requireNotNull(
+            findText(root, activity.getString(R.string.connect_selected_android_phone)),
+        ).performClick()
+
+        assertEquals(
+            phone.address,
+            AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(application),
+        )
+        assertEquals("", AirPlayPersistence.loadWirelessBluetoothAddress(application))
+        assertEquals(
+            CarLifeHostActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
         activity.finish()
     }
 

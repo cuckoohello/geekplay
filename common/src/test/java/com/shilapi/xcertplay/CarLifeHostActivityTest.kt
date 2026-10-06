@@ -16,6 +16,7 @@ import com.shilapi.xcertplay.carlife.CarLifeFailureKind
 import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import java.io.File
 import org.junit.After
@@ -52,6 +53,14 @@ class CarLifeHostActivityTest {
         AirPlayPersistence.saveWirelessProjectionMode(
             RuntimeEnvironment.getApplication(),
             WirelessProjectionMode.CARPLAY,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            RuntimeEnvironment.getApplication(),
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            RuntimeEnvironment.getApplication(),
+            "",
         )
         AirPlayPersistence.saveAppLanguage(
             RuntimeEnvironment.getApplication(),
@@ -191,8 +200,14 @@ class CarLifeHostActivityTest {
 
         assertFalse(activity.isFinishing)
         val text = visibleText(root).joinToString("\n")
-        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_connection_mode)))
-        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_preparing_hotspot)))
+        assertTrue(
+            text.contains(
+                activity.getString(R.string.wireless_carlife_hotspot_connection_mode),
+            ),
+        )
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_hotspot_preparing)))
+        assertFalse(text.contains("蓝牙"))
+        assertFalse(text.contains("Bluetooth"))
         assertTrue(text.contains(activity.getString(R.string.wireless_carlife_step_network)))
         assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
         saveScreenshot(root, "wireless-carlife-preparing-hotspot")
@@ -219,10 +234,47 @@ class CarLifeHostActivityTest {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
         val text = visibleText(root)
 
-        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_connection_mode)))
-        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_preparing_hotspot)))
+        assertTrue(
+            text.contains(
+                activity.getString(R.string.wireless_carlife_hotspot_connection_mode),
+            ),
+        )
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_hotspot_preparing)))
         assertTrue(text.contains(activity.getString(R.string.back_to_geekplay)))
         saveScreenshot(root, "wireless-carlife-preparing-hotspot-800x480")
+
+        controller.destroy()
+    }
+
+    @Test
+    fun wirelessDirectLaunchUsesBluetoothSpecificGuidance() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            application,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessDirectIntent(application),
+        )
+        val activity = controller.create().get()
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        val text = visibleText(root).joinToString("\n")
+
+        assertFalse(activity.isFinishing)
+        assertTrue(
+            text.contains(
+                activity.getString(R.string.wireless_carlife_p2p_connection_mode),
+            ),
+        )
+        assertTrue(text.contains(activity.getString(R.string.wireless_carlife_p2p_preparing)))
+        assertTrue(text.contains("蓝牙") || text.contains("Bluetooth"))
 
         controller.destroy()
     }

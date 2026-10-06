@@ -29,6 +29,7 @@ import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.carlife.WirelessCarLifeController
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
@@ -115,7 +116,7 @@ class CarLifeHostActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val nextTransport = intent.carLifeTransport()
-        if (nextTransport == CarLifeTransport.WIFI_DIRECT) {
+        if (nextTransport != CarLifeTransport.USB_AOA) {
             if (!acceptsLaunch(nextTransport, null)) return
             setIntent(intent)
             restartController(nextTransport, null)
@@ -178,8 +179,10 @@ class CarLifeHostActivity : ComponentActivity() {
                 reportStatus = ::onStatus,
                 onProjectionView = ::showProjectionView,
             )
+            CarLifeTransport.WIFI_HOTSPOT,
             CarLifeTransport.WIFI_DIRECT -> WirelessCarLifeController(
                 activity = this,
+                transport = transport,
                 reportStatus = ::onStatus,
                 onProjectionView = ::showProjectionView,
             )
@@ -423,15 +426,15 @@ class CarLifeHostActivity : ComponentActivity() {
                 showStatus(R.string.carlife_identifying, connectionInstruction())
             CarLifeStatus.PreparingHotspot ->
                 showStatus(
-                    R.string.wireless_carlife_preparing_hotspot,
-                    R.string.wireless_carlife_preparing_hotspot_detail,
+                    wirelessPreparingTitle(),
+                    wirelessPreparingDetail(),
                 )
             CarLifeStatus.LoadingSdk ->
                 showStatus(R.string.carlife_loading_sdk, connectionInstruction())
             CarLifeStatus.WaitingForWirelessPhone ->
                 showStatus(
                     R.string.wireless_carlife_waiting_phone,
-                    R.string.wireless_carlife_waiting_phone_detail,
+                    wirelessWaitingDetail(),
                 )
             CarLifeStatus.RequestingUsbPermission ->
                 showStatus(
@@ -520,19 +523,16 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeFailureKind.USB_PERMISSION_DENIED -> R.string.carlife_error_usb_permission
         CarLifeFailureKind.AOA_UNSUPPORTED -> R.string.carlife_error_aoa_unsupported
         CarLifeFailureKind.AOA_SWITCH_TIMEOUT -> R.string.carlife_error_aoa_switch
-        CarLifeFailureKind.HOTSPOT_UNAVAILABLE ->
-            R.string.wireless_carlife_error_hotspot
+        CarLifeFailureKind.HOTSPOT_UNAVAILABLE -> wirelessNetworkUnavailableText()
         CarLifeFailureKind.PROTOCOL_TIMEOUT -> R.string.carlife_error_protocol
         CarLifeFailureKind.VERSION_UNSUPPORTED -> R.string.carlife_error_version
         CarLifeFailureKind.AUTHENTICATION_FAILED -> R.string.carlife_error_authentication
         CarLifeFailureKind.PHONE_UNSUPPORTED -> R.string.carlife_error_phone_unsupported
         CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED -> R.string.carlife_error_screen_permission
-        CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT ->
-            R.string.wireless_carlife_error_discovery
+        CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT -> wirelessDiscoveryText()
         CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
         CarLifeFailureKind.HEARTBEAT_TIMEOUT -> R.string.carlife_error_heartbeat
-        CarLifeFailureKind.NETWORK_DISCONNECTED ->
-            R.string.wireless_carlife_error_network
+        CarLifeFailureKind.NETWORK_DISCONNECTED -> wirelessDisconnectedText()
         CarLifeFailureKind.MEDIA_START_FAILED -> R.string.carlife_error_media
         CarLifeFailureKind.INTERNAL -> R.string.carlife_error_internal
     }
@@ -576,10 +576,10 @@ class CarLifeHostActivity : ComponentActivity() {
         requestedTransport: CarLifeTransport,
         device: UsbDevice?,
     ): Boolean = when (requestedTransport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            acceptsWirelessLaunch(WirelessHotspotMode.HEAD_UNIT_HOTSPOT)
         CarLifeTransport.WIFI_DIRECT ->
-            AirPlayPersistence.loadWirelessEnabled(this) &&
-                AirPlayPersistence.loadWirelessProjectionMode(this) ==
-                WirelessProjectionMode.CARLIFE &&
+            acceptsWirelessLaunch(WirelessHotspotMode.WIFI_P2P) &&
                 HeadUnitCapabilityResolver.read(this).gocBluetooth
         CarLifeTransport.USB_AOA -> {
             val mode = AirPlayPersistence.loadWiredProjectionMode(this)
@@ -594,44 +594,88 @@ class CarLifeHostActivity : ComponentActivity() {
         }
     }
 
+    private fun acceptsWirelessLaunch(mode: WirelessHotspotMode): Boolean =
+        AirPlayPersistence.loadWirelessEnabled(this) &&
+            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            WirelessProjectionMode.CARLIFE &&
+            AirPlayPersistence.loadWirelessCarLifeNetworkMode(this) == mode
+
     private fun initialStatus(): CarLifeStatus =
-        if (transport == CarLifeTransport.WIFI_DIRECT) {
+        if (transport != CarLifeTransport.USB_AOA) {
             CarLifeStatus.PreparingHotspot
         } else {
             CarLifeStatus.IdentifyingDevice
         }
 
-    private fun initialStatusTitle(): Int =
-        if (transport == CarLifeTransport.WIFI_DIRECT) {
-            R.string.wireless_carlife_preparing_hotspot
-        } else {
-            R.string.carlife_identifying
-        }
+    private fun initialStatusTitle(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_preparing
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_preparing
+        CarLifeTransport.USB_AOA -> R.string.carlife_identifying
+    }
 
-    private fun connectionModeLabel(): Int =
-        if (transport == CarLifeTransport.WIFI_DIRECT) {
-            R.string.wireless_carlife_connection_mode
-        } else {
-            R.string.carlife_connection_mode
-        }
+    private fun connectionModeLabel(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            R.string.wireless_carlife_hotspot_connection_mode
+        CarLifeTransport.WIFI_DIRECT ->
+            R.string.wireless_carlife_p2p_connection_mode
+        CarLifeTransport.USB_AOA -> R.string.carlife_connection_mode
+    }
 
-    private fun connectionInstruction(): Int =
-        if (transport == CarLifeTransport.WIFI_DIRECT) {
-            R.string.wireless_carlife_keep_connected
-        } else {
-            R.string.carlife_keep_connected
-        }
+    private fun connectionInstruction(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_keep_connected
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_keep_connected
+        CarLifeTransport.USB_AOA -> R.string.carlife_keep_connected
+    }
 
-    private fun phonePromptDetail(): Int =
-        if (transport == CarLifeTransport.WIFI_DIRECT) {
-            R.string.wireless_carlife_phone_prompt_detail
-        } else {
-            R.string.carlife_phone_prompt_detail
-        }
+    private fun phonePromptDetail(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            R.string.wireless_carlife_hotspot_phone_prompt_detail
+        CarLifeTransport.WIFI_DIRECT ->
+            R.string.wireless_carlife_p2p_phone_prompt_detail
+        CarLifeTransport.USB_AOA -> R.string.carlife_phone_prompt_detail
+    }
+
+    private fun wirelessPreparingTitle(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_preparing
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_preparing
+        CarLifeTransport.USB_AOA -> R.string.carlife_identifying
+    }
+
+    private fun wirelessPreparingDetail(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            R.string.wireless_carlife_hotspot_preparing_detail
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_preparing_detail
+        CarLifeTransport.USB_AOA -> R.string.carlife_phone_prompt_detail
+    }
+
+    private fun wirelessWaitingDetail(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_waiting_detail
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_waiting_detail
+        CarLifeTransport.USB_AOA -> R.string.carlife_phone_prompt_detail
+    }
+
+    private fun wirelessNetworkUnavailableText(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_error_network
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_error_network
+        CarLifeTransport.USB_AOA -> R.string.carlife_error_internal
+    }
+
+    private fun wirelessDiscoveryText(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT -> R.string.wireless_carlife_hotspot_error_discovery
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_error_discovery
+        CarLifeTransport.USB_AOA -> R.string.carlife_error_protocol
+    }
+
+    private fun wirelessDisconnectedText(): Int = when (transport) {
+        CarLifeTransport.WIFI_HOTSPOT ->
+            R.string.wireless_carlife_hotspot_error_disconnected
+        CarLifeTransport.WIFI_DIRECT -> R.string.wireless_carlife_p2p_error_disconnected
+        CarLifeTransport.USB_AOA -> R.string.carlife_error_detached
+    }
 
     private fun connectionStepLabels(): IntArray =
         intArrayOf(
-            if (transport == CarLifeTransport.WIFI_DIRECT) {
+            if (transport != CarLifeTransport.USB_AOA) {
                 R.string.wireless_carlife_step_network
             } else {
                 R.string.carlife_step_device
@@ -681,6 +725,10 @@ class CarLifeHostActivity : ComponentActivity() {
             "com.shilapi.xcertplay.extra.CARLIFE_TRANSPORT"
 
         internal fun wirelessHotspotIntent(context: Context): Intent =
+            Intent(context, CarLifeHostActivity::class.java)
+                .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_HOTSPOT.intentValue)
+
+        internal fun wirelessDirectIntent(context: Context): Intent =
             Intent(context, CarLifeHostActivity::class.java)
                 .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_DIRECT.intentValue)
 

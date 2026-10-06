@@ -31,10 +31,13 @@ class CarPlayFeaturePersistenceTest {
             .remove("wired_projection_mode")
             .remove("wireless_enabled")
             .remove("wireless_projection_mode")
+            .remove("wireless_carlife_network_mode")
             .remove("hud_enabled")
             .remove("steering_wheel_siri_enabled")
             .remove("wireless_bluetooth_address")
             .remove("wireless_bluetooth_name")
+            .remove("wireless_carlife_bluetooth_address")
+            .remove("wireless_carlife_bluetooth_name")
             .remove("wireless_carplay_devices")
             .remove("wireless_hotspot_mode")
             .remove("wireless_hotspot_mode_schema")
@@ -224,6 +227,71 @@ class CarPlayFeaturePersistenceTest {
             WirelessProjectionMode.CARPLAY,
             AirPlayPersistence.loadWirelessProjectionMode(context),
         )
+    }
+
+    @Test
+    fun carLifeNetworkModeAndPhoneRemainIndependentFromCarPlay() {
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
+        )
+
+        AirPlayPersistence.saveWirelessHotspotMode(
+            context,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            context,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        AirPlayPersistence.saveWirelessBluetoothAddress(context, "AA:BB:CC:DD:EE:01")
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            context,
+            "AA:BB:CC:DD:EE:02",
+        )
+
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:01",
+            AirPlayPersistence.loadWirelessBluetoothAddress(context),
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:02",
+            AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context),
+        )
+    }
+
+    @Test
+    fun savingManualCarLifeHotspotDoesNotChangeCarPlayNetworkMode() {
+        AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.WIFI_P2P)
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            context,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+
+        AirPlayPersistence.saveAndSelectManualCarLifeHotspot(
+            context,
+            ssid = "Vehicle Wi-Fi",
+            passphrase = "password123",
+        )
+
+        assertEquals(
+            WirelessHotspotMode.WIFI_P2P,
+            AirPlayPersistence.loadWirelessHotspotMode(context),
+        )
+        assertEquals(
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
+        )
+        assertEquals("Vehicle Wi-Fi", AirPlayPersistence.loadManualHotspotSsid(context))
+        assertEquals("password123", AirPlayPersistence.loadManualHotspotPassphrase(context))
     }
 
     @Test

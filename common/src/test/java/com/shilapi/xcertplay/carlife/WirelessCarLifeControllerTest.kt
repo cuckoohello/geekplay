@@ -92,6 +92,37 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun hotspotUsesType5AndStartsSdkWithoutSppBootstrap() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sdkFactory = FakeSdkFactory()
+        val network = FakeNetworkSession()
+        var sppConnectCount = 0
+        val controller = WirelessCarLifeController(
+            activity = activity,
+            transport = CarLifeTransport.WIFI_HOTSPOT,
+            reportStatus = statuses::add,
+            onProjectionView = {},
+            sessionFactory = sdkFactory,
+            networkFactory = CarLifeWirelessNetworkSessionFactory { network },
+            sppFactory = CarLifeSppStreamFactory {
+                sppConnectCount++
+                FakeSppStream()
+            },
+        )
+        shadowOf(activity.mainLooper).idle()
+
+        awaitController(network) { sdkFactory.createCount == 1 }
+
+        assertEquals(CarLifeTransport.WIFI_HOTSPOT, sdkFactory.transport)
+        assertEquals(1, sdkFactory.session.startCount)
+        assertEquals(0, sppConnectCount)
+        assertEquals(null, sdkFactory.session.attachedPhoneIp)
+        assertEquals(CarLifeStatus.WaitingForWirelessPhone, statuses.last())
+
+        controller.close()
+    }
+
+    @Test
     fun phoneDiscoveryTimeoutUsesStableWirelessFailureCode() {
         val statuses = mutableListOf<CarLifeStatus>()
         val network = FakeNetworkSession()
@@ -142,6 +173,7 @@ class WirelessCarLifeControllerTest {
         val sdkFactory = FakeSdkFactory()
         val controller = WirelessCarLifeController(
             activity = activity,
+            transport = CarLifeTransport.WIFI_DIRECT,
             reportStatus = statuses::add,
             onProjectionView = {},
             sessionFactory = sdkFactory,
@@ -193,6 +225,7 @@ class WirelessCarLifeControllerTest {
     @Test
     fun sdkConnectTypesRemainPinnedToReferenceValues() {
         assertEquals(2, CarLifeTransport.USB_AOA.sdkConnectType)
+        assertEquals(5, CarLifeTransport.WIFI_HOTSPOT.sdkConnectType)
         assertEquals(9, CarLifeTransport.WIFI_DIRECT.sdkConnectType)
     }
 
@@ -204,6 +237,7 @@ class WirelessCarLifeControllerTest {
     ): WirelessCarLifeController {
         val controller = WirelessCarLifeController(
             activity = activity,
+            transport = CarLifeTransport.WIFI_DIRECT,
             reportStatus = statuses::add,
             onProjectionView = {},
             sessionFactory = sdkFactory,
@@ -309,9 +343,12 @@ class WirelessCarLifeControllerTest {
         override val projectionView: View,
     ) : CarLifeSdkSession {
         @Volatile var attachedPhoneIp: String? = null
+        var startCount = 0
         var closeCount = 0
 
-        override fun start() = Unit
+        override fun start() {
+            startCount++
+        }
 
         override fun attachWireless(phoneIp: String) {
             attachedPhoneIp = phoneIp
