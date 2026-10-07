@@ -64,6 +64,10 @@ class GeekPlayWideSettingsLayoutTest {
         )
         AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(application, "")
         AirPlayPersistence.saveWirelessCarLifeBluetoothName(application, "")
+        application.getSharedPreferences("xcertplay_airplay", 0).edit()
+            .remove("wireless_carplay_devices")
+            .remove("wireless_carlife_devices")
+            .commit()
     }
 
     @After
@@ -1356,6 +1360,69 @@ class GeekPlayWideSettingsLayoutTest {
             visibleText.any { it.contains("channel", ignoreCase = true) || it.contains("信道") },
         )
         assertTrue(visibleText.contains(rememberedDevice.name))
+        activity.finish()
+    }
+
+    @Test
+    fun carLifeWirelessSettingsManageSuccessfulAndroidDevices() {
+        ShadowBuild.setProduct("GKUI")
+        val application = RuntimeEnvironment.getApplication()
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            application,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        val rememberedDevice = WirelessCarLifeDevice(
+            "AA:BB:CC:DD:EE:02",
+            "Family Android",
+        )
+        AirPlayPersistence.rememberWirelessCarLifeDevice(application, rememberedDevice)
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            application,
+            rememberedDevice.address,
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothName(
+            application,
+            rememberedDevice.name,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(
+            activity,
+            listOf(
+                WirelessBluetoothDevice(
+                    rememberedDevice.address,
+                    rememberedDevice.name,
+                ),
+            ),
+        )
+        requireNotNull(
+            findViewWithContentDescription(
+                layoutRoot(activity),
+                activity.getString(R.string.wireless_settings),
+            ),
+        ).performClick()
+        val root = layoutRoot(activity)
+        val visibleText = visibleText(root)
+
+        assertContains(
+            activity,
+            visibleText,
+            R.string.wireless_settings,
+            R.string.remembered_android_phones,
+            R.string.remembered_android_phones_description,
+            R.string.forget_device,
+        )
+        assertFalse(visibleText.contains(activity.getString(R.string.remembered_iphones_description)))
+        assertTrue(visibleText.contains(rememberedDevice.name))
+        saveScreenshot(root, "wireless-carlife-remembered-devices")
+
+        requireNotNull(findText(root, activity.getString(R.string.forget_device))).performClick()
+        assertTrue(AirPlayPersistence.loadWirelessCarLifeDevices(activity).isEmpty())
+        assertEquals("", AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(activity))
         activity.finish()
     }
 

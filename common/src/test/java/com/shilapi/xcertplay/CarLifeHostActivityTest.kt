@@ -68,6 +68,11 @@ class CarLifeHostActivityTest {
             RuntimeEnvironment.getApplication(),
             "",
         )
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("xcertplay_airplay", Context.MODE_PRIVATE)
+            .edit()
+            .remove("wireless_carlife_devices")
+            .commit()
         AirPlayPersistence.saveAppLanguage(
             RuntimeEnvironment.getApplication(),
             AppLanguage.SIMPLIFIED_CHINESE,
@@ -439,6 +444,7 @@ class CarLifeHostActivityTest {
             .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
             .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
             .commit()
+        AirPlayPersistence.saveWirelessCarLifeBluetoothName(application, "Honor")
         val intent = CarLifeHostActivity.wirelessDirectRepairIntent(
             context = application,
             bluetoothAddress = "AA:BB:CC:DD:EE:02",
@@ -459,6 +465,10 @@ class CarLifeHostActivityTest {
         val progress = E01GocFirmwareManager.repairProgress(activity)
         assertEquals(E01GocRepairStage.COMPLETED, progress.stage)
         assertEquals("wireless-carlife-active", progress.detail)
+        assertEquals(
+            listOf(WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Honor")),
+            AirPlayPersistence.loadWirelessCarLifeDevices(activity),
+        )
         controller.destroy()
     }
 

@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import com.shilapi.xcertplay.airplay.AudioTransportMode
+import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.media.AudioOutputRoute
 import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.orchestration.ManualHotspotSecurity
@@ -39,6 +40,7 @@ class CarPlayFeaturePersistenceTest {
             .remove("wireless_carlife_bluetooth_address")
             .remove("wireless_carlife_bluetooth_name")
             .remove("wireless_carplay_devices")
+            .remove("wireless_carlife_devices")
             .remove("wireless_hotspot_mode")
             .remove("wireless_hotspot_mode_schema")
             .remove("manual_hotspot_ssid")
@@ -131,6 +133,72 @@ class CarPlayFeaturePersistenceTest {
         assertEquals(
             AudioTransportMode.BLUETOOTH,
             AirPlayPersistence.loadPhoneAudioTransport(context),
+        )
+    }
+
+    @Test
+    fun rememberedWirelessCarLifeDevicesAreNormalizedUpdatedAndForgettable() {
+        AirPlayPersistence.rememberWirelessCarLifeDevice(
+            context,
+            WirelessCarLifeDevice("aa-bb-cc-dd-ee-01", "First Android"),
+        )
+        AirPlayPersistence.rememberWirelessCarLifeDevice(
+            context,
+            WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Second Android"),
+        )
+        AirPlayPersistence.rememberWirelessCarLifeDevice(
+            context,
+            WirelessCarLifeDevice("AA:BB:CC:DD:EE:01", "Renamed Android"),
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            context,
+            "AA:BB:CC:DD:EE:01",
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothName(context, "Renamed Android")
+
+        assertEquals(
+            listOf(
+                WirelessCarLifeDevice("AA:BB:CC:DD:EE:01", "Renamed Android"),
+                WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Second Android"),
+            ),
+            AirPlayPersistence.loadWirelessCarLifeDevices(context),
+        )
+
+        AirPlayPersistence.forgetWirelessCarLifeDevice(context, "aa-bb-cc-dd-ee-01")
+
+        assertEquals(
+            listOf(WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Second Android")),
+            AirPlayPersistence.loadWirelessCarLifeDevices(context),
+        )
+        assertEquals("", AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context))
+        assertEquals("", AirPlayPersistence.loadWirelessCarLifeBluetoothName(context))
+    }
+
+    @Test
+    fun carLifeDeviceIsRememberedOnlyAfterSuccessfulWifiDirectSession() {
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            context,
+            "AA:BB:CC:DD:EE:02",
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothName(context, "Honor")
+
+        WirelessCarLifeDeviceRegistry.recordSuccessfulSession(
+            context,
+            CarLifeTransport.USB_AOA,
+        )
+        WirelessCarLifeDeviceRegistry.recordSuccessfulSession(
+            context,
+            CarLifeTransport.WIFI_HOTSPOT,
+        )
+        assertTrue(AirPlayPersistence.loadWirelessCarLifeDevices(context).isEmpty())
+
+        WirelessCarLifeDeviceRegistry.recordSuccessfulSession(
+            context,
+            CarLifeTransport.WIFI_DIRECT,
+        )
+        assertEquals(
+            listOf(WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Honor")),
+            AirPlayPersistence.loadWirelessCarLifeDevices(context),
         )
     }
 

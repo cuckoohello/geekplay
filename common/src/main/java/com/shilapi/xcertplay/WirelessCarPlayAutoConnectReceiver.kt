@@ -11,13 +11,20 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import android.util.Log
+import com.shilapi.xcertplay.carlife.CarLifeTransport
+import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.HeadUnitCapabilities
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
+import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
+import com.shilapi.xcertplay.transport.UsbProjectionTarget
 import java.util.Locale
 
+/** Starts the configured wireless projection protocol when a trusted phone reconnects. */
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!WirelessBluetoothConnectionBroadcasts.isKnownAction(intent.action)) return
@@ -35,15 +42,8 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             return
         }
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
-        if (
-            AirPlayPersistence.loadWirelessProjectionMode(context) !=
-            WirelessProjectionMode.CARPLAY
-        ) {
-            return
-        }
+        val projectionMode = AirPlayPersistence.loadWirelessProjectionMode(context)
         if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
-        if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
-        if (CarPlayBackgroundSession.hasSession()) return
         val capabilities = HeadUnitCapabilityResolver.read(context)
         if (
             capabilities.gocFirmwareManagement &&
@@ -57,6 +57,24 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         ) {
             return
         }
+        when (projectionMode) {
+            WirelessProjectionMode.CARPLAY -> {
+                if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
+                if (CarPlayBackgroundSession.hasSession()) return
+            }
+            WirelessProjectionMode.CARLIFE -> {
+                if (
+                    AirPlayPersistence.loadWirelessCarLifeNetworkMode(context) !=
+                    WirelessHotspotMode.WIFI_P2P ||
+                    !capabilities.gocBluetooth ||
+                    AirPlayPersistence.loadWirelessCarLifeDevices(context).isEmpty() ||
+                    CarPlayBackgroundSession.hasSession() ||
+                    ProjectionSessionCoordinator.hasCarLifeHost()
+                ) {
+                    return
+                }
+            }
+        }
 
         val pendingResult = goAsync()
         Thread(
@@ -65,35 +83,14 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                     val connected = runCatching {
                         WirelessBluetoothBackendResolver.resolve(context).use { it.devices() }
                     }.getOrDefault(emptyList())
-                    val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
-                    val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected)
-                        ?: return@Thread
-                    if (CarPlayBackgroundSession.automaticSuppressed(device.address)) return@Thread
-                    if (
-                        capabilities.gocFirmwareManagement &&
-                        E01GocFirmwareManager.blocksAutomaticConnection(context)
-                    ) {
-                        return@Thread
-                    }
-                    if (!canStartWireless(context, device.address)) return@Thread
-                    if (!claimAutomaticLaunch()) return@Thread
-
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (CarPlayBackgroundSession.hasSession() ||
-                            CarPlayBackgroundSession.automaticSuppressed(device.address)) return@post
-                        AirPlayPersistence.saveWirelessBluetoothAddress(context, device.address)
-                        AirPlayPersistence.saveWirelessBluetoothName(context, device.name)
-                        runCatching {
-                            context.startActivity(
-                                Intent(context, CarPlayHostActivity::class.java)
-                                    .putExtra("automatic_device", device.address)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                            )
-                        }.onFailure { Log.w(TAG, "Automatic Host launch failed", it) }
+                    when (projectionMode) {
+                        WirelessProjectionMode.CARPLAY ->
+                            startCarPlayIfEligible(context, connected, capabilities)
+                        WirelessProjectionMode.CARLIFE ->
+                            startCarLifeIfEligible(context, connected, capabilities)
                     }
                 } catch (error: RuntimeException) {
-                    Log.w(TAG, "Trusted wireless CarPlay auto-connect could not start", error)
+                    Log.w(TAG, "Trusted wireless projection auto-connect could not start", error)
                 } finally {
                     pendingResult.finish()
                 }
@@ -105,7 +102,82 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun canStartWireless(context: Context, bluetoothAddress: String): Boolean {
+    private fun startCarPlayIfEligible(
+        context: Context,
+        connected: List<WirelessBluetoothDevice>,
+        capabilities: HeadUnitCapabilities,
+    ) {
+        val trusted = AirPlayPersistence.loadWirelessCarPlayDevices(context)
+        val device = WirelessCarPlayAutoConnectPolicy.select(trusted, connected) ?: return
+        if (CarPlayBackgroundSession.automaticSuppressed(device.address)) return
+        if (
+            capabilities.gocFirmwareManagement &&
+            E01GocFirmwareManager.blocksAutomaticConnection(context)
+        ) {
+            return
+        }
+        if (!canStartCarPlay(context, device.address)) return
+        if (!claimAutomaticLaunch()) return
+
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (
+                CarPlayBackgroundSession.hasSession() ||
+                CarPlayBackgroundSession.automaticSuppressed(device.address) ||
+                !canStartCarPlay(context, device.address)
+            ) {
+                return@post
+            }
+            AirPlayPersistence.saveWirelessBluetoothAddress(context, device.address)
+            AirPlayPersistence.saveWirelessBluetoothName(context, device.name)
+            runCatching {
+                context.startActivity(
+                    Intent(context, CarPlayHostActivity::class.java)
+                        .putExtra("automatic_device", device.address)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        ),
+                )
+            }.onFailure { Log.w(TAG, "Automatic CarPlay launch failed", it) }
+        }
+    }
+
+    private fun startCarLifeIfEligible(
+        context: Context,
+        connected: List<WirelessBluetoothDevice>,
+        capabilities: HeadUnitCapabilities,
+    ) {
+        val trusted = AirPlayPersistence.loadWirelessCarLifeDevices(context)
+        val device = WirelessCarLifeAutoConnectPolicy.select(trusted, connected) ?: return
+        if (
+            capabilities.gocFirmwareManagement &&
+            E01GocFirmwareManager.blocksAutomaticConnection(context)
+        ) {
+            return
+        }
+        if (!canStartCarLife(context, capabilities.gocBluetooth)) return
+        if (!claimAutomaticLaunch()) return
+
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (!canStartCarLife(context, capabilities.gocBluetooth)) return@post
+            AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(context, device.address)
+            AirPlayPersistence.saveWirelessCarLifeBluetoothName(context, device.name)
+            runCatching {
+                context.startActivity(
+                    CarLifeHostActivity.wirelessDirectIntent(context)
+                        .putExtra("automatic_device", device.address)
+                        .addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        ),
+                )
+            }.onFailure { Log.w(TAG, "Automatic CarLife launch failed", it) }
+        }
+    }
+
+    private fun canStartCarPlay(context: Context, bluetoothAddress: String): Boolean {
         val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(context)
         if (!WirelessWifiPermissions.hasRequired(context, hotspotMode)) return false
         val usbIphoneAttached = (
@@ -134,8 +206,41 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         )
     }
 
+    private fun canStartCarLife(context: Context, gocBluetooth: Boolean): Boolean =
+        WirelessCarLifeAutoConnectPolicy.shouldStart(
+            hasCarPlaySession = CarPlayBackgroundSession.hasSession(),
+            hasCarLifeHost = ProjectionSessionCoordinator.hasCarLifeHost(),
+            wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(context),
+            wirelessProjectionMode =
+                AirPlayPersistence.loadWirelessProjectionMode(context),
+            networkMode = AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
+            gocBluetooth = gocBluetooth,
+            wiredProjectionAttached =
+                AirPlayPersistence.loadWiredEnabled(context) &&
+                    hasWiredProjectionAttached(context),
+        )
+
+    private fun hasWiredProjectionAttached(context: Context): Boolean {
+        val mode = AirPlayPersistence.loadWiredProjectionMode(context)
+        val expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(context)) {
+            UsbProjectionTarget.CARLIFE
+        } else {
+            UsbProjectionTarget.NONE
+        }
+        return (context.getSystemService(Context.USB_SERVICE) as? UsbManager)
+            ?.deviceList
+            ?.values
+            ?.any { device ->
+                UsbProjectionDeviceClassifier.classifyAttachment(
+                    device = device,
+                    routingMode = mode.routingMode(),
+                    expectedAccessoryTarget = expectedAccessoryTarget,
+                ) != UsbProjectionTarget.NONE
+            } == true
+    }
+
     private companion object {
-        const val TAG = "geekplay-wireless-auto"
+        const val TAG = "geekplay-proj-auto"
         const val DUPLICATE_LAUNCH_WINDOW_MILLIS = 10_000L
         var lastAutomaticLaunchElapsedRealtime = Long.MIN_VALUE
 
@@ -284,6 +389,30 @@ internal object WirelessCarPlayDeviceRegistry {
     }
 }
 
+internal object WirelessCarLifeDeviceRegistry {
+    fun recordSuccessfulSession(
+        context: Context,
+        transport: CarLifeTransport,
+        bluetoothAddressOverride: String? = null,
+    ) {
+        if (transport != CarLifeTransport.WIFI_DIRECT) return
+        val address = bluetoothAddressOverride
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?: AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
+                .trim()
+                .takeIf(String::isNotEmpty)
+            ?: return
+        AirPlayPersistence.rememberWirelessCarLifeDevice(
+            context,
+            WirelessCarLifeDevice(
+                address = address,
+                name = AirPlayPersistence.loadWirelessCarLifeBluetoothName(context),
+            ),
+        )
+    }
+}
+
 internal object WirelessCarPlayAutoConnectPolicy {
     fun shouldStart(
         hasSession: Boolean,
@@ -310,6 +439,42 @@ internal object WirelessCarPlayAutoConnectPolicy {
             val connected = connectedByAddress[trusted.address.uppercase(Locale.US)]
                 ?: return@firstNotNullOfOrNull null
             WirelessCarPlayDevice(
+                address = trusted.address,
+                name = connected.name.ifBlank { trusted.name },
+            )
+        }
+    }
+}
+
+internal object WirelessCarLifeAutoConnectPolicy {
+    fun shouldStart(
+        hasCarPlaySession: Boolean,
+        hasCarLifeHost: Boolean,
+        wirelessEnabled: Boolean,
+        wirelessProjectionMode: WirelessProjectionMode,
+        networkMode: WirelessHotspotMode,
+        gocBluetooth: Boolean,
+        wiredProjectionAttached: Boolean,
+    ): Boolean =
+        !hasCarPlaySession &&
+            !hasCarLifeHost &&
+            wirelessEnabled &&
+            wirelessProjectionMode == WirelessProjectionMode.CARLIFE &&
+            networkMode == WirelessHotspotMode.WIFI_P2P &&
+            gocBluetooth &&
+            !wiredProjectionAttached
+
+    fun select(
+        trustedDevices: List<WirelessCarLifeDevice>,
+        connectedDevices: List<WirelessBluetoothDevice>,
+    ): WirelessCarLifeDevice? {
+        val connectedByAddress = connectedDevices
+            .filter(WirelessBluetoothDevice::connected)
+            .associateBy { it.address.uppercase(Locale.US) }
+        return trustedDevices.firstNotNullOfOrNull { trusted ->
+            val connected = connectedByAddress[trusted.address.uppercase(Locale.US)]
+                ?: return@firstNotNullOfOrNull null
+            WirelessCarLifeDevice(
                 address = trusted.address,
                 name = connected.name.ifBlank { trusted.name },
             )

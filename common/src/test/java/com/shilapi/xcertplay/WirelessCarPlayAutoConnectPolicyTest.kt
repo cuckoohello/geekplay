@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
 import android.content.Intent
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
+import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -200,6 +201,137 @@ class WirelessCarPlayAutoConnectPolicyTest {
             WirelessBluetoothConnectionBroadcasts.isDisconnect(
                 Intent(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
                     .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_CONNECTED),
+            ),
+        )
+    }
+
+    @Test
+    fun carLifeSelectsMostRecentSuccessfulConnectedAndroidPhone() {
+        val selected = WirelessCarLifeAutoConnectPolicy.select(
+            trustedDevices = listOf(
+                WirelessCarLifeDevice("AA:BB:CC:DD:EE:01", "Recent Android"),
+                WirelessCarLifeDevice("AA:BB:CC:DD:EE:02", "Older Android"),
+            ),
+            connectedDevices = listOf(
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Older Android"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "Renamed Android"),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:03", "Untrusted Android"),
+            ),
+        )
+
+        assertEquals(
+            WirelessCarLifeDevice("AA:BB:CC:DD:EE:01", "Renamed Android"),
+            selected,
+        )
+    }
+
+    @Test
+    fun carLifeIgnoresUntrustedAndDisconnectedAndroidPhones() {
+        val selected = WirelessCarLifeAutoConnectPolicy.select(
+            trustedDevices = listOf(
+                WirelessCarLifeDevice("AA:BB:CC:DD:EE:01", "Trusted Android"),
+            ),
+            connectedDevices = listOf(
+                WirelessBluetoothDevice(
+                    "AA:BB:CC:DD:EE:01",
+                    "Trusted Android",
+                    connected = false,
+                ),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Untrusted Android"),
+            ),
+        )
+
+        assertNull(selected)
+    }
+
+    @Test
+    fun carLifeAutoConnectRequiresExclusiveWifiDirectRoute() {
+        assertTrue(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = false,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = true,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = true,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = false,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertFalse(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
+                gocBluetooth = true,
+                wiredProjectionAttached = true,
             ),
         )
     }

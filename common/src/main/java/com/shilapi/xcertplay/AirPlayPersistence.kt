@@ -31,6 +31,11 @@ data class WirelessCarPlayDevice(
     val name: String,
 )
 
+data class WirelessCarLifeDevice(
+    val address: String,
+    val name: String,
+)
+
 data class CarPlayAdvertisedIdentity(
     val vehicleName: String,
 ) {
@@ -103,6 +108,7 @@ object AirPlayPersistence {
     private const val KEY_WIRELESS_CARLIFE_BLUETOOTH_NAME =
         "wireless_carlife_bluetooth_name"
     private const val KEY_WIRELESS_CARPLAY_DEVICES = "wireless_carplay_devices"
+    private const val KEY_WIRELESS_CARLIFE_DEVICES = "wireless_carlife_devices"
     private const val KEY_MANUAL_HOTSPOT_SSID = "manual_hotspot_ssid"
     private const val KEY_MANUAL_HOTSPOT_PASSPHRASE = "manual_hotspot_passphrase"
     private const val KEY_MANUAL_HOTSPOT_BAND = "manual_hotspot_band"
@@ -595,6 +601,60 @@ object AirPlayPersistence {
         editor.apply()
     }
 
+    fun loadWirelessCarLifeDevices(context: Context): List<WirelessCarLifeDevice> {
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WIRELESS_CARLIFE_DEVICES, null)
+            ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(encoded)
+            buildList {
+                repeat(array.length()) { index ->
+                    val item = array.optJSONObject(index) ?: return@repeat
+                    val address = normalizeBluetoothAddress(item.optString("address"))
+                        ?: return@repeat
+                    add(
+                        WirelessCarLifeDevice(
+                            address = address,
+                            name = item.optString("name").trim(),
+                        ),
+                    )
+                }
+            }.distinctBy(WirelessCarLifeDevice::address)
+        }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun rememberWirelessCarLifeDevice(
+        context: Context,
+        device: WirelessCarLifeDevice,
+    ) {
+        val address = normalizeBluetoothAddress(device.address) ?: return
+        val remembered = WirelessCarLifeDevice(address, device.name.trim())
+        val devices = listOf(remembered) +
+            loadWirelessCarLifeDevices(context).filterNot { it.address == address }
+        saveWirelessCarLifeDevices(context, devices)
+    }
+
+    @Synchronized
+    fun forgetWirelessCarLifeDevice(context: Context, address: String) {
+        val normalized = normalizeBluetoothAddress(address) ?: return
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val devices = loadWirelessCarLifeDevices(context)
+            .filterNot { it.address == normalized }
+        val editor = preferences.edit()
+            .putString(KEY_WIRELESS_CARLIFE_DEVICES, encodeWirelessCarLifeDevices(devices))
+        if (
+            normalizeBluetoothAddress(
+                preferences.getString(KEY_WIRELESS_CARLIFE_BLUETOOTH_ADDRESS, "").orEmpty(),
+            ) == normalized
+        ) {
+            editor
+                .remove(KEY_WIRELESS_CARLIFE_BLUETOOTH_ADDRESS)
+                .remove(KEY_WIRELESS_CARLIFE_BLUETOOTH_NAME)
+        }
+        editor.apply()
+    }
+
     fun loadManualHotspotSsid(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_MANUAL_HOTSPOT_SSID, "").orEmpty()
@@ -925,6 +985,27 @@ object AirPlayPersistence {
 
     private fun encodeWirelessCarPlayDevices(
         devices: List<WirelessCarPlayDevice>,
+    ): String = JSONArray().apply {
+        devices.forEach { device ->
+            put(
+                JSONObject()
+                    .put("address", device.address)
+                    .put("name", device.name),
+            )
+        }
+    }.toString()
+
+    private fun saveWirelessCarLifeDevices(
+        context: Context,
+        devices: List<WirelessCarLifeDevice>,
+    ) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIRELESS_CARLIFE_DEVICES, encodeWirelessCarLifeDevices(devices))
+            .apply()
+    }
+
+    private fun encodeWirelessCarLifeDevices(
+        devices: List<WirelessCarLifeDevice>,
     ): String = JSONArray().apply {
         devices.forEach { device ->
             put(

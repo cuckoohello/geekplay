@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 88
-        versionName = "0.2.78"
+        versionCode = 90
+        versionName = "0.2.80"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "goc-repair-review-fixes"
+val releaseTag = "carlife-device-auto-connect"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

@@ -114,10 +114,12 @@ class CarPlayHostLaunchPolicyTest {
     fun startingCarPlayStopsRegisteredCarLifeHost() {
         val carLifeHost = Robolectric.buildActivity(CarLifeHostActivity::class.java).get()
         ProjectionSessionCoordinator.registerCarLife(carLifeHost)
+        assertTrue(ProjectionSessionCoordinator.hasCarLifeHost())
 
         ProjectionSessionCoordinator.stopCarLifeForCarPlay()
 
         assertTrue(carLifeHost.isFinishing)
+        assertFalse(ProjectionSessionCoordinator.hasCarLifeHost())
         ProjectionSessionCoordinator.unregisterCarLife(carLifeHost)
     }
 

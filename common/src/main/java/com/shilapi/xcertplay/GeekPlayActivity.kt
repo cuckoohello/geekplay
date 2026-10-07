@@ -107,6 +107,11 @@ class GeekPlayActivity : ComponentActivity() {
         FAILED,
     }
 
+    private data class RememberedWirelessDeviceRow(
+        val address: String,
+        val name: String,
+    )
+
     private val handler = Handler(Looper.getMainLooper())
     private var page = "settings"
     private var settingsCategory = SettingsCategory.CONNECTION
@@ -696,7 +701,11 @@ class GeekPlayActivity : ComponentActivity() {
             enabled = wirelessEnabled,
             available = true,
             settingsAction = if (
-                wirelessProjectionMode == WirelessProjectionMode.CARPLAY
+                wirelessProjectionMode == WirelessProjectionMode.CARPLAY ||
+                (
+                    wirelessProjectionMode == WirelessProjectionMode.CARLIFE &&
+                        wirelessCarLifeNetworkMode == WirelessHotspotMode.WIFI_P2P
+                    )
             ) {
                 {
                     page = PAGE_WIRELESS_SETTINGS
@@ -2287,6 +2296,23 @@ class GeekPlayActivity : ComponentActivity() {
                     if (unavailable) WARNING else MUTED,
                 ),
             )
+            if (networkMode == WirelessHotspotMode.WIFI_P2P) {
+                if (!unavailable) {
+                    val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
+                    parent.addView(
+                        label(
+                            getString(
+                                R.string.wireless_bluetooth_backend,
+                                bluetoothBackend.label,
+                            ),
+                            14,
+                            MUTED,
+                        ).apply { setPadding(0, dp(12), 0, 0) },
+                    )
+                    detectConnectedIphoneCandidates()
+                }
+                rememberedWirelessCarLifeDeviceList(parent)
+            }
             return
         }
         val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
@@ -2357,7 +2383,7 @@ class GeekPlayActivity : ComponentActivity() {
                 },
             )
         }
-        rememberedWirelessDeviceList(parent)
+        rememberedWirelessCarPlayDeviceList(parent)
     }
 
     private fun wirelessConfigurationReady(
@@ -2481,22 +2507,69 @@ class GeekPlayActivity : ComponentActivity() {
         )
     }
 
-    private fun rememberedWirelessDeviceList(parent: LinearLayout) {
-        parent.addView(label(getString(R.string.remembered_iphones), 15, TEXT, true).apply {
+    private fun rememberedWirelessCarPlayDeviceList(parent: LinearLayout) {
+        val devices = AirPlayPersistence.loadWirelessCarPlayDevices(this)
+            .map { RememberedWirelessDeviceRow(it.address, it.name) }
+        rememberedWirelessDeviceList(
+            parent = parent,
+            title = R.string.remembered_iphones,
+            description = R.string.remembered_iphones_description,
+            empty = R.string.no_remembered_iphones,
+            unnamed = R.string.unnamed_iphone,
+            devices = devices,
+        ) { address ->
+            AirPlayPersistence.forgetWirelessCarPlayDevice(this, address)
+            if (selectedWirelessCandidateAddress == address) {
+                selectedWirelessCandidateAddress = null
+            }
+        }
+    }
+
+    private fun rememberedWirelessCarLifeDeviceList(parent: LinearLayout) {
+        val devices = AirPlayPersistence.loadWirelessCarLifeDevices(this)
+            .map { RememberedWirelessDeviceRow(it.address, it.name) }
+        rememberedWirelessDeviceList(
+            parent = parent,
+            title = R.string.remembered_android_phones,
+            description = R.string.remembered_android_phones_description,
+            empty = R.string.no_remembered_android_phones,
+            unnamed = R.string.unnamed_android_phone,
+            devices = devices,
+        ) { address ->
+            AirPlayPersistence.forgetWirelessCarLifeDevice(this, address)
+            if (selectedWirelessCarLifeCandidateAddress == address) {
+                selectedWirelessCarLifeCandidateAddress = null
+            }
+        }
+    }
+
+    private fun rememberedWirelessDeviceList(
+        parent: LinearLayout,
+        title: Int,
+        description: Int,
+        empty: Int,
+        unnamed: Int,
+        devices: List<RememberedWirelessDeviceRow>,
+        forget: (String) -> Unit,
+    ) {
+        parent.addView(label(getString(title), 15, TEXT, true).apply {
             setPadding(0, dp(22), 0, dp(4))
         })
         parent.addView(
-            label(getString(R.string.remembered_iphones_description), 13, MUTED).apply {
+            label(getString(description), 13, MUTED).apply {
                 setPadding(0, 0, 0, dp(8))
             },
         )
-        val devices = AirPlayPersistence.loadWirelessCarPlayDevices(this)
         if (devices.isEmpty()) {
-            parent.addView(label(getString(R.string.no_remembered_iphones), 13, MUTED))
+            parent.addView(label(getString(empty), 13, MUTED))
             return
         }
         devices.forEach { device ->
-            val connected = connectedIphoneCandidates.any { it.address == device.address }
+            val address = device.address
+            val name = device.name
+            val connected = connectedIphoneCandidates.any {
+                it.address.equals(address, ignoreCase = true)
+            }
             val line = row().apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(64)
@@ -2507,7 +2580,7 @@ class GeekPlayActivity : ComponentActivity() {
                 column().apply {
                     addView(
                         label(
-                            device.name.ifBlank { getString(R.string.unnamed_iphone) },
+                            name.ifBlank { getString(unnamed) },
                             17,
                             TEXT,
                             true,
@@ -2521,7 +2594,7 @@ class GeekPlayActivity : ComponentActivity() {
                                 } else {
                                     R.string.bluetooth_saved_device_summary
                                 },
-                                device.address,
+                                address,
                             ),
                             12,
                             if (connected) ACCENT else MUTED,
@@ -2532,10 +2605,7 @@ class GeekPlayActivity : ComponentActivity() {
             )
             line.addView(
                 button(getString(R.string.forget_device), false) {
-                    AirPlayPersistence.forgetWirelessCarPlayDevice(this, device.address)
-                    if (selectedWirelessCandidateAddress == device.address) {
-                        selectedWirelessCandidateAddress = null
-                    }
+                    forget(address)
                     render()
                 },
                 LinearLayout.LayoutParams(dp(112), dp(48)),

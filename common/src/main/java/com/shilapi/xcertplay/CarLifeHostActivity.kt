@@ -487,6 +487,11 @@ class CarLifeHostActivity : ComponentActivity() {
         styleActionButton(retryButton, primary = !gocSppFailureDetected)
         styleActionButton(gocRepairButton, primary = gocSppFailureDetected)
         if (next is CarLifeStatus.Running) {
+            WirelessCarLifeDeviceRegistry.recordSuccessfulSession(
+                context = applicationContext,
+                transport = transport,
+                bluetoothAddressOverride = repairBluetoothAddress(),
+            )
             if (shouldCompleteCarLifeRepair()) {
                 E01GocFirmwareManager.markOneClickRepairCompleted(
                     applicationContext,

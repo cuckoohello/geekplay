@@ -197,6 +197,9 @@
     <string name="remembered_iphones">Successfully connected devices</string>
     <string name="remembered_iphones_description">GeekPlay starts Wireless CarPlay automatically when one of these devices reconnects to vehicle Bluetooth.</string>
     <string name="no_remembered_iphones">No device has completed a Wireless CarPlay connection yet.</string>
+    <string name="remembered_android_phones">Successfully connected CarLife devices</string>
+    <string name="remembered_android_phones_description">GeekPlay starts Wireless CarLife automatically when one of these devices reconnects to vehicle Bluetooth.</string>
+    <string name="no_remembered_android_phones">No device has completed a Wireless CarLife connection yet.</string>
     <string name="bluetooth_connected_device_summary">%1$s · Bluetooth connected</string>
     <string name="bluetooth_saved_device_summary">%1$s · Not currently connected</string>
     <string name="forget_device">Forget</string>

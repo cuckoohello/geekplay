@@ -197,6 +197,9 @@
     <string name="remembered_iphones">已成功连接的设备</string>
     <string name="remembered_iphones_description">这些设备再次连接车机蓝牙时，GeekPlay 会自动启动无线 CarPlay。</string>
     <string name="no_remembered_iphones">还没有成功连接过无线 CarPlay 的设备。</string>
+    <string name="remembered_android_phones">已成功连接的 CarLife 设备</string>
+    <string name="remembered_android_phones_description">这些设备再次连接车机蓝牙时，GeekPlay 会自动启动无线 CarLife。</string>
+    <string name="no_remembered_android_phones">还没有成功连接过无线 CarLife 的设备。</string>
     <string name="bluetooth_connected_device_summary">%1$s · 蓝牙已连接</string>
     <string name="bluetooth_saved_device_summary">%1$s · 当前未连接</string>
     <string name="forget_device">忘记</string>
