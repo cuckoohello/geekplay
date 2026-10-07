@@ -27,13 +27,20 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
                 "Native wireless CarLife transport is not implemented",
             )
         }
+        val bridgeEndpoint = CarLifeBridgeConfig.resolveEndpoint()
+        if (bridgeEndpoint == null && usbDevice == null) {
+            throw CarLifeConnectionException(
+                CarLifeFailureKind.AOA_UNSUPPORTED,
+                "A CarLife USB session requires an accessory device",
+            )
+        }
         return NativeCarLifeSession(
             activity = context,
-            usbDevice = requireNotNull(usbDevice) {
-                "A CarLife USB session requires an accessory device"
-            },
+            usbDevice = usbDevice,
             listener = listener,
-            streamFactory = AndroidCarLifeUsbStreamFactory,
+            streamFactory = bridgeEndpoint
+                ?.let { CarLifeBridgeStreamFactory(it) }
+                ?: AndroidCarLifeUsbStreamFactory,
             handshake = CarLifeHandshake(handshakeConfig(context)),
         )
     }
@@ -102,7 +109,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
 
 internal class NativeCarLifeSession(
     activity: Activity,
-    private val usbDevice: UsbDevice,
+    private val usbDevice: UsbDevice?,
     private val listener: CarLifeSessionListener,
     private val streamFactory: CarLifeUsbStreamFactory,
     private val handshake: CarLifeHandshake,

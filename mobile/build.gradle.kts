@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 83
-        versionName = "0.2.73"
+        versionCode = 84
+        versionName = "0.2.74"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "carlife-direct-buffer"
+val releaseTag = "carlife-bridge-mode"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

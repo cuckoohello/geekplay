@@ -69,7 +69,7 @@ class NativeCarLifeSessionTest {
             activity = activity,
             usbDevice = usbDevice(),
             listener = listener,
-            streamFactory = CarLifeUsbStreamFactory { _: UsbManager, _: UsbDevice ->
+            streamFactory = CarLifeUsbStreamFactory { _: UsbManager, _: UsbDevice? ->
                 stream
             },
             handshake = CarLifeHandshake(config()),

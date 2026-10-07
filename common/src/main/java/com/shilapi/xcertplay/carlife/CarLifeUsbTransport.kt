@@ -111,14 +111,15 @@ internal object AndroidCarLifeAoaSwitcher : CarLifeAoaSwitcher {
 }
 
 internal fun interface CarLifeUsbStreamFactory {
-    fun open(usbManager: UsbManager, device: UsbDevice): BlockingDuplexByteStream
+    fun open(usbManager: UsbManager, device: UsbDevice?): BlockingDuplexByteStream
 }
 
 internal object AndroidCarLifeUsbStreamFactory : CarLifeUsbStreamFactory {
     override fun open(
         usbManager: UsbManager,
-        device: UsbDevice,
+        device: UsbDevice?,
     ): BlockingDuplexByteStream {
+        requireNotNull(device) { "CarLife USB factory requires a non-null UsbDevice" }
         val endpoints = findBulkEndpoints(device)
             ?: throw CarLifeConnectionException(
                 CarLifeFailureKind.AOA_UNSUPPORTED,
