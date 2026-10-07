@@ -147,3 +147,28 @@ HU -> phone  VIDEO_ENCODER_START          0x00018009  (empty)
 - 本文档：发现 + 协议 + 下一步规划
 
 P2 的 Kotlin 侧落地在后续独立 commit 中推进。
+
+## 8. P2 完成记录
+
+| 阶段 | commit | 产物 |
+| --- | --- | --- |
+| P2.1 | `c181d4ff feat(carlife): add hotspot TCP frame codec` | `CarLifeHotspotFrameCodec` 单层 8B header + stream reader + 9 单测 |
+| P2.2 | `8dfac3b6 feat(carlife): wire WIFI_HOTSPOT to native hotspot session` | `WifiHotspotCarLifeSession` + 单测，覆盖完整 CarLife v4.0 握手 + VIDEO 首包回调 |
+| P2.3 | 同上 | `NativeCarLifeSessionFactory` 的 WIFI_HOTSPOT 分支分流到新 session；`WirelessCarLifeControllerTest` 相应测试更新 |
+
+Build：`geekplay-0.2.75-carlife-wireless-hotspot.apk`。
+
+### P2.4 QEMU 冒烟测试记录
+
+| 环境 | emulator-5554 (API 30, Android 11, ARM64) |
+| --- | --- |
+| 装包 | `adb install geekplay-0.2.75-carlife-wireless-hotspot.apk` |
+| 入口 | GeekPlay 主页 → 无线连接开关 ON → CarLife → 车机固定热点 → 启动热点监听 |
+| 当前状态 | UI 进入"正在等待无线 CarLife 手机…"；AVD 内 `*:7999` 已 UDP bind；GeekPlay 日志显示 `Manual hotspot userConfigured=true` |
+
+Honor ↔ AVD 的 UDP 广播无法穿越 QEMU user-mode NAT。两条前进路径：
+
+- **A. host-side 中继** —— `tools/carlife-wireless-bridge/carlife-wireless-bridge.py`：Mac 侧监听 Honor 的 `CarlifeHost` 广播，拿到 phone IP 后通过 `adb shell toybox nc` 向 AVD 回环注入一次 `CarlifeHost`，让 session 继续走 TCP 握手；TCP 出站走 QEMU user-mode NAT。
+- **B. QEMU vmnet-bridged** —— 跳过 Google `emulator` CLI，直接 `qemu-system-aarch64 ... -netdev vmnet-bridged,ifname=en0`，让 AVD 拿到 Wi-Fi 真实 IP。实施成本大，列为"长期回归"路径。
+
+API 22 (Android 5.1) AVD kernel 缺 Wi-Fi 栈，无线热点模式天然跑不通，不列入 P2.4 回归；长期用真机或 vmnet-bridged 兜底。
