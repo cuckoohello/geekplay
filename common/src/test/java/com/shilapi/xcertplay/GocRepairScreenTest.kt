@@ -145,6 +145,40 @@ class GocRepairScreenTest {
     }
 
     @Test
+    fun carLifeFailurePreservesCompletedRepairSteps() {
+        setRepairProgress(
+            stage = E01GocRepairStage.FAILED,
+            failure = "install-failed",
+            failedStage = E01GocRepairStage.INSTALLING,
+            protocol = E01GocRepairProtocol.CARLIFE,
+            deviceName = "Honor",
+        )
+        val controller = Robolectric.buildActivity(
+            E01GocRepairActivity::class.java,
+            Intent(context, E01GocRepairActivity::class.java),
+        ).setup()
+        val activity = controller.get()
+        val text = allText(activity)
+
+        assertTrue(
+            text.contains(
+                "\u2713  ${activity.getString(R.string.goc_repair_step_prepare)}",
+            ),
+        )
+        assertTrue(
+            text.contains(
+                "\u2713  ${activity.getString(R.string.goc_repair_step_spp_carlife)}",
+            ),
+        )
+        assertTrue(
+            text.contains(
+                "!  ${activity.getString(R.string.goc_repair_step_install)}",
+            ),
+        )
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun carLifeRepairRoutesValidationAndReconnectToWifiDirectHost() {
         val controller = Robolectric.buildActivity(
             E01GocRepairActivity::class.java,

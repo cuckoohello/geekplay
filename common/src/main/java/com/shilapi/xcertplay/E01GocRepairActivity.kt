@@ -368,7 +368,11 @@ class E01GocRepairActivity : ComponentActivity() {
 
         val visibleStage = progress.failedStage ?: progress.stage
         val currentIndex = repairStepIndex(visibleStage, progress.protocol)
-        val completed = completedRepairSteps(progress.stage, progress.protocol)
+        val completed = if (failed) {
+            currentIndex
+        } else {
+            completedRepairSteps(progress.stage, progress.protocol)
+        }
         val labels = repairStepLabels(progress.protocol)
         val steps = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

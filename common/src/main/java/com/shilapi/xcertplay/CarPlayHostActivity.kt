@@ -80,6 +80,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocRepairProtocol
+import com.shilapi.xcertplay.system.E01GocRepairStage
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
@@ -148,8 +149,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun createRuntimeConfig(launchMode: CarPlayLaunchMode): CarPlayRuntimeConfig {
         val isGkui = headUnitCapabilities.isGkui
-        val wirelessBluetoothAddress = AirPlayPersistence
-            .loadWirelessBluetoothAddress(this)
+        val wirelessBluetoothAddress = activeWirelessBluetoothAddress()
             .trim()
             .takeIf { it.isNotBlank() }
         val wirelessSsid = AirPlayPersistence.loadManualHotspotSsid(this)
@@ -212,12 +212,12 @@ class CarPlayHostActivity : ComponentActivity() {
         val wirelessHotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
         val wirelessConfigured = CarPlayTransportPolicy.hasWirelessConfiguration(
             hotspotMode = wirelessHotspotMode,
-            bluetoothAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this),
+            bluetoothAddress = activeWirelessBluetoothAddress(),
             hotspotSsid = AirPlayPersistence.loadManualHotspotSsid(this),
             hotspotPassphrase = AirPlayPersistence.loadManualHotspotPassphrase(this),
             hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
         )
-        if (isOneClickRepairTest()) {
+        if (isCarPlayRepairLaunch()) {
             return CarPlayLaunchMode.WIRELESS
         }
         return CarPlayTransportPolicy.select(
@@ -238,8 +238,23 @@ class CarPlayHostActivity : ComponentActivity() {
             WirelessProjectionMode.CARPLAY
 
     private fun isOneClickRepairTest(): Boolean =
-        headUnitCapabilities.gocFirmwareManagement &&
+        isCarPlayRepairLaunch() &&
             intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
+
+    private fun isCarPlayRepairLaunch(): Boolean =
+        headUnitCapabilities.gocFirmwareManagement &&
+            intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL) ==
+            E01GocRepairProtocol.CARPLAY.name &&
+            !intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS).isNullOrBlank()
+
+    private fun isRepairFlowLocked(): Boolean =
+        isCarPlayRepairLaunch() &&
+            E01GocFirmwareManager.repairProgress(applicationContext).inProgress
+
+    private fun activeWirelessBluetoothAddress(): String =
+        intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS)
+            ?.takeIf { isCarPlayRepairLaunch() }
+            ?: AirPlayPersistence.loadWirelessBluetoothAddress(this)
 
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -566,6 +581,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (isRepairFlowLocked()) return
         if (!acceptsLaunch(intent)) return
         setIntent(intent)
         if (!CarPlayBackgroundSession.hasSession() || shuttingDown.get()) {
@@ -869,6 +885,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 textSize = 18f
                 setTextColor(TEXT)
                 backgroundTintList = ColorStateList.valueOf(BORDER)
+                visibility = if (isOneClickRepairTest()) View.GONE else View.VISIBLE
                 setOnClickListener { showGeekPlayHome() }
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
@@ -882,6 +899,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 visibility = View.GONE
                 setOnClickListener {
+                    if (isOneClickRepairTest()) return@setOnClickListener
                     showGeekPlayHome()
                     shutdown(false, "User cancelled connection")
                     finish()
@@ -1320,6 +1338,8 @@ class CarPlayHostActivity : ComponentActivity() {
             if (status is CarPlayStatus.Failed) {
                 if (repairTest) {
                     failTemporarySppValidation(status.message)
+                } else if (failCarPlayRepairReconnect(status.message)) {
+                    return@statusReporter
                 } else if (status.networkBlocker != null) {
                     status.networkBlocker?.let(::enterConnectionWait)
                 } else if (status.wirelessFailure == WirelessBluetoothFailureKind.PERMISSION_REQUIRED) {
@@ -1328,17 +1348,44 @@ class CarPlayHostActivity : ComponentActivity() {
                     reconnectAfterLoss(description)
                 }
             } else if (
-                headUnitCapabilities.gocFirmwareManagement &&
                 status == CarPlayStatus.RunningWirelessControl &&
-                E01GocFirmwareManager.repairProgress(applicationContext).stage ==
-                com.shilapi.xcertplay.system.E01GocRepairStage.RECONNECTING
+                shouldCompleteCarPlayRepair()
             ) {
                 E01GocFirmwareManager.markOneClickRepairCompleted(
                     applicationContext,
                     E01GocRepairProtocol.CARPLAY,
+                    activeWirelessBluetoothAddress(),
                 )
             }
         }
+    }
+
+    private fun shouldCompleteCarPlayRepair(): Boolean {
+        if (isOneClickRepairTest() || !isCarPlayRepairLaunch()) return false
+        val repair = E01GocFirmwareManager.repairProgress(applicationContext)
+        return repair.protocol == E01GocRepairProtocol.CARPLAY &&
+            repair.stage == E01GocRepairStage.RECONNECTING &&
+            repair.bluetoothAddress.equals(activeWirelessBluetoothAddress(), ignoreCase = true)
+    }
+
+    private fun failCarPlayRepairReconnect(detail: String): Boolean {
+        if (isOneClickRepairTest() || !isCarPlayRepairLaunch()) return false
+        val failed = E01GocFirmwareManager.markOneClickRepairReconnectFailed(
+            applicationContext,
+            E01GocRepairProtocol.CARPLAY,
+            activeWirelessBluetoothAddress(),
+            detail,
+        )
+        if (!failed) return false
+        appendLog("GOC repair reconnect failed: $detail")
+        shutdown(terminateProcess = false, reason = "GOC repair reconnect failed") {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                showGocRepair()
+                finish()
+            }
+        }
+        return true
     }
 
     private fun completeTemporarySppValidation() {
@@ -1395,7 +1442,7 @@ class CarPlayHostActivity : ComponentActivity() {
             this,
             initial = {
                 HostConnectionRequest(
-                    AirPlayPersistence.loadWirelessBluetoothAddress(this).trim(),
+                    activeWirelessBluetoothAddress().trim(),
                     currentLaunchMode(),
                     AirPlayPersistence.loadWirelessHotspotMode(this),
                 )
@@ -1827,13 +1874,19 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun maybeStartCarPlay() {
         val request = connectionRequest ?: return
         if (shuttingDown.get() || CarPlayBackgroundSession.active) return
-        val target = AirPlayPersistence.loadWirelessBluetoothAddress(this).trim()
+        val target = activeWirelessBluetoothAddress().trim()
         if (request.targetAddress.isBlank()) request.targetAddress = target
         val launch = currentLaunchMode()
+        val wirelessTargetInvalid =
+            !isCarPlayRepairLaunch() &&
+                (
+                    !wirelessCarPlayEnabled() ||
+                        !target.equals(request.targetAddress, true)
+                    )
         if (request.targetAddress.isNotBlank() && request.launchMode == CarPlayLaunchMode.WIRELESS &&
             launch != CarPlayLaunchMode.WIRED &&
-            (!wirelessCarPlayEnabled() ||
-                !target.equals(request.targetAddress, true))) {
+            wirelessTargetInvalid
+        ) {
             shutdown(false, "Wireless request was disabled or its target was removed")
             return
         }
@@ -1926,7 +1979,7 @@ class CarPlayHostActivity : ComponentActivity() {
         audioTransportResolutionInProgress = true
         val probeId = ++audioTransportProbeId
         val requestGeneration = request.generation
-        val preferredAddress = AirPlayPersistence.loadWirelessBluetoothAddress(this)
+        val preferredAddress = activeWirelessBluetoothAddress()
             .trim()
             .takeIf(String::isNotEmpty)
         readinessExecutor.execute {
@@ -2105,6 +2158,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun showGeekPlayHome(page: String? = null) {
+        if (isOneClickRepairTest()) return
         val targetPage = page ?: "settings"
         controller?.sendTouch(emptyList())
         startActivity(Intent(this, GeekPlayActivity::class.java)
@@ -2544,7 +2598,8 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         connectionRetryButton?.visibility = if (networkWait && !cleaning) View.VISIBLE else View.GONE
         styleRetryButton(primary = actionLabel == null)
-        connectionCancelButton?.visibility = View.VISIBLE
+        connectionCancelButton?.visibility =
+            if (isOneClickRepairTest()) View.GONE else View.VISIBLE
         updateConnectionSteps(failed = false)
         updateDebugOverlays()
     }

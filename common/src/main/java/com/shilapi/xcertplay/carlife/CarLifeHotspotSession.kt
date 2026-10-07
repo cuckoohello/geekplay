@@ -129,13 +129,20 @@ internal object GocCarLifeSppStreamFactory : CarLifeSppStreamFactory {
         context: Context,
         bluetoothAddressOverride: String?,
     ): BlockingDuplexByteStream {
+        val repairAddress = bluetoothAddressOverride
+            ?.trim()
+            ?.uppercase(Locale.US)
+            ?.takeIf(String::isNotEmpty)
+        if (repairAddress != null) {
+            return GocSppTransport.connect(
+                repairAddress,
+                GocRfcommService.SERIAL_PORT,
+            )
+        }
         val devices = EcarxConnectedIphoneLookup(context.applicationContext).use { lookup ->
             lookup.connectedDevices(CONNECTED_PHONE_TIMEOUT_MILLIS)
         }
-        val configuredAddress = (
-            bluetoothAddressOverride
-                ?: AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
-            )
+        val configuredAddress = AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
             .trim()
             .uppercase(Locale.US)
         val target = devices.firstOrNull { it.address == configuredAddress }

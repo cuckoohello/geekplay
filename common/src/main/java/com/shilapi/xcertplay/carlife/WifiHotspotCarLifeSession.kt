@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.View
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.EOFException
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -57,9 +58,11 @@ internal class WifiHotspotCarLifeSession(
     }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
+    private val terminalFailureReported = AtomicBoolean(false)
     private val openStreams = CopyOnWriteArrayList<BlockingDuplexByteStream>()
     private val attachedPhoneIp = AtomicReference<String?>()
     private val attachedPhone = CountDownLatch(1)
+    private val handshakeLock = Any()
 
     @Volatile
     private var udpSocket: DatagramSocket? = null
@@ -102,12 +105,17 @@ internal class WifiHotspotCarLifeSession(
             if (closed.get()) return
             Log.i(TAG, "phone endpoint resolved as $phoneIp via ${discoveryMode.name}")
             listener.onAttached()
-            val commandStream = socketFactory.connect(phoneIp, COMMAND_PORT, SECONDARY_READ_TIMEOUT_MILLIS)
+            val commandStream = socketFactory.connect(
+                phoneIp,
+                COMMAND_PORT,
+                COMMAND_CONNECT_TIMEOUT_MILLIS,
+            )
             openStreams.add(commandStream)
             SECONDARY_PORTS.forEach { (name, port) ->
                 secondaryExecutor.execute { runSecondary(phoneIp, name, port) }
             }
-            if (!applyOutput(commandStream, handshake.start())) {
+            val initialOutput = synchronized(handshakeLock) { handshake.start() }
+            if (!applyOutput(commandStream, initialOutput)) {
                 terminalEventReported = true
                 return
             }
@@ -124,7 +132,7 @@ internal class WifiHotspotCarLifeSession(
                         TAG,
                         "rx 7240 service=${frame.serviceType} payload=${frame.payload.size}",
                     )
-                    handshake.accept(frame)
+                    synchronized(handshakeLock) { handshake.accept(frame) }
                 } catch (_: SocketTimeoutException) {
                     CarLifeHandshakeOutput()
                 }
@@ -191,14 +199,9 @@ internal class WifiHotspotCarLifeSession(
     }
 
     private fun runSecondary(phoneIp: String, name: String, port: Int) {
-        val stream = try {
-            socketFactory.connect(phoneIp, port, SECONDARY_READ_TIMEOUT_MILLIS)
-        } catch (error: Throwable) {
-            if (!closed.get()) {
-                Log.w(TAG, "secondary $name :$port connect failed", error)
-            }
-            return
-        }
+        val required = port != DATA_PORT
+        val stream = connectSecondary(phoneIp, name, port)
+        if (stream == null) return
         openStreams.add(stream)
         try {
             while (!closed.get()) {
@@ -207,26 +210,76 @@ internal class WifiHotspotCarLifeSession(
                 } catch (_: SocketTimeoutException) {
                     null
                 } ?: continue
-                if (chunk.isEmpty()) break
+                if (chunk.isEmpty()) {
+                    if (required) {
+                        throw EOFException("Required CarLife $name channel closed")
+                    }
+                    break
+                }
                 if (port == VIDEO_PORT) {
-                    val output = handshake.accept(
-                        CarLifeFrame(
-                            channel = CarLifeChannel.VIDEO,
-                            serviceType = CarLifeService.VIDEO_DATA,
-                            payload = chunk,
-                        ),
-                    )
+                    val output = synchronized(handshakeLock) {
+                        handshake.accept(
+                            CarLifeFrame(
+                                channel = CarLifeChannel.VIDEO,
+                                serviceType = CarLifeService.VIDEO_DATA,
+                                payload = chunk,
+                            ),
+                        )
+                    }
                     applyEvents(output.events)
                 }
             }
         } catch (error: Throwable) {
             if (!closed.get()) {
                 Log.w(TAG, "secondary $name :$port error", error)
+                if (required) reportRuntimeFailure(error)
             }
         } finally {
             openStreams.remove(stream)
             runCatching { stream.close() }
         }
+    }
+
+    private fun connectSecondary(
+        phoneIp: String,
+        name: String,
+        port: Int,
+    ): BlockingDuplexByteStream? {
+        var lastError: Throwable? = null
+        for (attempt in 1..SECONDARY_CONNECT_ATTEMPTS) {
+            if (closed.get()) return null
+            try {
+                return socketFactory.connect(
+                    phoneIp,
+                    port,
+                    SECONDARY_READ_TIMEOUT_MILLIS,
+                )
+            } catch (error: Throwable) {
+                lastError = error
+                if (attempt < SECONDARY_CONNECT_ATTEMPTS) {
+                    try {
+                        Thread.sleep(SECONDARY_CONNECT_RETRY_MILLIS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return null
+                    }
+                }
+            }
+        }
+        val error = IOException(
+            "CarLife $name channel :$port unavailable after " +
+                "$SECONDARY_CONNECT_ATTEMPTS attempts",
+            lastError,
+        )
+        Log.w(TAG, error.message, lastError)
+        if (port != DATA_PORT) reportRuntimeFailure(error)
+        return null
+    }
+
+    private fun reportRuntimeFailure(error: Throwable) {
+        if (closed.get() || !terminalFailureReported.compareAndSet(false, true)) return
+        listener.onRuntimeFailure(error)
+        close()
     }
 
     private fun applyOutput(
@@ -272,8 +325,12 @@ internal class WifiHotspotCarLifeSession(
         private const val DISCOVERY_TIMEOUT_MILLIS = 120_000L
         private const val COMMAND_PORT = 7240
         private const val VIDEO_PORT = 8240
+        private const val DATA_PORT = 9440
+        private const val COMMAND_CONNECT_TIMEOUT_MILLIS = 5_000L
         private const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
         private const val SECONDARY_READ_TIMEOUT_MILLIS = 1_000L
+        private const val SECONDARY_CONNECT_ATTEMPTS = 6
+        private const val SECONDARY_CONNECT_RETRY_MILLIS = 500L
         private const val SECONDARY_READ_CHUNK = 64 * 1024
 
         private val SECONDARY_PORTS = listOf(
@@ -282,7 +339,7 @@ internal class WifiHotspotCarLifeSession(
             "AUDIO_TTS" to 9241,
             "AUDIO_VR" to 9242,
             "TOUCH" to 9340,
-            "DATA" to 9440,
+            "DATA" to DATA_PORT,
         )
     }
 }
@@ -294,7 +351,7 @@ internal enum class CarLifeWifiDiscoveryMode {
 
 internal interface HotspotSocketFactory {
     fun openUdpBroadcastListener(port: Int): DatagramSocket
-    fun connect(host: String, port: Int, readTimeoutMillis: Long): BlockingDuplexByteStream
+    fun connect(host: String, port: Int, connectTimeoutMillis: Long): BlockingDuplexByteStream
 }
 
 internal object DefaultHotspotSocketFactory : HotspotSocketFactory {
@@ -306,14 +363,19 @@ internal object DefaultHotspotSocketFactory : HotspotSocketFactory {
         return socket
     }
 
-    override fun connect(host: String, port: Int, readTimeoutMillis: Long): BlockingDuplexByteStream {
+    override fun connect(
+        host: String,
+        port: Int,
+        connectTimeoutMillis: Long,
+    ): BlockingDuplexByteStream {
         val socket = Socket()
         socket.tcpNoDelay = true
-        socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MILLIS)
+        socket.connect(
+            InetSocketAddress(host, port),
+            connectTimeoutMillis.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt(),
+        )
         return TcpBlockingDuplexByteStream(socket)
     }
-
-    private const val CONNECT_TIMEOUT_MILLIS = 5_000
 }
 
 internal class TcpBlockingDuplexByteStream(

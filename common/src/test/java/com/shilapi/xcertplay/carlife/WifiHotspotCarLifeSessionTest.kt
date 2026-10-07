@@ -134,6 +134,51 @@ class WifiHotspotCarLifeSessionTest {
         session.close()
     }
 
+    @Test
+    fun requiredSecondaryChannelRetriesUntilPhoneListenerIsReady() {
+        val retryingFactory = FakeHotspotSocketFactory(
+            udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
+            connections = socketFactory.connections,
+            failuresBeforeSuccess = mutableMapOf(8240 to 2),
+        )
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = retryingFactory,
+        )
+
+        session.attachWireless("192.168.49.2")
+        session.start()
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        assertTrue(retryingFactory.awaitAttempts(8240, 3))
+        session.close()
+    }
+
+    @Test
+    fun missingRequiredSecondaryChannelReportsRuntimeFailure() {
+        val failureListener = FailureRecordingListener()
+        val missingVideo = FakeHotspotSocketFactory(
+            udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
+            connections = socketFactory.connections - 8240,
+        )
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = failureListener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = missingVideo,
+        )
+
+        session.attachWireless("192.168.49.2")
+        session.start()
+
+        assertTrue(failureListener.awaitFailure())
+        assertTrue(missingVideo.connectionAttempts(8240) >= 6)
+        session.close()
+    }
+
     private fun awaitRequest(stream: ScriptedStream, expectedService: Int) {
         val packet = stream.awaitSent()
         val frame = CarLifeHotspotFrameCodec.decode(packet)
@@ -182,9 +227,11 @@ class WifiHotspotCarLifeSessionTest {
 private class FakeHotspotSocketFactory(
     private val udp: FakeUdpSocket,
     val connections: Map<Int, BlockingDuplexByteStream>,
+    private val failuresBeforeSuccess: MutableMap<Int, Int> = mutableMapOf(),
 ) : HotspotSocketFactory {
     @Volatile var udpOpenCount = 0
     val connectedHosts = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val attempts = mutableMapOf<Int, Int>()
 
     override fun openUdpBroadcastListener(port: Int): DatagramSocket {
         udpOpenCount++
@@ -194,11 +241,31 @@ private class FakeHotspotSocketFactory(
     override fun connect(
         host: String,
         port: Int,
-        readTimeoutMillis: Long,
+        connectTimeoutMillis: Long,
     ): BlockingDuplexByteStream {
         connectedHosts += host
+        synchronized(this) {
+            attempts[port] = attempts.getOrDefault(port, 0) + 1
+            val remainingFailures = failuresBeforeSuccess.getOrDefault(port, 0)
+            if (remainingFailures > 0) {
+                failuresBeforeSuccess[port] = remainingFailures - 1
+                throw java.io.IOException("Listener not ready on $port")
+            }
+        }
         return connections[port]
             ?: throw java.io.IOException("Unmocked hotspot port $port")
+    }
+
+    fun connectionAttempts(port: Int): Int = synchronized(this) {
+        attempts.getOrDefault(port, 0)
+    }
+
+    fun awaitAttempts(port: Int, expected: Int): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (connectionAttempts(port) < expected && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+        }
+        return connectionAttempts(port) >= expected
     }
 }
 
@@ -298,4 +365,21 @@ private class RecordingListener : CarLifeSessionListener {
     fun awaitFirstVideoPacket() {
         assertTrue("onFirstVideoPacket", firstVideo.await(10, TimeUnit.SECONDS))
     }
+}
+
+private class FailureRecordingListener : CarLifeSessionListener {
+    private val failure = CountDownLatch(1)
+
+    override fun onAttached() = Unit
+    override fun onProgress(progressPercent: Int) = Unit
+    override fun onEstablished() = Unit
+    override fun onFirstVideoPacket() = Unit
+    override fun onDetached() = Unit
+    override fun onAuthenticationFailed() = Unit
+    override fun onVersionUnsupported() = Unit
+    override fun onRuntimeFailure(error: Throwable) {
+        failure.countDown()
+    }
+
+    fun awaitFailure(): Boolean = failure.await(10, TimeUnit.SECONDS)
 }

@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import com.shilapi.xcertplay.airplay.AirPlayConfig
@@ -18,6 +19,9 @@ import com.shilapi.xcertplay.network.BluetoothAudioTransportResolution
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocRepairProtocol
+import com.shilapi.xcertplay.system.E01GocRepairStage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +60,9 @@ class CarPlayHostLaunchPolicyTest {
         AirPlayPersistence.saveWirelessBluetoothAddress(context, "")
         context.getSharedPreferences("xcertplay_airplay", 0).edit()
             .remove("carplay_vehicle_name")
+            .commit()
+        context.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .clear()
             .commit()
         removeGkuiSystemApp(context)
     }
@@ -122,6 +129,140 @@ class CarPlayHostLaunchPolicyTest {
         assertFalse(
             shouldStopCarLifeForCarPlay(CarPlayLaunchMode.WIRELESS_CONFIGURATION_REQUIRED),
         )
+    }
+
+    @Test
+    fun repairLaunchUsesIntentAddressAndForcesWirelessMode() {
+        installGkuiSystemApp(context)
+        AirPlayPersistence.saveWirelessEnabled(context, false)
+        AirPlayPersistence.saveWirelessBluetoothAddress(context, "AA:BB:CC:DD:EE:01")
+        val intent = Intent(context, CarPlayHostActivity::class.java)
+            .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARPLAY.name)
+            .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, "AA:BB:CC:DD:EE:02")
+            .putExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
+        val activity = Robolectric.buildActivity(
+            CarPlayHostActivity::class.java,
+            intent,
+        ).get()
+
+        assertEquals(
+            "AA:BB:CC:DD:EE:02",
+            ReflectionHelpers.callInstanceMethod<String>(
+                activity,
+                "activeWirelessBluetoothAddress",
+            ),
+        )
+        assertEquals(
+            CarPlayLaunchMode.WIRELESS,
+            ReflectionHelpers.callInstanceMethod<CarPlayLaunchMode>(
+                activity,
+                "currentLaunchMode",
+            ),
+        )
+    }
+
+    @Test
+    fun repairLaunchRejectsUnrelatedIntentAndRequiresMatchingReconnectAddress() {
+        installGkuiSystemApp(context)
+        context.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARPLAY.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
+        val repairIntent = Intent(context, CarPlayHostActivity::class.java)
+            .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARPLAY.name)
+            .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, "AA:BB:CC:DD:EE:02")
+            .putExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
+        val activity = Robolectric.buildActivity(
+            CarPlayHostActivity::class.java,
+            repairIntent,
+        ).get()
+
+        assertTrue(
+            ReflectionHelpers.callInstanceMethod<Boolean>(
+                activity,
+                "shouldCompleteCarPlayRepair",
+            ),
+        )
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "onNewIntent",
+            ReflectionHelpers.ClassParameter.from(
+                Intent::class.java,
+                Intent(context, CarPlayHostActivity::class.java),
+            ),
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:02",
+            activity.intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS),
+        )
+
+        context.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:03")
+            .commit()
+        assertFalse(
+            ReflectionHelpers.callInstanceMethod<Boolean>(
+                activity,
+                "shouldCompleteCarPlayRepair",
+            ),
+        )
+    }
+
+    @Test
+    fun temporaryRepairValidationHidesBackAction() {
+        installGkuiSystemApp(context)
+        val activity = Robolectric.buildActivity(
+            CarPlayHostActivity::class.java,
+            Intent(context, CarPlayHostActivity::class.java)
+                .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARPLAY.name)
+                .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, "AA:BB:CC:DD:EE:02")
+                .putExtra(EXTRA_E01_GOC_REPAIR_TEST, true),
+        ).get()
+        val root = ReflectionHelpers.callInstanceMethod<View>(activity, "buildContentView")
+
+        assertEquals(
+            View.GONE,
+            findButton(root, activity.getString(R.string.back_to_geekplay)).visibility,
+        )
+    }
+
+    @Test
+    fun failedRepairReconnectReturnsToRepairWithTerminalFailure() {
+        installGkuiSystemApp(context)
+        context.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARPLAY.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
+        val activity = Robolectric.buildActivity(
+            CarPlayHostActivity::class.java,
+            Intent(context, CarPlayHostActivity::class.java)
+                .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARPLAY.name)
+                .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, "AA:BB:CC:DD:EE:02")
+                .putExtra(EXTRA_E01_GOC_REPAIR_TEST, false),
+        ).get()
+
+        assertTrue(
+            ReflectionHelpers.callInstanceMethod<Boolean>(
+                activity,
+                "failCarPlayRepairReconnect",
+                ReflectionHelpers.ClassParameter.from(
+                    String::class.java,
+                    "post-install wireless control failed",
+                ),
+            ),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val progress = E01GocFirmwareManager.repairProgress(activity)
+        assertEquals(E01GocRepairStage.FAILED, progress.stage)
+        assertEquals(E01GocRepairStage.RECONNECTING, progress.failedStage)
+        assertEquals("post-install wireless control failed", progress.failure)
+        assertEquals(
+            E01GocRepairActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
+        assertTrue(activity.isFinishing)
     }
 
     @Test
@@ -231,6 +372,18 @@ class CarPlayHostLaunchPolicyTest {
             }
         }
         return false
+    }
+
+    private fun findButton(root: View, label: String): Button {
+        if (root is Button && root.text.toString() == label) return root
+        if (root is ViewGroup) {
+            for (index in 0 until root.childCount) {
+                runCatching { findButton(root.getChildAt(index), label) }
+                    .getOrNull()
+                    ?.let { return it }
+            }
+        }
+        error("Button not found: $label")
     }
 
     private fun saveScreenshot(root: View, name: String) {

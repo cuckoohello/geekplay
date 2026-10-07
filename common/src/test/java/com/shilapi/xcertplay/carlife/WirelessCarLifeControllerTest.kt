@@ -160,8 +160,8 @@ class WirelessCarLifeControllerTest {
         )
 
         val failure = (statuses.last() as CarLifeStatus.Failed).error
-        assertEquals(CarLifeFailureKind.GOC_SPP_UNAVAILABLE, failure.kind)
-        assertEquals("CL-208", failure.code)
+        assertEquals(CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT, failure.kind)
+        assertEquals("CL-206", failure.code)
         sessionFactory.listener.onAttached()
         shadowOf(activity.mainLooper).idle()
         assertTrue(statuses.last() is CarLifeStatus.Failed)
@@ -265,14 +265,40 @@ class WirelessCarLifeControllerTest {
         )
         shadowOf(activity.mainLooper).idle()
 
-        awaitController(network) { statuses.contains(CarLifeStatus.SppConnected) }
+        awaitCondition { statuses.contains(CarLifeStatus.SppConnected) }
 
         assertEquals("AA:BB:CC:DD:EE:01", requestedAddress)
-        assertEquals(null, sessionFactory.session.attachedPhoneIp)
+        assertEquals(0, sessionFactory.createCount)
+        assertEquals(1L, network.prepared.count)
         assertEquals(
             listOf(CarLifeWirelessBootstrapCodec.infoResponse().toList()),
             spp.sent.map { it.toList() },
         )
+        controller.close()
+    }
+
+    @Test
+    fun sppReadFailureMapsToGocCompatibilityFailure() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val network = FakeNetworkSession()
+        val sessionFactory = FakeSessionFactory()
+        val controller = WirelessCarLifeController(
+            activity = activity,
+            transport = CarLifeTransport.WIFI_DIRECT,
+            reportStatus = statuses::add,
+            onProjectionView = {},
+            sessionFactory = sessionFactory,
+            networkFactory = CarLifeWirelessNetworkSessionFactory { network },
+            sppFactory = CarLifeSppStreamFactory { _, _ ->
+                FailingSppStream(IOException("GOC SPP read failed"))
+            },
+        )
+        shadowOf(activity.mainLooper).idle()
+
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
+
+        val failure = (statuses.last() as CarLifeStatus.Failed).error
+        assertEquals(CarLifeFailureKind.GOC_SPP_UNAVAILABLE, failure.kind)
         controller.close()
     }
 
@@ -340,6 +366,10 @@ class WirelessCarLifeControllerTest {
         condition: () -> Boolean,
     ) {
         assertTrue(network.prepared.await(2, TimeUnit.SECONDS))
+        awaitCondition(condition)
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
         while (!condition() && System.nanoTime() < deadline) {
             shadowOf(activity.mainLooper).idle()
@@ -405,6 +435,14 @@ class WirelessCarLifeControllerTest {
         override fun close() {
             closed = true
         }
+    }
+
+    private class FailingSppStream(
+        private val failure: IOException,
+    ) : BlockingDuplexByteStream {
+        override fun send(data: ByteArray) = Unit
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? = throw failure
+        override fun close() = Unit
     }
 
     private class FakeSessionFactory : CarLifeSessionFactory {

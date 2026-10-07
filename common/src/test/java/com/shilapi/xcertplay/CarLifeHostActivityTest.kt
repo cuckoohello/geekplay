@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Looper
@@ -15,6 +16,7 @@ import android.widget.TextView
 import com.shilapi.xcertplay.carlife.CarLifeFailure
 import com.shilapi.xcertplay.carlife.CarLifeFailureKind
 import com.shilapi.xcertplay.carlife.CarLifeStatus
+import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
@@ -308,6 +310,11 @@ class CarLifeHostActivityTest {
     fun carLifeRepairIntentBypassesNormalWirelessPreferences() {
         val application = RuntimeEnvironment.getApplication()
         installGkuiSystemApp(application)
+        application.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.CANDIDATE_READY.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
 
         val intent = CarLifeHostActivity.wirelessDirectRepairIntent(
             context = application,
@@ -323,6 +330,26 @@ class CarLifeHostActivityTest {
             intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL),
         )
         assertTrue(intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false))
+        val back = findButton(
+            activity.findViewById(android.R.id.content),
+            activity.getString(R.string.back_to_geekplay),
+        )
+        assertEquals(View.GONE, back.visibility)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "returnToHome")
+        assertFalse(activity.isFinishing)
+
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "onNewIntent",
+            ReflectionHelpers.ClassParameter.from(
+                Intent::class.java,
+                attachIntent(UsbProjectionDeviceClassifier.OPPO_VENDOR_ID, 0xff96),
+            ),
+        )
+        assertEquals(
+            E01GocRepairProtocol.CARLIFE.name,
+            activity.intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL),
+        )
         controller.destroy()
     }
 
@@ -374,6 +401,12 @@ class CarLifeHostActivityTest {
             activity.getString(R.string.open_goc_firmware_management),
         )
         assertTrue(repair.isShown)
+        val retry = findButton(
+            activity.findViewById(android.R.id.content),
+            activity.getString(R.string.retry_now),
+        )
+        assertEquals(Color.WHITE, retry.currentTextColor)
+        assertEquals(Color.BLACK, repair.currentTextColor)
         assertTrue(
             visibleText(activity.findViewById(android.R.id.content)).contains(
                 "!  ${activity.getString(R.string.carlife_step_protocol)}",
@@ -426,6 +459,116 @@ class CarLifeHostActivityTest {
         val progress = E01GocFirmwareManager.repairProgress(activity)
         assertEquals(E01GocRepairStage.COMPLETED, progress.stage)
         assertEquals("wireless-carlife-active", progress.detail)
+        controller.destroy()
+    }
+
+    @Test
+    fun failedCarLifeReconnectReturnsToRepairWithTerminalFailure() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        application.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessDirectRepairIntent(
+                context = application,
+                bluetoothAddress = "AA:BB:CC:DD:EE:02",
+                validation = false,
+            ),
+        )
+        val activity = controller.create().get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "onStatus",
+            ReflectionHelpers.ClassParameter.from(
+                CarLifeStatus::class.java,
+                CarLifeStatus.Failed(
+                    CarLifeFailure(
+                        CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT,
+                        "post-install phone discovery timed out",
+                    ),
+                ),
+            ),
+        )
+
+        val progress = E01GocFirmwareManager.repairProgress(activity)
+        assertEquals(E01GocRepairStage.FAILED, progress.stage)
+        assertEquals(E01GocRepairStage.RECONNECTING, progress.failedStage)
+        assertEquals("post-install phone discovery timed out", progress.failure)
+        assertEquals(
+            E01GocRepairActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
+        assertTrue(activity.isFinishing)
+        controller.destroy()
+    }
+
+    @Test
+    fun wiredIntentCannotDisplaceWifiDirectRepairReconnect() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        application.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessDirectRepairIntent(
+                context = application,
+                bluetoothAddress = "AA:BB:CC:DD:EE:02",
+                validation = false,
+            ),
+        )
+        val activity = controller.create().get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            activity,
+            "onNewIntent",
+            ReflectionHelpers.ClassParameter.from(
+                Intent::class.java,
+                attachIntent(UsbProjectionDeviceClassifier.OPPO_VENDOR_ID, 0xff96),
+            ),
+        )
+
+        assertEquals(
+            E01GocRepairProtocol.CARLIFE.name,
+            activity.intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL),
+        )
+        assertEquals(
+            CarLifeTransport.WIFI_DIRECT,
+            ReflectionHelpers.getField(activity, "transport"),
+        )
+        assertEquals(
+            E01GocRepairStage.RECONNECTING,
+            E01GocFirmwareManager.repairProgress(activity).stage,
+        )
+        controller.destroy()
+    }
+
+    @Test
+    fun returningToRepairReusesExistingActivity() {
+        val application = RuntimeEnvironment.getApplication()
+        installGkuiSystemApp(application)
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            CarLifeHostActivity.wirelessDirectRepairIntent(
+                context = application,
+                bluetoothAddress = "AA:BB:CC:DD:EE:02",
+                validation = true,
+            ),
+        )
+        val activity = controller.create().get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "showGocRepairAndFinish")
+
+        val launched = shadowOf(activity).nextStartedActivity
+        assertEquals(E01GocRepairActivity::class.java.name, launched.component?.className)
+        assertTrue(launched.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
         controller.destroy()
     }
 

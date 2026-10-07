@@ -13,6 +13,7 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.EOFException
+import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
@@ -53,7 +54,12 @@ internal class WirelessCarLifeController(
             CarLifeStatus.PreparingHotspot -> CarLifeFailureKind.HOTSPOT_UNAVAILABLE
             CarLifeStatus.StartingProtocol,
             CarLifeStatus.WaitingForWirelessPhone -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
-            CarLifeStatus.WaitingForWirelessSpp -> CarLifeFailureKind.GOC_SPP_UNAVAILABLE
+            CarLifeStatus.WaitingForWirelessSpp ->
+                if (sppValidationOnly) {
+                    CarLifeFailureKind.GOC_SPP_UNAVAILABLE
+                } else {
+                    CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+                }
             else -> when {
                 !attached -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
                 !established -> CarLifeFailureKind.PROTOCOL_TIMEOUT
@@ -136,6 +142,20 @@ internal class WirelessCarLifeController(
         running = false
         updateStatus(CarLifeStatus.PreparingHotspot)
         scheduleTimeout(NETWORK_TIMEOUT_MILLIS)
+
+        if (sppValidationOnly) {
+            clearTimeout()
+            updateStatus(CarLifeStatus.StartingProtocol)
+            scheduleTimeout(WIRELESS_DISCOVERY_TIMEOUT_MILLIS)
+            worker.execute {
+                runBootstrap(
+                    attemptGeneration = attemptGeneration,
+                    peerDeviceName = VALIDATION_DEVICE_NAME,
+                    session = null,
+                )
+            }
+            return
+        }
 
         val nextNetwork = try {
             networkFactory.create(activity.applicationContext)
@@ -221,12 +241,13 @@ internal class WirelessCarLifeController(
     private fun runBootstrap(
         attemptGeneration: Int,
         peerDeviceName: String,
-        session: CarLifeSession,
+        session: CarLifeSession?,
     ) {
+        var eofReconnects = 0
         while (!closed.get() && generation == attemptGeneration) {
             dispatch(attemptGeneration) {
                 updateStatus(CarLifeStatus.WaitingForWirelessSpp)
-                scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+                scheduleTimeout(WIRELESS_DISCOVERY_TIMEOUT_MILLIS)
             }
             val stream = try {
                 sppFactory.connect(
@@ -259,9 +280,13 @@ internal class WirelessCarLifeController(
                     val frame = try {
                         reader.read(SPP_READ_TIMEOUT_MILLIS)
                     } catch (_: SocketTimeoutException) {
-                        val networkReady = networkSession
-                            ?.let { runCatching { it.isReady() }.getOrDefault(false) }
-                            ?: false
+                        val networkReady = if (sppValidationOnly) {
+                            true
+                        } else {
+                            networkSession
+                                ?.let { runCatching { it.isReady() }.getOrDefault(false) }
+                                ?: false
+                        }
                         if (!networkReady) {
                             throw SocketException(
                                 "The head-unit Wi-Fi Direct group is no longer available",
@@ -285,7 +310,7 @@ internal class WirelessCarLifeController(
                             if (!sppValidationOnly) {
                                 val phoneIp =
                                     CarLifeWirelessBootstrapCodec.phoneIpv4(frame.payload)
-                                session.attachWireless(phoneIp)
+                                requireNotNull(session).attachWireless(phoneIp)
                             }
                         }
                     }
@@ -302,15 +327,14 @@ internal class WirelessCarLifeController(
                 }
             } catch (error: Throwable) {
                 if (closed.get() || generation != attemptGeneration) return
-                reconnect = error is EOFException && !attached
+                reconnect =
+                    error is EOFException &&
+                        !attached &&
+                        eofReconnects++ < MAX_SPP_EOF_RECONNECTS
                 if (!reconnect) {
                     dispatch(attemptGeneration) {
                         fail(
-                            if (attached) {
-                                CarLifeFailureKind.NETWORK_DISCONNECTED
-                            } else {
-                                runtimeFailureKind(error)
-                            },
+                            bootstrapFailureKind(error),
                             error.message ?: error.javaClass.simpleName,
                         )
                     }
@@ -413,6 +437,14 @@ internal class WirelessCarLifeController(
         }
     }
 
+    private fun bootstrapFailureKind(error: Throwable): CarLifeFailureKind =
+        when {
+            attached -> CarLifeFailureKind.NETWORK_DISCONNECTED
+            error is SocketException -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+            error is IOException -> CarLifeFailureKind.GOC_SPP_UNAVAILABLE
+            else -> runtimeFailureKind(error)
+        }
+
     private fun fail(kind: CarLifeFailureKind, detail: String?) {
         if (closed.get()) return
         generation++
@@ -504,6 +536,8 @@ internal class WirelessCarLifeController(
         private const val NETWORK_MONITOR_INTERVAL_MILLIS = 2_000L
         private const val SPP_READ_TIMEOUT_MILLIS = 2_000L
         private const val SPP_RECONNECT_DELAY_MILLIS = 2_000L
+        private const val MAX_SPP_EOF_RECONNECTS = 2
+        private const val VALIDATION_DEVICE_NAME = "GeekPlay"
         private const val ACTION_WIFI_AP_STATE_CHANGED =
             "android.net.wifi.WIFI_AP_STATE_CHANGED"
 

@@ -220,18 +220,28 @@ class E01GocTemporaryStatusTest {
         preferences.edit()
             .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
             .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
             .commit()
 
         assertFalse(
             E01GocFirmwareManager.markOneClickRepairCompleted(
                 context,
                 E01GocRepairProtocol.CARPLAY,
+                "AA:BB:CC:DD:EE:02",
+            ),
+        )
+        assertFalse(
+            E01GocFirmwareManager.markOneClickRepairCompleted(
+                context,
+                E01GocRepairProtocol.CARLIFE,
+                "AA:BB:CC:DD:EE:03",
             ),
         )
         assertTrue(
             E01GocFirmwareManager.markOneClickRepairCompleted(
                 context,
                 E01GocRepairProtocol.CARLIFE,
+                "aa:bb:cc:dd:ee:02",
             ),
         )
         assertEquals(
@@ -242,6 +252,48 @@ class E01GocTemporaryStatusTest {
             "wireless-carlife-active",
             E01GocFirmwareManager.repairProgress(context).detail,
         )
+    }
+
+    @Test
+    fun reconnectFailureRequiresMatchingProtocolAddressAndStage() {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        preferences.edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARPLAY.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:01")
+            .putBoolean("repair_reconnect_pending", true)
+            .commit()
+
+        assertFalse(
+            E01GocFirmwareManager.markOneClickRepairReconnectFailed(
+                context,
+                E01GocRepairProtocol.CARLIFE,
+                "AA:BB:CC:DD:EE:01",
+                "wrong-protocol",
+            ),
+        )
+        assertFalse(
+            E01GocFirmwareManager.markOneClickRepairReconnectFailed(
+                context,
+                E01GocRepairProtocol.CARPLAY,
+                "AA:BB:CC:DD:EE:02",
+                "wrong-address",
+            ),
+        )
+        assertTrue(
+            E01GocFirmwareManager.markOneClickRepairReconnectFailed(
+                context,
+                E01GocRepairProtocol.CARPLAY,
+                "aa:bb:cc:dd:ee:01",
+                "post-install-reconnect-failed",
+            ),
+        )
+
+        val progress = E01GocFirmwareManager.repairProgress(context)
+        assertEquals(E01GocRepairStage.FAILED, progress.stage)
+        assertEquals(E01GocRepairStage.RECONNECTING, progress.failedStage)
+        assertEquals("post-install-reconnect-failed", progress.failure)
+        assertFalse(progress.reconnectPending)
     }
 
     private companion object {

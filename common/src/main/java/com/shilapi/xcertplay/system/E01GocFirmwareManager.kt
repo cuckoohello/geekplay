@@ -849,18 +849,15 @@ internal object E01GocFirmwareManager {
         return repairProgress(appContext)
     }
 
+    @Synchronized
     fun markOneClickRepairCompleted(
         context: Context,
         protocol: E01GocRepairProtocol,
+        bluetoothAddress: String,
     ): Boolean {
         if (!isSupported(context)) return false
         val repair = repairProgress(context)
-        if (
-            repair.protocol != protocol ||
-            repair.stage != E01GocRepairStage.RECONNECTING
-        ) {
-            return false
-        }
+        if (!repair.matchesReconnect(protocol, bluetoothAddress)) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_REPAIR_STAGE, E01GocRepairStage.COMPLETED.name)
             .putString(
@@ -874,6 +871,20 @@ internal object E01GocFirmwareManager {
             .remove(KEY_REPAIR_SYSTEM_SHA)
             .putBoolean(KEY_REPAIR_RECONNECT_PENDING, false)
             .apply()
+        return true
+    }
+
+    @Synchronized
+    fun markOneClickRepairReconnectFailed(
+        context: Context,
+        protocol: E01GocRepairProtocol,
+        bluetoothAddress: String,
+        detail: String,
+    ): Boolean {
+        if (!isSupported(context)) return false
+        val repair = repairProgress(context)
+        if (!repair.matchesReconnect(protocol, bluetoothAddress)) return false
+        recordRepairFailure(context, detail)
         return true
     }
 
@@ -1287,6 +1298,14 @@ internal object E01GocFirmwareManager {
             E01GocTestStage.SPP_CONNECTED -> E01GocRepairStage.SPP_CONNECTED
             else -> null
         }
+
+    private fun E01GocRepairProgress.matchesReconnect(
+        protocol: E01GocRepairProtocol,
+        bluetoothAddress: String,
+    ): Boolean =
+        this.protocol == protocol &&
+            stage == E01GocRepairStage.RECONNECTING &&
+            this.bluetoothAddress?.equals(bluetoothAddress.trim(), ignoreCase = true) == true
 
     private fun recordRepairStage(
         context: Context,

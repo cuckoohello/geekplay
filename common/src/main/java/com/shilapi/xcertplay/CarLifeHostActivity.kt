@@ -72,6 +72,7 @@ class CarLifeHostActivity : ComponentActivity() {
     private var connectionStepIndex = 0
     private var retryButton: Button? = null
     private var gocRepairButton: Button? = null
+    private var backButton: Button? = null
     private var gocSppFailureDetected = false
     private var temporaryValidationCompleting = false
     private var hideTopBar = true
@@ -112,7 +113,9 @@ class CarLifeHostActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() = returnToHome()
+                override fun handleOnBackPressed() {
+                    if (!isRepairFlowLocked()) returnToHome()
+                }
             },
         )
     }
@@ -129,6 +132,7 @@ class CarLifeHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (isRepairFlowLocked()) return
         val nextTransport = intent.carLifeTransport()
         if (nextTransport != CarLifeTransport.USB_AOA) {
             if (!acceptsLaunch(nextTransport, null)) return
@@ -177,6 +181,7 @@ class CarLifeHostActivity : ComponentActivity() {
         connectionRecoveryView = null
         connectionStepViews = emptyList()
         gocRepairButton = null
+        backButton = null
         super.onDestroy()
     }
 
@@ -397,12 +402,16 @@ class CarLifeHostActivity : ComponentActivity() {
                 },
             )
         }
-        detail.addView(
-            actionButton(getString(R.string.back_to_geekplay), primary = false) {
+        backButton = actionButton(getString(R.string.back_to_geekplay), primary = false) {
                 returnToHome()
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
-        )
+            }.apply {
+                visibility = if (isRepairFlowLocked()) View.GONE else View.VISIBLE
+            }.also {
+                detail.addView(
+                    it,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)),
+                )
+            }
 
         columns.addView(
             routeColumn,
@@ -439,6 +448,23 @@ class CarLifeHostActivity : ComponentActivity() {
                 completeTemporarySppValidation()
                 return
             }
+            if (next is CarLifeStatus.SppConnected) {
+                val repair = E01GocFirmwareManager.repairProgress(applicationContext)
+                when {
+                    repair.protocol == E01GocRepairProtocol.CARLIFE &&
+                        repair.stage == E01GocRepairStage.SPP_CONNECTED ->
+                        completeTemporarySppValidation()
+                    repair.protocol == E01GocRepairProtocol.CARLIFE &&
+                        repair.stage in setOf(
+                            E01GocRepairStage.HANDING_OFF,
+                            E01GocRepairStage.INSTALLING,
+                            E01GocRepairStage.REBOOTING,
+                            E01GocRepairStage.RECONNECTING,
+                        ) -> showGocRepairAndFinish()
+                    else -> failTemporarySppValidation("temporary-validation-state-lost")
+                }
+                return
+            }
             if (next is CarLifeStatus.Failed) {
                 failTemporarySppValidation(
                     next.error.detail ?: next.error.kind.name,
@@ -446,17 +472,28 @@ class CarLifeHostActivity : ComponentActivity() {
                 return
             }
         }
+        if (
+            next is CarLifeStatus.Failed &&
+            failCarLifeRepairReconnect(next.error.detail ?: next.error.kind.name)
+        ) {
+            return
+        }
         gocSppFailureDetected =
             HeadUnitCapabilityResolver.read(this).gocFirmwareManagement &&
                 !repairTest &&
                 shouldOfferE01GocRepair(transport, next)
         gocRepairButton?.visibility =
             if (gocSppFailureDetected) View.VISIBLE else View.GONE
+        styleActionButton(retryButton, primary = !gocSppFailureDetected)
+        styleActionButton(gocRepairButton, primary = gocSppFailureDetected)
         if (next is CarLifeStatus.Running) {
-            E01GocFirmwareManager.markOneClickRepairCompleted(
-                applicationContext,
-                E01GocRepairProtocol.CARLIFE,
-            )
+            if (shouldCompleteCarLifeRepair()) {
+                E01GocFirmwareManager.markOneClickRepairCompleted(
+                    applicationContext,
+                    E01GocRepairProtocol.CARLIFE,
+                    requireNotNull(repairBluetoothAddress()),
+                )
+            }
             connectionStepIndex = next.connectionStepIndex()
             statusPanel?.visibility = View.GONE
             applySystemBars()
@@ -615,15 +652,20 @@ class CarLifeHostActivity : ComponentActivity() {
             text = label
             textSize = 16f
             isAllCaps = false
-            setTextColor(if (primary) Color.BLACK else Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(6).toFloat()
-                setColor(if (primary) ACCENT else SURFACE)
-                setStroke(dp(1), if (primary) ACCENT else BORDER)
-            }
+            styleActionButton(this, primary)
             setOnClickListener { action() }
         }
+
+    private fun styleActionButton(button: Button?, primary: Boolean) {
+        button ?: return
+        button.setTextColor(if (primary) Color.BLACK else Color.WHITE)
+        button.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(6).toFloat()
+            setColor(if (primary) ACCENT else SURFACE)
+            setStroke(dp(1), if (primary) ACCENT else BORDER)
+        }
+    }
 
     private fun openGocRepair() {
         if (!gocSppFailureDetected) return
@@ -651,8 +693,7 @@ class CarLifeHostActivity : ComponentActivity() {
                 E01GocFirmwareManager.requestOneClickRepairHandoff(applicationContext)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    startActivity(Intent(this, E01GocRepairActivity::class.java))
-                    finish()
+                    showGocRepairAndFinish()
                 }
             },
             "geekplay-carlife-repair-handoff",
@@ -672,8 +713,7 @@ class CarLifeHostActivity : ComponentActivity() {
                 E01GocFirmwareManager.abortOneClickRepair(applicationContext, detail)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    startActivity(Intent(this, E01GocRepairActivity::class.java))
-                    finish()
+                    showGocRepairAndFinish()
                 }
             },
             "geekplay-carlife-repair-abort",
@@ -684,6 +724,7 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     private fun returnToHome() {
+        if (isRepairFlowLocked()) return
         controller?.close()
         startActivity(
             Intent(this, GeekPlayActivity::class.java)
@@ -693,6 +734,54 @@ class CarLifeHostActivity : ComponentActivity() {
         )
         finish()
     }
+
+    private fun showGocRepairAndFinish() {
+        startActivity(
+            Intent(this, E01GocRepairActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+        finish()
+    }
+
+    private fun shouldCompleteCarLifeRepair(): Boolean {
+        if (
+            transport != CarLifeTransport.WIFI_DIRECT ||
+            isOneClickRepairTest() ||
+            !isCarLifeRepairLaunch()
+        ) {
+            return false
+        }
+        val repair = E01GocFirmwareManager.repairProgress(applicationContext)
+        return repair.protocol == E01GocRepairProtocol.CARLIFE &&
+            repair.stage == E01GocRepairStage.RECONNECTING &&
+            repair.bluetoothAddress.equals(repairBluetoothAddress(), ignoreCase = true)
+    }
+
+    private fun failCarLifeRepairReconnect(detail: String): Boolean {
+        if (
+            transport != CarLifeTransport.WIFI_DIRECT ||
+            isOneClickRepairTest() ||
+            !isCarLifeRepairLaunch()
+        ) {
+            return false
+        }
+        val address = repairBluetoothAddress() ?: return false
+        val failed = E01GocFirmwareManager.markOneClickRepairReconnectFailed(
+            applicationContext,
+            E01GocRepairProtocol.CARLIFE,
+            address,
+            detail,
+        )
+        if (!failed) return false
+        controller?.close()
+        controller = null
+        showGocRepairAndFinish()
+        return true
+    }
+
+    private fun isRepairFlowLocked(): Boolean =
+        isCarLifeRepairLaunch() &&
+            E01GocFirmwareManager.repairProgress(applicationContext).inProgress
 
     private fun applySystemBars() {
         applyProjectionSystemBars(
