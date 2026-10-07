@@ -88,6 +88,21 @@ class AndroidWirelessBluetoothBackend internal constructor(
         bluetoothAddress: String,
         fallbackAccessoryBluetoothMac: String,
     ): WirelessBluetoothConnection {
+        val stream = connectRfcomm(bluetoothAddress, IAP2_IPHONE_UUID, "iAP2")
+        return WirelessBluetoothConnection(
+            stream = stream,
+            accessoryBluetoothMac = accessoryBluetoothMac(
+                adapterAddress = runCatching { adapter.address }.getOrNull(),
+                fallback = fallbackAccessoryBluetoothMac,
+            ),
+        )
+    }
+
+    fun connectRfcomm(
+        bluetoothAddress: String,
+        serviceUuid: UUID,
+        serviceName: String,
+    ): BluetoothRfcommDuplexStream {
         requireAccess()
         requireEnabled()
         val normalizedAddress = normalizeWirelessBluetoothAddress(bluetoothAddress)
@@ -109,12 +124,12 @@ class AndroidWirelessBluetoothBackend internal constructor(
         )
 
         val socket = try {
-            device.createRfcommSocketToServiceRecord(IAP2_IPHONE_UUID)
+            device.createRfcommSocketToServiceRecord(serviceUuid)
         } catch (error: SecurityException) {
             throw permissionFailure(error)
         } catch (error: Throwable) {
             if (error is Error) throw error
-            throw connectFailure(normalizedAddress, error)
+            throw connectFailure(normalizedAddress, serviceName, error)
         }
         val ownedSocket = AndroidBluetoothSocketAdapter(socket)
         try {
@@ -123,23 +138,16 @@ class AndroidWirelessBluetoothBackend internal constructor(
             runCatching { ownedSocket.close() }
             if (error is Error) throw error
             if (error is WirelessBluetoothException) throw error
-            throw connectFailure(normalizedAddress, error)
+            throw connectFailure(normalizedAddress, serviceName, error)
         }
 
-        val stream = try {
+        return try {
             BluetoothRfcommDuplexStream(ownedSocket)
         } catch (error: Throwable) {
             runCatching { ownedSocket.close() }
             if (error is Error) throw error
-            throw connectFailure(normalizedAddress, error)
+            throw connectFailure(normalizedAddress, serviceName, error)
         }
-        return WirelessBluetoothConnection(
-            stream = stream,
-            accessoryBluetoothMac = accessoryBluetoothMac(
-                adapterAddress = runCatching { adapter.address }.getOrNull(),
-                fallback = fallbackAccessoryBluetoothMac,
-            ),
-        )
     }
 
     private fun connectedProfileDevices(timeoutMillis: Long): Set<BluetoothDevice> {
@@ -239,10 +247,14 @@ class AndroidWirelessBluetoothBackend internal constructor(
         cause = cause,
     )
 
-    private fun connectFailure(address: String, cause: Throwable) = WirelessBluetoothException(
+    private fun connectFailure(
+        address: String,
+        serviceName: String,
+        cause: Throwable,
+    ) = WirelessBluetoothException(
         backend = type,
         kind = WirelessBluetoothFailureKind.TRANSPORT_CONNECT,
-        message = "Could not connect iAP2 RFCOMM to $address",
+        message = "Could not connect $serviceName RFCOMM to $address",
         cause = cause,
     )
 

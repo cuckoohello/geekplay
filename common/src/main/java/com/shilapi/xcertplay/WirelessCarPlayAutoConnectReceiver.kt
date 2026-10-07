@@ -66,7 +66,6 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
                 if (
                     AirPlayPersistence.loadWirelessCarLifeNetworkMode(context) !=
                     WirelessHotspotMode.WIFI_P2P ||
-                    !capabilities.gocBluetooth ||
                     AirPlayPersistence.loadWirelessCarLifeDevices(context).isEmpty() ||
                     CarPlayBackgroundSession.hasSession() ||
                     ProjectionSessionCoordinator.hasCarLifeHost()
@@ -156,11 +155,11 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         ) {
             return
         }
-        if (!canStartCarLife(context, capabilities.gocBluetooth)) return
+        if (!canStartCarLife(context)) return
         if (!claimAutomaticLaunch()) return
 
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            if (!canStartCarLife(context, capabilities.gocBluetooth)) return@post
+            if (!canStartCarLife(context)) return@post
             AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(context, device.address)
             AirPlayPersistence.saveWirelessCarLifeBluetoothName(context, device.name)
             runCatching {
@@ -206,7 +205,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         )
     }
 
-    private fun canStartCarLife(context: Context, gocBluetooth: Boolean): Boolean =
+    private fun canStartCarLife(context: Context): Boolean =
         WirelessCarLifeAutoConnectPolicy.shouldStart(
             hasCarPlaySession = CarPlayBackgroundSession.hasSession(),
             hasCarLifeHost = ProjectionSessionCoordinator.hasCarLifeHost(),
@@ -214,7 +213,6 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             wirelessProjectionMode =
                 AirPlayPersistence.loadWirelessProjectionMode(context),
             networkMode = AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
-            gocBluetooth = gocBluetooth,
             wiredProjectionAttached =
                 AirPlayPersistence.loadWiredEnabled(context) &&
                     hasWiredProjectionAttached(context),
@@ -453,7 +451,6 @@ internal object WirelessCarLifeAutoConnectPolicy {
         wirelessEnabled: Boolean,
         wirelessProjectionMode: WirelessProjectionMode,
         networkMode: WirelessHotspotMode,
-        gocBluetooth: Boolean,
         wiredProjectionAttached: Boolean,
     ): Boolean =
         !hasCarPlaySession &&
@@ -461,7 +458,6 @@ internal object WirelessCarLifeAutoConnectPolicy {
             wirelessEnabled &&
             wirelessProjectionMode == WirelessProjectionMode.CARLIFE &&
             networkMode == WirelessHotspotMode.WIFI_P2P &&
-            gocBluetooth &&
             !wiredProjectionAttached
 
     fun select(

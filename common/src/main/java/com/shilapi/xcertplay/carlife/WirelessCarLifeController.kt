@@ -12,6 +12,8 @@ import android.os.Looper
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
+import com.shilapi.xcertplay.network.WirelessBluetoothException
 import java.io.EOFException
 import java.io.IOException
 import java.net.SocketException
@@ -27,7 +29,7 @@ internal class WirelessCarLifeController(
     private val sessionFactory: CarLifeSessionFactory = NativeCarLifeSessionFactory,
     private val networkFactory: CarLifeWirelessNetworkSessionFactory =
         defaultNetworkFactory(transport),
-    private val sppFactory: CarLifeSppStreamFactory = GocCarLifeSppStreamFactory,
+    private val sppFactory: CarLifeSppStreamFactory = PlatformCarLifeSppStreamFactory(),
     private val sppValidationOnly: Boolean = false,
     private val repairBluetoothAddress: String? = null,
 ) : CarLifeConnectionController {
@@ -260,11 +262,7 @@ internal class WirelessCarLifeController(
             } catch (error: Throwable) {
                 dispatch(attemptGeneration) {
                     fail(
-                        if (error is CarLifeSppPreconditionException) {
-                            CarLifeFailureKind.WIRELESS_BLUETOOTH_NOT_CONNECTED
-                        } else {
-                            CarLifeFailureKind.GOC_SPP_UNAVAILABLE
-                        },
+                        sppConnectFailureKind(error),
                         error.message ?: error.javaClass.simpleName,
                     )
                 }
@@ -444,8 +442,25 @@ internal class WirelessCarLifeController(
         when {
             attached -> CarLifeFailureKind.NETWORK_DISCONNECTED
             error is SocketException -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+            error is WirelessBluetoothException &&
+                error.backend == WirelessBluetoothBackendType.ANDROID_RFCOMM ->
+                CarLifeFailureKind.BLUETOOTH_SPP_UNAVAILABLE
             error is IOException -> CarLifeFailureKind.GOC_SPP_UNAVAILABLE
             else -> runtimeFailureKind(error)
+        }
+
+    private fun sppConnectFailureKind(error: Throwable): CarLifeFailureKind =
+        when {
+            error is CarLifeSppPreconditionException ->
+                CarLifeFailureKind.WIRELESS_BLUETOOTH_NOT_CONNECTED
+            error is WirelessBluetoothException &&
+                error.backend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+                error.kind ==
+                com.shilapi.xcertplay.network.WirelessBluetoothFailureKind.TRANSPORT_CONNECT ->
+                CarLifeFailureKind.BLUETOOTH_SPP_UNAVAILABLE
+            error is WirelessBluetoothException ->
+                CarLifeFailureKind.WIRELESS_BLUETOOTH_NOT_CONNECTED
+            else -> CarLifeFailureKind.GOC_SPP_UNAVAILABLE
         }
 
     private fun fail(kind: CarLifeFailureKind, detail: String?) {

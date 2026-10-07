@@ -253,7 +253,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
                 wiredProjectionAttached = false,
             ),
         )
@@ -264,7 +263,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = false,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
                 wiredProjectionAttached = false,
             ),
         )
@@ -275,7 +273,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
                 wiredProjectionAttached = false,
             ),
         )
@@ -286,7 +283,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
-                gocBluetooth = true,
                 wiredProjectionAttached = false,
             ),
         )
@@ -297,7 +293,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
                 wiredProjectionAttached = false,
             ),
         )
@@ -308,7 +303,16 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
+                wiredProjectionAttached = false,
+            ),
+        )
+        assertTrue(
+            WirelessCarLifeAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
+                networkMode = WirelessHotspotMode.WIFI_P2P,
                 wiredProjectionAttached = false,
             ),
         )
@@ -319,18 +323,6 @@ class WirelessCarPlayAutoConnectPolicyTest {
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = false,
-                wiredProjectionAttached = false,
-            ),
-        )
-        assertFalse(
-            WirelessCarLifeAutoConnectPolicy.shouldStart(
-                hasCarPlaySession = false,
-                hasCarLifeHost = false,
-                wirelessEnabled = true,
-                wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
-                networkMode = WirelessHotspotMode.WIFI_P2P,
-                gocBluetooth = true,
                 wiredProjectionAttached = true,
             ),
         )

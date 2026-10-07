@@ -35,6 +35,7 @@ import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.carlife.WirelessCarLifeController
 import com.shilapi.xcertplay.host.R
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocRepairProtocol
@@ -695,6 +696,8 @@ class CarLifeHostActivity : ComponentActivity() {
             R.string.wireless_carlife_error_bluetooth_not_connected
         CarLifeFailureKind.GOC_SPP_UNAVAILABLE ->
             R.string.wireless_carlife_error_goc_spp
+        CarLifeFailureKind.BLUETOOTH_SPP_UNAVAILABLE ->
+            R.string.wireless_carlife_error_android_spp
         CarLifeFailureKind.MICROPHONE_PERMISSION_REQUIRED ->
             R.string.carlife_error_microphone_permission
         CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
@@ -858,9 +861,11 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeTransport.WIFI_DIRECT ->
             (
                 isCarLifeRepairLaunch() ||
-                    acceptsWirelessLaunch(WirelessHotspotMode.WIFI_P2P)
-                ) &&
-                HeadUnitCapabilityResolver.read(this).gocBluetooth
+                    (
+                        acceptsWirelessLaunch(WirelessHotspotMode.WIFI_P2P) &&
+                            WirelessBluetoothBackendResolver.isAvailable(this)
+                        )
+                )
         CarLifeTransport.USB_AOA -> {
             val mode = AirPlayPersistence.loadWiredProjectionMode(this)
             AirPlayPersistence.loadWiredEnabled(this) &&

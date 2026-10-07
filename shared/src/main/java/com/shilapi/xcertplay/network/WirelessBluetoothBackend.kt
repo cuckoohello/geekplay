@@ -165,7 +165,7 @@ private object UnavailableWirelessBluetoothBackend : WirelessBluetoothBackend {
     )
 }
 
-internal fun normalizeWirelessBluetoothAddress(value: String): String? {
+fun normalizeWirelessBluetoothAddress(value: String): String? {
     val compact = value.trim()
         .replace(":", "")
         .replace("-", "")

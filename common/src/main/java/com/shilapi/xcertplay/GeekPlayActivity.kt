@@ -598,7 +598,7 @@ class GeekPlayActivity : ComponentActivity() {
             AirPlayPersistence.loadWirelessProjectionMode(this)
         val wirelessCarLifeNetworkMode =
             AirPlayPersistence.loadWirelessCarLifeNetworkMode(this)
-        val wirelessCarLifeP2pAvailable = headUnitCapabilities.gocBluetooth
+        val wirelessCarLifeP2pAvailable = wirelessCarPlayAvailable
         val wiredTarget = wiredProjectionTarget()
         val wiredAttached = wiredTarget != UsbProjectionTarget.NONE
         if (wirelessEnabled) {
@@ -837,6 +837,7 @@ class GeekPlayActivity : ComponentActivity() {
                             wirelessEnabled = wirelessEnabled,
                             connectionInUse = hasSession,
                             available = wirelessCarLifeP2pAvailable,
+                            permissionGranted = wirelessPermissionGranted,
                         )
                 }
             }
@@ -1056,10 +1057,12 @@ class GeekPlayActivity : ComponentActivity() {
         wirelessEnabled: Boolean,
         connectionInUse: Boolean,
         available: Boolean,
+        permissionGranted: Boolean,
     ) {
         val selectedDevice = selectedWirelessCarLifeCandidate()
         val status = when {
-            !available -> getString(R.string.wireless_carlife_p2p_requires_gkui)
+            !available -> getString(R.string.wireless_bluetooth_unavailable)
+            !permissionGranted -> getString(R.string.host_nearby_help)
             !wirelessEnabled -> getString(R.string.common_disabled)
             connectionInUse -> getString(R.string.connection_in_use)
             iphoneLookupState == AutomaticLookupState.IDLE ||
@@ -1095,6 +1098,15 @@ class GeekPlayActivity : ComponentActivity() {
             ),
         )
         if (!available || !wirelessEnabled || connectionInUse) return
+        if (!permissionGranted) {
+            parent.addView(
+                button(getString(R.string.grant_bluetooth_permission), true) {
+                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                },
+                matchButton(0, 60),
+            )
+            return
+        }
         if (connectedIphoneCandidates.size > 1) {
             parent.addView(
                 button(getString(R.string.choose_android_phone), false) {
@@ -2272,9 +2284,14 @@ class GeekPlayActivity : ComponentActivity() {
         ) {
             val networkMode =
                 AirPlayPersistence.loadWirelessCarLifeNetworkMode(this)
+            val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
             val unavailable =
                 networkMode == WirelessHotspotMode.WIFI_P2P &&
-                    !headUnitCapabilities.gocBluetooth
+                    bluetoothBackend == WirelessBluetoothBackendType.UNAVAILABLE
+            val permissionRequired =
+                networkMode == WirelessHotspotMode.WIFI_P2P &&
+                    bluetoothBackend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+                    !hasBluetoothConnectPermission(this)
             val message = when (networkMode) {
                 WirelessHotspotMode.HEAD_UNIT_HOTSPOT ->
                     if (headUnitCapabilities.legacySoftAp) {
@@ -2283,10 +2300,10 @@ class GeekPlayActivity : ComponentActivity() {
                         R.string.wireless_carlife_hotspot_manual_instruction
                     }
                 WirelessHotspotMode.WIFI_P2P ->
-                    if (unavailable) {
-                        R.string.wireless_carlife_p2p_requires_gkui
-                    } else {
-                        R.string.android_bluetooth_connection_required
+                    when {
+                        unavailable -> R.string.wireless_bluetooth_unavailable
+                        permissionRequired -> R.string.host_nearby_help
+                        else -> R.string.android_bluetooth_connection_required
                     }
             }
             parent.addView(
@@ -2298,7 +2315,6 @@ class GeekPlayActivity : ComponentActivity() {
             )
             if (networkMode == WirelessHotspotMode.WIFI_P2P) {
                 if (!unavailable) {
-                    val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
                     parent.addView(
                         label(
                             getString(
@@ -2309,7 +2325,16 @@ class GeekPlayActivity : ComponentActivity() {
                             MUTED,
                         ).apply { setPadding(0, dp(12), 0, 0) },
                     )
-                    detectConnectedIphoneCandidates()
+                    if (permissionRequired) {
+                        parent.addView(
+                            button(getString(R.string.grant_bluetooth_permission), true) {
+                                requestBluetoothConnectPermission(connectAfterGrant = false)
+                            },
+                            matchButton(16, 60),
+                        )
+                    } else {
+                        detectConnectedIphoneCandidates()
+                    }
                 }
                 rememberedWirelessCarLifeDeviceList(parent)
             }
@@ -3935,9 +3960,17 @@ class GeekPlayActivity : ComponentActivity() {
                 return
             }
             WirelessHotspotMode.WIFI_P2P -> {
-                if (!headUnitCapabilities.gocBluetooth) {
-                    toast(getString(R.string.wireless_carlife_p2p_requires_gkui))
+                val bluetoothBackend = WirelessBluetoothBackendResolver.type(this)
+                if (bluetoothBackend == WirelessBluetoothBackendType.UNAVAILABLE) {
+                    toast(getString(R.string.wireless_bluetooth_unavailable))
                     render()
+                    return
+                }
+                if (
+                    bluetoothBackend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
+                    !hasBluetoothConnectPermission(this)
+                ) {
+                    requestBluetoothConnectPermission(connectAfterGrant = true)
                     return
                 }
                 if (

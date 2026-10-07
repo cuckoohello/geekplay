@@ -3,14 +3,17 @@ package com.shilapi.xcertplay.carlife
 import android.content.Context
 import android.util.Log
 import com.shilapi.xcertplay.AirPlayPersistence
+import com.shilapi.xcertplay.network.AndroidWirelessBluetoothBackend
 import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
 import com.shilapi.xcertplay.network.GkuiLegacySoftApManager
 import com.shilapi.xcertplay.network.ManualHotspotManager
 import com.shilapi.xcertplay.network.WifiApConfigurationLookup
 import com.shilapi.xcertplay.network.WifiP2pGroupBackend
+import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
 import com.shilapi.xcertplay.network.WirelessHotspotManager
 import com.shilapi.xcertplay.network.WirelessNetworkReadiness
+import com.shilapi.xcertplay.network.normalizeWirelessBluetoothAddress
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import com.shilapi.xcertplay.transport.GocRfcommService
 import com.shilapi.xcertplay.transport.GocSppTransport
@@ -19,6 +22,7 @@ import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.io.IOException
 import java.net.NetworkInterface
 import java.util.Locale
+import java.util.UUID
 
 internal interface CarLifeWirelessNetworkSession : AutoCloseable {
     fun prepare(timeoutMillis: Long): WirelessHotspotInfo
@@ -157,6 +161,95 @@ internal object GocCarLifeSppStreamFactory : CarLifeSppStreamFactory {
     }
 
     private const val CONNECTED_PHONE_TIMEOUT_MILLIS = 5_000L
+}
+
+internal class PlatformCarLifeSppStreamFactory(
+    private val useGocBackend: (Context) -> Boolean = {
+        HeadUnitCapabilityResolver.read(it).gocBluetooth
+    },
+    private val gocFactory: CarLifeSppStreamFactory = GocCarLifeSppStreamFactory,
+    private val androidFactory: CarLifeSppStreamFactory = AndroidCarLifeSppStreamFactory,
+) : CarLifeSppStreamFactory {
+    override fun connect(
+        context: Context,
+        bluetoothAddressOverride: String?,
+    ): BlockingDuplexByteStream = selectCarLifeSppFactory(
+        useGocBackend = useGocBackend(context),
+        gocFactory = gocFactory,
+        androidFactory = androidFactory,
+    ).connect(context, bluetoothAddressOverride)
+}
+
+internal fun selectCarLifeSppFactory(
+    useGocBackend: Boolean,
+    gocFactory: CarLifeSppStreamFactory,
+    androidFactory: CarLifeSppStreamFactory,
+): CarLifeSppStreamFactory = if (useGocBackend) gocFactory else androidFactory
+
+internal object AndroidCarLifeSppStreamFactory : CarLifeSppStreamFactory {
+    override fun connect(
+        context: Context,
+        bluetoothAddressOverride: String?,
+    ): BlockingDuplexByteStream {
+        val backend = WirelessBluetoothBackendResolver.resolve(context)
+        try {
+            val androidBackend = backend as? AndroidWirelessBluetoothBackend
+                ?: throw CarLifeSppPreconditionException(
+                    "Standard Android Bluetooth RFCOMM is unavailable",
+                )
+            val configuredAddress = bluetoothAddressOverride
+                ?.let(::normalizeWirelessBluetoothAddress)
+                ?: normalizeWirelessBluetoothAddress(
+                    AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context),
+                )
+            val devices = androidBackend.devices(CONNECTED_PHONE_TIMEOUT_MILLIS)
+            val profiles = androidBackend.audioProfiles(CONNECTED_PHONE_TIMEOUT_MILLIS)
+            val targetAddress = selectConnectedCarLifeAddress(
+                configuredAddress = configuredAddress,
+                connectedDeviceAddresses = devices
+                    .filter { it.connected }
+                    .mapTo(linkedSetOf()) { it.address },
+                mediaProfileAddresses = profiles.mediaAddresses,
+                phoneProfileAddresses = profiles.phoneAddresses,
+            )
+                ?: throw CarLifeSppPreconditionException(
+                    "Select one connected Android phone before starting CarLife",
+                )
+            return androidBackend.connectRfcomm(
+                bluetoothAddress = targetAddress,
+                serviceUuid = SERIAL_PORT_UUID,
+                serviceName = "CarLife SPP",
+            )
+        } finally {
+            backend.close()
+        }
+    }
+
+    private const val CONNECTED_PHONE_TIMEOUT_MILLIS = 5_000L
+    internal val SERIAL_PORT_UUID: UUID =
+        UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+}
+
+internal fun selectConnectedCarLifeAddress(
+    configuredAddress: String?,
+    connectedDeviceAddresses: Set<String>,
+    mediaProfileAddresses: Set<String>,
+    phoneProfileAddresses: Set<String>,
+): String? {
+    val configured = configuredAddress?.let(::normalizeWirelessBluetoothAddress)
+    val connectedDevices = connectedDeviceAddresses
+        .mapNotNullTo(linkedSetOf(), ::normalizeWirelessBluetoothAddress)
+    val profileConnected = mediaProfileAddresses
+        .mapNotNullTo(linkedSetOf(), ::normalizeWirelessBluetoothAddress)
+        .intersect(
+            phoneProfileAddresses.mapNotNullTo(
+                linkedSetOf(),
+                ::normalizeWirelessBluetoothAddress,
+            ),
+        )
+    val candidates = profileConnected.ifEmpty { connectedDevices }
+    return if (configured != null) configured.takeIf(candidates::contains)
+    else candidates.singleOrNull()
 }
 
 internal class CarLifeSppPreconditionException(
