@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 81
-        versionName = "0.2.71"
+        versionCode = 83
+        versionName = "0.2.73"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "native-carlife-usb"
+val releaseTag = "carlife-direct-buffer"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

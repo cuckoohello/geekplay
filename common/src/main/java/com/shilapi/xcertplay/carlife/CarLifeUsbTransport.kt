@@ -6,9 +6,12 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
+import android.os.Build
 import android.util.Log
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun interface CarLifeAoaSwitcher {
@@ -241,17 +244,13 @@ private class AndroidCarLifeUsbStream(
     private val closed = AtomicBoolean(false)
     private val readLock = Any()
     private val writeLock = Any()
+    private val outRequest = UsbRequest().also { it.initialize(connection, outputEndpoint) }
+    private val inRequest = UsbRequest().also { it.initialize(connection, inputEndpoint) }
     private val writer = CarLifeUsbWriter(
         maxTransferBytes = USB_TRANSFER_BYTES,
         timeoutMillis = WRITE_TIMEOUT_MILLIS,
         transfer = CarLifeUsbBulkTransfer { data, offset, byteCount, timeoutMillis ->
-            connection.bulkTransfer(
-                outputEndpoint,
-                data,
-                offset,
-                byteCount,
-                timeoutMillis,
-            )
+            queueBulkOut(data, offset, byteCount, timeoutMillis)
         },
     )
 
@@ -265,24 +264,69 @@ private class AndroidCarLifeUsbStream(
             checkOpen()
             require(maxBytes > 0) { "maxBytes must be positive" }
             require(timeoutMillis > 0) { "timeoutMillis must be positive" }
-            val buffer = ByteArray(minOf(maxBytes, USB_TRANSFER_BYTES))
-            val transferred = connection.bulkTransfer(
-                inputEndpoint,
-                buffer,
-                buffer.size,
-                timeoutMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            )
-            when {
-                transferred <= 0 -> null
-                transferred == buffer.size -> buffer
-                else -> buffer.copyOf(transferred)
-            }
+            val capacity = minOf(maxBytes, USB_TRANSFER_BYTES)
+            val buffer = ByteBuffer.allocateDirect(capacity)
+            if (!queueRequest(inRequest, buffer)) return@synchronized null
+            if (!awaitRequest(inRequest, timeoutMillis)) return@synchronized null
+            val transferred = buffer.position()
+            if (transferred <= 0) return@synchronized null
+            val out = ByteArray(transferred)
+            buffer.position(0)
+            buffer.get(out, 0, transferred)
+            out
         }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { outRequest.cancel() }
+        runCatching { inRequest.cancel() }
+        runCatching { outRequest.close() }
+        runCatching { inRequest.close() }
         runCatching { connection.releaseInterface(usbInterface) }
         connection.close()
+    }
+
+    private fun queueBulkOut(
+        data: ByteArray,
+        offset: Int,
+        byteCount: Int,
+        timeoutMillis: Int,
+    ): Int {
+        val buffer = ByteBuffer.allocateDirect(byteCount)
+        buffer.put(data, offset, byteCount)
+        buffer.flip()
+        if (!queueRequest(outRequest, buffer)) return -1
+        if (!awaitRequest(outRequest, timeoutMillis.toLong())) return -1
+        return buffer.position()
+    }
+
+    private fun queueRequest(request: UsbRequest, buffer: ByteBuffer): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            request.queue(buffer)
+        } else {
+            @Suppress("DEPRECATION")
+            request.queue(buffer, buffer.remaining())
+        }
+    }
+
+    private fun awaitRequest(expected: UsbRequest, timeoutMillis: Long): Boolean {
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (true) {
+            val remainingMillis = ((deadline - System.nanoTime()) / 1_000_000L)
+                .coerceAtLeast(1L)
+            val completed = waitForNextRequest(remainingMillis) ?: return false
+            if (completed === expected) return true
+            if (System.nanoTime() >= deadline) return false
+        }
+    }
+
+    private fun waitForNextRequest(timeoutMillis: Long): UsbRequest? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { connection.requestWait(timeoutMillis) }.getOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            connection.requestWait()
+        }
     }
 
     private fun checkOpen() {
