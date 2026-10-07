@@ -1,7 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
-import android.graphics.Color
 import android.util.Log
 import android.view.View
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
@@ -12,6 +11,7 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -34,9 +34,8 @@ import java.util.concurrent.atomic.AtomicReference
  * USB bulk path: HU_PROTOCOL_VERSION -> PROTOCOL_VERSION_MATCH_STATUS ->
  * HU_STATISTICS + HU_DEVICE_INFO + VIDEO_ENCODER_INIT -> MOBILE_DEVICE_INFO +
  * MOBILE_AUTHENTICATION_RESULT + VIDEO_ENCODER_INIT_DONE -> VIDEO_ENCODER_START.
- * The wire layout, however, drops the outer 8-byte channel header; each TCP
- * frame carries only the 8-byte inner header handled by
- * [CarLifeHotspotFrameCodec].
+ * The wire layout drops the outer 8-byte USB channel header. Command and touch
+ * use an 8-byte inner header; video/audio/data use a 12-byte inner header.
  */
 internal class WifiHotspotCarLifeSession(
     activity: Activity,
@@ -45,24 +44,29 @@ internal class WifiHotspotCarLifeSession(
     private val discoveryMode: CarLifeWifiDiscoveryMode =
         CarLifeWifiDiscoveryMode.UDP_BROADCAST,
     private val socketFactory: HotspotSocketFactory = DefaultHotspotSocketFactory,
+    projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
 ) : CarLifeSession {
-    override val projectionView: View = View(activity).apply {
-        setBackgroundColor(Color.BLACK)
-    }
-
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-wifi").apply { isDaemon = true }
     }
-    private val secondaryExecutor = Executors.newFixedThreadPool(SECONDARY_PORTS.size) { task ->
+    private val secondaryExecutor = Executors.newFixedThreadPool(SECONDARY_CHANNELS.size) { task ->
         Thread(task, "carlife-wifi-sec").apply { isDaemon = true }
     }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val terminalFailureReported = AtomicBoolean(false)
     private val openStreams = CopyOnWriteArrayList<BlockingDuplexByteStream>()
+    private val secondaryStreams = ConcurrentHashMap<Int, BlockingDuplexByteStream>()
     private val attachedPhoneIp = AtomicReference<String?>()
     private val attachedPhone = CountDownLatch(1)
     private val handshakeLock = Any()
+    private val projection = projectionFactory.create(
+        activity,
+        handshake.videoEncoderInfo,
+        CarLifeFrameSender(::sendProjectionFrame),
+    )
+
+    override val projectionView: View = projection.view
 
     @Volatile
     private var udpSocket: DatagramSocket? = null
@@ -89,8 +93,10 @@ internal class WifiHotspotCarLifeSession(
         runCatching { udpSocket?.close() }
         udpSocket = null
         attachedPhone.countDown()
+        projection.close()
         openStreams.forEach { stream -> runCatching { stream.close() } }
         openStreams.clear()
+        secondaryStreams.clear()
         worker.shutdownNow()
         secondaryExecutor.shutdownNow()
     }
@@ -111,8 +117,8 @@ internal class WifiHotspotCarLifeSession(
                 COMMAND_CONNECT_TIMEOUT_MILLIS,
             )
             openStreams.add(commandStream)
-            SECONDARY_PORTS.forEach { (name, port) ->
-                secondaryExecutor.execute { runSecondary(phoneIp, name, port) }
+            SECONDARY_CHANNELS.forEach { endpoint ->
+                secondaryExecutor.execute { runSecondary(phoneIp, endpoint) }
             }
             val initialOutput = synchronized(handshakeLock) { handshake.start() }
             if (!applyOutput(commandStream, initialOutput)) {
@@ -198,43 +204,35 @@ internal class WifiHotspotCarLifeSession(
         return null
     }
 
-    private fun runSecondary(phoneIp: String, name: String, port: Int) {
-        val required = port != DATA_PORT
-        val stream = connectSecondary(phoneIp, name, port)
+    private fun runSecondary(phoneIp: String, endpoint: SecondaryChannel) {
+        val required = endpoint.port != DATA_PORT
+        val stream = connectSecondary(phoneIp, endpoint.name, endpoint.port)
         if (stream == null) return
         openStreams.add(stream)
+        secondaryStreams[endpoint.port] = stream
+        val reader = CarLifeChannelStreamReader(stream, endpoint.channel)
         try {
             while (!closed.get()) {
-                val chunk = try {
-                    stream.recv(SECONDARY_READ_CHUNK, SECONDARY_READ_TIMEOUT_MILLIS)
+                val frame = try {
+                    reader.read(SECONDARY_READ_TIMEOUT_MILLIS)
                 } catch (_: SocketTimeoutException) {
                     null
                 } ?: continue
-                if (chunk.isEmpty()) {
-                    if (required) {
-                        throw EOFException("Required CarLife $name channel closed")
-                    }
-                    break
-                }
-                if (port == VIDEO_PORT) {
+                projection.accept(frame)
+                if (endpoint.channel == CarLifeChannel.VIDEO) {
                     val output = synchronized(handshakeLock) {
-                        handshake.accept(
-                            CarLifeFrame(
-                                channel = CarLifeChannel.VIDEO,
-                                serviceType = CarLifeService.VIDEO_DATA,
-                                payload = chunk,
-                            ),
-                        )
+                        handshake.accept(frame)
                     }
                     applyEvents(output.events)
                 }
             }
         } catch (error: Throwable) {
             if (!closed.get()) {
-                Log.w(TAG, "secondary $name :$port error", error)
+                Log.w(TAG, "secondary ${endpoint.name} :${endpoint.port} error", error)
                 if (required) reportRuntimeFailure(error)
             }
         } finally {
+            secondaryStreams.remove(endpoint.port, stream)
             openStreams.remove(stream)
             runCatching { stream.close() }
         }
@@ -296,6 +294,22 @@ internal class WifiHotspotCarLifeSession(
         return applyEvents(output.events)
     }
 
+    private fun sendProjectionFrame(frame: CarLifeFrame): Boolean {
+        val port = SECONDARY_CHANNELS.firstOrNull { it.channel == frame.channel }?.port
+            ?: return false
+        val activeStream = secondaryStreams[port] ?: return false
+        return runCatching {
+            synchronized(activeStream) {
+                activeStream.send(CarLifeFrameCodec.encodeBody(frame))
+            }
+            true
+        }.onFailure { error ->
+            Log.w(TAG, "Could not send channel=${frame.channel} service=${frame.serviceType}", error)
+        }.getOrDefault(false)
+    }
+
+    override fun sendHardKey(keyCode: Int): Boolean = projection.sendHardKey(keyCode)
+
     private fun applyEvents(events: List<CarLifeHandshakeEvent>): Boolean {
         events.forEach { event ->
             when (event) {
@@ -325,24 +339,32 @@ internal class WifiHotspotCarLifeSession(
         private const val DISCOVERY_TIMEOUT_MILLIS = 120_000L
         private const val COMMAND_PORT = 7240
         private const val VIDEO_PORT = 8240
+        private const val MEDIA_PORT = 9240
+        private const val TTS_PORT = 9241
+        private const val VR_PORT = 9242
+        private const val TOUCH_PORT = 9340
         private const val DATA_PORT = 9440
         private const val COMMAND_CONNECT_TIMEOUT_MILLIS = 5_000L
         private const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
         private const val SECONDARY_READ_TIMEOUT_MILLIS = 1_000L
         private const val SECONDARY_CONNECT_ATTEMPTS = 6
         private const val SECONDARY_CONNECT_RETRY_MILLIS = 500L
-        private const val SECONDARY_READ_CHUNK = 64 * 1024
-
-        private val SECONDARY_PORTS = listOf(
-            "VIDEO" to VIDEO_PORT,
-            "AUDIO" to 9240,
-            "AUDIO_TTS" to 9241,
-            "AUDIO_VR" to 9242,
-            "TOUCH" to 9340,
-            "DATA" to DATA_PORT,
+        private val SECONDARY_CHANNELS = listOf(
+            SecondaryChannel("VIDEO", VIDEO_PORT, CarLifeChannel.VIDEO),
+            SecondaryChannel("AUDIO", MEDIA_PORT, CarLifeChannel.MEDIA),
+            SecondaryChannel("AUDIO_TTS", TTS_PORT, CarLifeChannel.TTS),
+            SecondaryChannel("AUDIO_VR", VR_PORT, CarLifeChannel.VOICE_RECOGNITION),
+            SecondaryChannel("TOUCH", TOUCH_PORT, CarLifeChannel.TOUCH),
+            SecondaryChannel("DATA", DATA_PORT, CarLifeChannel.RESERVED),
         )
     }
 }
+
+private data class SecondaryChannel(
+    val name: String,
+    val port: Int,
+    val channel: Int,
+)
 
 internal enum class CarLifeWifiDiscoveryMode {
     UDP_BROADCAST,

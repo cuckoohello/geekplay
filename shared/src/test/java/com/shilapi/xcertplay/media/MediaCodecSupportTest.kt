@@ -37,6 +37,21 @@ class MediaCodecSupportTest {
     }
 
     @Test
+    fun annexBAvcParameterSetsAreExtractedForCarLife() {
+        val sps = byteArrayOf(0x67, 0x42, 0x00, 0x1f)
+        val pps = byteArrayOf(0x68, 0xce.toByte(), 0x06, 0xe2.toByte())
+        val accessUnit =
+            byteArrayOf(0, 0, 0, 1) + sps +
+                byteArrayOf(0, 0, 1) + pps +
+                byteArrayOf(0, 0, 0, 1, 0x65, 0x01)
+
+        val parameterSets = MediaCodecSupport.avcParameterSets(accessUnit)
+
+        assertArrayEquals(sps, parameterSets.first)
+        assertArrayEquals(pps, parameterSets.second)
+    }
+
+    @Test
     fun hevcCodecSpecificDataBuildsAnnexBParameterSets() {
         val vps = byteArrayOf(0x40, 0x01)
         val sps = byteArrayOf(0x42, 0x01, 0x02)

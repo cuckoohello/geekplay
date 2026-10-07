@@ -58,6 +58,16 @@ internal data class CarLifeVideoEncoderInfo(
     val frameRate: Int,
 )
 
+internal data class CarLifeTouchAction(
+    val action: Int,
+    val x: Int,
+    val y: Int,
+)
+
+internal data class CarLifeHardKey(
+    val keyCode: Int,
+)
+
 internal object CarLifeProtoCodec {
     fun encode(message: CarLifeProtocolVersion): ByteArray =
         ProtoWriter()
@@ -160,6 +170,18 @@ internal object CarLifeProtoCodec {
             frameRate = fields.requiredInt32(3),
         )
     }
+
+    fun encode(message: CarLifeTouchAction): ByteArray =
+        ProtoWriter()
+            .int32(1, message.action)
+            .int32(2, message.x)
+            .int32(3, message.y)
+            .toByteArray()
+
+    fun encode(message: CarLifeHardKey): ByteArray =
+        ProtoWriter()
+            .int32(1, message.keyCode)
+            .toByteArray()
 
     private class ProtoWriter {
         private val output = ByteArrayOutputStream()

@@ -9,6 +9,7 @@ import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -73,6 +74,7 @@ class NativeCarLifeSessionTest {
                 stream
             },
             handshake = CarLifeHandshake(config()),
+            projectionFactory = TestCarLifeProjectionFactory,
         )
 
         session.start()
@@ -95,6 +97,15 @@ class NativeCarLifeSessionTest {
         assertEquals(1, listener.establishedCount)
         assertEquals(listOf(0, 30, 50, 70), listener.progress)
         assertNull(listener.failure)
+
+        assertTrue(session.sendHardKey(CarLifeHardKeyCode.NEXT_TRACK))
+        val hardKey = synchronized(stream.sent) {
+            stream.sent
+                .map(CarLifeFrameCodec::decode)
+                .first { it.serviceType == CarLifeService.TOUCH_HARD_KEY }
+        }
+        assertEquals(CarLifeChannel.TOUCH, hardKey.channel)
+        assertArrayEquals(byteArrayOf(0x08, 0x10), hardKey.payload)
 
         session.close()
         assertTrue(stream.closed)

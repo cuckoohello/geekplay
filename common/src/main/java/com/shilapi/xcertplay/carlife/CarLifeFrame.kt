@@ -29,10 +29,19 @@ internal object CarLifeChannel {
 internal object CarLifeFrameCodec {
     const val MAX_BODY_BYTES = 64 * 1024 * 1024
     private const val OUTER_HEADER_BYTES = 8
-    private const val SHORT_HEADER_BYTES = 8
-    private const val LONG_HEADER_BYTES = 12
+    internal const val SHORT_HEADER_BYTES = 8
+    internal const val LONG_HEADER_BYTES = 12
 
     fun encode(frame: CarLifeFrame): ByteArray {
+        val body = encodeBody(frame)
+        return ByteArray(OUTER_HEADER_BYTES + body.size).also { output ->
+            output.writeInt32(0, frame.channel)
+            output.writeInt32(4, body.size)
+            body.copyInto(output, OUTER_HEADER_BYTES)
+        }
+    }
+
+    fun encodeBody(frame: CarLifeFrame): ByteArray {
         require(frame.channel in CarLifeChannel.COMMAND..CarLifeChannel.RESERVED) {
             "Unsupported CarLife channel ${frame.channel}"
         }
@@ -52,19 +61,17 @@ internal object CarLifeFrameCodec {
             "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
         }
 
-        return ByteArray(OUTER_HEADER_BYTES + bodyBytes).also { output ->
-            output.writeInt32(0, frame.channel)
-            output.writeInt32(4, bodyBytes)
+        return ByteArray(bodyBytes).also { output ->
             if (innerHeaderBytes == SHORT_HEADER_BYTES) {
-                output.writeUInt16(8, frame.payload.size)
-                output.writeUInt16(10, frame.reserved)
-                output.writeInt32(12, frame.serviceType)
+                output.writeUInt16(0, frame.payload.size)
+                output.writeUInt16(2, frame.reserved)
+                output.writeInt32(4, frame.serviceType)
             } else {
-                output.writeInt32(8, frame.payload.size)
-                output.writeInt32(12, frame.timestamp)
-                output.writeInt32(16, frame.serviceType)
+                output.writeInt32(0, frame.payload.size)
+                output.writeInt32(4, frame.timestamp)
+                output.writeInt32(8, frame.serviceType)
             }
-            frame.payload.copyInto(output, OUTER_HEADER_BYTES + innerHeaderBytes)
+            frame.payload.copyInto(output, innerHeaderBytes)
         }
     }
 
@@ -142,6 +149,94 @@ internal object CarLifeFrameCodec {
             ((this[offset + 1].toInt() and 0xff) shl 16) or
             ((this[offset + 2].toInt() and 0xff) shl 8) or
             (this[offset + 3].toInt() and 0xff)
+}
+
+internal class CarLifeChannelStreamReader(
+    private val stream: BlockingDuplexByteStream,
+    private val channel: Int,
+) {
+    private var pending = ByteArray(0)
+    private var pendingOffset = 0
+
+    init {
+        require(channel in CarLifeChannel.COMMAND..CarLifeChannel.RESERVED) {
+            "Unsupported CarLife channel $channel"
+        }
+    }
+
+    fun read(timeoutMillis: Long): CarLifeFrame {
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val deadlineNanos = System.nanoTime() +
+            TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        val headerBytes = if (CarLifeChannel.usesShortHeader(channel)) {
+            CarLifeFrameCodec.SHORT_HEADER_BYTES
+        } else {
+            CarLifeFrameCodec.LONG_HEADER_BYTES
+        }
+        val header = readFully(headerBytes, deadlineNanos)
+        val payloadBytes = if (CarLifeChannel.usesShortHeader(channel)) {
+            header.readUInt16(0)
+        } else {
+            header.readInt32(0)
+        }
+        if (payloadBytes < 0 || payloadBytes > CarLifeFrameCodec.MAX_BODY_BYTES - headerBytes) {
+            throw CarLifeProtocolException("Invalid CarLife payload length $payloadBytes")
+        }
+        val payload = readFully(payloadBytes, deadlineNanos)
+        return try {
+            CarLifeFrameCodec.decodeBody(channel, header + payload)
+        } catch (error: IllegalArgumentException) {
+            throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
+        }
+    }
+
+    private fun readFully(byteCount: Int, deadlineNanos: Long): ByteArray {
+        if (byteCount == 0) return ByteArray(0)
+        val result = ByteArray(byteCount)
+        var copied = 0
+        while (copied < byteCount) {
+            val available = pending.size - pendingOffset
+            if (available > 0) {
+                val count = minOf(available, byteCount - copied)
+                pending.copyInto(result, copied, pendingOffset, pendingOffset + count)
+                copied += count
+                pendingOffset += count
+                if (pendingOffset == pending.size) {
+                    pending = ByteArray(0)
+                    pendingOffset = 0
+                }
+                continue
+            }
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0) {
+                throw SocketTimeoutException("Timed out reading a CarLife channel frame")
+            }
+            val remainingMillis = maxOf(
+                1L,
+                TimeUnit.NANOSECONDS.toMillis(remainingNanos),
+            )
+            val next = stream.recv(READ_CHUNK_BYTES, remainingMillis)
+                ?: throw SocketTimeoutException("Timed out reading a CarLife channel frame")
+            if (next.isEmpty()) throw EOFException("CarLife channel transport closed")
+            pending = next
+            pendingOffset = 0
+        }
+        return result
+    }
+
+    private fun ByteArray.readUInt16(offset: Int): Int =
+        ((this[offset].toInt() and 0xff) shl 8) or
+            (this[offset + 1].toInt() and 0xff)
+
+    private fun ByteArray.readInt32(offset: Int): Int =
+        ((this[offset].toInt() and 0xff) shl 24) or
+            ((this[offset + 1].toInt() and 0xff) shl 16) or
+            ((this[offset + 2].toInt() and 0xff) shl 8) or
+            (this[offset + 3].toInt() and 0xff)
+
+    private companion object {
+        const val READ_CHUNK_BYTES = 64 * 1024
+    }
 }
 
 internal class CarLifeFrameReader(

@@ -72,6 +72,42 @@ class CarLifeFrameCodecTest {
     }
 
     @Test
+    fun channelBodyOmitsUsbOuterHeader() {
+        val body = CarLifeFrameCodec.encodeBody(
+            CarLifeFrame(
+                channel = CarLifeChannel.TOUCH,
+                serviceType = CarLifeService.TOUCH_HARD_KEY,
+                payload = hex("0810"),
+            ),
+        )
+
+        assertArrayEquals(hex("00020000000680080810"), body)
+    }
+
+    @Test
+    fun channelReaderReassemblesLongHeaderAndPayload() {
+        val body = CarLifeFrameCodec.encodeBody(
+            CarLifeFrame(
+                channel = CarLifeChannel.VIDEO,
+                serviceType = CarLifeService.VIDEO_DATA,
+                payload = hex("000000016501"),
+                timestamp = 1234,
+            ),
+        )
+        val stream = FakeStream(
+            body.copyOfRange(0, 5),
+            body.copyOfRange(5, 13),
+            body.copyOfRange(13, body.size),
+        )
+
+        val frame = CarLifeChannelStreamReader(stream, CarLifeChannel.VIDEO).read(1_000)
+
+        assertEquals(CarLifeService.VIDEO_DATA, frame.serviceType)
+        assertEquals(1234, frame.timestamp)
+        assertArrayEquals(hex("000000016501"), frame.payload)
+    }
+
+    @Test
     fun readerHandlesFragmentedAndCoalescedUsbReads() {
         val first = CarLifeFrameCodec.encode(
             CarLifeFrame(

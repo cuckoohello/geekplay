@@ -1,0 +1,236 @@
+package com.shilapi.xcertplay.carlife
+
+import android.app.Activity
+import android.graphics.SurfaceTexture
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.TextureView
+import android.view.View
+import com.shilapi.xcertplay.airplay.VideoCodec
+import com.shilapi.xcertplay.media.AndroidMediaSink
+import com.shilapi.xcertplay.media.MediaCodecSupport
+import java.io.Closeable
+
+internal fun interface CarLifeFrameSender {
+    fun send(frame: CarLifeFrame): Boolean
+}
+
+internal interface CarLifeProjection : Closeable {
+    val view: View
+    fun accept(frame: CarLifeFrame)
+    fun sendHardKey(keyCode: Int): Boolean
+}
+
+internal fun interface CarLifeProjectionFactory {
+    fun create(
+        activity: Activity,
+        videoInfo: CarLifeVideoEncoderInfo,
+        sender: CarLifeFrameSender,
+    ): CarLifeProjection
+}
+
+internal object AndroidCarLifeProjectionFactory : CarLifeProjectionFactory {
+    override fun create(
+        activity: Activity,
+        videoInfo: CarLifeVideoEncoderInfo,
+        sender: CarLifeFrameSender,
+    ): CarLifeProjection = AndroidCarLifeProjection(activity, videoInfo, sender)
+}
+
+internal interface CarLifeVideoRenderer : Closeable {
+    fun configureH264(codecData: ByteArray)
+    fun submitH264(accessUnit: ByteArray)
+}
+
+internal class CarLifeProjectionProtocol(
+    private val videoInfo: CarLifeVideoEncoderInfo,
+    private val sender: CarLifeFrameSender,
+    private val videoRenderer: CarLifeVideoRenderer,
+) : Closeable {
+    private var videoConfigured = false
+    private var pendingCodecData = ByteArray(0)
+
+    fun accept(frame: CarLifeFrame) {
+        if (
+            frame.channel != CarLifeChannel.VIDEO ||
+            frame.serviceType != CarLifeService.VIDEO_DATA ||
+            frame.payload.isEmpty()
+        ) {
+            return
+        }
+        if (!videoConfigured) {
+            if (pendingCodecData.size + frame.payload.size <= MAX_CODEC_DATA_BYTES) {
+                pendingCodecData += frame.payload
+            } else {
+                pendingCodecData = frame.payload
+            }
+            val (sps, pps) = MediaCodecSupport.avcParameterSets(pendingCodecData)
+            if (sps.isEmpty() || pps.isEmpty()) return
+            videoRenderer.configureH264(pendingCodecData)
+            pendingCodecData = ByteArray(0)
+            videoConfigured = true
+        }
+        videoRenderer.submitH264(frame.payload)
+    }
+
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean {
+        if (viewWidth <= 0 || viewHeight <= 0) return false
+        val protocolAction = when (action) {
+            MotionEvent.ACTION_DOWN -> CarLifeTouchActionCode.DOWN
+            MotionEvent.ACTION_MOVE -> CarLifeTouchActionCode.MOVE
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> CarLifeTouchActionCode.UP
+            else -> return false
+        }
+        val x = scaleCoordinate(viewX, viewWidth, videoInfo.width)
+        val y = scaleCoordinate(viewY, viewHeight, videoInfo.height)
+        return sender.send(
+            CarLifeFrame(
+                channel = CarLifeChannel.TOUCH,
+                serviceType = CarLifeService.TOUCH_ACTION,
+                payload = CarLifeProtoCodec.encode(
+                    CarLifeTouchAction(protocolAction, x, y),
+                ),
+            ),
+        )
+    }
+
+    fun sendHardKey(keyCode: Int): Boolean =
+        sender.send(
+            CarLifeFrame(
+                channel = CarLifeChannel.TOUCH,
+                serviceType = CarLifeService.TOUCH_HARD_KEY,
+                payload = CarLifeProtoCodec.encode(CarLifeHardKey(keyCode)),
+            ),
+        )
+
+    override fun close() {
+        videoRenderer.close()
+    }
+
+    private fun scaleCoordinate(value: Float, sourceSize: Int, targetSize: Int): Int {
+        if (targetSize <= 1) return 0
+        val normalized = value.coerceIn(0f, sourceSize.toFloat()) / sourceSize
+        return (normalized * targetSize).toInt().coerceIn(0, targetSize - 1)
+    }
+
+    private companion object {
+        const val MAX_CODEC_DATA_BYTES = 256 * 1024
+    }
+}
+
+private class AndroidCarLifeProjection(
+    activity: Activity,
+    videoInfo: CarLifeVideoEncoderInfo,
+    sender: CarLifeFrameSender,
+) : CarLifeProjection {
+    private val mediaSink = AndroidMediaSink(
+        videoWidth = videoInfo.width,
+        videoHeight = videoInfo.height,
+        appContext = activity.applicationContext,
+    )
+    private val renderer = object : CarLifeVideoRenderer {
+        override fun configureH264(codecData: ByteArray) {
+            mediaSink.onVideoCodec(SCREEN_TYPE, VideoCodec.H264)
+            mediaSink.onVideoConfig(SCREEN_TYPE, codecData)
+        }
+
+        override fun submitH264(accessUnit: ByteArray) {
+            mediaSink.onVideoFrame(SCREEN_TYPE, accessUnit)
+        }
+
+        override fun close() {
+            mediaSink.onScreenStreamActive(SCREEN_TYPE, false)
+            mediaSink.close()
+        }
+    }
+    private val protocol = CarLifeProjectionProtocol(videoInfo, sender, renderer)
+    private var surface: Surface? = null
+
+    override val view: TextureView = TextureView(activity).apply {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(
+                surfaceTexture: SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) {
+                val next = Surface(surfaceTexture)
+                surface = next
+                mediaSink.setSurface(SCREEN_TYPE, next)
+            }
+
+            override fun onSurfaceTextureSizeChanged(
+                surfaceTexture: SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) = Unit
+
+            override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                surface?.let { mediaSink.clearSurface(SCREEN_TYPE, it) }
+                surface?.release()
+                surface = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+        }
+        setOnTouchListener { touchedView, event ->
+            protocol.sendTouch(
+                action = event.actionMasked,
+                viewX = event.x,
+                viewY = event.y,
+                viewWidth = touchedView.width,
+                viewHeight = touchedView.height,
+            )
+            true
+        }
+    }
+
+    init {
+        mediaSink.onScreenStreamActive(SCREEN_TYPE, true)
+    }
+
+    override fun accept(frame: CarLifeFrame) {
+        protocol.accept(frame)
+    }
+
+    override fun sendHardKey(keyCode: Int): Boolean = protocol.sendHardKey(keyCode)
+
+    override fun close() {
+        view.setOnTouchListener(null)
+        surface?.let { mediaSink.clearSurface(SCREEN_TYPE, it) }
+        surface?.release()
+        surface = null
+        protocol.close()
+    }
+
+    private companion object {
+        const val SCREEN_TYPE = 110
+    }
+}
+
+internal object CarLifeTouchActionCode {
+    const val DOWN = 0
+    const val UP = 1
+    const val MOVE = 2
+}
+
+internal object CarLifeHardKeyCode {
+    const val PHONE_CALL = 2
+    const val PHONE_END = 3
+    const val BACK = 14
+    const val PREVIOUS_TRACK = 15
+    const val NEXT_TRACK = 16
+    const val MEDIA_START = 31
+    const val MEDIA_STOP = 32
+    const val VOICE_START = 33
+    const val VOICE_STOP = 34
+}

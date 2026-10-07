@@ -10,6 +10,7 @@ import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +58,7 @@ class WifiHotspotCarLifeSessionTest {
             listener = listener,
             handshake = handshake,
             socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
         )
 
         session.start()
@@ -92,7 +94,15 @@ class WifiHotspotCarLifeSessionTest {
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_START)
         listener.awaitEstablished()
 
-        videoStream.enqueue(byteArrayOf(0, 0, 0, 1, 0x41))
+        videoStream.enqueue(
+            CarLifeFrameCodec.encodeBody(
+                CarLifeFrame(
+                    channel = CarLifeChannel.VIDEO,
+                    serviceType = CarLifeService.VIDEO_DATA,
+                    payload = byteArrayOf(0, 0, 0, 1, 0x41),
+                ),
+            ),
+        )
         listener.awaitFirstVideoPacket()
         session.close()
     }
@@ -109,8 +119,33 @@ class WifiHotspotCarLifeSessionTest {
             listener = listener,
             handshake = handshake,
             socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
         )
         assertEquals(android.graphics.Color.BLACK, (session.projectionView.background as? android.graphics.drawable.ColorDrawable)?.color)
+        session.close()
+    }
+
+    @Test
+    fun hardKeyIsWrittenAsFramedTouchChannelMessage() {
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
+        )
+
+        session.start()
+        listener.awaitAttached()
+        assertTrue(socketFactory.awaitAttempts(9340, 1))
+        assertTrue(session.sendHardKey(CarLifeHardKeyCode.NEXT_TRACK))
+
+        val frame = CarLifeFrameCodec.decodeBody(
+            CarLifeChannel.TOUCH,
+            touchStream.awaitSent(),
+        )
+        assertEquals(CarLifeService.TOUCH_HARD_KEY, frame.serviceType)
+        assertArrayEquals(byteArrayOf(0x08, 0x10), frame.payload)
         session.close()
     }
 
@@ -122,6 +157,7 @@ class WifiHotspotCarLifeSessionTest {
             handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
             discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
             socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
         )
 
         session.start()
@@ -147,6 +183,7 @@ class WifiHotspotCarLifeSessionTest {
             handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
             discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
             socketFactory = retryingFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
         )
 
         session.attachWireless("192.168.49.2")
@@ -169,6 +206,7 @@ class WifiHotspotCarLifeSessionTest {
             handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
             discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
             socketFactory = missingVideo,
+            projectionFactory = TestCarLifeProjectionFactory,
         )
 
         session.attachWireless("192.168.49.2")

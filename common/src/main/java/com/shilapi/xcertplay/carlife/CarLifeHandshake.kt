@@ -31,6 +31,9 @@ internal data class CarLifeHandshakeOutput(
 internal class CarLifeHandshake(
     private val config: CarLifeHandshakeConfig,
 ) {
+    val videoEncoderInfo: CarLifeVideoEncoderInfo
+        get() = config.videoEncoderInfo
+
     var state: CarLifeHandshakeState = CarLifeHandshakeState.NEW
         private set
 
@@ -230,4 +233,6 @@ internal object CarLifeService {
     const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
     const val VIDEO_DATA = 0x00020001
     const val VIDEO_HEARTBEAT = 0x00020002
+    const val TOUCH_ACTION = 0x00068001
+    const val TOUCH_HARD_KEY = 0x00068008
 }

@@ -11,6 +11,7 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -24,6 +25,7 @@ import com.shilapi.xcertplay.carlife.CarLifeConnectionController
 import com.shilapi.xcertplay.carlife.CarLifeController
 import com.shilapi.xcertplay.carlife.CarLifeFailure
 import com.shilapi.xcertplay.carlife.CarLifeFailureKind
+import com.shilapi.xcertplay.carlife.CarLifeHardKeyMapper
 import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
@@ -77,10 +79,18 @@ class CarLifeHostActivity : ComponentActivity() {
     private var temporaryValidationCompleting = false
     private var hideTopBar = true
     private var hideBottomBar = true
+    private val hardKeyMapper = CarLifeHardKeyMapper()
+    private var e01CenterKeyBridge: E01CenterKeyBridge? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AirPlayPersistence.loadAppLanguage(newBase).wrap(newBase))
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleProjectionKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        handleProjectionKey(event) || super.onKeyUp(keyCode, event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +111,7 @@ class CarLifeHostActivity : ComponentActivity() {
         hideBottomBar = AirPlayPersistence.loadHideBottomBar(this)
         applySystemBars()
         setContentView(buildContentView())
+        initializeE01CenterKeyBridge()
 
         val start = {
             if (!isFinishing && !isDestroyed) startController(initialDevice)
@@ -173,6 +184,8 @@ class CarLifeHostActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ProjectionSessionCoordinator.unregisterCarLife(this)
+        e01CenterKeyBridge?.stop()
+        e01CenterKeyBridge = null
         controller?.close()
         controller = null
         projectionContainer?.removeAllViews()
@@ -183,6 +196,26 @@ class CarLifeHostActivity : ComponentActivity() {
         gocRepairButton = null
         backButton = null
         super.onDestroy()
+    }
+
+    private fun handleProjectionKey(event: KeyEvent): Boolean {
+        val protocolKey = hardKeyMapper.protocolKey(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+            mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this),
+        ) ?: return false
+        return controller?.sendHardKey(protocolKey) == true
+    }
+
+    private fun initializeE01CenterKeyBridge() {
+        val bridge = E01CenterKeyBridge(
+            context = this,
+            onPlayPause = {
+                controller?.sendHardKey(hardKeyMapper.toggleMedia())
+            },
+        )
+        if (bridge.start()) e01CenterKeyBridge = bridge
     }
 
     internal fun stopForProtocolSwitch() {

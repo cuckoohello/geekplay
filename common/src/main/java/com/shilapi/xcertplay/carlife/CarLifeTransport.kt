@@ -18,6 +18,7 @@ internal enum class CarLifeTransport(
 
 internal interface CarLifeConnectionController : AutoCloseable {
     fun retry()
+    fun sendHardKey(keyCode: Int): Boolean
     fun onResume()
     fun onPause()
     fun onUsbAttached(device: UsbDevice) = Unit

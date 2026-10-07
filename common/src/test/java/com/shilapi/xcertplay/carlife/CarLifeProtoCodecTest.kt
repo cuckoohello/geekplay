@@ -55,6 +55,24 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
+    fun touchAndHardKeyMessagesMatchOfficialProtoSchemas() {
+        assertArrayEquals(
+            hex("080210800a18d005"),
+            CarLifeProtoCodec.encode(
+                CarLifeTouchAction(
+                    action = CarLifeTouchActionCode.MOVE,
+                    x = 1280,
+                    y = 720,
+                ),
+            ),
+        )
+        assertArrayEquals(
+            hex("0810"),
+            CarLifeProtoCodec.encode(CarLifeHardKey(CarLifeHardKeyCode.NEXT_TRACK)),
+        )
+    }
+
+    @Test
     fun malformedOrMissingRequiredFieldsAreRejected() {
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeAuthenticationResult(byteArrayOf())

@@ -107,6 +107,9 @@ internal class WirelessCarLifeController(
         if (!closed.get()) beginAttempt()
     }
 
+    override fun sendHardKey(keyCode: Int): Boolean =
+        session?.sendHardKey(keyCode) == true
+
     override fun onResume() {
         session?.onResume()
     }

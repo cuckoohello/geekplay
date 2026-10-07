@@ -120,6 +120,9 @@ internal class CarLifeController(
         beginAttempt(candidate)
     }
 
+    override fun sendHardKey(keyCode: Int): Boolean =
+        session?.sendHardKey(keyCode) == true
+
     override fun onResume() {
         session?.onResume()
     }

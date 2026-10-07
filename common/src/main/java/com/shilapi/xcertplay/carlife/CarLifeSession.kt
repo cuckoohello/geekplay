@@ -25,6 +25,7 @@ internal interface CarLifeSession : Closeable {
             "Native wireless CarLife transport is not implemented",
         )
     }
+    fun sendHardKey(keyCode: Int): Boolean = false
     fun onResume()
     fun onPause()
 }

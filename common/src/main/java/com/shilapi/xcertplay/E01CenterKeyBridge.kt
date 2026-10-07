@@ -63,7 +63,12 @@ internal class E01CenterKeyBridge(
     }
 
     private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (service == null) {
+                Log.w(TAG, "E01 center-key bridge connected without a binder")
+                onDiagnostic("E01 center-key bridge unavailable")
+                return
+            }
             requestBinder = service
             registered = transactCallback(service, REGISTER_CALLBACK_TRANSACTION)
             val message = if (registered) {
@@ -75,7 +80,7 @@ internal class E01CenterKeyBridge(
             onDiagnostic(message)
         }
 
-        override fun onServiceDisconnected(name: ComponentName) {
+        override fun onServiceDisconnected(name: ComponentName?) {
             requestBinder = null
             registered = false
             interpreter.reset()

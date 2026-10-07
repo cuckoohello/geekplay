@@ -13,6 +13,9 @@ object MediaCodecSupport {
 
     /** Splits an AVCDecoderConfigurationRecord into raw first SPS and first PPS. */
     fun avcParameterSets(codecData: ByteArray): Pair<ByteArray, ByteArray> {
+        if (codecData.firstOrNull()?.toInt() != 1) {
+            return annexBAvcParameterSets(codecData)
+        }
         if (codecData.size < 7) return emptySet()
         var cursor = 6
         val sps = readParameterSets(codecData, cursor, codecData[5].toInt() and 0x1f)
@@ -20,6 +23,47 @@ object MediaCodecSupport {
         if (cursor >= codecData.size) return emptySet()
         val pps = readParameterSets(codecData, cursor + 1, codecData[cursor].toInt() and 0xff)
         return (sps.firstOrNull() ?: ByteArray(0)) to (pps.firstOrNull() ?: ByteArray(0))
+    }
+
+    private fun annexBAvcParameterSets(data: ByteArray): Pair<ByteArray, ByteArray> {
+        var sps = ByteArray(0)
+        var pps = ByteArray(0)
+        var cursor = 0
+        while (cursor < data.size) {
+            val start = findStartCode(data, cursor) ?: break
+            val payloadStart = start.offset + start.length
+            val next = findStartCode(data, payloadStart)
+            val payloadEnd = next?.offset ?: data.size
+            if (payloadStart < payloadEnd) {
+                val nalType = data[payloadStart].toInt() and 0x1f
+                if (nalType == AVC_NAL_SPS && sps.isEmpty()) {
+                    sps = data.copyOfRange(payloadStart, payloadEnd)
+                } else if (nalType == AVC_NAL_PPS && pps.isEmpty()) {
+                    pps = data.copyOfRange(payloadStart, payloadEnd)
+                }
+                if (sps.isNotEmpty() && pps.isNotEmpty()) break
+            }
+            cursor = payloadEnd
+        }
+        return sps to pps
+    }
+
+    private fun findStartCode(data: ByteArray, fromIndex: Int): StartCode? {
+        var cursor = fromIndex.coerceAtLeast(0)
+        while (cursor + 2 < data.size) {
+            if (data[cursor] == 0.toByte() && data[cursor + 1] == 0.toByte()) {
+                if (data[cursor + 2] == 1.toByte()) return StartCode(cursor, 3)
+                if (
+                    cursor + 3 < data.size &&
+                    data[cursor + 2] == 0.toByte() &&
+                    data[cursor + 3] == 1.toByte()
+                ) {
+                    return StartCode(cursor, 4)
+                }
+            }
+            cursor++
+        }
+        return null
     }
 
     /**
@@ -164,6 +208,11 @@ object MediaCodecSupport {
 
     private fun emptySet(): Pair<ByteArray, ByteArray> = ByteArray(0) to ByteArray(0)
 
+    private data class StartCode(
+        val offset: Int,
+        val length: Int,
+    )
+
     private fun readParameterSets(source: ByteArray, offset: Int, count: Int): List<ByteArray> {
         val sets = ArrayList<ByteArray>(count)
         var cursor = offset
@@ -190,4 +239,6 @@ object MediaCodecSupport {
 
     private const val HEVC_FIXED_RECORD_SIZE = 23
     private const val HEVC_ARRAY_COUNT_OFFSET = 22
+    private const val AVC_NAL_SPS = 7
+    private const val AVC_NAL_PPS = 8
 }

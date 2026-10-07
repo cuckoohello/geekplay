@@ -2,7 +2,6 @@ package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Color
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -125,11 +124,8 @@ internal class NativeCarLifeSession(
     private val listener: CarLifeSessionListener,
     private val streamFactory: CarLifeUsbStreamFactory,
     private val handshake: CarLifeHandshake,
+    projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
 ) : CarLifeSession {
-    override val projectionView: View = View(activity).apply {
-        setBackgroundColor(Color.BLACK)
-    }
-
     private val usbManager =
         activity.getSystemService(Context.USB_SERVICE) as UsbManager
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -137,6 +133,14 @@ internal class NativeCarLifeSession(
     }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
+    private val sendLock = Any()
+    private val projection = projectionFactory.create(
+        activity,
+        handshake.videoEncoderInfo,
+        CarLifeFrameSender(::sendProjectionFrame),
+    )
+
+    override val projectionView: View = projection.view
 
     @Volatile
     private var stream: BlockingDuplexByteStream? = null
@@ -154,6 +158,7 @@ internal class NativeCarLifeSession(
         if (!closed.compareAndSet(false, true)) return
         stream?.let { runCatching { it.close() } }
         stream = null
+        projection.close()
         worker.shutdownNow()
     }
 
@@ -191,6 +196,7 @@ internal class NativeCarLifeSession(
                                 "service=${frame.serviceType} payload=${frame.payload.size}",
                         )
                     }
+                    projection.accept(frame)
                     handshake.accept(frame)
                 } catch (_: SocketTimeoutException) {
                     CarLifeHandshakeOutput()
@@ -206,10 +212,9 @@ internal class NativeCarLifeSession(
                     handshake.state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH &&
                     handshake.state != CarLifeHandshakeState.FAILED
                 ) {
-                    activeStream.send(
-                        CarLifeFrameCodec.encode(
-                            handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
-                        ),
+                    sendFrame(
+                        activeStream,
+                        handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
                     )
                     nextHeartbeatMillis = nowMillis + HEARTBEAT_INTERVAL_MILLIS
                 }
@@ -238,7 +243,7 @@ internal class NativeCarLifeSession(
                 "tx channel=${frame.channel} " +
                     "service=${frame.serviceType} payload=${frame.payload.size}",
             )
-            activeStream.send(CarLifeFrameCodec.encode(frame))
+            sendFrame(activeStream, frame)
         }
         output.events.forEach { event ->
             when (event) {
@@ -260,6 +265,24 @@ internal class NativeCarLifeSession(
         }
         return true
     }
+
+    private fun sendProjectionFrame(frame: CarLifeFrame): Boolean {
+        val activeStream = stream ?: return false
+        return runCatching {
+            sendFrame(activeStream, frame)
+            true
+        }.onFailure { error ->
+            Log.w(TAG, "Could not send projection frame service=${frame.serviceType}", error)
+        }.getOrDefault(false)
+    }
+
+    private fun sendFrame(activeStream: BlockingDuplexByteStream, frame: CarLifeFrame) {
+        synchronized(sendLock) {
+            activeStream.send(CarLifeFrameCodec.encode(frame))
+        }
+    }
+
+    override fun sendHardKey(keyCode: Int): Boolean = projection.sendHardKey(keyCode)
 
     companion object {
         private const val TAG = "NativeCarLife"

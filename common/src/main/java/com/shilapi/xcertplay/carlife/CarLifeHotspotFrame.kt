@@ -1,23 +1,19 @@
 package com.shilapi.xcertplay.carlife
 
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
-import java.io.EOFException
-import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
 
 /**
- * CarLife v4.0 Wi-Fi hotspot frame layout.
+ * CarLife v4.0 Wi-Fi command/control frame layout.
  *
- * Each TCP channel carries frames with a single 8-byte header:
+ * Command and touch TCP channels carry an 8-byte header:
  *   bytes[0..1] = payload length (u16 big-endian)
  *   bytes[2..3] = reserved (u16 big-endian)
  *   bytes[4..7] = service type (u32 big-endian)
  *   bytes[8..]  = protobuf payload
  *
- * Unlike the USB bulk layout there is no outer channel/length header; the
- * TCP port number implicitly selects the channel (7240 = COMMAND, 8240 =
- * VIDEO, etc.). Verified against Honor NTH-AN00 + com.hihonor.auto 8.0.0.335
- * on 2026-10-07.
+ * Video, media, TTS, VR, and data channels use the 12-byte long header from
+ * [CarLifeFrameCodec]. TCP omits only the USB outer channel/length header;
+ * the port number selects the channel.
  */
 internal object CarLifeHotspotFrameCodec {
     const val HEADER_BYTES = 8
@@ -82,69 +78,15 @@ internal data class CarLifeHotspotFrame(
 )
 
 internal class CarLifeHotspotStreamReader(
-    private val stream: BlockingDuplexByteStream,
+    stream: BlockingDuplexByteStream,
 ) {
-    private var pending = ByteArray(0)
-    private var pendingOffset = 0
+    private val delegate = CarLifeChannelStreamReader(stream, CarLifeChannel.COMMAND)
 
     fun read(timeoutMillis: Long): CarLifeHotspotFrame {
-        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
-        val deadlineNanos = System.nanoTime() +
-            TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val header = readFully(CarLifeHotspotFrameCodec.HEADER_BYTES, deadlineNanos)
-        val payloadLen = ((header[0].toInt() and 0xff) shl 8) or
-            (header[1].toInt() and 0xff)
-        val serviceType = ((header[4].toInt() and 0xff) shl 24) or
-            ((header[5].toInt() and 0xff) shl 16) or
-            ((header[6].toInt() and 0xff) shl 8) or
-            (header[7].toInt() and 0xff)
-        if (payloadLen < 0 || payloadLen > CarLifeHotspotFrameCodec.MAX_PAYLOAD_BYTES) {
-            throw CarLifeProtocolException(
-                "Invalid CarLife hotspot payload length $payloadLen",
-            )
-        }
-        val payload = if (payloadLen == 0) {
-            ByteArray(0)
-        } else {
-            readFully(payloadLen, deadlineNanos)
-        }
-        return CarLifeHotspotFrame(serviceType = serviceType, payload = payload)
-    }
-
-    private fun readFully(byteCount: Int, deadlineNanos: Long): ByteArray {
-        val result = ByteArray(byteCount)
-        var copied = 0
-        while (copied < byteCount) {
-            val available = pending.size - pendingOffset
-            if (available > 0) {
-                val count = minOf(available, byteCount - copied)
-                pending.copyInto(result, copied, pendingOffset, pendingOffset + count)
-                copied += count
-                pendingOffset += count
-                if (pendingOffset == pending.size) {
-                    pending = ByteArray(0)
-                    pendingOffset = 0
-                }
-                continue
-            }
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0) {
-                throw SocketTimeoutException("Timed out reading a CarLife hotspot frame")
-            }
-            val remainingMillis = maxOf(
-                1L,
-                TimeUnit.NANOSECONDS.toMillis(remainingNanos),
-            )
-            val next = stream.recv(READ_CHUNK_BYTES, remainingMillis)
-                ?: throw SocketTimeoutException("Timed out reading a CarLife hotspot frame")
-            if (next.isEmpty()) throw EOFException("CarLife hotspot transport closed")
-            pending = next
-            pendingOffset = 0
-        }
-        return result
-    }
-
-    companion object {
-        private const val READ_CHUNK_BYTES = 16 * 1024
+        val frame = delegate.read(timeoutMillis)
+        return CarLifeHotspotFrame(
+            serviceType = frame.serviceType,
+            payload = frame.payload,
+        )
     }
 }
