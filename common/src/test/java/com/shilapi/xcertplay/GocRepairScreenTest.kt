@@ -14,6 +14,8 @@ import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.system.E01GocFirmwareKind
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
+import com.shilapi.xcertplay.system.E01GocRepairProgress
+import com.shilapi.xcertplay.system.E01GocRepairProtocol
 import com.shilapi.xcertplay.system.E01GocRepairStage
 import com.shilapi.xcertplay.system.E01GocTestStage
 import com.shilapi.xcertplay.system.E01GocTemporaryState
@@ -114,6 +116,85 @@ class GocRepairScreenTest {
     }
 
     @Test
+    fun carLifeRepairUsesAndroidCopyAndSkipsMfiStep() {
+        setRepairProgress(
+            stage = E01GocRepairStage.SPP_CONNECTING,
+            protocol = E01GocRepairProtocol.CARLIFE,
+            deviceName = "Honor",
+        )
+        val controller = Robolectric.buildActivity(
+            E01GocRepairActivity::class.java,
+            Intent(context, E01GocRepairActivity::class.java),
+        ).setup()
+        val activity = controller.get()
+        val text = allText(activity)
+
+        assertTrue(text.contains(activity.getString(R.string.goc_repair_android_device, "Honor")))
+        assertTrue(
+            text.any { it.contains(activity.getString(R.string.goc_repair_step_spp_carlife)) },
+        )
+        assertTrue(
+            text.any {
+                it.contains(activity.getString(R.string.goc_repair_step_reconnect_carlife))
+            },
+        )
+        assertTrue(text.none { it.contains(activity.getString(R.string.goc_repair_step_mfi)) })
+        assertNoTruncatedText(activity)
+        saveScreenshot(layout(activity), "goc-one-click-repair-carlife")
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun carLifeRepairRoutesValidationAndReconnectToWifiDirectHost() {
+        val controller = Robolectric.buildActivity(
+            E01GocRepairActivity::class.java,
+            Intent(context, E01GocRepairActivity::class.java),
+        ).create()
+        val activity = controller.get()
+        val progress = E01GocRepairProgress(
+            protocol = E01GocRepairProtocol.CARLIFE,
+            stage = E01GocRepairStage.CANDIDATE_READY,
+            detail = "candidate-ready",
+            failure = null,
+            failedStage = null,
+            bluetoothAddress = "AA:BB:CC:DD:EE:02",
+            bluetoothName = "Honor",
+            reconnectPending = false,
+        )
+
+        val validation = ReflectionHelpers.callInstanceMethod<Intent>(
+            activity,
+            "repairHostIntent",
+            ReflectionHelpers.ClassParameter.from(E01GocRepairProgress::class.java, progress),
+            ReflectionHelpers.ClassParameter.from(
+                Boolean::class.javaPrimitiveType,
+                true,
+            ),
+        )
+        val reconnect = ReflectionHelpers.callInstanceMethod<Intent>(
+            activity,
+            "repairHostIntent",
+            ReflectionHelpers.ClassParameter.from(E01GocRepairProgress::class.java, progress),
+            ReflectionHelpers.ClassParameter.from(
+                Boolean::class.javaPrimitiveType,
+                false,
+            ),
+        )
+
+        assertEquals(CarLifeHostActivity::class.java.name, validation.component?.className)
+        assertEquals("wifi_direct", validation.getStringExtra(CARLIFE_TRANSPORT_EXTRA))
+        assertEquals(
+            E01GocRepairProtocol.CARLIFE.name,
+            validation.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL),
+        )
+        assertTrue(validation.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false))
+        assertEquals(CarLifeHostActivity::class.java.name, reconnect.component?.className)
+        assertEquals("wifi_direct", reconnect.getStringExtra(CARLIFE_TRANSPORT_EXTRA))
+        assertTrue(!reconnect.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, true))
+        controller.destroy()
+    }
+
+    @Test
     fun diagnosticsMaintenanceOnlyShowsRestoreForADifferentVerifiedBackup() {
         val controller = Robolectric.buildActivity(GeekPlayActivity::class.java).setup()
         val activity = controller.get()
@@ -152,14 +233,17 @@ class GocRepairScreenTest {
         stage: E01GocRepairStage,
         failure: String? = null,
         failedStage: E01GocRepairStage? = null,
+        protocol: E01GocRepairProtocol = E01GocRepairProtocol.CARPLAY,
+        deviceName: String = "Test iPhone",
     ) {
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", protocol.name)
             .putString("repair_stage", stage.name)
             .putString("repair_detail", if (failure == null) "test-progress" else "failed")
             .putString("repair_failure", failure)
             .putString("repair_failed_stage", failedStage?.name)
             .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:01")
-            .putString("repair_bluetooth_name", "Test iPhone")
+            .putString("repair_bluetooth_name", deviceName)
             .commit()
     }
 
@@ -264,5 +348,7 @@ class GocRepairScreenTest {
 
     private companion object {
         const val PREFERENCES = "e01_goc_firmware"
+        const val CARLIFE_TRANSPORT_EXTRA =
+            "com.shilapi.xcertplay.extra.CARLIFE_TRANSPORT"
     }
 }

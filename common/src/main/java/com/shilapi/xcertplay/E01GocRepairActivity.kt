@@ -26,6 +26,7 @@ import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareStage
 import com.shilapi.xcertplay.system.E01GocOperationResult
 import com.shilapi.xcertplay.system.E01GocRepairProgress
+import com.shilapi.xcertplay.system.E01GocRepairProtocol
 import com.shilapi.xcertplay.system.E01GocRepairStage
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 
@@ -37,6 +38,8 @@ internal const val EXTRA_E01_GOC_REPAIR_ADDRESS =
     "com.shihab.geekplay.extra.E01_GOC_REPAIR_ADDRESS"
 internal const val EXTRA_E01_GOC_REPAIR_NAME =
     "com.shihab.geekplay.extra.E01_GOC_REPAIR_NAME"
+internal const val EXTRA_E01_GOC_REPAIR_PROTOCOL =
+    "com.shihab.geekplay.extra.E01_GOC_REPAIR_PROTOCOL"
 
 class E01GocRepairActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -110,7 +113,12 @@ class E01GocRepairActivity : ComponentActivity() {
             startRequestConsumed = true
             val address = intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS).orEmpty()
             val name = intent.getStringExtra(EXTRA_E01_GOC_REPAIR_NAME).orEmpty()
-            startRepair(address, name)
+            val protocol = intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL)
+                ?.let { saved ->
+                    runCatching { E01GocRepairProtocol.valueOf(saved) }.getOrNull()
+                }
+                ?: E01GocRepairProtocol.CARPLAY
+            startRepair(address, name, protocol)
             return
         }
 
@@ -137,11 +145,16 @@ class E01GocRepairActivity : ComponentActivity() {
         }
     }
 
-    private fun startRepair(address: String, name: String) {
+    private fun startRepair(
+        address: String,
+        name: String,
+        protocol: E01GocRepairProtocol,
+    ) {
         if (operationInFlight) return
         operationInFlight = true
         render(
             E01GocRepairProgress(
+                protocol = protocol,
                 stage = E01GocRepairStage.PREPARING_TEST,
                 detail = "preparing-temporary-test",
                 failure = null,
@@ -153,13 +166,36 @@ class E01GocRepairActivity : ComponentActivity() {
         )
         Thread(
             {
-                AirPlayPersistence.saveWirelessBluetoothAddress(applicationContext, address)
-                AirPlayPersistence.saveWirelessBluetoothName(applicationContext, name)
-                E01GocFirmwareManager.beginOneClickRepair(
+                val result = E01GocFirmwareManager.beginOneClickRepair(
                     applicationContext,
                     address,
                     name,
+                    protocol,
                 )
+                if (result is E01GocOperationResult.Success) {
+                    when (protocol) {
+                        E01GocRepairProtocol.CARPLAY -> {
+                            AirPlayPersistence.saveWirelessBluetoothAddress(
+                                applicationContext,
+                                address,
+                            )
+                            AirPlayPersistence.saveWirelessBluetoothName(
+                                applicationContext,
+                                name,
+                            )
+                        }
+                        E01GocRepairProtocol.CARLIFE -> {
+                            AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+                                applicationContext,
+                                address,
+                            )
+                            AirPlayPersistence.saveWirelessCarLifeBluetoothName(
+                                applicationContext,
+                                name,
+                            )
+                        }
+                    }
+                }
                 runOnUiThread {
                     operationInFlight = false
                     driveRepair()
@@ -174,15 +210,9 @@ class E01GocRepairActivity : ComponentActivity() {
 
     private fun launchCompatibilityTest(progress: E01GocRepairProgress) {
         if (validationHostLaunched || operationInFlight) return
-        val address = progress.bluetoothAddress ?: return
+        if (progress.bluetoothAddress == null) return
         validationHostLaunched = true
-        AirPlayPersistence.saveWirelessBluetoothAddress(this, address)
-        AirPlayPersistence.saveWirelessBluetoothName(this, progress.bluetoothName.orEmpty())
-        startActivity(
-            Intent(this, CarPlayHostActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                .putExtra(EXTRA_E01_GOC_REPAIR_TEST, true),
-        )
+        startActivity(repairHostIntent(progress, validation = true))
     }
 
     private fun installFirmware() {
@@ -215,25 +245,39 @@ class E01GocRepairActivity : ComponentActivity() {
                     driveRepair()
                     return@postDelayed
                 }
-                AirPlayPersistence.saveWirelessBluetoothAddress(
-                    applicationContext,
-                    requireNotNull(progress.bluetoothAddress),
-                )
-                AirPlayPersistence.saveWirelessBluetoothName(
-                    applicationContext,
-                    progress.bluetoothName.orEmpty(),
-                )
-                startActivity(
-                    Intent(this, CarPlayHostActivity::class.java)
-                        .addFlags(
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                        ),
-                )
+                startActivity(repairHostIntent(progress, validation = false))
                 finish()
             },
             RECONNECT_DELAY_MILLIS,
         )
+    }
+
+    private fun repairHostIntent(
+        progress: E01GocRepairProgress,
+        validation: Boolean,
+    ): Intent {
+        val address = requireNotNull(progress.bluetoothAddress)
+        val flags = if (validation) {
+            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        } else {
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return when (progress.protocol) {
+            E01GocRepairProtocol.CARPLAY ->
+                Intent(this, CarPlayHostActivity::class.java)
+                    .putExtra(EXTRA_E01_GOC_REPAIR_TEST, validation)
+                    .putExtra(
+                        EXTRA_E01_GOC_REPAIR_PROTOCOL,
+                        E01GocRepairProtocol.CARPLAY.name,
+                    )
+                    .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, address)
+            E01GocRepairProtocol.CARLIFE ->
+                CarLifeHostActivity.wirelessDirectRepairIntent(
+                    context = this,
+                    bluetoothAddress = address,
+                    validation = validation,
+                )
+        }.addFlags(flags)
     }
 
     private fun acknowledgeAndReturn() {
@@ -257,9 +301,16 @@ class E01GocRepairActivity : ComponentActivity() {
             setPadding(dp(30), dp(28), dp(20), dp(24))
             setBackgroundColor(SURFACE)
             addView(text(getString(R.string.app_name), 23, TEXT, true))
-            addView(text(getString(R.string.settings_category_carplay), 17, ACCENT, true).apply {
-                setPadding(0, dp(28), 0, 0)
-            })
+            addView(
+                text(
+                    getString(
+                        R.string.settings_category_carplay,
+                    ),
+                    17,
+                    ACCENT,
+                    true,
+                ).apply { setPadding(0, dp(28), 0, 0) },
+            )
         }
         root.addView(
             navigation,
@@ -274,9 +325,17 @@ class E01GocRepairActivity : ComponentActivity() {
         content.addView(
             text(
                 getString(
-                    R.string.goc_repair_device,
+                    when (progress.protocol) {
+                        E01GocRepairProtocol.CARPLAY -> R.string.goc_repair_device
+                        E01GocRepairProtocol.CARLIFE -> R.string.goc_repair_android_device
+                    },
                     progress.bluetoothName?.ifBlank { null }
-                        ?: getString(R.string.unnamed_iphone),
+                        ?: getString(
+                            when (progress.protocol) {
+                                E01GocRepairProtocol.CARPLAY -> R.string.unnamed_iphone
+                                E01GocRepairProtocol.CARLIFE -> R.string.unnamed_android_phone
+                            },
+                        ),
                 ),
                 15,
                 MUTED,
@@ -292,7 +351,12 @@ class E01GocRepairActivity : ComponentActivity() {
                         progress.stage == E01GocRepairStage.REBOOTING ->
                             R.string.goc_repair_status_rebooting
                         progress.stage == E01GocRepairStage.RECONNECTING ->
-                            R.string.goc_repair_status_reconnecting
+                            when (progress.protocol) {
+                                E01GocRepairProtocol.CARPLAY ->
+                                    R.string.goc_repair_status_reconnecting
+                                E01GocRepairProtocol.CARLIFE ->
+                                    R.string.goc_repair_status_reconnecting_carlife
+                            }
                         else -> R.string.goc_repair_status_running
                     },
                 ),
@@ -303,15 +367,9 @@ class E01GocRepairActivity : ComponentActivity() {
         )
 
         val visibleStage = progress.failedStage ?: progress.stage
-        val currentIndex = repairStepIndex(visibleStage)
-        val completed = completedRepairSteps(progress.stage)
-        val labels = listOf(
-            R.string.goc_repair_step_prepare,
-            R.string.goc_repair_step_mfi,
-            R.string.goc_repair_step_spp,
-            R.string.goc_repair_step_install,
-            R.string.goc_repair_step_reconnect,
-        )
+        val currentIndex = repairStepIndex(visibleStage, progress.protocol)
+        val completed = completedRepairSteps(progress.stage, progress.protocol)
+        val labels = repairStepLabels(progress.protocol)
         val steps = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(18), 0, dp(10))
@@ -360,9 +418,18 @@ class E01GocRepairActivity : ComponentActivity() {
             )
         } else {
             content.addView(
-                text(getString(R.string.goc_repair_power_warning), 14, MUTED).apply {
-                    setPadding(0, dp(12), 0, 0)
-                },
+                text(
+                    getString(
+                        when (progress.protocol) {
+                            E01GocRepairProtocol.CARPLAY ->
+                                R.string.goc_repair_power_warning
+                            E01GocRepairProtocol.CARLIFE ->
+                                R.string.goc_repair_power_warning_carlife
+                        },
+                    ),
+                    14,
+                    MUTED,
+                ).apply { setPadding(0, dp(12), 0, 0) },
             )
         }
 
@@ -377,36 +444,95 @@ class E01GocRepairActivity : ComponentActivity() {
         setContentView(root)
     }
 
-    private fun repairStepIndex(stage: E01GocRepairStage): Int = when (stage) {
-        E01GocRepairStage.IDLE,
-        E01GocRepairStage.PREPARING_TEST -> 0
-        E01GocRepairStage.CANDIDATE_READY,
-        E01GocRepairStage.MFI_PREPARING,
-        E01GocRepairStage.MFI_READY -> 1
-        E01GocRepairStage.SPP_CONNECTING -> 2
-        E01GocRepairStage.SPP_CONNECTED,
-        E01GocRepairStage.HANDING_OFF,
-        E01GocRepairStage.INSTALLING -> 3
-        E01GocRepairStage.REBOOTING,
-        E01GocRepairStage.RECONNECTING,
-        E01GocRepairStage.COMPLETED -> 4
-        E01GocRepairStage.FAILED -> 0
+    private fun repairStepLabels(protocol: E01GocRepairProtocol): List<Int> =
+        when (protocol) {
+            E01GocRepairProtocol.CARPLAY -> listOf(
+                R.string.goc_repair_step_prepare,
+                R.string.goc_repair_step_mfi,
+                R.string.goc_repair_step_spp,
+                R.string.goc_repair_step_install,
+                R.string.goc_repair_step_reconnect,
+            )
+            E01GocRepairProtocol.CARLIFE -> listOf(
+                R.string.goc_repair_step_prepare,
+                R.string.goc_repair_step_spp_carlife,
+                R.string.goc_repair_step_install,
+                R.string.goc_repair_step_reconnect_carlife,
+            )
+        }
+
+    private fun repairStepIndex(
+        stage: E01GocRepairStage,
+        protocol: E01GocRepairProtocol,
+    ): Int = if (protocol == E01GocRepairProtocol.CARLIFE) {
+        when (stage) {
+            E01GocRepairStage.IDLE,
+            E01GocRepairStage.PREPARING_TEST -> 0
+            E01GocRepairStage.CANDIDATE_READY,
+            E01GocRepairStage.MFI_PREPARING,
+            E01GocRepairStage.MFI_READY,
+            E01GocRepairStage.SPP_CONNECTING -> 1
+            E01GocRepairStage.SPP_CONNECTED,
+            E01GocRepairStage.HANDING_OFF,
+            E01GocRepairStage.INSTALLING -> 2
+            E01GocRepairStage.REBOOTING,
+            E01GocRepairStage.RECONNECTING,
+            E01GocRepairStage.COMPLETED -> 3
+            E01GocRepairStage.FAILED -> 0
+        }
+    } else {
+        when (stage) {
+            E01GocRepairStage.IDLE,
+            E01GocRepairStage.PREPARING_TEST -> 0
+            E01GocRepairStage.CANDIDATE_READY,
+            E01GocRepairStage.MFI_PREPARING,
+            E01GocRepairStage.MFI_READY -> 1
+            E01GocRepairStage.SPP_CONNECTING -> 2
+            E01GocRepairStage.SPP_CONNECTED,
+            E01GocRepairStage.HANDING_OFF,
+            E01GocRepairStage.INSTALLING -> 3
+            E01GocRepairStage.REBOOTING,
+            E01GocRepairStage.RECONNECTING,
+            E01GocRepairStage.COMPLETED -> 4
+            E01GocRepairStage.FAILED -> 0
+        }
     }
 
-    private fun completedRepairSteps(stage: E01GocRepairStage): Int = when (stage) {
-        E01GocRepairStage.IDLE,
-        E01GocRepairStage.PREPARING_TEST -> 0
-        E01GocRepairStage.CANDIDATE_READY,
-        E01GocRepairStage.MFI_PREPARING,
-        E01GocRepairStage.MFI_READY -> 1
-        E01GocRepairStage.SPP_CONNECTING -> 2
-        E01GocRepairStage.SPP_CONNECTED,
-        E01GocRepairStage.HANDING_OFF,
-        E01GocRepairStage.INSTALLING -> 3
-        E01GocRepairStage.REBOOTING,
-        E01GocRepairStage.RECONNECTING -> 4
-        E01GocRepairStage.COMPLETED -> 5
-        E01GocRepairStage.FAILED -> 0
+    private fun completedRepairSteps(
+        stage: E01GocRepairStage,
+        protocol: E01GocRepairProtocol,
+    ): Int = if (protocol == E01GocRepairProtocol.CARLIFE) {
+        when (stage) {
+            E01GocRepairStage.IDLE,
+            E01GocRepairStage.PREPARING_TEST -> 0
+            E01GocRepairStage.CANDIDATE_READY,
+            E01GocRepairStage.MFI_PREPARING,
+            E01GocRepairStage.MFI_READY,
+            E01GocRepairStage.SPP_CONNECTING -> 1
+            E01GocRepairStage.SPP_CONNECTED,
+            E01GocRepairStage.HANDING_OFF,
+            E01GocRepairStage.INSTALLING -> 2
+            E01GocRepairStage.REBOOTING,
+            E01GocRepairStage.RECONNECTING -> 3
+            E01GocRepairStage.COMPLETED -> 4
+            E01GocRepairStage.FAILED -> 0
+        }
+    } else {
+        when (stage) {
+            E01GocRepairStage.IDLE,
+            E01GocRepairStage.PREPARING_TEST -> 0
+            E01GocRepairStage.CANDIDATE_READY,
+            E01GocRepairStage.MFI_PREPARING,
+            E01GocRepairStage.MFI_READY -> 1
+            E01GocRepairStage.SPP_CONNECTING -> 2
+            E01GocRepairStage.SPP_CONNECTED,
+            E01GocRepairStage.HANDING_OFF,
+            E01GocRepairStage.INSTALLING -> 3
+            E01GocRepairStage.REBOOTING,
+            E01GocRepairStage.RECONNECTING -> 4
+            E01GocRepairStage.COMPLETED -> 5
+            E01GocRepairStage.FAILED -> 0
+        }
     }
 
     private fun text(

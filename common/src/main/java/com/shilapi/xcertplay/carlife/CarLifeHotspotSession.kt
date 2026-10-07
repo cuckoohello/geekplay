@@ -118,19 +118,28 @@ private class WifiDirectCarLifeNetworkSession(
 }
 
 internal fun interface CarLifeSppStreamFactory {
-    fun connect(context: Context): BlockingDuplexByteStream
+    fun connect(
+        context: Context,
+        bluetoothAddressOverride: String?,
+    ): BlockingDuplexByteStream
 }
 
 internal object GocCarLifeSppStreamFactory : CarLifeSppStreamFactory {
-    override fun connect(context: Context): BlockingDuplexByteStream {
+    override fun connect(
+        context: Context,
+        bluetoothAddressOverride: String?,
+    ): BlockingDuplexByteStream {
         val devices = EcarxConnectedIphoneLookup(context.applicationContext).use { lookup ->
             lookup.connectedDevices(CONNECTED_PHONE_TIMEOUT_MILLIS)
         }
-        val configuredAddress = AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
+        val configuredAddress = (
+            bluetoothAddressOverride
+                ?: AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
+            )
             .trim()
             .uppercase(Locale.US)
         val target = devices.firstOrNull { it.address == configuredAddress }
-            ?: throw IOException(
+            ?: throw CarLifeSppPreconditionException(
                 if (devices.isEmpty()) {
                     "No phone is connected to both vehicle Bluetooth audio profiles"
                 } else {
@@ -142,3 +151,7 @@ internal object GocCarLifeSppStreamFactory : CarLifeSppStreamFactory {
 
     private const val CONNECTED_PHONE_TIMEOUT_MILLIS = 5_000L
 }
+
+internal class CarLifeSppPreconditionException(
+    message: String,
+) : IOException(message)

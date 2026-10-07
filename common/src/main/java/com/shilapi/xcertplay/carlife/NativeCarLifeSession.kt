@@ -28,9 +28,11 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
                 listener = listener,
                 handshake = CarLifeHandshake(handshakeConfig(context)),
             )
-            CarLifeTransport.WIFI_DIRECT -> throw CarLifeConnectionException(
-                CarLifeFailureKind.WIRELESS_PROTOCOL_UNSUPPORTED,
-                "Native Wi-Fi Direct CarLife transport is not implemented",
+            CarLifeTransport.WIFI_DIRECT -> WifiHotspotCarLifeSession(
+                activity = context,
+                listener = listener,
+                handshake = CarLifeHandshake(handshakeConfig(context)),
+                discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
             )
         }
     }

@@ -55,6 +55,7 @@ class E01GocPlatformBoundaryTest {
                 context,
                 "AA:BB:CC:DD:EE:01",
                 "iPhone",
+                E01GocRepairProtocol.CARPLAY,
             ),
             E01GocFirmwareManager.requestOneClickRepairHandoff(context),
             E01GocFirmwareManager.installOneClickRepair(context),

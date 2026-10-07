@@ -79,6 +79,7 @@ import com.shilapi.xcertplay.orchestration.CarPlayController
 import com.shilapi.xcertplay.orchestration.CarPlayRuntimeConfig
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocRepairProtocol
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.EvChargingConnectors
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
@@ -1332,7 +1333,10 @@ class CarPlayHostActivity : ComponentActivity() {
                 E01GocFirmwareManager.repairProgress(applicationContext).stage ==
                 com.shilapi.xcertplay.system.E01GocRepairStage.RECONNECTING
             ) {
-                E01GocFirmwareManager.markOneClickRepairCompleted(applicationContext)
+                E01GocFirmwareManager.markOneClickRepairCompleted(
+                    applicationContext,
+                    E01GocRepairProtocol.CARPLAY,
+                )
             }
         }
     }
@@ -2121,6 +2125,10 @@ class CarPlayHostActivity : ComponentActivity() {
                     startActivity(
                         Intent(this, E01GocRepairActivity::class.java)
                             .putExtra(EXTRA_E01_GOC_REPAIR_START, true)
+                            .putExtra(
+                                EXTRA_E01_GOC_REPAIR_PROTOCOL,
+                                E01GocRepairProtocol.CARPLAY.name,
+                            )
                             .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, bluetoothAddress)
                             .putExtra(EXTRA_E01_GOC_REPAIR_NAME, bluetoothName),
                     )

@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.system
 
 import android.content.Context
 import android.os.Process
+import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.installGkuiSystemApp
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import com.shilapi.xcertplay.removeGkuiSystemApp
@@ -141,11 +142,106 @@ class E01GocTemporaryStatusTest {
 
         val progress = E01GocFirmwareManager.repairProgress(context)
         assertEquals(E01GocRepairStage.FAILED, progress.stage)
+        assertEquals(E01GocRepairProtocol.CARPLAY, progress.protocol)
         assertEquals(E01GocRepairStage.INSTALLING, progress.failedStage)
         assertEquals("target-final-hash-mismatch", progress.failure)
         assertEquals("AA:BB:CC:DD:EE:01", progress.bluetoothAddress)
         assertEquals("Test iPhone", progress.bluetoothName)
         assertTrue(progress.reconnectPending)
+    }
+
+    @Test
+    fun repairProgressPreservesCarLifeProtocolAcrossProcessRestart() {
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .putString("repair_bluetooth_address", "AA:BB:CC:DD:EE:02")
+            .commit()
+
+        val progress = E01GocFirmwareManager.repairProgress(context)
+
+        assertEquals(E01GocRepairProtocol.CARLIFE, progress.protocol)
+        assertEquals(E01GocRepairStage.RECONNECTING, progress.stage)
+        assertEquals("AA:BB:CC:DD:EE:02", progress.bluetoothAddress)
+    }
+
+    @Test
+    fun carLifeBootstrapRecordsPassForCarLifeRepair() {
+        val systemSha = "e".repeat(64)
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        preferences.edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.SPP_CONNECTING.name)
+            .putString("pending_system_sha", systemSha)
+            .commit()
+
+        assertTrue(
+            E01GocFirmwareManager.recordTemporaryCarLifeStatus(
+                context,
+                CarLifeStatus.SppConnected,
+            ),
+        )
+        assertEquals(
+            E01GocTestStage.SPP_CONNECTED.name,
+            preferences.getString("test_stage", null),
+        )
+        assertEquals("carlife-spp-connected", preferences.getString("test_detail", null))
+        assertEquals(
+            E01GocRepairStage.SPP_CONNECTED,
+            E01GocFirmwareManager.repairProgress(context).stage,
+        )
+    }
+
+    @Test
+    fun mismatchedProtocolCannotAdvanceRepair() {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        preferences.edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.SPP_CONNECTING.name)
+            .putString("pending_system_sha", "f".repeat(64))
+            .commit()
+
+        assertFalse(
+            E01GocFirmwareManager.recordTemporaryCarPlayStatus(
+                context,
+                CarPlayStatus.AttachingNetwork,
+            ),
+        )
+        assertEquals(
+            E01GocRepairStage.SPP_CONNECTING,
+            E01GocFirmwareManager.repairProgress(context).stage,
+        )
+        assertEquals("f".repeat(64), preferences.getString("pending_system_sha", null))
+    }
+
+    @Test
+    fun completionRequiresMatchingProtocolAndReconnectStage() {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        preferences.edit()
+            .putString("repair_protocol", E01GocRepairProtocol.CARLIFE.name)
+            .putString("repair_stage", E01GocRepairStage.RECONNECTING.name)
+            .commit()
+
+        assertFalse(
+            E01GocFirmwareManager.markOneClickRepairCompleted(
+                context,
+                E01GocRepairProtocol.CARPLAY,
+            ),
+        )
+        assertTrue(
+            E01GocFirmwareManager.markOneClickRepairCompleted(
+                context,
+                E01GocRepairProtocol.CARLIFE,
+            ),
+        )
+        assertEquals(
+            E01GocRepairStage.COMPLETED,
+            E01GocFirmwareManager.repairProgress(context).stage,
+        )
+        assertEquals(
+            "wireless-carlife-active",
+            E01GocFirmwareManager.repairProgress(context).detail,
+        )
     }
 
     private companion object {

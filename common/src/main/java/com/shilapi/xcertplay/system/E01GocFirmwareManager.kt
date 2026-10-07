@@ -3,10 +3,16 @@ package com.shilapi.xcertplay.system
 import android.content.Context
 import android.os.Process
 import com.shilapi.xcertplay.CarPlayBackgroundSession
+import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+
+internal enum class E01GocRepairProtocol {
+    CARPLAY,
+    CARLIFE,
+}
 
 internal enum class E01GocFirmwareKind {
     ORIGINAL,
@@ -44,6 +50,7 @@ internal enum class E01GocRepairStage {
 }
 
 internal data class E01GocRepairProgress(
+    val protocol: E01GocRepairProtocol,
     val stage: E01GocRepairStage,
     val detail: String?,
     val failure: String?,
@@ -210,6 +217,7 @@ internal object E01GocFirmwareManager {
     private const val KEY_REPAIR_DETAIL = "repair_detail"
     private const val KEY_REPAIR_FAILURE = "repair_failure"
     private const val KEY_REPAIR_FAILED_STAGE = "repair_failed_stage"
+    private const val KEY_REPAIR_PROTOCOL = "repair_protocol"
     private const val KEY_REPAIR_BLUETOOTH_ADDRESS = "repair_bluetooth_address"
     private const val KEY_REPAIR_BLUETOOTH_NAME = "repair_bluetooth_name"
     private const val KEY_REPAIR_SYSTEM_SHA = "repair_system_sha"
@@ -267,6 +275,11 @@ internal object E01GocFirmwareManager {
             )
         }.getOrDefault(E01GocRepairStage.IDLE)
         return E01GocRepairProgress(
+            protocol = preferences.getString(KEY_REPAIR_PROTOCOL, null)
+                ?.let { saved ->
+                    runCatching { E01GocRepairProtocol.valueOf(saved) }.getOrNull()
+                }
+                ?: E01GocRepairProtocol.CARPLAY,
             stage = stage,
             detail = preferences.getString(KEY_REPAIR_DETAIL, null),
             failure = preferences.getString(KEY_REPAIR_FAILURE, null),
@@ -444,8 +457,35 @@ internal object E01GocFirmwareManager {
     }
 
     fun recordTemporaryCarPlayStatus(context: Context, status: CarPlayStatus): Boolean {
-        if (!isSupported(context)) return false
         val stage = testStageForStatus(status) ?: return false
+        return recordTemporaryStatus(
+            context = context,
+            protocol = E01GocRepairProtocol.CARPLAY,
+            stage = stage,
+            detail = statusDiagnostic(status),
+            failure = (status as? CarPlayStatus.Failed)?.message,
+        )
+    }
+
+    fun recordTemporaryCarLifeStatus(context: Context, status: CarLifeStatus): Boolean {
+        val stage = testStageForCarLifeStatus(status) ?: return false
+        return recordTemporaryStatus(
+            context = context,
+            protocol = E01GocRepairProtocol.CARLIFE,
+            stage = stage,
+            detail = carLifeStatusDiagnostic(status),
+            failure = (status as? CarLifeStatus.Failed)?.error?.detail,
+        )
+    }
+
+    private fun recordTemporaryStatus(
+        context: Context,
+        protocol: E01GocRepairProtocol,
+        stage: E01GocTestStage,
+        detail: String,
+        failure: String?,
+    ): Boolean {
+        if (!isSupported(context)) return false
         if (temporaryOwnerPid != Process.myPid()) return false
         val directory = preparedDirectory ?: return false
         if (
@@ -454,6 +494,8 @@ internal object E01GocFirmwareManager {
         ) {
             return false
         }
+        val repair = repairProgress(context)
+        if (repair.inProgress && repair.protocol != protocol) return false
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (
             preferences.getString(KEY_TEST_CANDIDATE_SHA, null)?.normalizedSha() ==
@@ -464,17 +506,18 @@ internal object E01GocFirmwareManager {
             return false
         }
         if (stage == E01GocTestStage.FAILED) {
-            recordTestFailure(context, (status as CarPlayStatus.Failed).message)
-            if (repairProgress(context).inProgress) {
-                recordRepairFailure(context, status.message)
+            val failureDetail = failure ?: detail
+            recordTestFailure(context, failureDetail)
+            if (repair.inProgress) {
+                recordRepairFailure(context, failureDetail)
             }
             return false
         }
         if (stage != E01GocTestStage.SPP_CONNECTED) {
-            recordTestStage(context, stage, statusDiagnostic(status))
+            recordTestStage(context, stage, detail)
             repairStageForTestStage(stage)?.let { repairStage ->
-                if (repairProgress(context).inProgress) {
-                    recordRepairStage(context, repairStage, statusDiagnostic(status))
+                if (repair.inProgress) {
+                    recordRepairStage(context, repairStage, detail)
                 }
             }
             return false
@@ -488,14 +531,14 @@ internal object E01GocFirmwareManager {
             .putString(KEY_TEST_SYSTEM_SHA, systemSha)
             .remove(KEY_PENDING_SYSTEM_SHA)
             .putString(KEY_TEST_STAGE, E01GocTestStage.SPP_CONNECTED.name)
-            .putString(KEY_TEST_DETAIL, "wireless-spp-connected")
+            .putString(KEY_TEST_DETAIL, detail)
             .remove(KEY_TEST_FAILURE)
             .commit()
-        if (committed && repairProgress(context).inProgress) {
+        if (committed && repair.inProgress) {
             recordRepairStage(
                 context,
                 E01GocRepairStage.SPP_CONNECTED,
-                "wireless-spp-connected",
+                detail,
             )
         }
         return committed
@@ -551,11 +594,15 @@ internal object E01GocFirmwareManager {
         context: Context,
         bluetoothAddress: String,
         bluetoothName: String,
+        protocol: E01GocRepairProtocol,
     ): E01GocOperationResult {
         if (!isSupported(context)) return unsupportedOperation()
         val normalizedAddress = bluetoothAddress.trim().uppercase(Locale.US)
         if (!BLUETOOTH_ADDRESS.matches(normalizedAddress)) {
-            val failure = "repair-iphone-address-invalid"
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_REPAIR_PROTOCOL, protocol.name)
+                .apply()
+            val failure = "repair-bluetooth-address-invalid"
             recordRepairFailure(context, failure)
             return E01GocOperationResult.Failure(failure)
         }
@@ -575,6 +622,7 @@ internal object E01GocFirmwareManager {
             }
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_REPAIR_PROTOCOL, protocol.name)
             .putString(KEY_REPAIR_BLUETOOTH_ADDRESS, normalizedAddress)
             .putString(KEY_REPAIR_BLUETOOTH_NAME, bluetoothName.trim())
             .putString(KEY_REPAIR_STAGE, E01GocRepairStage.PREPARING_TEST.name)
@@ -801,15 +849,32 @@ internal object E01GocFirmwareManager {
         return repairProgress(appContext)
     }
 
-    fun markOneClickRepairCompleted(context: Context) {
-        if (!isSupported(context)) return
+    fun markOneClickRepairCompleted(
+        context: Context,
+        protocol: E01GocRepairProtocol,
+    ): Boolean {
+        if (!isSupported(context)) return false
+        val repair = repairProgress(context)
+        if (
+            repair.protocol != protocol ||
+            repair.stage != E01GocRepairStage.RECONNECTING
+        ) {
+            return false
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_REPAIR_STAGE, E01GocRepairStage.COMPLETED.name)
-            .putString(KEY_REPAIR_DETAIL, "wireless-carplay-active")
+            .putString(
+                KEY_REPAIR_DETAIL,
+                when (protocol) {
+                    E01GocRepairProtocol.CARPLAY -> "wireless-carplay-active"
+                    E01GocRepairProtocol.CARLIFE -> "wireless-carlife-active"
+                },
+            )
             .remove(KEY_REPAIR_FAILURE)
             .remove(KEY_REPAIR_SYSTEM_SHA)
             .putBoolean(KEY_REPAIR_RECONNECT_PENDING, false)
             .apply()
+        return true
     }
 
     fun acknowledgeOneClickRepair(context: Context) {
@@ -823,6 +888,7 @@ internal object E01GocFirmwareManager {
             .remove(KEY_REPAIR_DETAIL)
             .remove(KEY_REPAIR_FAILURE)
             .remove(KEY_REPAIR_FAILED_STAGE)
+            .remove(KEY_REPAIR_PROTOCOL)
             .remove(KEY_REPAIR_BLUETOOTH_ADDRESS)
             .remove(KEY_REPAIR_BLUETOOTH_NAME)
             .remove(KEY_REPAIR_SYSTEM_SHA)
@@ -981,6 +1047,14 @@ internal object E01GocFirmwareManager {
         else -> null
     }
 
+    internal fun testStageForCarLifeStatus(status: CarLifeStatus): E01GocTestStage? =
+        when (status) {
+            CarLifeStatus.WaitingForWirelessSpp -> E01GocTestStage.SPP_CONNECTING
+            CarLifeStatus.SppConnected -> E01GocTestStage.SPP_CONNECTED
+            is CarLifeStatus.Failed -> E01GocTestStage.FAILED
+            else -> null
+        }
+
     fun diagnosticReport(context: Context): String {
         if (!isSupported(context)) return "GOC diagnostics: unsupported-platform"
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -990,9 +1064,14 @@ internal object E01GocFirmwareManager {
         val stage = preferences.getString(KEY_TEST_STAGE, null) ?: E01GocTestStage.NOT_STARTED.name
         val detail = preferences.getString(KEY_TEST_DETAIL, null).orEmpty()
         val failure = preferences.getString(KEY_TEST_FAILURE, null).orEmpty()
+        val repair = repairProgress(context)
         return buildString {
             appendLine("Supervisor: ${supervisor.first.name}; detail=${supervisor.second.orEmpty()}")
             appendLine("GOC test: $stage; detail=$detail")
+            appendLine(
+                "GOC repair: ${repair.protocol.name}/${repair.stage.name}; " +
+                    "detail=${repair.detail.orEmpty()}",
+            )
             appendLine("Failure: $failure")
             append(
                 "Firmware operation: ${firmware.action.name}/${firmware.stage.name}; " +
@@ -1015,6 +1094,7 @@ internal object E01GocFirmwareManager {
         E01GocOperationResult.Failure("unsupported-platform")
 
     private fun idleRepairProgress() = E01GocRepairProgress(
+        protocol = E01GocRepairProtocol.CARPLAY,
         stage = E01GocRepairStage.IDLE,
         detail = null,
         failure = null,
@@ -1252,6 +1332,14 @@ internal object E01GocFirmwareManager {
         CarPlayStatus.ConnectingControl -> "wireless-iap2-control"
         CarPlayStatus.RunningWirelessControl -> "wireless-control-running"
         is CarPlayStatus.Failed -> status.message
+        else -> status.javaClass.simpleName
+    }
+
+    private fun carLifeStatusDiagnostic(status: CarLifeStatus): String = when (status) {
+        CarLifeStatus.WaitingForWirelessSpp -> "carlife-spp-connect"
+        CarLifeStatus.SppConnected -> "carlife-spp-connected"
+        is CarLifeStatus.Failed ->
+            status.error.detail ?: "carlife-${status.error.kind.name.lowercase(Locale.US)}"
         else -> status.javaClass.simpleName
     }
 

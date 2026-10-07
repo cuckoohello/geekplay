@@ -5,6 +5,8 @@ sealed interface CarLifeStatus {
     data object PreparingHotspot : CarLifeStatus
     data object StartingProtocol : CarLifeStatus
     data object WaitingForWirelessPhone : CarLifeStatus
+    data object WaitingForWirelessSpp : CarLifeStatus
+    data object SppConnected : CarLifeStatus
     data object RequestingUsbPermission : CarLifeStatus
     data object SwitchingUsbMode : CarLifeStatus
     data class NegotiatingProtocol(val progressPercent: Int) : CarLifeStatus
@@ -30,6 +32,8 @@ enum class CarLifeFailureKind(
     PHONE_UNSUPPORTED("CL-204", false),
     SCREEN_PERMISSION_REQUIRED("CL-205", true),
     WIRELESS_DISCOVERY_TIMEOUT("CL-206", true),
+    WIRELESS_BLUETOOTH_NOT_CONNECTED("CL-207", true),
+    GOC_SPP_UNAVAILABLE("CL-208", true),
     DEVICE_DETACHED("CL-301", true),
     HEARTBEAT_TIMEOUT("CL-302", true),
     NETWORK_DISCONNECTED("CL-303", true),

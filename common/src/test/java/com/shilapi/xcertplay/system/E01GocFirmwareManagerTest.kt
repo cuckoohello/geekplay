@@ -1,5 +1,8 @@
 package com.shilapi.xcertplay.system
 
+import com.shilapi.xcertplay.carlife.CarLifeFailure
+import com.shilapi.xcertplay.carlife.CarLifeFailureKind
+import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -398,6 +401,24 @@ class E01GocFirmwareManagerTest {
         assertEquals(
             E01GocTestStage.FAILED,
             E01GocFirmwareManager.testStageForStatus(sppFailure),
+        )
+        assertEquals(
+            E01GocTestStage.SPP_CONNECTING,
+            E01GocFirmwareManager.testStageForCarLifeStatus(
+                CarLifeStatus.WaitingForWirelessSpp,
+            ),
+        )
+        assertEquals(
+            E01GocTestStage.SPP_CONNECTED,
+            E01GocFirmwareManager.testStageForCarLifeStatus(CarLifeStatus.SppConnected),
+        )
+        assertEquals(
+            E01GocTestStage.FAILED,
+            E01GocFirmwareManager.testStageForCarLifeStatus(
+                CarLifeStatus.Failed(
+                    CarLifeFailure(CarLifeFailureKind.GOC_SPP_UNAVAILABLE, "SPP unavailable"),
+                ),
+            ),
         )
     }
 

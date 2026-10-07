@@ -27,6 +27,8 @@ internal class WirelessCarLifeController(
     private val networkFactory: CarLifeWirelessNetworkSessionFactory =
         defaultNetworkFactory(transport),
     private val sppFactory: CarLifeSppStreamFactory = GocCarLifeSppStreamFactory,
+    private val sppValidationOnly: Boolean = false,
+    private val repairBluetoothAddress: String? = null,
 ) : CarLifeConnectionController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -51,6 +53,7 @@ internal class WirelessCarLifeController(
             CarLifeStatus.PreparingHotspot -> CarLifeFailureKind.HOTSPOT_UNAVAILABLE
             CarLifeStatus.StartingProtocol,
             CarLifeStatus.WaitingForWirelessPhone -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+            CarLifeStatus.WaitingForWirelessSpp -> CarLifeFailureKind.GOC_SPP_UNAVAILABLE
             else -> when {
                 !attached -> CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
                 !established -> CarLifeFailureKind.PROTOCOL_TIMEOUT
@@ -221,12 +224,23 @@ internal class WirelessCarLifeController(
         session: CarLifeSession,
     ) {
         while (!closed.get() && generation == attemptGeneration) {
+            dispatch(attemptGeneration) {
+                updateStatus(CarLifeStatus.WaitingForWirelessSpp)
+                scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+            }
             val stream = try {
-                sppFactory.connect(activity.applicationContext)
+                sppFactory.connect(
+                    activity.applicationContext,
+                    repairBluetoothAddress,
+                )
             } catch (error: Throwable) {
                 dispatch(attemptGeneration) {
                     fail(
-                        CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT,
+                        if (error is CarLifeSppPreconditionException) {
+                            CarLifeFailureKind.WIRELESS_BLUETOOTH_NOT_CONNECTED
+                        } else {
+                            CarLifeFailureKind.GOC_SPP_UNAVAILABLE
+                        },
                         error.message ?: error.javaClass.simpleName,
                     )
                 }
@@ -239,6 +253,7 @@ internal class WirelessCarLifeController(
             sppStream = stream
             val reader = CarLifeWirelessFrameReader(stream)
             var reconnect = false
+            var sppConnectedReported = false
             try {
                 while (!closed.get() && generation == attemptGeneration) {
                     val frame = try {
@@ -254,6 +269,8 @@ internal class WirelessCarLifeController(
                         }
                         continue
                     }
+                    val knownService =
+                        CarLifeWirelessBootstrapCodec.isKnownService(frame.serviceType)
                     when (frame.serviceType) {
                         CarLifeWirelessBootstrapCodec.COMMUNICATION_READY -> Unit
                         CarLifeWirelessBootstrapCodec.WIRELESS_INFO_REQUEST ->
@@ -265,9 +282,22 @@ internal class WirelessCarLifeController(
                             stream.send(CarLifeWirelessBootstrapCodec.ipRequest())
                         }
                         CarLifeWirelessBootstrapCodec.WIRELESS_IP_RESPONSE -> {
-                            val phoneIp = CarLifeWirelessBootstrapCodec.phoneIpv4(frame.payload)
-                            session.attachWireless(phoneIp)
+                            if (!sppValidationOnly) {
+                                val phoneIp =
+                                    CarLifeWirelessBootstrapCodec.phoneIpv4(frame.payload)
+                                session.attachWireless(phoneIp)
+                            }
                         }
+                    }
+                    if (!sppConnectedReported && knownService) {
+                        sppConnectedReported = true
+                        dispatch(attemptGeneration) {
+                            updateStatus(CarLifeStatus.SppConnected)
+                            if (!sppValidationOnly) {
+                                scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
+                            }
+                        }
+                        if (sppValidationOnly) return
                     }
                 }
             } catch (error: Throwable) {

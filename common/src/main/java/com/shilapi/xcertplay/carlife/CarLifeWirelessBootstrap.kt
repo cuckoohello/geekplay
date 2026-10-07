@@ -64,6 +64,12 @@ internal object CarLifeWirelessBootstrapCodec {
     const val WIRELESS_IP_REQUEST = 1_081_350
     const val WIRELESS_IP_RESPONSE = 1_048_583
 
+    fun isKnownService(serviceType: Int): Boolean =
+        serviceType == COMMUNICATION_READY ||
+            serviceType == WIRELESS_INFO_REQUEST ||
+            serviceType == WIRELESS_TARGET_REQUEST ||
+            serviceType == WIRELESS_IP_RESPONSE
+
     fun infoResponse(
         wirelessType: Int = WIRELESS_TYPE_WIFI_DIRECT,
         wifiFrequency: Int = WIFI_FREQUENCY_5_GHZ,

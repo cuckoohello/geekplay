@@ -12,17 +12,22 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Head-unit CarLife session over the phone-hosted Wi-Fi hotspot.
+ * Head-unit CarLife session over Wi-Fi.
  *
- * The phone broadcasts `CarlifeHost` on UDP :7999, then listens on seven TCP
+ * In hotspot mode the phone endpoint comes from its `CarlifeHost` UDP :7999
+ * broadcast. In Wi-Fi Direct mode the Bluetooth bootstrap supplies the same
+ * endpoint through [attachWireless]. The phone then listens on seven TCP
  * channels (7240 COMMAND, 8240 VIDEO, 9240 AUDIO, 9241 AUDIO_TTS,
- * 9242 AUDIO_VR, 9340 TOUCH, 9440 DATA). The head-unit (us) must open all
- * seven sockets outbound; the phone will not report "connected" until the
- * non-DATA sockets reach ConnectManager.TOTAL_SOCKET == 6.
+ * 9242 AUDIO_VR, 9340 TOUCH, 9440 DATA). The head-unit must open all seven
+ * sockets outbound; the phone will not report "connected" until the non-DATA
+ * sockets reach ConnectManager.TOTAL_SOCKET == 6.
  *
  * The CarLife v4.0 handshake on 7240 reuses the same state machine as the
  * USB bulk path: HU_PROTOCOL_VERSION -> PROTOCOL_VERSION_MATCH_STATUS ->
@@ -36,6 +41,8 @@ internal class WifiHotspotCarLifeSession(
     activity: Activity,
     private val listener: CarLifeSessionListener,
     private val handshake: CarLifeHandshake,
+    private val discoveryMode: CarLifeWifiDiscoveryMode =
+        CarLifeWifiDiscoveryMode.UDP_BROADCAST,
     private val socketFactory: HotspotSocketFactory = DefaultHotspotSocketFactory,
 ) : CarLifeSession {
     override val projectionView: View = View(activity).apply {
@@ -43,14 +50,16 @@ internal class WifiHotspotCarLifeSession(
     }
 
     private val worker = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "carlife-hotspot").apply { isDaemon = true }
+        Thread(task, "carlife-wifi").apply { isDaemon = true }
     }
     private val secondaryExecutor = Executors.newFixedThreadPool(SECONDARY_PORTS.size) { task ->
-        Thread(task, "carlife-hotspot-sec").apply { isDaemon = true }
+        Thread(task, "carlife-wifi-sec").apply { isDaemon = true }
     }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val openStreams = CopyOnWriteArrayList<BlockingDuplexByteStream>()
+    private val attachedPhoneIp = AtomicReference<String?>()
+    private val attachedPhone = CountDownLatch(1)
 
     @Volatile
     private var udpSocket: DatagramSocket? = null
@@ -58,6 +67,14 @@ internal class WifiHotspotCarLifeSession(
     override fun start() {
         if (closed.get() || !started.compareAndSet(false, true)) return
         worker.execute(::runSession)
+    }
+
+    override fun attachWireless(phoneIp: String) {
+        require(phoneIp.isNotBlank()) { "phoneIp must not be blank" }
+        if (closed.get()) return
+        if (attachedPhoneIp.compareAndSet(null, phoneIp)) {
+            attachedPhone.countDown()
+        }
     }
 
     override fun onResume() = Unit
@@ -68,6 +85,7 @@ internal class WifiHotspotCarLifeSession(
         if (!closed.compareAndSet(false, true)) return
         runCatching { udpSocket?.close() }
         udpSocket = null
+        attachedPhone.countDown()
         openStreams.forEach { stream -> runCatching { stream.close() } }
         openStreams.clear()
         worker.shutdownNow()
@@ -77,9 +95,12 @@ internal class WifiHotspotCarLifeSession(
     private fun runSession() {
         var terminalEventReported = false
         try {
-            val phoneIp = waitForPhoneBroadcast() ?: return
+            val phoneIp = when (discoveryMode) {
+                CarLifeWifiDiscoveryMode.UDP_BROADCAST -> waitForPhoneBroadcast()
+                CarLifeWifiDiscoveryMode.EXPLICIT_IP -> waitForAttachedPhone()
+            } ?: return
             if (closed.get()) return
-            Log.i(TAG, "phone broadcast received from $phoneIp")
+            Log.i(TAG, "phone endpoint resolved as $phoneIp via ${discoveryMode.name}")
             listener.onAttached()
             val commandStream = socketFactory.connect(phoneIp, COMMAND_PORT, SECONDARY_READ_TIMEOUT_MILLIS)
             openStreams.add(commandStream)
@@ -123,6 +144,16 @@ internal class WifiHotspotCarLifeSession(
             runCatching { udpSocket?.close() }
             udpSocket = null
         }
+    }
+
+    private fun waitForAttachedPhone(): String? {
+        if (attachedPhone.await(DISCOVERY_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+            return attachedPhoneIp.get()
+        }
+        if (closed.get()) return null
+        throw SocketTimeoutException(
+            "No CarLife Wi-Fi Direct phone IP within ${DISCOVERY_TIMEOUT_MILLIS}ms",
+        )
     }
 
     private fun waitForPhoneBroadcast(): String? {
@@ -254,6 +285,11 @@ internal class WifiHotspotCarLifeSession(
             "DATA" to 9440,
         )
     }
+}
+
+internal enum class CarLifeWifiDiscoveryMode {
+    UDP_BROADCAST,
+    EXPLICIT_IP,
 }
 
 internal interface HotspotSocketFactory {

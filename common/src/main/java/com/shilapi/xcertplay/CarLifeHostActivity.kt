@@ -30,6 +30,9 @@ import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
 import com.shilapi.xcertplay.carlife.WirelessCarLifeController
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
+import com.shilapi.xcertplay.system.E01GocFirmwareManager
+import com.shilapi.xcertplay.system.E01GocRepairProtocol
+import com.shilapi.xcertplay.system.E01GocRepairStage
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import com.shilapi.xcertplay.transport.UsbProjectionDeviceClassifier
 import com.shilapi.xcertplay.transport.UsbProjectionTarget
@@ -47,6 +50,14 @@ internal fun sanitizeCarLifeFailureDetail(detail: String?): String? {
         ?.take(CARLIFE_FAILURE_DETAIL_LIMIT)
 }
 
+internal fun shouldOfferE01GocRepair(
+    transport: CarLifeTransport,
+    status: CarLifeStatus,
+): Boolean =
+    transport == CarLifeTransport.WIFI_DIRECT &&
+        status is CarLifeStatus.Failed &&
+        status.error.kind == CarLifeFailureKind.GOC_SPP_UNAVAILABLE
+
 class CarLifeHostActivity : ComponentActivity() {
     private var controller: CarLifeConnectionController? = null
     private var transport = CarLifeTransport.USB_AOA
@@ -60,6 +71,9 @@ class CarLifeHostActivity : ComponentActivity() {
     private var connectionStepViews: List<TextView> = emptyList()
     private var connectionStepIndex = 0
     private var retryButton: Button? = null
+    private var gocRepairButton: Button? = null
+    private var gocSppFailureDetected = false
+    private var temporaryValidationCompleting = false
     private var hideTopBar = true
     private var hideBottomBar = true
 
@@ -162,6 +176,7 @@ class CarLifeHostActivity : ComponentActivity() {
         connectionEyebrowView = null
         connectionRecoveryView = null
         connectionStepViews = emptyList()
+        gocRepairButton = null
         super.onDestroy()
     }
 
@@ -185,6 +200,8 @@ class CarLifeHostActivity : ComponentActivity() {
                 transport = transport,
                 reportStatus = ::onStatus,
                 onProjectionView = ::showProjectionView,
+                sppValidationOnly = isOneClickRepairTest(),
+                repairBluetoothAddress = repairBluetoothAddress(),
             )
         }
     }
@@ -365,6 +382,21 @@ class CarLifeHostActivity : ComponentActivity() {
                 },
             )
         }
+        gocRepairButton = actionButton(
+            getString(R.string.open_goc_firmware_management),
+            primary = false,
+        ) {
+            openGocRepair()
+        }.apply {
+            visibility = View.GONE
+        }.also {
+            detail.addView(
+                it,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply {
+                    bottomMargin = dp(10)
+                },
+            )
+        }
         detail.addView(
             actionButton(getString(R.string.back_to_geekplay), primary = false) {
                 returnToHome()
@@ -400,7 +432,31 @@ class CarLifeHostActivity : ComponentActivity() {
 
     private fun onStatus(next: CarLifeStatus) {
         status = next
+        val repairTest = isOneClickRepairTest()
+        if (repairTest) {
+            val validated = E01GocFirmwareManager.recordTemporaryCarLifeStatus(this, next)
+            if (validated) {
+                completeTemporarySppValidation()
+                return
+            }
+            if (next is CarLifeStatus.Failed) {
+                failTemporarySppValidation(
+                    next.error.detail ?: next.error.kind.name,
+                )
+                return
+            }
+        }
+        gocSppFailureDetected =
+            HeadUnitCapabilityResolver.read(this).gocFirmwareManagement &&
+                !repairTest &&
+                shouldOfferE01GocRepair(transport, next)
+        gocRepairButton?.visibility =
+            if (gocSppFailureDetected) View.VISIBLE else View.GONE
         if (next is CarLifeStatus.Running) {
+            E01GocFirmwareManager.markOneClickRepairCompleted(
+                applicationContext,
+                E01GocRepairProtocol.CARLIFE,
+            )
             connectionStepIndex = next.connectionStepIndex()
             statusPanel?.visibility = View.GONE
             applySystemBars()
@@ -435,6 +491,16 @@ class CarLifeHostActivity : ComponentActivity() {
                 showStatus(
                     R.string.wireless_carlife_waiting_phone,
                     wirelessWaitingDetail(),
+                )
+            CarLifeStatus.WaitingForWirelessSpp ->
+                showStatus(
+                    R.string.wireless_carlife_waiting_spp,
+                    R.string.wireless_carlife_waiting_spp_detail,
+                )
+            CarLifeStatus.SppConnected ->
+                showStatus(
+                    R.string.wireless_carlife_spp_connected,
+                    R.string.wireless_carlife_spp_connected_detail,
                 )
             CarLifeStatus.RequestingUsbPermission ->
                 showStatus(
@@ -509,6 +575,8 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeStatus.WaitingForWirelessPhone,
         CarLifeStatus.RequestingUsbPermission,
         CarLifeStatus.SwitchingUsbMode -> 0
+        CarLifeStatus.WaitingForWirelessSpp,
+        CarLifeStatus.SppConnected,
         is CarLifeStatus.NegotiatingProtocol -> 1
         CarLifeStatus.Authenticating -> 2
         CarLifeStatus.PreparingDisplay,
@@ -531,6 +599,10 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeFailureKind.PHONE_UNSUPPORTED -> R.string.carlife_error_phone_unsupported
         CarLifeFailureKind.SCREEN_PERMISSION_REQUIRED -> R.string.carlife_error_screen_permission
         CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT -> wirelessDiscoveryText()
+        CarLifeFailureKind.WIRELESS_BLUETOOTH_NOT_CONNECTED ->
+            R.string.wireless_carlife_error_bluetooth_not_connected
+        CarLifeFailureKind.GOC_SPP_UNAVAILABLE ->
+            R.string.wireless_carlife_error_goc_spp
         CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
         CarLifeFailureKind.HEARTBEAT_TIMEOUT -> R.string.carlife_error_heartbeat
         CarLifeFailureKind.NETWORK_DISCONNECTED -> wirelessDisconnectedText()
@@ -552,6 +624,64 @@ class CarLifeHostActivity : ComponentActivity() {
             }
             setOnClickListener { action() }
         }
+
+    private fun openGocRepair() {
+        if (!gocSppFailureDetected) return
+        val address = AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(this)
+        val name = AirPlayPersistence.loadWirelessCarLifeBluetoothName(this)
+        controller?.close()
+        controller = null
+        startActivity(
+            Intent(this, E01GocRepairActivity::class.java)
+                .putExtra(EXTRA_E01_GOC_REPAIR_START, true)
+                .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARLIFE.name)
+                .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, address)
+                .putExtra(EXTRA_E01_GOC_REPAIR_NAME, name),
+        )
+        finish()
+    }
+
+    private fun completeTemporarySppValidation() {
+        if (temporaryValidationCompleting) return
+        temporaryValidationCompleting = true
+        controller?.close()
+        controller = null
+        Thread(
+            {
+                E01GocFirmwareManager.requestOneClickRepairHandoff(applicationContext)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    startActivity(Intent(this, E01GocRepairActivity::class.java))
+                    finish()
+                }
+            },
+            "geekplay-carlife-repair-handoff",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun failTemporarySppValidation(detail: String) {
+        if (temporaryValidationCompleting) return
+        temporaryValidationCompleting = true
+        controller?.close()
+        controller = null
+        Thread(
+            {
+                E01GocFirmwareManager.abortOneClickRepair(applicationContext, detail)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    startActivity(Intent(this, E01GocRepairActivity::class.java))
+                    finish()
+                }
+            },
+            "geekplay-carlife-repair-abort",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     private fun returnToHome() {
         controller?.close()
@@ -580,7 +710,10 @@ class CarLifeHostActivity : ComponentActivity() {
         CarLifeTransport.WIFI_HOTSPOT ->
             acceptsWirelessLaunch(WirelessHotspotMode.HEAD_UNIT_HOTSPOT)
         CarLifeTransport.WIFI_DIRECT ->
-            acceptsWirelessLaunch(WirelessHotspotMode.WIFI_P2P) &&
+            (
+                isCarLifeRepairLaunch() ||
+                    acceptsWirelessLaunch(WirelessHotspotMode.WIFI_P2P)
+                ) &&
                 HeadUnitCapabilityResolver.read(this).gocBluetooth
         CarLifeTransport.USB_AOA -> {
             val mode = AirPlayPersistence.loadWiredProjectionMode(this)
@@ -707,6 +840,19 @@ class CarLifeHostActivity : ComponentActivity() {
             UsbProjectionTarget.NONE
         }
 
+    private fun isOneClickRepairTest(): Boolean =
+        isCarLifeRepairLaunch() &&
+            intent.getBooleanExtra(EXTRA_E01_GOC_REPAIR_TEST, false)
+
+    private fun isCarLifeRepairLaunch(): Boolean =
+        intent.getStringExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL) ==
+            E01GocRepairProtocol.CARLIFE.name &&
+            !intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS).isNullOrBlank()
+
+    private fun repairBluetoothAddress(): String? =
+        intent.getStringExtra(EXTRA_E01_GOC_REPAIR_ADDRESS)
+            ?.takeIf { isCarLifeRepairLaunch() }
+
     private fun Intent.usbDevice(): UsbDevice? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
@@ -732,6 +878,16 @@ class CarLifeHostActivity : ComponentActivity() {
         internal fun wirelessDirectIntent(context: Context): Intent =
             Intent(context, CarLifeHostActivity::class.java)
                 .putExtra(EXTRA_TRANSPORT, CarLifeTransport.WIFI_DIRECT.intentValue)
+
+        internal fun wirelessDirectRepairIntent(
+            context: Context,
+            bluetoothAddress: String,
+            validation: Boolean,
+        ): Intent =
+            wirelessDirectIntent(context)
+                .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARLIFE.name)
+                .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, bluetoothAddress)
+                .putExtra(EXTRA_E01_GOC_REPAIR_TEST, validation)
 
         private val BACKGROUND = GeekPlayTheme.BACKGROUND
         private val SURFACE = GeekPlayTheme.SURFACE

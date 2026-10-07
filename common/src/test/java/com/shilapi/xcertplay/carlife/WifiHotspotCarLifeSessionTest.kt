@@ -114,6 +114,26 @@ class WifiHotspotCarLifeSessionTest {
         session.close()
     }
 
+    @Test
+    fun explicitIpModeSkipsUdpDiscoveryAndUsesAttachedPhoneAddress() {
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = socketFactory,
+        )
+
+        session.start()
+        session.attachWireless("192.168.49.2")
+        listener.awaitAttached()
+
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        assertEquals(0, socketFactory.udpOpenCount)
+        assertTrue(socketFactory.connectedHosts.all { it == "192.168.49.2" })
+        session.close()
+    }
+
     private fun awaitRequest(stream: ScriptedStream, expectedService: Int) {
         val packet = stream.awaitSent()
         val frame = CarLifeHotspotFrameCodec.decode(packet)
@@ -163,10 +183,23 @@ private class FakeHotspotSocketFactory(
     private val udp: FakeUdpSocket,
     val connections: Map<Int, BlockingDuplexByteStream>,
 ) : HotspotSocketFactory {
-    override fun openUdpBroadcastListener(port: Int): DatagramSocket = udp.datagramSocket()
-    override fun connect(host: String, port: Int, readTimeoutMillis: Long): BlockingDuplexByteStream =
-        connections[port]
+    @Volatile var udpOpenCount = 0
+    val connectedHosts = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+    override fun openUdpBroadcastListener(port: Int): DatagramSocket {
+        udpOpenCount++
+        return udp.datagramSocket()
+    }
+
+    override fun connect(
+        host: String,
+        port: Int,
+        readTimeoutMillis: Long,
+    ): BlockingDuplexByteStream {
+        connectedHosts += host
+        return connections[port]
             ?: throw java.io.IOException("Unmocked hotspot port $port")
+    }
 }
 
 private class FakeUdpSocket(payload: String, from: String) {
