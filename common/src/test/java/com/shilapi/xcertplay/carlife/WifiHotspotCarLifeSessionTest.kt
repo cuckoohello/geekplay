@@ -1,0 +1,268 @@
+package com.shilapi.xcertplay.carlife
+
+import android.app.Activity
+import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30])
+class WifiHotspotCarLifeSessionTest {
+    private val activity: Activity =
+        Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val listener = RecordingListener()
+    private val commandStream = ScriptedStream()
+    private val videoStream = ScriptedStream()
+    private val audioStream = ScriptedStream()
+    private val audioTtsStream = ScriptedStream()
+    private val audioVrStream = ScriptedStream()
+    private val touchStream = ScriptedStream()
+    private val dataStream = ScriptedStream()
+    private val socketFactory = FakeHotspotSocketFactory(
+        udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
+        connections = mapOf(
+            7240 to commandStream,
+            8240 to videoStream,
+            9240 to audioStream,
+            9241 to audioTtsStream,
+            9242 to audioVrStream,
+            9340 to touchStream,
+            9440 to dataStream,
+        ),
+    )
+
+    @After
+    fun tearDown() {
+        commandStream.close()
+    }
+
+    @Test
+    fun completesHandshakeAndReportsFirstVideoPacket() {
+        val handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG)
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = handshake,
+            socketFactory = socketFactory,
+        )
+
+        session.start()
+        listener.awaitAttached()
+
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+                protoVarInt(1, 1),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.HU_STATISTICS)
+        awaitRequest(commandStream, CarLifeService.HU_DEVICE_INFO)
+        awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
+
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(CarLifeService.MOBILE_DEVICE_INFO, ByteArray(0)),
+        )
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.MOBILE_AUTHENTICATION_RESULT,
+                protoVarInt(1, 1),
+            ),
+        )
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.VIDEO_ENCODER_INIT_DONE,
+                encodeVideoInit(1280, 720, 30),
+            ),
+        )
+
+        awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_START)
+        listener.awaitEstablished()
+
+        videoStream.enqueue(byteArrayOf(0, 0, 0, 1, 0x41))
+        listener.awaitFirstVideoPacket()
+        session.close()
+    }
+
+    @Test
+    fun exposesProjectionView() {
+        val handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG)
+        val socketFactory = FakeHotspotSocketFactory(
+            udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
+            connections = emptyMap(),
+        )
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = handshake,
+            socketFactory = socketFactory,
+        )
+        assertEquals(android.graphics.Color.BLACK, (session.projectionView.background as? android.graphics.drawable.ColorDrawable)?.color)
+        session.close()
+    }
+
+    private fun awaitRequest(stream: ScriptedStream, expectedService: Int) {
+        val packet = stream.awaitSent()
+        val frame = CarLifeHotspotFrameCodec.decode(packet)
+        assertEquals("service $expectedService", expectedService, frame.serviceType)
+    }
+
+    private companion object {
+        val SAMPLE_HANDSHAKE_CONFIG = CarLifeHandshakeConfig(
+            statistics = CarLifeStatisticsInfo(
+                cuid = "test",
+                versionName = "0.0.0",
+                versionCode = 1,
+                channel = "20312173",
+                connectCount = 1,
+                connectSuccessCount = 1,
+                connectTimeMillis = 0,
+            ),
+            deviceInfo = CarLifeDeviceInfo(os = "linux", model = "test"),
+            videoEncoderInfo = CarLifeVideoEncoderInfo(1280, 720, 30),
+        )
+
+        fun protoVarInt(fieldNumber: Int, value: Int): ByteArray {
+            require(value >= 0)
+            val tag = ((fieldNumber shl 3) or 0).toByte()
+            val encoded = encodeVarint(value.toLong())
+            return byteArrayOf(tag) + encoded
+        }
+
+        fun encodeVarint(value: Long): ByteArray {
+            require(value >= 0)
+            val out = java.io.ByteArrayOutputStream()
+            var remaining = value
+            while (remaining and (-0x80L) != 0L) {
+                out.write(((remaining and 0x7f) or 0x80).toInt())
+                remaining = remaining ushr 7
+            }
+            out.write(remaining.toInt())
+            return out.toByteArray()
+        }
+
+        fun encodeVideoInit(width: Int, height: Int, frameRate: Int): ByteArray =
+            protoVarInt(1, width) + protoVarInt(2, height) + protoVarInt(3, frameRate)
+    }
+}
+
+private class FakeHotspotSocketFactory(
+    private val udp: FakeUdpSocket,
+    val connections: Map<Int, BlockingDuplexByteStream>,
+) : HotspotSocketFactory {
+    override fun openUdpBroadcastListener(port: Int): DatagramSocket = udp.datagramSocket()
+    override fun connect(host: String, port: Int, readTimeoutMillis: Long): BlockingDuplexByteStream =
+        connections[port]
+            ?: throw java.io.IOException("Unmocked hotspot port $port")
+}
+
+private class FakeUdpSocket(payload: String, from: String) {
+    private val packetBytes = payload.toByteArray(Charsets.US_ASCII)
+    private val fromAddress = InetAddress.getByName(from)
+    private val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun datagramSocket(): DatagramSocket {
+        val socket = object : DatagramSocket(null as java.net.SocketAddress?) {
+            override fun receive(p: DatagramPacket) {
+                if (delivered.compareAndSet(false, true)) {
+                    System.arraycopy(packetBytes, 0, p.data, 0, packetBytes.size)
+                    p.length = packetBytes.size
+                    p.address = fromAddress
+                    p.port = 42123
+                    return
+                }
+                try {
+                    Thread.sleep(soTimeout.toLong().coerceAtLeast(10L))
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                throw java.net.SocketTimeoutException("no more packets")
+            }
+        }
+        socket.reuseAddress = true
+        socket.bind(InetSocketAddress(0))
+        return socket
+    }
+}
+
+private class ScriptedStream : BlockingDuplexByteStream {
+    private val outgoing = java.util.concurrent.LinkedBlockingDeque<ByteArray>()
+    private val incoming = ArrayDeque<ByteArray>()
+    private val recvGate = Object()
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override fun send(data: ByteArray) {
+        outgoing.put(data)
+    }
+
+    override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+        synchronized(recvGate) {
+            val deadlineNanos = System.nanoTime() +
+                TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+            while (incoming.isEmpty()) {
+                if (closed.get()) return ByteArray(0)
+                val remaining = deadlineNanos - System.nanoTime()
+                if (remaining <= 0) return null
+                val millis = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1L)
+                recvGate.wait(millis)
+            }
+            return incoming.removeFirst()
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(recvGate) { recvGate.notifyAll() }
+    }
+
+    fun enqueue(data: ByteArray) {
+        synchronized(recvGate) {
+            incoming.add(data)
+            recvGate.notifyAll()
+        }
+    }
+
+    fun awaitSent(): ByteArray =
+        outgoing.pollFirst(10, TimeUnit.SECONDS)
+            ?: error("Timed out waiting for a frame to be sent")
+}
+
+private class RecordingListener : CarLifeSessionListener {
+    private val attached = CountDownLatch(1)
+    private val established = CountDownLatch(1)
+    private val firstVideo = CountDownLatch(1)
+
+    override fun onAttached() { attached.countDown() }
+    override fun onProgress(progressPercent: Int) = Unit
+    override fun onEstablished() { established.countDown() }
+    override fun onFirstVideoPacket() { firstVideo.countDown() }
+    override fun onDetached() = Unit
+    override fun onAuthenticationFailed() = Unit
+    override fun onVersionUnsupported() = Unit
+    override fun onRuntimeFailure(error: Throwable) {
+        throw AssertionError("unexpected runtime failure", error)
+    }
+
+    fun awaitAttached() {
+        assertTrue("onAttached", attached.await(10, TimeUnit.SECONDS))
+    }
+    fun awaitEstablished() {
+        assertTrue("onEstablished", established.await(10, TimeUnit.SECONDS))
+    }
+    fun awaitFirstVideoPacket() {
+        assertTrue("onFirstVideoPacket", firstVideo.await(10, TimeUnit.SECONDS))
+    }
+}

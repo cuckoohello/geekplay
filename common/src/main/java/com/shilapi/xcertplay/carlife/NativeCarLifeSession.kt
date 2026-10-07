@@ -21,12 +21,25 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         usbDevice: UsbDevice?,
         listener: CarLifeSessionListener,
     ): CarLifeSession {
-        if (transport != CarLifeTransport.USB_AOA) {
-            throw CarLifeConnectionException(
+        return when (transport) {
+            CarLifeTransport.USB_AOA -> createUsbSession(context, usbDevice, listener)
+            CarLifeTransport.WIFI_HOTSPOT -> WifiHotspotCarLifeSession(
+                activity = context,
+                listener = listener,
+                handshake = CarLifeHandshake(handshakeConfig(context)),
+            )
+            CarLifeTransport.WIFI_DIRECT -> throw CarLifeConnectionException(
                 CarLifeFailureKind.WIRELESS_PROTOCOL_UNSUPPORTED,
-                "Native wireless CarLife transport is not implemented",
+                "Native Wi-Fi Direct CarLife transport is not implemented",
             )
         }
+    }
+
+    private fun createUsbSession(
+        context: Activity,
+        usbDevice: UsbDevice?,
+        listener: CarLifeSessionListener,
+    ): CarLifeSession {
         val bridgeEndpoint = CarLifeBridgeConfig.resolveEndpoint()
         if (bridgeEndpoint == null && usbDevice == null) {
             throw CarLifeConnectionException(

@@ -124,12 +124,12 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
-    fun defaultNativeFactoryRejectsWirelessWithoutSdkFallback() {
+    fun defaultNativeFactoryRejectsWifiDirectWithoutSdkFallback() {
         val statuses = mutableListOf<CarLifeStatus>()
         val network = FakeNetworkSession()
         val controller = WirelessCarLifeController(
             activity = activity,
-            transport = CarLifeTransport.WIFI_HOTSPOT,
+            transport = CarLifeTransport.WIFI_DIRECT,
             reportStatus = statuses::add,
             onProjectionView = {},
             networkFactory = CarLifeWirelessNetworkSessionFactory { network },
