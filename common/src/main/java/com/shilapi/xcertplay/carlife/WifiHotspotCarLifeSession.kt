@@ -70,6 +70,8 @@ internal class WifiHotspotCarLifeSession(
 
     @Volatile
     private var udpSocket: DatagramSocket? = null
+    @Volatile
+    private var commandStream: BlockingDuplexByteStream? = null
 
     override fun start() {
         if (closed.get() || !started.compareAndSet(false, true)) return
@@ -92,6 +94,7 @@ internal class WifiHotspotCarLifeSession(
         if (!closed.compareAndSet(false, true)) return
         runCatching { udpSocket?.close() }
         udpSocket = null
+        commandStream = null
         attachedPhone.countDown()
         projection.close()
         openStreams.forEach { stream -> runCatching { stream.close() } }
@@ -117,6 +120,7 @@ internal class WifiHotspotCarLifeSession(
                 COMMAND_CONNECT_TIMEOUT_MILLIS,
             )
             openStreams.add(commandStream)
+            this.commandStream = commandStream
             SECONDARY_CHANNELS.forEach { endpoint ->
                 secondaryExecutor.execute { runSecondary(phoneIp, endpoint) }
             }
@@ -138,6 +142,7 @@ internal class WifiHotspotCarLifeSession(
                         TAG,
                         "rx 7240 service=${frame.serviceType} payload=${frame.payload.size}",
                     )
+                    projection.accept(frame)
                     synchronized(handshakeLock) { handshake.accept(frame) }
                 } catch (_: SocketTimeoutException) {
                     CarLifeHandshakeOutput()
@@ -157,6 +162,7 @@ internal class WifiHotspotCarLifeSession(
         } finally {
             runCatching { udpSocket?.close() }
             udpSocket = null
+            commandStream = null
         }
     }
 
@@ -289,15 +295,21 @@ internal class WifiHotspotCarLifeSession(
                 TAG,
                 "tx 7240 service=${frame.serviceType} payload=${frame.payload.size}",
             )
-            stream.send(CarLifeHotspotFrameCodec.encode(frame.serviceType, frame.payload))
+            synchronized(stream) {
+                stream.send(CarLifeFrameCodec.encodeBody(frame))
+            }
         }
         return applyEvents(output.events)
     }
 
     private fun sendProjectionFrame(frame: CarLifeFrame): Boolean {
-        val port = SECONDARY_CHANNELS.firstOrNull { it.channel == frame.channel }?.port
-            ?: return false
-        val activeStream = secondaryStreams[port] ?: return false
+        val activeStream = if (frame.channel == CarLifeChannel.COMMAND) {
+            commandStream
+        } else {
+            val port = SECONDARY_CHANNELS.firstOrNull { it.channel == frame.channel }?.port
+                ?: return false
+            secondaryStreams[port]
+        } ?: return false
         return runCatching {
             synchronized(activeStream) {
                 activeStream.send(CarLifeFrameCodec.encodeBody(frame))

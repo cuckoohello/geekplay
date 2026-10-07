@@ -48,15 +48,33 @@ internal class CarLifeProjectionProtocol(
     private val sender: CarLifeFrameSender,
     private val videoRenderer: CarLifeVideoRenderer,
     private val audioRenderer: CarLifeAudioRenderer = NoOpCarLifeAudioRenderer,
+    private val microphone: CarLifeMicrophone = NoOpCarLifeMicrophone,
 ) : Closeable {
     private var videoConfigured = false
     private var pendingCodecData = ByteArray(0)
 
     fun accept(frame: CarLifeFrame) {
-        if (frame.channel == CarLifeChannel.VIDEO) {
-            acceptVideo(frame)
-        } else {
-            acceptAudio(frame)
+        when (frame.channel) {
+            CarLifeChannel.COMMAND -> acceptCommand(frame)
+            CarLifeChannel.VIDEO -> acceptVideo(frame)
+            else -> acceptAudio(frame)
+        }
+    }
+
+    private fun acceptCommand(frame: CarLifeFrame) {
+        when (frame.serviceType) {
+            CarLifeService.MIC_RECORD_PREPARE_START -> {
+                microphone.prepare()
+                sender.send(
+                    CarLifeFrame(
+                        channel = CarLifeChannel.COMMAND,
+                        serviceType = CarLifeService.MIC_RECORD_PREPARE_DONE,
+                    ),
+                )
+            }
+            CarLifeService.MIC_RECORD_WAKEUP_START,
+            CarLifeService.MIC_RECORD_RECOGNITION_START -> microphone.start()
+            CarLifeService.MIC_RECORD_END -> microphone.stop()
         }
     }
 
@@ -133,6 +151,7 @@ internal class CarLifeProjectionProtocol(
         )
 
     override fun close() {
+        microphone.close()
         videoRenderer.close()
         audioRenderer.close()
     }
@@ -179,11 +198,13 @@ private class AndroidCarLifeProjection(
         navigationStreamType = AirPlayPersistence.loadNavigationAudioStreamType(activity),
         assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(activity),
     )
+    private val microphone = AndroidCarLifeMicrophone(activity.applicationContext, sender)
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = videoInfo,
         sender = sender,
         videoRenderer = renderer,
         audioRenderer = audioRenderer,
+        microphone = microphone,
     )
     private var surface: Surface? = null
 

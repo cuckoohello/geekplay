@@ -108,21 +108,50 @@ class CarLifeProjectionProtocolTest {
         )
     }
 
+    @Test
+    fun microphoneCommandsPrepareStartAndStopCapture() {
+        val sent = mutableListOf<CarLifeFrame>()
+        val microphone = RecordingMicrophone()
+        val protocol = protocol(
+            sender = CarLifeFrameSender { frame ->
+                sent += frame
+                true
+            },
+            microphone = microphone,
+        )
+
+        protocol.accept(commandFrame(CarLifeService.MIC_RECORD_PREPARE_START))
+        protocol.accept(commandFrame(CarLifeService.MIC_RECORD_WAKEUP_START))
+        protocol.accept(commandFrame(CarLifeService.MIC_RECORD_END))
+        protocol.accept(commandFrame(CarLifeService.MIC_RECORD_RECOGNITION_START))
+
+        assertEquals(listOf("prepare", "start", "stop", "start"), microphone.events)
+        assertEquals(CarLifeService.MIC_RECORD_PREPARE_DONE, sent.single().serviceType)
+        assertEquals(CarLifeChannel.COMMAND, sent.single().channel)
+    }
+
     private fun protocol(
         sender: CarLifeFrameSender = CarLifeFrameSender { true },
         renderer: RecordingVideoRenderer = RecordingVideoRenderer(),
         audioRenderer: CarLifeAudioRenderer = NoOpCarLifeAudioRenderer,
+        microphone: CarLifeMicrophone = NoOpCarLifeMicrophone,
     ) = CarLifeProjectionProtocol(
         videoInfo = CarLifeVideoEncoderInfo(1280, 720, 30),
         sender = sender,
         videoRenderer = renderer,
         audioRenderer = audioRenderer,
+        microphone = microphone,
     )
 
     private fun videoFrame(payload: ByteArray) = CarLifeFrame(
         channel = CarLifeChannel.VIDEO,
         serviceType = CarLifeService.VIDEO_DATA,
         payload = payload,
+    )
+
+    private fun commandFrame(serviceType: Int) = CarLifeFrame(
+        channel = CarLifeChannel.COMMAND,
+        serviceType = serviceType,
     )
 
     private fun audioFrame(
@@ -145,6 +174,24 @@ class CarLifeProjectionProtocolTest {
 
         override fun submitH264(accessUnit: ByteArray) {
             frames += accessUnit.copyOf()
+        }
+
+        override fun close() = Unit
+    }
+
+    private class RecordingMicrophone : CarLifeMicrophone {
+        val events = mutableListOf<String>()
+
+        override fun prepare() {
+            events += "prepare"
+        }
+
+        override fun start() {
+            events += "start"
+        }
+
+        override fun stop() {
+            events += "stop"
         }
 
         override fun close() = Unit

@@ -229,8 +229,13 @@ internal object CarLifeService {
     const val VIDEO_ENCODER_INIT = 0x00018007
     const val VIDEO_ENCODER_INIT_DONE = 0x00010008
     const val VIDEO_ENCODER_START = 0x00018009
+    const val MIC_RECORD_WAKEUP_START = 0x00010022
+    const val MIC_RECORD_END = 0x00010023
+    const val MIC_RECORD_RECOGNITION_START = 0x00010024
     const val HU_STATISTICS = 0x00018027
     const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
+    const val MIC_RECORD_PREPARE_START = 0x00010071
+    const val MIC_RECORD_PREPARE_DONE = 0x00018072
     const val VIDEO_DATA = 0x00020001
     const val VIDEO_HEARTBEAT = 0x00020002
     const val MEDIA_INIT = 0x00030001
@@ -244,6 +249,7 @@ internal object CarLifeService {
     const val VR_INIT = 0x00050002
     const val VR_DATA = 0x00050003
     const val VR_STOP = 0x00050004
+    const val VR_MIC_DATA = 0x00058001
     const val TOUCH_ACTION = 0x00068001
     const val TOUCH_HARD_KEY = 0x00068008
 }

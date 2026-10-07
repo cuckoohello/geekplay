@@ -126,6 +126,7 @@
     <string name="wireless_carlife_error_protocol_unavailable">当前版本尚未提供原生无线 CarLife，请使用 USB 有线 CarLife。</string>
     <string name="wireless_carlife_error_bluetooth_not_connected">所选手机尚未同时连接车机的两个蓝牙音频 Profile。</string>
     <string name="wireless_carlife_error_goc_spp">无法建立 GOC CarLife SPP/UUID 通道。</string>
+    <string name="carlife_error_microphone_permission">请允许麦克风权限，然后重试 CarLife 语音输入。</string>
     <string name="wireless_carplay_title">无线 CarPlay</string>
     <string name="wireless_requires_gkui">无线 CarPlay 仅限 GKUI 车机使用</string>
     <string name="wireless_platform_unrecognized">未能确认当前系统为 GKUI，仍可使用有线 CarPlay。</string>

@@ -1,7 +1,9 @@
 package com.shilapi.xcertplay
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,6 +23,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.carlife.CarLifeConnectionController
 import com.shilapi.xcertplay.carlife.CarLifeController
 import com.shilapi.xcertplay.carlife.CarLifeFailure
@@ -61,6 +65,9 @@ internal fun shouldOfferE01GocRepair(
         status.error.kind == CarLifeFailureKind.GOC_SPP_UNAVAILABLE
 
 class CarLifeHostActivity : ComponentActivity() {
+    private val microphonePermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     private var controller: CarLifeConnectionController? = null
     private var transport = CarLifeTransport.USB_AOA
     private var status: CarLifeStatus = CarLifeStatus.IdentifyingDevice
@@ -112,6 +119,7 @@ class CarLifeHostActivity : ComponentActivity() {
         applySystemBars()
         setContentView(buildContentView())
         initializeE01CenterKeyBridge()
+        requestMicrophonePermission()
 
         val start = {
             if (!isFinishing && !isDestroyed) startController(initialDevice)
@@ -216,6 +224,15 @@ class CarLifeHostActivity : ComponentActivity() {
             },
         )
         if (bridge.start()) e01CenterKeyBridge = bridge
+    }
+
+    private fun requestMicrophonePermission() {
+        if (
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     internal fun stopForProtocolSwitch() {
@@ -678,6 +695,8 @@ class CarLifeHostActivity : ComponentActivity() {
             R.string.wireless_carlife_error_bluetooth_not_connected
         CarLifeFailureKind.GOC_SPP_UNAVAILABLE ->
             R.string.wireless_carlife_error_goc_spp
+        CarLifeFailureKind.MICROPHONE_PERMISSION_REQUIRED ->
+            R.string.carlife_error_microphone_permission
         CarLifeFailureKind.DEVICE_DETACHED -> R.string.carlife_error_detached
         CarLifeFailureKind.HEARTBEAT_TIMEOUT -> R.string.carlife_error_heartbeat
         CarLifeFailureKind.NETWORK_DISCONNECTED -> wirelessDisconnectedText()

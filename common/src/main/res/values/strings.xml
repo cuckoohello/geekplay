@@ -126,6 +126,7 @@
     <string name="wireless_carlife_error_protocol_unavailable">Native wireless CarLife is not available in this build. Use wired USB CarLife.</string>
     <string name="wireless_carlife_error_bluetooth_not_connected">The selected phone is not connected to both vehicle Bluetooth audio profiles.</string>
     <string name="wireless_carlife_error_goc_spp">The GOC CarLife SPP/UUID channel could not be established.</string>
+    <string name="carlife_error_microphone_permission">Allow microphone access, then retry CarLife voice input.</string>
     <string name="wireless_carplay_title">Wireless CarPlay</string>
     <string name="wireless_requires_gkui">Wireless CarPlay is available only on GKUI head units</string>
     <string name="wireless_platform_unrecognized">This system was not identified as GKUI. Wired CarPlay remains available.</string>
