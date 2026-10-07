@@ -50,3 +50,4 @@ release-signing.properties
 
 # Native build output from local probe tools
 /tools/carlife-usb-bridge/carlife-usb-bridge
+__pycache__/
