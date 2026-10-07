@@ -48,6 +48,4 @@ release-signing.properties
 /artifacts/wireless-carplay/unified-spp-service-validation/
 /debug-carlife-protocol-timeout.md
 
-# Native build output from local probe tools
-/tools/carlife-usb-bridge/carlife-usb-bridge
 __pycache__/

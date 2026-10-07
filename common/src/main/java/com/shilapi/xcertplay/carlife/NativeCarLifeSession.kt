@@ -40,8 +40,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         usbDevice: UsbDevice?,
         listener: CarLifeSessionListener,
     ): CarLifeSession {
-        val bridgeEndpoint = CarLifeBridgeConfig.resolveEndpoint()
-        if (bridgeEndpoint == null && usbDevice == null) {
+        if (usbDevice == null) {
             throw CarLifeConnectionException(
                 CarLifeFailureKind.AOA_UNSUPPORTED,
                 "A CarLife USB session requires an accessory device",
@@ -51,9 +50,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
             activity = context,
             usbDevice = usbDevice,
             listener = listener,
-            streamFactory = bridgeEndpoint
-                ?.let { CarLifeBridgeStreamFactory(it) }
-                ?: AndroidCarLifeUsbStreamFactory,
+            streamFactory = AndroidCarLifeUsbStreamFactory,
             handshake = CarLifeHandshake(handshakeConfig(context)),
         )
     }

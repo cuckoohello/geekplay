@@ -33,12 +33,7 @@ internal class CarLifeController(
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
     private val sessionFactory: CarLifeSessionFactory = NativeCarLifeSessionFactory,
-    private val aoaSwitcher: CarLifeAoaSwitcher =
-        if (CarLifeBridgeConfig.resolveEndpoint() != null) {
-            NoopCarLifeAoaSwitcher
-        } else {
-            AndroidCarLifeAoaSwitcher
-        },
+    private val aoaSwitcher: CarLifeAoaSwitcher = AndroidCarLifeAoaSwitcher,
 ) : CarLifeConnectionController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val usbManager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
