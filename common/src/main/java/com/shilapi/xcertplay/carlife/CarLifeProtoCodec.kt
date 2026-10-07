@@ -171,6 +171,15 @@ internal object CarLifeProtoCodec {
         )
     }
 
+    fun decodeAudioConfig(payload: ByteArray): CarLifeAudioConfig {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeAudioConfig(
+            sampleRate = fields.requiredInt32(1),
+            channelConfig = fields.requiredInt32(2),
+            sampleFormat = fields.requiredInt32(3),
+        )
+    }
+
     fun encode(message: CarLifeTouchAction): ByteArray =
         ProtoWriter()
             .int32(1, message.action)

@@ -72,18 +72,66 @@ class CarLifeProjectionProtocolTest {
         assertArrayEquals(hex("0810"), sent.single().payload)
     }
 
+    @Test
+    fun routesMediaTtsAndVoicePcmLifecycleIndependently() {
+        val audio = RecordingAudioRenderer()
+        val protocol = protocol(audioRenderer = audio)
+        val config = hex("0880f70210021810")
+
+        protocol.accept(audioFrame(CarLifeChannel.MEDIA, CarLifeService.MEDIA_INIT, config))
+        protocol.accept(audioFrame(CarLifeChannel.MEDIA, CarLifeService.MEDIA_DATA, hex("0102")))
+        protocol.accept(audioFrame(CarLifeChannel.MEDIA, CarLifeService.MEDIA_PAUSE))
+        protocol.accept(audioFrame(CarLifeChannel.MEDIA, CarLifeService.MEDIA_RESUME))
+        protocol.accept(audioFrame(CarLifeChannel.MEDIA, CarLifeService.MEDIA_STOP))
+        protocol.accept(audioFrame(CarLifeChannel.TTS, CarLifeService.TTS_INIT, config))
+        protocol.accept(audioFrame(CarLifeChannel.TTS, CarLifeService.TTS_DATA, hex("0304")))
+        protocol.accept(audioFrame(CarLifeChannel.TTS, CarLifeService.TTS_STOP))
+        protocol.accept(audioFrame(CarLifeChannel.VOICE_RECOGNITION, CarLifeService.VR_INIT, config))
+        protocol.accept(audioFrame(CarLifeChannel.VOICE_RECOGNITION, CarLifeService.VR_DATA, hex("0506")))
+        protocol.accept(audioFrame(CarLifeChannel.VOICE_RECOGNITION, CarLifeService.VR_STOP))
+
+        assertEquals(
+            listOf(
+                "configure:MEDIA:48000:2:16",
+                "write:MEDIA:0102",
+                "pause:MEDIA",
+                "resume:MEDIA",
+                "stop:MEDIA",
+                "configure:TTS:48000:2:16",
+                "write:TTS:0304",
+                "stop:TTS",
+                "configure:VOICE_RECOGNITION:48000:2:16",
+                "write:VOICE_RECOGNITION:0506",
+                "stop:VOICE_RECOGNITION",
+            ),
+            audio.events,
+        )
+    }
+
     private fun protocol(
         sender: CarLifeFrameSender = CarLifeFrameSender { true },
         renderer: RecordingVideoRenderer = RecordingVideoRenderer(),
+        audioRenderer: CarLifeAudioRenderer = NoOpCarLifeAudioRenderer,
     ) = CarLifeProjectionProtocol(
         videoInfo = CarLifeVideoEncoderInfo(1280, 720, 30),
         sender = sender,
         videoRenderer = renderer,
+        audioRenderer = audioRenderer,
     )
 
     private fun videoFrame(payload: ByteArray) = CarLifeFrame(
         channel = CarLifeChannel.VIDEO,
         serviceType = CarLifeService.VIDEO_DATA,
+        payload = payload,
+    )
+
+    private fun audioFrame(
+        channel: Int,
+        serviceType: Int,
+        payload: ByteArray = ByteArray(0),
+    ) = CarLifeFrame(
+        channel = channel,
+        serviceType = serviceType,
         payload = payload,
     )
 
@@ -97,6 +145,33 @@ class CarLifeProjectionProtocolTest {
 
         override fun submitH264(accessUnit: ByteArray) {
             frames += accessUnit.copyOf()
+        }
+
+        override fun close() = Unit
+    }
+
+    private class RecordingAudioRenderer : CarLifeAudioRenderer {
+        val events = mutableListOf<String>()
+
+        override fun configure(stream: CarLifeAudioStream, config: CarLifeAudioConfig) {
+            events +=
+                "configure:$stream:${config.sampleRate}:${config.channelConfig}:${config.sampleFormat}"
+        }
+
+        override fun write(stream: CarLifeAudioStream, pcm: ByteArray) {
+            events += "write:$stream:${pcm.joinToString("") { "%02x".format(it) }}"
+        }
+
+        override fun pause(stream: CarLifeAudioStream) {
+            events += "pause:$stream"
+        }
+
+        override fun resume(stream: CarLifeAudioStream) {
+            events += "resume:$stream"
+        }
+
+        override fun stop(stream: CarLifeAudioStream) {
+            events += "stop:$stream"
         }
 
         override fun close() = Unit

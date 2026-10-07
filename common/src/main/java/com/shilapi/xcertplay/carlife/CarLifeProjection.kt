@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.airplay.VideoCodec
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.media.MediaCodecSupport
@@ -46,18 +47,21 @@ internal class CarLifeProjectionProtocol(
     private val videoInfo: CarLifeVideoEncoderInfo,
     private val sender: CarLifeFrameSender,
     private val videoRenderer: CarLifeVideoRenderer,
+    private val audioRenderer: CarLifeAudioRenderer = NoOpCarLifeAudioRenderer,
 ) : Closeable {
     private var videoConfigured = false
     private var pendingCodecData = ByteArray(0)
 
     fun accept(frame: CarLifeFrame) {
-        if (
-            frame.channel != CarLifeChannel.VIDEO ||
-            frame.serviceType != CarLifeService.VIDEO_DATA ||
-            frame.payload.isEmpty()
-        ) {
-            return
+        if (frame.channel == CarLifeChannel.VIDEO) {
+            acceptVideo(frame)
+        } else {
+            acceptAudio(frame)
         }
+    }
+
+    private fun acceptVideo(frame: CarLifeFrame) {
+        if (frame.serviceType != CarLifeService.VIDEO_DATA || frame.payload.isEmpty()) return
         if (!videoConfigured) {
             if (pendingCodecData.size + frame.payload.size <= MAX_CODEC_DATA_BYTES) {
                 pendingCodecData += frame.payload
@@ -71,6 +75,24 @@ internal class CarLifeProjectionProtocol(
             videoConfigured = true
         }
         videoRenderer.submitH264(frame.payload)
+    }
+
+    private fun acceptAudio(frame: CarLifeFrame) {
+        val stream = CarLifeAudioStream.fromChannel(frame.channel) ?: return
+        when (frame.serviceType) {
+            CarLifeService.MEDIA_INIT,
+            CarLifeService.TTS_INIT,
+            CarLifeService.VR_INIT ->
+                audioRenderer.configure(stream, CarLifeProtoCodec.decodeAudioConfig(frame.payload))
+            CarLifeService.MEDIA_DATA,
+            CarLifeService.TTS_DATA,
+            CarLifeService.VR_DATA -> audioRenderer.write(stream, frame.payload)
+            CarLifeService.MEDIA_PAUSE -> audioRenderer.pause(stream)
+            CarLifeService.MEDIA_RESUME -> audioRenderer.resume(stream)
+            CarLifeService.MEDIA_STOP,
+            CarLifeService.TTS_STOP,
+            CarLifeService.VR_STOP -> audioRenderer.stop(stream)
+        }
     }
 
     fun sendTouch(
@@ -112,6 +134,7 @@ internal class CarLifeProjectionProtocol(
 
     override fun close() {
         videoRenderer.close()
+        audioRenderer.close()
     }
 
     private fun scaleCoordinate(value: Float, sourceSize: Int, targetSize: Int): Int {
@@ -150,7 +173,18 @@ private class AndroidCarLifeProjection(
             mediaSink.close()
         }
     }
-    private val protocol = CarLifeProjectionProtocol(videoInfo, sender, renderer)
+    private val audioRenderer = AndroidCarLifeAudioRenderer(
+        context = activity.applicationContext,
+        mediaStreamType = AirPlayPersistence.loadMediaAudioStreamType(activity),
+        navigationStreamType = AirPlayPersistence.loadNavigationAudioStreamType(activity),
+        assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(activity),
+    )
+    private val protocol = CarLifeProjectionProtocol(
+        videoInfo = videoInfo,
+        sender = sender,
+        videoRenderer = renderer,
+        audioRenderer = audioRenderer,
+    )
     private var surface: Surface? = null
 
     override val view: TextureView = TextureView(activity).apply {

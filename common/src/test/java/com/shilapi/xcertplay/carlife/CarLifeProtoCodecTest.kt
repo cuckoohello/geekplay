@@ -73,6 +73,18 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
+    fun decodesOfficialPcmInitializationFields() {
+        assertEquals(
+            CarLifeAudioConfig(
+                sampleRate = 48_000,
+                channelConfig = 2,
+                sampleFormat = 16,
+            ),
+            CarLifeProtoCodec.decodeAudioConfig(hex("0880f70210021810")),
+        )
+    }
+
+    @Test
     fun malformedOrMissingRequiredFieldsAreRejected() {
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeAuthenticationResult(byteArrayOf())

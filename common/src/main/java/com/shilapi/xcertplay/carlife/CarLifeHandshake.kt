@@ -233,6 +233,17 @@ internal object CarLifeService {
     const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
     const val VIDEO_DATA = 0x00020001
     const val VIDEO_HEARTBEAT = 0x00020002
+    const val MEDIA_INIT = 0x00030001
+    const val MEDIA_STOP = 0x00030002
+    const val MEDIA_PAUSE = 0x00030003
+    const val MEDIA_RESUME = 0x00030004
+    const val MEDIA_DATA = 0x00030006
+    const val TTS_INIT = 0x00040001
+    const val TTS_STOP = 0x00040002
+    const val TTS_DATA = 0x00040003
+    const val VR_INIT = 0x00050002
+    const val VR_DATA = 0x00050003
+    const val VR_STOP = 0x00050004
     const val TOUCH_ACTION = 0x00068001
     const val TOUCH_HARD_KEY = 0x00068008
 }
