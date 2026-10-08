@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -186,6 +187,106 @@ class WifiHotspotCarLifeSessionTest {
     }
 
     @Test
+    fun waitsForAllSevenTcpChannelsBeforeAttachingAndStartingHandshake() {
+        val dataChannelGate = CountDownLatch(1)
+        val gatedFactory = FakeHotspotSocketFactory(
+            udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
+            connections = socketFactory.connections,
+            connectionGates = mapOf(9440 to dataChannelGate),
+        )
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = gatedFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
+        )
+
+        session.attachWireless("192.168.49.2")
+        session.start()
+        assertTrue(gatedFactory.awaitAttempts(9440, 1))
+        assertFalse(listener.isAttached())
+        assertEquals(null, commandStream.pollSent(100))
+
+        dataChannelGate.countDown()
+        listener.awaitAttached()
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        session.close()
+    }
+
+    @Test
+    fun heartbeatContinuesWhileCommandReadIsBlocked() {
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
+            protocolTiming = WifiCarLifeProtocolTiming(
+                heartbeatInitialDelayMillis = 10,
+                heartbeatIntervalMillis = 50,
+                watchdogTimeoutMillis = 2_000,
+                watchdogCheckIntervalMillis = 100,
+            ),
+        )
+
+        session.attachWireless("192.168.49.2")
+        session.start()
+        listener.awaitAttached()
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+                protoVarInt(1, 1),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.HU_STATISTICS)
+
+        val heartbeat = CarLifeFrameCodec.decodeBody(
+            CarLifeChannel.VIDEO,
+            videoStream.awaitSent(),
+        )
+        assertEquals(CarLifeService.VIDEO_HEARTBEAT, heartbeat.serviceType)
+        session.close()
+    }
+
+    @Test
+    fun fiveSecondProtocolWatchdogStopsSessionWithoutInboundFrames() {
+        val failureListener = FailureRecordingListener()
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = failureListener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
+            socketFactory = socketFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
+            protocolTiming = WifiCarLifeProtocolTiming(
+                heartbeatInitialDelayMillis = 10,
+                heartbeatIntervalMillis = 50,
+                watchdogTimeoutMillis = 150,
+                watchdogCheckIntervalMillis = 20,
+            ),
+        )
+
+        session.attachWireless("192.168.49.2")
+        session.start()
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+                protoVarInt(1, 1),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.HU_STATISTICS)
+
+        assertTrue(failureListener.awaitFailure())
+        assertTrue(failureListener.error is java.net.SocketTimeoutException)
+        session.close()
+    }
+
+    @Test
     fun requiredSecondaryChannelRetriesUntilPhoneListenerIsReady() {
         val retryingFactory = FakeHotspotSocketFactory(
             udp = FakeUdpSocket(payload = "CarlifeHost", from = "192.168.50.196"),
@@ -229,6 +330,7 @@ class WifiHotspotCarLifeSessionTest {
 
         assertTrue(failureListener.awaitFailure())
         assertTrue(missingVideo.connectionAttempts(8240) >= 6)
+        assertEquals(null, commandStream.pollSent(100))
         session.close()
     }
 
@@ -284,6 +386,7 @@ private class FakeHotspotSocketFactory(
     private val udp: FakeUdpSocket,
     val connections: Map<Int, BlockingDuplexByteStream>,
     private val failuresBeforeSuccess: MutableMap<Int, Int> = mutableMapOf(),
+    private val connectionGates: Map<Int, CountDownLatch> = emptyMap(),
 ) : HotspotSocketFactory {
     @Volatile var udpOpenCount = 0
     val connectedHosts = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -306,6 +409,11 @@ private class FakeHotspotSocketFactory(
             if (remainingFailures > 0) {
                 failuresBeforeSuccess[port] = remainingFailures - 1
                 throw java.io.IOException("Listener not ready on $port")
+            }
+        }
+        connectionGates[port]?.let { gate ->
+            if (!gate.await(5, TimeUnit.SECONDS)) {
+                throw java.io.IOException("Timed out waiting to connect port $port")
             }
         }
         return connections[port]
@@ -394,6 +502,9 @@ private class ScriptedStream : BlockingDuplexByteStream {
     fun awaitSent(): ByteArray =
         outgoing.pollFirst(10, TimeUnit.SECONDS)
             ?: error("Timed out waiting for a frame to be sent")
+
+    fun pollSent(timeoutMillis: Long): ByteArray? =
+        outgoing.pollFirst(timeoutMillis, TimeUnit.MILLISECONDS)
 }
 
 private class RecordingListener : CarLifeSessionListener {
@@ -421,10 +532,13 @@ private class RecordingListener : CarLifeSessionListener {
     fun awaitFirstVideoPacket() {
         assertTrue("onFirstVideoPacket", firstVideo.await(10, TimeUnit.SECONDS))
     }
+
+    fun isAttached(): Boolean = attached.count == 0L
 }
 
 private class FailureRecordingListener : CarLifeSessionListener {
     private val failure = CountDownLatch(1)
+    @Volatile var error: Throwable? = null
 
     override fun onAttached() = Unit
     override fun onProgress(progressPercent: Int) = Unit
@@ -434,6 +548,7 @@ private class FailureRecordingListener : CarLifeSessionListener {
     override fun onAuthenticationFailed() = Unit
     override fun onVersionUnsupported() = Unit
     override fun onRuntimeFailure(error: Throwable) {
+        this.error = error
         failure.countDown()
     }
 

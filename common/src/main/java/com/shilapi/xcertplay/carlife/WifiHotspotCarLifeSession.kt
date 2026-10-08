@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -27,8 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
  * endpoint through [attachWireless]. The phone then listens on seven TCP
  * channels (7240 COMMAND, 8240 VIDEO, 9240 AUDIO, 9241 AUDIO_TTS,
  * 9242 AUDIO_VR, 9340 TOUCH, 9440 DATA). The head-unit must open all seven
- * sockets outbound; the phone will not report "connected" until the non-DATA
- * sockets reach ConnectManager.TOTAL_SOCKET == 6.
+ * sockets outbound before starting the command-channel handshake.
  *
  * The CarLife v4.0 handshake on 7240 reuses the same state machine as the
  * USB bulk path: HU_PROTOCOL_VERSION -> PROTOCOL_VERSION_MATCH_STATUS ->
@@ -47,6 +47,7 @@ internal class WifiHotspotCarLifeSession(
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
     gpsPublisherFactory: CarLifeGpsPublisherFactory = AndroidCarLifeGpsPublisherFactory,
+    private val protocolTiming: WifiCarLifeProtocolTiming = WifiCarLifeProtocolTiming(),
 ) : CarLifeSession {
     private val appContext = activity.applicationContext
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -55,11 +56,17 @@ internal class WifiHotspotCarLifeSession(
     private val secondaryExecutor = Executors.newFixedThreadPool(SECONDARY_CHANNELS.size) { task ->
         Thread(task, "carlife-wifi-sec").apply { isDaemon = true }
     }
+    private val protocolScheduler = Executors.newScheduledThreadPool(2) { task ->
+        Thread(task, "carlife-wifi-protocol").apply { isDaemon = true }
+    }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val terminalFailureReported = AtomicBoolean(false)
+    private val protocolTimersStarted = AtomicBoolean(false)
+    private val lastInboundNanos = AtomicLong(0L)
     private val openStreams = CopyOnWriteArrayList<BlockingDuplexByteStream>()
     private val secondaryStreams = ConcurrentHashMap<Int, BlockingDuplexByteStream>()
+    private val secondaryChannelsConnected = CountDownLatch(SECONDARY_CHANNELS.size)
     private val attachedPhoneIp = AtomicReference<String?>()
     private val attachedPhone = CountDownLatch(1)
     private val handshakeLock = Any()
@@ -98,6 +105,7 @@ internal class WifiHotspotCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        protocolScheduler.shutdownNow()
         runCatching { gpsPublisher.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
@@ -110,6 +118,7 @@ internal class WifiHotspotCarLifeSession(
         openStreams.forEach { stream -> runCatching { stream.close() } }
         openStreams.clear()
         secondaryStreams.clear()
+        repeat(SECONDARY_CHANNELS.size) { secondaryChannelsConnected.countDown() }
         worker.shutdownNow()
         secondaryExecutor.shutdownNow()
     }
@@ -123,7 +132,6 @@ internal class WifiHotspotCarLifeSession(
             } ?: return
             if (closed.get()) return
             Log.i(TAG, "phone endpoint resolved as $phoneIp via ${discoveryMode.name}")
-            listener.onAttached()
             val commandStream = socketFactory.connect(
                 phoneIp,
                 COMMAND_PORT,
@@ -134,6 +142,23 @@ internal class WifiHotspotCarLifeSession(
             SECONDARY_CHANNELS.forEach { endpoint ->
                 secondaryExecutor.execute { runSecondary(phoneIp, endpoint) }
             }
+            if (
+                !secondaryChannelsConnected.await(
+                    SECONDARY_CONNECT_BARRIER_TIMEOUT_MILLIS,
+                    TimeUnit.MILLISECONDS,
+                )
+            ) {
+                reportRuntimeFailure(
+                    SocketTimeoutException(
+                        "CarLife TCP channels did not all connect within " +
+                            "${SECONDARY_CONNECT_BARRIER_TIMEOUT_MILLIS}ms",
+                    ),
+                )
+                terminalEventReported = true
+                return
+            }
+            if (closed.get()) return
+            listener.onAttached()
             val initialOutput = synchronized(handshakeLock) { handshake.start() }
             if (!applyOutput(commandStream, initialOutput)) {
                 terminalEventReported = true
@@ -143,6 +168,7 @@ internal class WifiHotspotCarLifeSession(
             while (!closed.get()) {
                 val output = try {
                     val wireless = reader.read(FRAME_READ_TIMEOUT_MILLIS)
+                    markInbound()
                     val frame = CarLifeFrame(
                         channel = CarLifeChannel.COMMAND,
                         serviceType = wireless.serviceType,
@@ -224,11 +250,11 @@ internal class WifiHotspotCarLifeSession(
     }
 
     private fun runSecondary(phoneIp: String, endpoint: SecondaryChannel) {
-        val required = endpoint.port != DATA_PORT
         val stream = connectSecondary(phoneIp, endpoint.name, endpoint.port)
         if (stream == null) return
         openStreams.add(stream)
         secondaryStreams[endpoint.port] = stream
+        secondaryChannelsConnected.countDown()
         val reader = CarLifeChannelStreamReader(stream, endpoint.channel)
         try {
             while (!closed.get()) {
@@ -237,6 +263,7 @@ internal class WifiHotspotCarLifeSession(
                 } catch (_: SocketTimeoutException) {
                     null
                 } ?: continue
+                markInbound()
                 projection.accept(frame)
                 if (endpoint.channel == CarLifeChannel.VIDEO) {
                     val output = synchronized(handshakeLock) {
@@ -248,7 +275,7 @@ internal class WifiHotspotCarLifeSession(
         } catch (error: Throwable) {
             if (!closed.get()) {
                 Log.w(TAG, "secondary ${endpoint.name} :${endpoint.port} error", error)
-                if (required) reportRuntimeFailure(error)
+                reportRuntimeFailure(error)
             }
         } finally {
             secondaryStreams.remove(endpoint.port, stream)
@@ -289,7 +316,7 @@ internal class WifiHotspotCarLifeSession(
             lastError,
         )
         Log.w(TAG, error.message, lastError)
-        if (port != DATA_PORT) reportRuntimeFailure(error)
+        reportRuntimeFailure(error)
         return null
     }
 
@@ -333,12 +360,61 @@ internal class WifiHotspotCarLifeSession(
         }.getOrDefault(false)
     }
 
+    private fun markInbound() {
+        lastInboundNanos.set(System.nanoTime())
+    }
+
+    private fun startProtocolTimers() {
+        if (closed.get() || !protocolTimersStarted.compareAndSet(false, true)) return
+        protocolScheduler.scheduleWithFixedDelay(
+            heartbeat@{
+                if (closed.get()) return@heartbeat
+                val nowMillis = System.currentTimeMillis()
+                val sent = sendProjectionFrame(
+                    handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
+                )
+                if (!sent && !closed.get()) {
+                    reportRuntimeFailure(IOException("Could not send CarLife Wi-Fi heartbeat"))
+                }
+            },
+            protocolTiming.heartbeatInitialDelayMillis,
+            protocolTiming.heartbeatIntervalMillis,
+            TimeUnit.MILLISECONDS,
+        )
+        protocolScheduler.scheduleWithFixedDelay(
+            watchdog@{
+                if (closed.get()) return@watchdog
+                val lastInbound = lastInboundNanos.get()
+                if (
+                    lastInbound != 0L &&
+                    System.nanoTime() - lastInbound >=
+                    TimeUnit.MILLISECONDS.toNanos(protocolTiming.watchdogTimeoutMillis)
+                ) {
+                    reportRuntimeFailure(
+                        SocketTimeoutException(
+                            "No inbound CarLife Wi-Fi frame for " +
+                                "${protocolTiming.watchdogTimeoutMillis}ms",
+                        ),
+                    )
+                }
+            },
+            protocolTiming.watchdogCheckIntervalMillis,
+            protocolTiming.watchdogCheckIntervalMillis,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
     override fun sendHardKey(keyCode: Int): Boolean = projection.sendHardKey(keyCode)
 
     private fun applyEvents(events: List<CarLifeHandshakeEvent>): Boolean {
         events.forEach { event ->
             when (event) {
-                is CarLifeHandshakeEvent.Progress -> listener.onProgress(event.percent)
+                is CarLifeHandshakeEvent.Progress -> {
+                    listener.onProgress(event.percent)
+                    if (event.percent >= HEARTBEAT_START_PROGRESS) {
+                        startProtocolTimers()
+                    }
+                }
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()
@@ -377,10 +453,12 @@ internal class WifiHotspotCarLifeSession(
         private const val TOUCH_PORT = 9340
         private const val DATA_PORT = 9440
         private const val COMMAND_CONNECT_TIMEOUT_MILLIS = 5_000L
+        private const val SECONDARY_CONNECT_BARRIER_TIMEOUT_MILLIS = 15_000L
         private const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
         private const val SECONDARY_READ_TIMEOUT_MILLIS = 1_000L
         private const val SECONDARY_CONNECT_ATTEMPTS = 6
         private const val SECONDARY_CONNECT_RETRY_MILLIS = 500L
+        private const val HEARTBEAT_START_PROGRESS = 30
         private val SECONDARY_CHANNELS = listOf(
             SecondaryChannel("VIDEO", VIDEO_PORT, CarLifeChannel.VIDEO),
             SecondaryChannel("AUDIO", MEDIA_PORT, CarLifeChannel.MEDIA),
@@ -401,6 +479,20 @@ private data class SecondaryChannel(
 internal enum class CarLifeWifiDiscoveryMode {
     UDP_BROADCAST,
     EXPLICIT_IP,
+}
+
+internal data class WifiCarLifeProtocolTiming(
+    val heartbeatInitialDelayMillis: Long = 10L,
+    val heartbeatIntervalMillis: Long = 1_000L,
+    val watchdogTimeoutMillis: Long = 5_000L,
+    val watchdogCheckIntervalMillis: Long = 1_000L,
+) {
+    init {
+        require(heartbeatInitialDelayMillis >= 0)
+        require(heartbeatIntervalMillis > 0)
+        require(watchdogTimeoutMillis > 0)
+        require(watchdogCheckIntervalMillis > 0)
+    }
 }
 
 internal interface HotspotSocketFactory {
