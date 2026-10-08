@@ -53,7 +53,7 @@ CarLife 消息、七路 TCP、媒体和触控仍使用锁定 DEX 中的原 SDK �
 | GOC 本地握手 | 12 字节 MAC | `service(1)+MAC(12)` | 同时支持 iAP2/SPP | APK 与 GOC 必须同步升级/回滚 |
 | CarPlay | iAP2，selector 1 | 不变 | 保持现有无线 CarPlay | 需回归 5 次重连 |
 | CarLife | 无 GOC SPP | 标准 SPP，selector 2 | 连接 Honor CarLife listener | 依赖 HFP/A2DP 已连接手机 |
-| P2P 名称 | 无 | `WifiP2pGroup.owner.deviceName` | 手机按名称精确匹配 | 名称为空时返回 CL-104 |
+| P2P 名称 | 无 | owner 非空时原样使用；否则读取 Global `wifi_p2p_device_name`；仅当该设置不存在时按 GE13 规则从 Secure `android_id` 推导 `Android_` + 前 4 位 | Xiaomi/Honor 手机按 `WifiP2pDevice.deviceName` 精确匹配；group callback 可能缺 owner 名称 | 只读系统设置，不写配置；无法确定精确名称时返回 CL-104 |
 | SDK transport | `CONNECT_TYPE=5` | `CONNECT_TYPE=9` | 使用原 Type 9 TCP/media | 端口和媒体协议不重写 |
 | UI | 车机热点提示 | 蓝牙 + Wi-Fi Direct 提示 | 与真实链路一致 | 复用既有页面和 CL 错误码 |
 
@@ -176,6 +176,8 @@ adb logcat -v threadtime \
 
 ```bash
 adb shell dumpsys wifi p2p
+adb shell settings get global wifi_p2p_device_name
+adb shell settings get secure android_id
 adb shell su -c 'ss -tnp | grep -E ":(7240|8240|9240|9241|9242|9340|9440)"'
 adb shell su -c 'pidof gocsdk'
 ```
@@ -189,7 +191,8 @@ adb shell su -c 'pidof gocsdk'
 - [ ] HFP/A2DP 中只出现目标 Honor。
 - [ ] GOC v3 SHA 正确。
 - [ ] CarLife 打开后 120 秒内通过 SPP。
-- [ ] 手机能按车机 P2P 名称找到设备。
+- [ ] 1081349 field 1 与 `dumpsys wifi p2p` 中本机 `deviceName` 逐字节一致。
+- [ ] 手机能按上述车机 P2P 名称找到设备。
 - [ ] Wi-Fi Direct 成组。
 - [ ] 七个 TCP 端口均已建立。
 - [ ] 页面没有 CL-104、CL-206 或 CL-303。
@@ -256,7 +259,7 @@ adb shell su -c 'mount | grep " /system "'
 | 错误码 | 节点 | 首要检查 |
 | --- | --- | --- |
 | CL-003 | SDK Type 9 载入/反射 | DEX SHA、类名、`CONNECT_TYPE=9` |
-| CL-104 | P2P GO 准备 | Wi-Fi 状态、P2P 服务、owner deviceName |
+| CL-104 | P2P GO 准备 | Wi-Fi 状态、P2P 服务、owner deviceName、Global `wifi_p2p_device_name`、Secure `android_id` |
 | CL-201 | SDK 协议协商 | 七路 TCP、SDK 日志、手机权限 |
 | CL-205 | 手机录屏权限 | 手机 CarLife 投屏提示 |
 | CL-206 | 蓝牙/SPP 发现 | HFP/A2DP、CarLife listener、GOC selector 2 |

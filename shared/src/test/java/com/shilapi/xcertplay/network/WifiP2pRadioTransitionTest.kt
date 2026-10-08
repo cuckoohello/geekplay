@@ -2,10 +2,77 @@ package com.shilapi.xcertplay.network
 
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class WifiP2pRadioTransitionTest {
+    @Test
+    fun advertisedDeviceNamePreservesOwnerValueExactly() {
+        assertEquals(
+            " Android_1234 ",
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = " Android_1234 ",
+                persistedDeviceName = "PersistedName",
+                androidId = "abcdef",
+            ),
+        )
+    }
+
+    @Test
+    fun advertisedDeviceNameUsesPersistedFrameworkValueWhenOwnerIsBlank() {
+        assertEquals(
+            "Persisted Name",
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = " ",
+                persistedDeviceName = "Persisted Name",
+                androidId = "abcdef",
+            ),
+        )
+    }
+
+    @Test
+    fun advertisedDeviceNameUsesGe13AndroidIdDefaultWhenSettingIsAbsent() {
+        assertEquals(
+            "Android_abcd",
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = null,
+                persistedDeviceName = null,
+                androidId = "abcdef0123456789",
+            ),
+        )
+        assertEquals(
+            "Android_abc",
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = null,
+                persistedDeviceName = null,
+                androidId = "abc",
+            ),
+        )
+    }
+
+    @Test
+    fun advertisedDeviceNameDoesNotInventValueForBlankPersistedSetting() {
+        assertNull(
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = null,
+                persistedDeviceName = " ",
+                androidId = "abcdef0123456789",
+            ),
+        )
+    }
+
+    @Test
+    fun advertisedDeviceNameIsMissingWithoutAnyFrameworkSource() {
+        assertNull(
+            resolveWifiP2pAdvertisedDeviceName(
+                ownerDeviceName = null,
+                persistedDeviceName = null,
+                androidId = " ",
+            ),
+        )
+    }
+
     @Test
     fun activeLegacySoftApIsDisabledBeforeWifiIsEnabled() {
         val operations = mutableListOf<String>()

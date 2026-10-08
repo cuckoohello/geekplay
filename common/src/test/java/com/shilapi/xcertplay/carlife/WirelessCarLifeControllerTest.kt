@@ -95,27 +95,23 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
-    fun wifiDirectBootstrapUsesFallbackWhenNetworkOmitsDeviceName() {
+    fun wifiDirectFailsBeforeProtocolStartWhenNetworkOmitsDeviceName() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sessionFactory = FakeSessionFactory()
         val network = FakeNetworkSession(peerDeviceName = null)
-        val spp = FakeSppStream(
-            CarLifeWirelessBootstrapCodec.frame(
-                CarLifeWirelessBootstrapCodec.WIRELESS_TARGET_REQUEST,
-                ByteArray(0),
-            ),
-        )
+        val spp = FakeSppStream()
         val controller = controller(statuses, sessionFactory, network, spp)
 
-        awaitController(network) { spp.sentCount() == 2 }
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
 
+        val failure = (statuses.last() as CarLifeStatus.Failed).error
+        assertEquals(CarLifeFailureKind.HOTSPOT_UNAVAILABLE, failure.kind)
         assertEquals(
-            listOf(
-                CarLifeWirelessBootstrapCodec.targetResponse("GeekPlay").toList(),
-                CarLifeWirelessBootstrapCodec.ipRequest().toList(),
-            ),
-            spp.snapshotSent().map { it.toList() },
+            "Wi-Fi Direct did not report the head-unit advertised device name",
+            failure.detail,
         )
+        assertEquals(0, sessionFactory.createCount)
+        assertTrue(spp.snapshotSent().isEmpty())
         controller.close()
     }
 
@@ -544,7 +540,7 @@ class WirelessCarLifeControllerTest {
 
     private class FakeNetworkSession(
         private val prepareFailure: Throwable? = null,
-        private val peerDeviceName: String? = " Android_1234 ",
+        private val peerDeviceName: String? = "Android_1234",
     ) : CarLifeWirelessNetworkSession {
         val prepared = CountDownLatch(1)
         @Volatile var ready = true
