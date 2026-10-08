@@ -168,6 +168,9 @@ class AndroidMediaSink(
         pendingVideoCodec[type] = codec
     }
 
+    override fun wantsVideoTimestamps(type: Int): Boolean =
+        type == MAIN_SCREEN_TYPE && videoPacingDelayMillis > 0
+
     override fun onVideoConfig(type: Int, codecData: ByteArray) {
         val codec = pendingVideoCodec[type] ?: VideoCodec.H264
         videoDecoder(type).configure(codec, codecData)
@@ -371,7 +374,7 @@ private class VideoDecoder(
         queue.offer(
             VideoJob.Frame(
                 nalus = nalus,
-                receivedNs = arrivalNanos.takeIf { it > 0L } ?: System.nanoTime(),
+                receivedNs = if (arrivalNanos > 0L) arrivalNanos else System.nanoTime(),
                 senderNanos = senderNanos,
                 arrivalNanos = arrivalNanos,
             ),
@@ -650,11 +653,13 @@ private class VideoDecoder(
             val presentationTimeUs = receivedNs / 1000
             codec.queueInputBuffer(index, 0, byteCount, presentationTimeUs, 0)
         }
-        rememberPresentation(
-            presentationTimeUs = receivedNs / 1000,
-            arrivalNs = receivedNs,
-            localTimeNs = localTimeNs,
-        )
+        if (pacingDelay != null) {
+            rememberPresentation(
+                presentationTimeUs = receivedNs / 1000,
+                arrivalNs = receivedNs,
+                localTimeNs = localTimeNs,
+            )
+        }
         referenceChain.onQueued()
         drainOutput(codec)
     }
@@ -729,44 +734,54 @@ private class VideoDecoder(
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> logOutputFormat(codec.outputFormat)
                 index >= 0 -> {
                     val render = outputSurface != null
-                    val nowNs = System.nanoTime()
-                    val slot = presentationSlot(info.presentationTimeUs)
-                    val arrivalNs =
-                        if (slot >= 0) queuedArrivalNs[slot] else info.presentationTimeUs * 1_000L
-                    val localTimeNs = if (slot >= 0) queuedLocalNs[slot] else 0L
-                    val heldOverGap =
-                        slot >= 0 && queuedAtNs[slot] in 1 until resumedAtNs
-                    val pauseHeld = slot >= 0 && queuedBeforePause[slot]
                     val delay = pacingDelay
-                    val targetNs = if (
-                        render && localTimeNs > 0L && !heldOverGap && !pauseHeld
-                    ) {
-                        delay?.let {
-                            it.onFrame(nowNs - localTimeNs)
-                            localTimeNs + it.nanos
-                        } ?: 0L
-                    } else {
-                        0L
-                    }
-                    val paced = targetNs > 0L
-                    val scheduled = targetNs - nowNs in 1..MAX_PACING_AHEAD_NS
-                    if (scheduled) {
-                        codec.releaseOutputBuffer(index, targetNs)
-                    } else {
+                    val monitor = mediaMetricsMonitor
+                    if (!render || (delay == null && monitor == null)) {
                         codec.releaseOutputBuffer(index, render)
-                    }
-                    if (render) {
-                        mediaMetricsMonitor?.recordVideoFrameRendered(
+                    } else {
+                        val nowNs = System.nanoTime()
+                        val slot =
+                            if (delay != null) presentationSlot(info.presentationTimeUs) else -1
+                        val arrivalNs =
+                            if (slot >= 0) {
+                                queuedArrivalNs[slot]
+                            } else {
+                                info.presentationTimeUs * 1_000L
+                            }
+                        val localTimeNs = if (slot >= 0) queuedLocalNs[slot] else 0L
+                        val heldOverGap =
+                            slot >= 0 && queuedAtNs[slot] in 1 until resumedAtNs
+                        val pauseHeld = slot >= 0 && queuedBeforePause[slot]
+                        val targetNs = if (
+                            localTimeNs > 0L && !heldOverGap && !pauseHeld
+                        ) {
+                            delay?.let {
+                                it.onFrame(nowNs - localTimeNs)
+                                localTimeNs + it.nanos
+                            } ?: 0L
+                        } else {
+                            0L
+                        }
+                        val paced = targetNs > 0L
+                        val scheduled = targetNs - nowNs in 1..MAX_PACING_AHEAD_NS
+                        if (scheduled) {
+                            codec.releaseOutputBuffer(index, targetNs)
+                        } else {
+                            codec.releaseOutputBuffer(index, true)
+                        }
+                        monitor?.recordVideoFrameRendered(
                             arrivalNs = arrivalNs,
                             renderedNs = nowNs,
                         )
-                        recordPacingFrame(
-                            nowNs = nowNs,
-                            scheduled = scheduled,
-                            late = paced && targetNs <= nowNs,
-                            heldOverPause = heldOverGap || pauseHeld,
-                            mapped = localTimeNs > 0L,
-                        )
+                        if (delay != null) {
+                            recordPacingFrame(
+                                nowNs = nowNs,
+                                scheduled = scheduled,
+                                late = paced && targetNs <= nowNs,
+                                heldOverPause = heldOverGap || pauseHeld,
+                                mapped = localTimeNs > 0L,
+                            )
+                        }
                     }
                     if (render && !renderedFrameLogged) {
                         renderedFrameLogged = true

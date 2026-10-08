@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AndroidMediaSinkStateTest {
+    @Test fun onlyPacedMainScreenRequestsSenderTimestamps() {
+        val immediate = AndroidMediaSink()
+        val paced = AndroidMediaSink(videoPacingDelayMillis = 90)
+        try {
+            assertFalse(immediate.wantsVideoTimestamps(110))
+            assertTrue(paced.wantsVideoTimestamps(110))
+            assertFalse(paced.wantsVideoTimestamps(111))
+        } finally {
+            immediate.close()
+            paced.close()
+        }
+    }
+
     @Test fun cachedCodecBuffersAreLimitedToTheAndroidFiveTarget() {
         assertFalse(shouldReuseCachedCodecBuffers(20))
         assertTrue(shouldReuseCachedCodecBuffers(21))

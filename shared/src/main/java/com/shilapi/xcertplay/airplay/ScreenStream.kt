@@ -24,6 +24,8 @@ class ScreenStream(
     private val report: (String) -> Unit = {},
 ) : Closeable {
     interface Listener {
+        val wantsFrameTimestamps: Boolean
+            get() = false
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
         fun onFrame(naluBytes: ByteArray) {}
@@ -83,7 +85,8 @@ class ScreenStream(
                 if (bodySize !in 0..MAX_BODY) break
                 if (body.size < bodySize) body = ByteArray(bodySize)
                 if (!readFully(input, body, bodySize)) break
-                val arrivalNanos = System.nanoTime()
+                val arrivalNanos =
+                    if (listener.wantsFrameTimestamps) System.nanoTime() else 0L
                 stats.received(header.size + bodySize)
                 onMessage(header, body, bodySize, arrivalNanos)
                 stats.processed()
@@ -123,11 +126,16 @@ class ScreenStream(
                         "video first decrypted frame sealed=$bodySize plain=${payload.size}",
                     )
                 }
-                listener.onFrame(
-                    ScreenCodec.lengthPrefixedToAnnexB(payload),
-                    ScreenCodec.senderNanos(header),
-                    arrivalNanos,
-                )
+                val accessUnit = ScreenCodec.lengthPrefixedToAnnexB(payload)
+                if (arrivalNanos > 0L) {
+                    listener.onFrame(
+                        accessUnit,
+                        ScreenCodec.senderNanos(header),
+                        arrivalNanos,
+                    )
+                } else {
+                    listener.onFrame(accessUnit)
+                }
             }
             OP_VIDEO_CONFIG -> {
                 val (codec, codecData) = ScreenCodec.detectConfig(body.copyOf(bodySize))
