@@ -195,7 +195,7 @@ class CarLifeHostActivity : ComponentActivity() {
             restartController(nextTransport, device)
             return
         }
-        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        val mode = AirPlayPersistence.loadEffectiveWiredProjectionMode(this)
         if (
             UsbProjectionDeviceClassifier.classifyAttachment(
                 device,
@@ -927,7 +927,7 @@ class CarLifeHostActivity : ComponentActivity() {
                         )
                 )
         CarLifeTransport.USB_AOA -> {
-            val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+            val mode = AirPlayPersistence.loadEffectiveWiredProjectionMode(this)
             AirPlayPersistence.loadWiredEnabled(this) &&
                 mode.allows(UsbProjectionTarget.CARLIFE) &&
                 device != null &&
@@ -941,7 +941,7 @@ class CarLifeHostActivity : ComponentActivity() {
 
     private fun acceptsWirelessLaunch(mode: WirelessHotspotMode): Boolean =
         AirPlayPersistence.loadWirelessEnabled(this) &&
-            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            AirPlayPersistence.loadEffectiveWirelessProjectionMode(this) ==
             WirelessProjectionMode.CARLIFE &&
             AirPlayPersistence.loadWirelessCarLifeNetworkMode(this) == mode
 
@@ -1031,7 +1031,7 @@ class CarLifeHostActivity : ComponentActivity() {
         )
 
     private fun findAttachedCarLifePhone(): UsbDevice? {
-        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        val mode = AirPlayPersistence.loadEffectiveWiredProjectionMode(this)
         return (getSystemService(Context.USB_SERVICE) as? UsbManager)
             ?.deviceList
             ?.values

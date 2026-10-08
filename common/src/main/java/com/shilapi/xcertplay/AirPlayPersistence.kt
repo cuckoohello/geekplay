@@ -92,6 +92,7 @@ object AirPlayPersistence {
     private const val KEY_SAFE_AREA_DRAW_OUTSIDE = "safe_area_draw_outside"
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
+    private const val KEY_PROJECTION_PROTOCOL_MODE = "projection_protocol_mode"
     private const val KEY_WIRED_ENABLED = "wired_enabled"
     private const val KEY_WIRED_PROJECTION_MODE = "wired_projection_mode"
     private const val KEY_WIRELESS_ENABLED = "wireless_enabled"
@@ -410,6 +411,18 @@ object AirPlayPersistence {
             .apply()
     }
 
+    fun loadProjectionProtocolMode(context: Context): ProjectionProtocolMode =
+        ProjectionProtocolMode.fromPersistedValue(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PROJECTION_PROTOCOL_MODE, null),
+        )
+
+    fun saveProjectionProtocolMode(context: Context, mode: ProjectionProtocolMode) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PROJECTION_PROTOCOL_MODE, mode.name)
+            .apply()
+    }
+
     fun loadWiredEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_WIRED_ENABLED, true)
@@ -432,6 +445,11 @@ object AirPlayPersistence {
             .apply()
     }
 
+    fun loadEffectiveWiredProjectionMode(context: Context): WiredProjectionMode =
+        loadProjectionProtocolMode(context).effectiveWiredMode(
+            loadWiredProjectionMode(context),
+        )
+
     fun loadWirelessEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_WIRELESS_ENABLED, false)
@@ -453,6 +471,11 @@ object AirPlayPersistence {
             .putString(KEY_WIRELESS_PROJECTION_MODE, mode.name)
             .apply()
     }
+
+    fun loadEffectiveWirelessProjectionMode(context: Context): WirelessProjectionMode =
+        loadProjectionProtocolMode(context).effectiveWirelessMode(
+            loadWirelessProjectionMode(context),
+        )
 
     fun loadWirelessCarLifeNetworkMode(context: Context): WirelessHotspotMode =
         WirelessHotspotMode.entries.firstOrNull {

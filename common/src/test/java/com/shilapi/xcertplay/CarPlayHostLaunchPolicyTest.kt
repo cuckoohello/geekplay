@@ -52,6 +52,7 @@ class CarPlayHostLaunchPolicyTest {
         CarPlayBackgroundSession.cancel(context)
         shadowOf(Looper.getMainLooper()).idle()
         CarPlayBackgroundSession.disconnected(CarPlayBackgroundSession.suppressedDevices())
+        AirPlayPersistence.saveProjectionProtocolMode(context, ProjectionProtocolMode.BOTH)
         AirPlayPersistence.saveWirelessEnabled(context, true)
         AirPlayPersistence.saveWirelessProjectionMode(
             context,
@@ -104,6 +105,23 @@ class CarPlayHostLaunchPolicyTest {
         AirPlayPersistence.saveWirelessProjectionMode(
             context,
             WirelessProjectionMode.CARLIFE,
+        )
+        val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+
+        assertFalse(activity.accepts(Intent().putExtra("automatic_device", address)))
+    }
+
+    @Test
+    fun globalCarLifeOnlyModeRejectsAutomaticCarPlayLaunch() {
+        val address = "AA:BB:CC:DD:EE:01"
+        AirPlayPersistence.saveWirelessBluetoothAddress(context, address)
+        AirPlayPersistence.saveProjectionProtocolMode(
+            context,
+            ProjectionProtocolMode.CARLIFE_ONLY,
+        )
+        AirPlayPersistence.saveWirelessProjectionMode(
+            context,
+            WirelessProjectionMode.CARPLAY,
         )
         val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
 

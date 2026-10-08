@@ -33,7 +33,7 @@ class UsbProjectionRouterActivity : Activity() {
     private fun route(source: Intent) {
         if (source.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
         val device = source.usbDevice() ?: return
-        val mode = AirPlayPersistence.loadWiredProjectionMode(this)
+        val mode = AirPlayPersistence.loadEffectiveWiredProjectionMode(this)
         val target = UsbProjectionDeviceClassifier.classifyAttachment(
             device = device,
             routingMode = mode.routingMode(),

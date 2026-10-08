@@ -28,6 +28,7 @@ class CarPlayFeaturePersistenceTest {
     fun resetPreferences() {
         removeGkuiSystemApp(context)
         preferences.edit()
+            .remove("projection_protocol_mode")
             .remove("wired_enabled")
             .remove("wired_projection_mode")
             .remove("wireless_enabled")
@@ -225,6 +226,10 @@ class CarPlayFeaturePersistenceTest {
 
     @Test
     fun defaultsPreserveExistingWiredHudAndSiriBehavior() {
+        assertEquals(
+            ProjectionProtocolMode.BOTH,
+            AirPlayPersistence.loadProjectionProtocolMode(context),
+        )
         assertTrue(AirPlayPersistence.loadWiredEnabled(context))
         assertEquals(WiredProjectionMode.BOTH, AirPlayPersistence.loadWiredProjectionMode(context))
         assertFalse(AirPlayPersistence.loadWirelessEnabled(context))
@@ -239,6 +244,10 @@ class CarPlayFeaturePersistenceTest {
     @Test
     fun featureSwitchesRoundTripIndependently() {
         installGkuiSystemApp(context)
+        AirPlayPersistence.saveProjectionProtocolMode(
+            context,
+            ProjectionProtocolMode.CARLIFE_ONLY,
+        )
         AirPlayPersistence.saveWiredEnabled(context, false)
         AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.CARPLAY_ONLY)
         AirPlayPersistence.saveWirelessEnabled(context, true)
@@ -249,6 +258,10 @@ class CarPlayFeaturePersistenceTest {
         AirPlayPersistence.saveHudEnabled(context, false)
         AirPlayPersistence.saveSteeringWheelSiriEnabled(context, false)
 
+        assertEquals(
+            ProjectionProtocolMode.CARLIFE_ONLY,
+            AirPlayPersistence.loadProjectionProtocolMode(context),
+        )
         assertFalse(AirPlayPersistence.loadWiredEnabled(context))
         assertEquals(
             WiredProjectionMode.CARPLAY_ONLY,
@@ -261,6 +274,55 @@ class CarPlayFeaturePersistenceTest {
         )
         assertFalse(AirPlayPersistence.loadHudEnabled(context))
         assertFalse(AirPlayPersistence.loadSteeringWheelSiriEnabled(context))
+    }
+
+    @Test
+    fun globalProtocolModeConstrainsRoutesWithoutDiscardingTransportPreferences() {
+        AirPlayPersistence.saveWiredProjectionMode(context, WiredProjectionMode.CARPLAY_ONLY)
+        AirPlayPersistence.saveWirelessProjectionMode(context, WirelessProjectionMode.CARPLAY)
+
+        AirPlayPersistence.saveProjectionProtocolMode(
+            context,
+            ProjectionProtocolMode.CARLIFE_ONLY,
+        )
+
+        assertEquals(
+            WiredProjectionMode.CARPLAY_ONLY,
+            AirPlayPersistence.loadWiredProjectionMode(context),
+        )
+        assertEquals(
+            WirelessProjectionMode.CARPLAY,
+            AirPlayPersistence.loadWirelessProjectionMode(context),
+        )
+        assertEquals(
+            WiredProjectionMode.CARLIFE_ONLY,
+            AirPlayPersistence.loadEffectiveWiredProjectionMode(context),
+        )
+        assertEquals(
+            WirelessProjectionMode.CARLIFE,
+            AirPlayPersistence.loadEffectiveWirelessProjectionMode(context),
+        )
+
+        AirPlayPersistence.saveProjectionProtocolMode(context, ProjectionProtocolMode.BOTH)
+
+        assertEquals(
+            WiredProjectionMode.CARPLAY_ONLY,
+            AirPlayPersistence.loadEffectiveWiredProjectionMode(context),
+        )
+        assertEquals(
+            WirelessProjectionMode.CARPLAY,
+            AirPlayPersistence.loadEffectiveWirelessProjectionMode(context),
+        )
+    }
+
+    @Test
+    fun invalidProjectionProtocolModeFallsBackToBoth() {
+        preferences.edit().putString("projection_protocol_mode", "UNKNOWN").commit()
+
+        assertEquals(
+            ProjectionProtocolMode.BOTH,
+            AirPlayPersistence.loadProjectionProtocolMode(context),
+        )
     }
 
     @Test

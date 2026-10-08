@@ -200,7 +200,7 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun currentLaunchMode(): CarPlayLaunchMode {
-        val wiredProjectionMode = AirPlayPersistence.loadWiredProjectionMode(this)
+        val wiredProjectionMode = AirPlayPersistence.loadEffectiveWiredProjectionMode(this)
         val wiredIphoneAttached =
             wiredProjectionMode.allows(UsbProjectionTarget.CARPLAY) &&
                 (getSystemService(Context.USB_SERVICE) as? UsbManager)
@@ -234,7 +234,7 @@ class CarPlayHostActivity : ComponentActivity() {
 
     private fun wirelessCarPlayEnabled(): Boolean =
         AirPlayPersistence.loadWirelessEnabled(this) &&
-            AirPlayPersistence.loadWirelessProjectionMode(this) ==
+            AirPlayPersistence.loadEffectiveWirelessProjectionMode(this) ==
             WirelessProjectionMode.CARPLAY
 
     private fun isOneClickRepairTest(): Boolean =

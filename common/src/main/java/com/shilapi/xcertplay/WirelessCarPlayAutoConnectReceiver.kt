@@ -42,7 +42,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             return
         }
         if (!AirPlayPersistence.loadWirelessEnabled(context)) return
-        val projectionMode = AirPlayPersistence.loadWirelessProjectionMode(context)
+        val projectionMode = AirPlayPersistence.loadEffectiveWirelessProjectionMode(context)
         if (!WirelessBluetoothConnectionBroadcasts.isConnected(context, intent)) return
         val capabilities = HeadUnitCapabilityResolver.read(context)
         if (
@@ -205,7 +205,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             hasCarLifeHost = ProjectionSessionCoordinator.hasCarLifeHost(),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(context),
             wirelessProjectionMode =
-                AirPlayPersistence.loadWirelessProjectionMode(context),
+                AirPlayPersistence.loadEffectiveWirelessProjectionMode(context),
             wiredEnabled = AirPlayPersistence.loadWiredEnabled(context),
             wiredIphoneAttached = usbIphoneAttached,
             wirelessConfigured = wirelessConfigured,
@@ -218,7 +218,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             hasCarLifeHost = ProjectionSessionCoordinator.hasCarLifeHost(),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(context),
             wirelessProjectionMode =
-                AirPlayPersistence.loadWirelessProjectionMode(context),
+                AirPlayPersistence.loadEffectiveWirelessProjectionMode(context),
             networkMode = AirPlayPersistence.loadWirelessCarLifeNetworkMode(context),
             wiredProjectionAttached =
                 AirPlayPersistence.loadWiredEnabled(context) &&
@@ -226,7 +226,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         )
 
     private fun hasWiredProjectionAttached(context: Context): Boolean {
-        val mode = AirPlayPersistence.loadWiredProjectionMode(context)
+        val mode = AirPlayPersistence.loadEffectiveWiredProjectionMode(context)
         val expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(context)) {
             UsbProjectionTarget.CARLIFE
         } else {

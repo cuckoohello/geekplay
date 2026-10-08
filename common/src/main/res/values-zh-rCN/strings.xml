@@ -31,9 +31,15 @@
     <string name="settings_category_audio">声音</string>
     <string name="settings_category_advanced">驾驶与控制</string>
     <string name="settings_category_diagnostics">系统</string>
+    <string name="projection_protocols">连接协议</string>
+    <string name="projection_protocol_mode_carplay_only">仅 CarPlay</string>
+    <string name="projection_protocol_mode_carlife_only">仅 CarLife</string>
+    <string name="projection_protocol_mode_both">CarPlay + CarLife</string>
+    <string name="projection_protocol_mode_description">控制“连接”页显示及允许自动启动的协议。请在断开投屏后修改。</string>
     <string name="startup_behavior">启动行为</string>
     <string name="wired_projection_title">有线连接</string>
     <string name="wired_carplay_title">有线 CarPlay</string>
+    <string name="wired_carlife_title">有线 CarLife</string>
     <string name="wired_iphone_detected">已检测到支持的手机</string>
     <string name="wired_carlife_phone_detected">已检测到 CarLife 手机</string>
     <string name="wired_waiting_for_iphone">等待 iPhone 或 Android 手机</string>
@@ -129,6 +135,7 @@
     <string name="carlife_error_microphone_permission">请允许麦克风权限，然后重试 CarLife 语音输入。</string>
     <string name="wireless_carlife_error_android_spp">无法建立 Android CarLife 蓝牙 SPP 通道。</string>
     <string name="wireless_carplay_title">无线 CarPlay</string>
+    <string name="wireless_carlife_title">无线 CarLife</string>
     <string name="wireless_requires_gkui">无线 CarPlay 仅限 GKUI 车机使用</string>
     <string name="wireless_platform_unrecognized">未能确认当前系统为 GKUI，仍可使用有线 CarPlay。</string>
     <string name="wireless_bluetooth_unavailable">未检测到支持的蓝牙适配器</string>
@@ -220,8 +227,8 @@
     <string name="app_language">程序语言</string>
     <string name="language_simplified_chinese">简体中文</string>
     <string name="language_english">English</string>
-    <string name="connect_when_open">打开后自动连接 CarPlay</string>
-    <string name="connect_when_open_description">GeekPlay 打开时启动已启用的有线或无线 CarPlay 连接。</string>
+    <string name="connect_when_open">打开后自动连接投屏</string>
+    <string name="connect_when_open_description">GeekPlay 打开时启动已启用的有线或无线投屏连接。</string>
     <string name="open_after_car_starts">车机启动后打开 GeekPlay</string>
     <string name="open_after_car_starts_description">是否可用取决于车机的开机启动设置。</string>
     <string name="navigation_audio">导航音频</string>

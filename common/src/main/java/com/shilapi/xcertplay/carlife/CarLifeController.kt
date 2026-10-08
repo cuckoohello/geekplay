@@ -407,7 +407,8 @@ internal class CarLifeController(
     private fun isCarLifeCandidate(device: UsbDevice): Boolean =
         UsbProjectionDeviceClassifier.classifyAttachment(
             device = device,
-            routingMode = AirPlayPersistence.loadWiredProjectionMode(appContext).routingMode(),
+            routingMode =
+                AirPlayPersistence.loadEffectiveWiredProjectionMode(appContext).routingMode(),
             expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(appContext)) {
                 UsbProjectionTarget.CARLIFE
             } else {

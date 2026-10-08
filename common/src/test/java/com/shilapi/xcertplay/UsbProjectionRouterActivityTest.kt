@@ -31,6 +31,7 @@ class UsbProjectionRouterActivityTest {
         RuntimeEnvironment.getApplication()
             .getSharedPreferences("xcertplay_airplay", 0)
             .edit()
+            .remove("projection_protocol_mode")
             .remove("wired_enabled")
             .remove("wired_projection_mode")
             .commit()
@@ -123,6 +124,25 @@ class UsbProjectionRouterActivityTest {
     }
 
     @Test
+    fun globalCarPlayOnlyModeOverridesAutoUsbRouting() {
+        AirPlayPersistence.saveProjectionProtocolMode(
+            RuntimeEnvironment.getApplication(),
+            ProjectionProtocolMode.CARPLAY_ONLY,
+        )
+        AirPlayPersistence.saveWiredProjectionMode(
+            RuntimeEnvironment.getApplication(),
+            WiredProjectionMode.BOTH,
+        )
+        val activity = Robolectric.buildActivity(
+            UsbProjectionRouterActivity::class.java,
+            usbAttachIntent(UsbProjectionDeviceClassifier.OPPO_VENDOR_ID, 0xff96),
+        ).create().get()
+
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
     fun autoModeRoutesHuaweiToCarLife() {
         val activity = Robolectric.buildActivity(
             UsbProjectionRouterActivity::class.java,
@@ -157,6 +177,25 @@ class UsbProjectionRouterActivityTest {
         AirPlayPersistence.saveWiredProjectionMode(
             RuntimeEnvironment.getApplication(),
             WiredProjectionMode.CARLIFE_ONLY,
+        )
+        val activity = Robolectric.buildActivity(
+            UsbProjectionRouterActivity::class.java,
+            usbAttachIntent(0x05ac, 0x12a8),
+        ).create().get()
+
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun globalCarLifeOnlyModeOverridesAutoUsbRouting() {
+        AirPlayPersistence.saveProjectionProtocolMode(
+            RuntimeEnvironment.getApplication(),
+            ProjectionProtocolMode.CARLIFE_ONLY,
+        )
+        AirPlayPersistence.saveWiredProjectionMode(
+            RuntimeEnvironment.getApplication(),
+            WiredProjectionMode.BOTH,
         )
         val activity = Robolectric.buildActivity(
             UsbProjectionRouterActivity::class.java,
