@@ -277,7 +277,7 @@ internal class NativeCarLifeSession(
 
     private fun startHeartbeat(activeStream: BlockingDuplexByteStream) {
         if (closed.get() || !heartbeatStarted.compareAndSet(false, true)) return
-        heartbeatWorker.scheduleAtFixedRate(
+        heartbeatWorker.scheduleWithFixedDelay(
             heartbeat@{
                 if (closed.get() || stream !== activeStream) return@heartbeat
                 try {
