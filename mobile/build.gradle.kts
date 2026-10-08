@@ -58,6 +58,8 @@ val defaultLocalAuthenticationAssets =
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
     ?: defaultLocalAuthenticationAssets.takeIf { it.isDirectory }
+val updateManifestUrl =
+    providers.environmentVariable("GEEKPLAY_UPDATE_MANIFEST_URL").getOrElse("")
 
 android {
     namespace = "com.shilapi.xcertplay"
@@ -69,9 +71,9 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 97
-        versionName = "0.2.87"
-
+        versionCode = 102
+        versionName = "0.2.92"
+        manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
     }
 
 
@@ -104,7 +106,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "smooth-video-ab"
+val releaseTag = "r2-updates"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

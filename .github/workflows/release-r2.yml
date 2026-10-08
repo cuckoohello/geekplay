@@ -1,0 +1,390 @@
+name: Publish signed APK to R2
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      release_notes_en:
+        description: English release notes shown in GeekPlay
+        required: false
+        type: string
+      release_notes_zh_cn:
+        description: Simplified Chinese release notes shown in GeekPlay
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geekplay-r2-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'cuckoohello/geekplay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    env:
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify release configuration
+        env:
+          MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
+          MFI_CERTIFICATE_P7B_BASE64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          required_secrets=(
+            MFI_IDENTITY_PK8_BASE64
+            MFI_CERTIFICATE_P7B_BASE64
+            ANDROID_KEYSTORE_BASE64
+            ANDROID_KEYSTORE_PASSWORD
+            ANDROID_KEY_ALIAS
+            ANDROID_KEY_PASSWORD
+            R2_ACCESS_KEY_ID
+            R2_SECRET_ACCESS_KEY
+          )
+          required_variables=(
+            R2_ACCOUNT_ID
+            R2_BUCKET
+            R2_PUBLIC_BASE_URL
+            ANDROID_SIGNING_CERT_SHA256
+          )
+          for name in "${required_secrets[@]}"; do
+            test -n "${!name:-}" || {
+              echo "::error::Missing release environment secret: $name"
+              exit 1
+            }
+          done
+          for name in "${required_variables[@]}"; do
+            test -n "${!name:-}" || {
+              echo "::error::Missing repository variable: $name"
+              exit 1
+            }
+          done
+          test "$R2_BUCKET" = "release" || {
+            echo "::error::R2_BUCKET must be release"
+            exit 1
+          }
+          case "$R2_PUBLIC_BASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::R2_PUBLIC_BASE_URL must use HTTPS"
+              exit 1
+              ;;
+          esac
+          normalized_cert="$(
+            printf '%s' "$ANDROID_SIGNING_CERT_SHA256" |
+              tr -d ':[:space:]' |
+              tr '[:upper:]' '[:lower:]'
+          )"
+          [[ "$normalized_cert" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "::error::ANDROID_SIGNING_CERT_SHA256 must be a SHA-256 fingerprint"
+            exit 1
+          }
+
+      - name: Reject credentials in Git
+        run: python3 scripts/check_public_tree.py
+
+      - name: Test update manifest generator
+        run: python3 -m unittest scripts/test_create_update_manifest.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Materialize private release inputs
+        env:
+          MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
+          MFI_CERTIFICATE_P7B_BASE64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          release_inputs="$RUNNER_TEMP/geekplay-release-inputs"
+          auth_assets="$release_inputs/auth-assets/offline-mfi"
+          mkdir -p "$auth_assets"
+          printf '%s' "$MFI_IDENTITY_PK8_BASE64" |
+            base64 --decode > "$auth_assets/identity.pk8"
+          printf '%s' "$MFI_CERTIFICATE_P7B_BASE64" |
+            base64 --decode > "$auth_assets/certificate.p7b"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" |
+            base64 --decode > "$release_inputs/geekplay-release.jks"
+          test -s "$auth_assets/identity.pk8"
+          test -s "$auth_assets/certificate.p7b"
+          test -s "$release_inputs/geekplay-release.jks"
+          {
+            echo "GEEKPLAY_AUTH_ASSETS_DIR=$release_inputs/auth-assets"
+            echo "ANDROID_KEYSTORE_PATH=$release_inputs/geekplay-release.jks"
+          } >> "$GITHUB_ENV"
+
+      - name: Test, lint and build signed release APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GEEKPLAY_UPDATE_MANIFEST_URL: ${{ vars.R2_PUBLIC_BASE_URL }}/latest.json
+        run: |
+          set -euo pipefail
+          ./gradlew \
+            :shared:testDebugUnitTest \
+            :common:testDebugUnitTest \
+            :mobile:lintRelease \
+            :mobile:assembleRelease \
+            --stacktrace
+
+      - name: Verify release APK and create latest.json
+        id: package
+        env:
+          RELEASE_NOTES_EN: ${{ inputs.release_notes_en }}
+          RELEASE_NOTES_ZH_CN: ${{ inputs.release_notes_zh_cn }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(
+            find mobile/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print
+          )
+          test "${#apks[@]}" -eq 1 || {
+            echo "::error::Expected exactly one release APK, found ${#apks[@]}"
+            exit 1
+          }
+          apk="${apks[0]}"
+          apk_name="$(basename "$apk")"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+          "$apksigner" verify --verbose "$apk"
+          actual_cert="$(
+            "$apksigner" verify --print-certs "$apk" |
+              sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
+              head -n 1 |
+              tr -d ':[:space:]' |
+              tr '[:upper:]' '[:lower:]'
+          )"
+          expected_cert="$(
+            printf '%s' "$ANDROID_SIGNING_CERT_SHA256" |
+              tr -d ':[:space:]' |
+              tr '[:upper:]' '[:lower:]'
+          )"
+          test "$actual_cert" = "$expected_cert" || {
+            echo "::error::Release APK signing certificate does not match the pinned fingerprint"
+            exit 1
+          }
+
+          mapfile -t credential_entries < <(
+            zipinfo -1 "$apk" |
+              grep -E '^assets/offline-mfi/(identity\.pk8|certificate\.p7b)$' |
+              sort
+          )
+          expected_entries=(
+            assets/offline-mfi/certificate.p7b
+            assets/offline-mfi/identity.pk8
+          )
+          test "${credential_entries[*]}" = "${expected_entries[*]}" || {
+            echo "::error::Release APK does not contain exactly the two expected MFi assets"
+            exit 1
+          }
+          if zipinfo -1 "$apk" | grep -Eqi '\.(jks|keystore|p12|pfx|pem|key)$'; then
+            echo "::error::Unexpected credential container found in release APK"
+            exit 1
+          fi
+          unzip -p "$apk" assets/offline-mfi/identity.pk8 \
+            > "$RUNNER_TEMP/packaged-identity.pk8"
+          unzip -p "$apk" assets/offline-mfi/certificate.p7b \
+            > "$RUNNER_TEMP/packaged-certificate.p7b"
+          cmp -s \
+            "$GEEKPLAY_AUTH_ASSETS_DIR/offline-mfi/identity.pk8" \
+            "$RUNNER_TEMP/packaged-identity.pk8"
+          cmp -s \
+            "$GEEKPLAY_AUTH_ASSETS_DIR/offline-mfi/certificate.p7b" \
+            "$RUNNER_TEMP/packaged-certificate.p7b"
+
+          badging="$("$aapt" dump badging "$apk")"
+          package_name="$(
+            sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging" |
+              head -n 1
+          )"
+          version_code="$(
+            sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging" |
+              head -n 1
+          )"
+          version_name="$(
+            sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging" |
+              head -n 1
+          )"
+          test "$package_name" = "com.shihab.geekplay"
+          if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
+            test "$GITHUB_REF_NAME" = "v$version_name" || {
+              echo "::error::Tag $GITHUB_REF_NAME does not match APK version $version_name"
+              exit 1
+            }
+          fi
+
+          notes_en="${RELEASE_NOTES_EN:-GeekPlay $version_name is available.}"
+          notes_zh_cn="${RELEASE_NOTES_ZH_CN:-GeekPlay $version_name 已发布。}"
+          python3 scripts/create_update_manifest.py \
+            --apk "$apk" \
+            --aapt "$aapt" \
+            --output "$RUNNER_TEMP/latest.json" \
+            --notes-en "$notes_en" \
+            --notes-zh-cn "$notes_zh_cn"
+          jq -e \
+            --arg package "$package_name" \
+            --arg version_name "$version_name" \
+            --argjson version_code "$version_code" \
+            '.packageName == $package and
+             .versionName == $version_name and
+             .versionCode == $version_code and
+             .schemaVersion == 1' \
+            "$RUNNER_TEMP/latest.json" > /dev/null
+          {
+            echo "apk=$apk"
+            echo "apk_name=$apk_name"
+            echo "version_name=$version_name"
+            echo "version_code=$version_code"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK and latest.json to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          APK: ${{ steps.package.outputs.apk }}
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          aws --version
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          public_base="${R2_PUBLIC_BASE_URL%/}"
+          object_uri="s3://${R2_BUCKET}/${APK_NAME}"
+
+          if aws s3api head-object \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --key "$APK_NAME" > /dev/null 2>&1; then
+            aws s3 cp \
+              --endpoint-url "$endpoint" \
+              --only-show-errors \
+              "$object_uri" \
+              "$RUNNER_TEMP/existing.apk"
+            cmp -s "$APK" "$RUNNER_TEMP/existing.apk" || {
+              echo "::error::R2 already contains different bytes for $APK_NAME"
+              exit 1
+            }
+          else
+            aws s3 cp \
+              --endpoint-url "$endpoint" \
+              --only-show-errors \
+              --content-type application/vnd.android.package-archive \
+              --cache-control 'public, max-age=31536000, immutable' \
+              "$APK" \
+              "$object_uri"
+          fi
+
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --retry 5 \
+            --retry-all-errors \
+            --output "$RUNNER_TEMP/public.apk" \
+            "$public_base/$APK_NAME?verify=$GITHUB_RUN_ID"
+          cmp -s "$APK" "$RUNNER_TEMP/public.apk" || {
+            echo "::error::Public R2 APK bytes do not match the signed build"
+            exit 1
+          }
+
+          aws s3api list-objects-v2 \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --output json > "$RUNNER_TEMP/r2-objects.json"
+          mapfile -t stale_keys < <(
+            jq -r '
+              [.Contents[]? |
+                select(.Key | test("^geekplay-[^/]+\\.apk$"))
+              ] |
+              sort_by(.LastModified) |
+              reverse |
+              .[3:][]? |
+              .Key
+            ' "$RUNNER_TEMP/r2-objects.json"
+          )
+          for key in "${stale_keys[@]}"; do
+            aws s3api delete-object \
+              --endpoint-url "$endpoint" \
+              --bucket "$R2_BUCKET" \
+              --key "$key" > /dev/null
+          done
+
+          aws s3api list-objects-v2 \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --output json > "$RUNNER_TEMP/r2-retained.json"
+          retained_count="$(
+            jq '[
+              .Contents[]? |
+              select(.Key | test("^geekplay-[^/]+\\.apk$"))
+            ] | length' "$RUNNER_TEMP/r2-retained.json"
+          )"
+          test "$retained_count" -le 3 || {
+            echo "::error::R2 retention failed: $retained_count APKs remain"
+            exit 1
+          }
+          jq -e --arg key "$APK_NAME" \
+            'any(.Contents[]?; .Key == $key)' \
+            "$RUNNER_TEMP/r2-retained.json" > /dev/null
+
+          aws s3 cp \
+            --endpoint-url "$endpoint" \
+            --only-show-errors \
+            --content-type application/json \
+            --cache-control 'no-store' \
+            "$RUNNER_TEMP/latest.json" \
+            "s3://${R2_BUCKET}/latest.json"
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --retry 5 \
+            --retry-all-errors \
+            --output "$RUNNER_TEMP/public-latest.json" \
+            "$public_base/latest.json?verify=$GITHUB_RUN_ID"
+          cmp -s "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/public-latest.json" || {
+            echo "::error::Public latest.json does not match the published manifest"
+            exit 1
+          }
+
+          {
+            echo "### R2 release published"
+            echo
+            echo "- Version: ${{ steps.package.outputs.version_name }} (${{ steps.package.outputs.version_code }})"
+            echo "- APK: \`$APK_NAME\`"
+            echo "- Retained APK versions: $retained_count"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove materialized private inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/geekplay-release-inputs"

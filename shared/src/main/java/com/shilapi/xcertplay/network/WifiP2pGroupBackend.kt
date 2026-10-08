@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.provider.Settings
 import com.shilapi.xcertplay.transport.Iap2WirelessSecurity
 import java.io.IOException
 import java.net.NetworkInterface
@@ -214,7 +215,28 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             hostAddress = hostAddress,
             bandLabel = if (frequencyMHz != null && frequencyMHz >= 5000) "5 GHz" else "2.4 GHz",
             backend = WirelessHotspotBackend.WIFI_P2P,
-            peerDeviceName = group.owner?.deviceName?.trim()?.takeIf(String::isNotEmpty),
+            peerDeviceName = advertisedDeviceName(group.owner?.deviceName),
+        )
+    }
+
+    private fun advertisedDeviceName(ownerDeviceName: String?): String? {
+        if (!ownerDeviceName.isNullOrBlank()) return ownerDeviceName
+        val persistedDeviceName = Settings.Global.getString(
+            appContext.contentResolver,
+            WIFI_P2P_DEVICE_NAME_SETTING,
+        )
+        val androidId = if (persistedDeviceName == null) {
+            Settings.Secure.getString(
+                appContext.contentResolver,
+                Settings.Secure.ANDROID_ID,
+            )
+        } else {
+            null
+        }
+        return resolveWifiP2pAdvertisedDeviceName(
+            ownerDeviceName = ownerDeviceName,
+            persistedDeviceName = persistedDeviceName,
+            androidId = androidId,
         )
     }
 
@@ -375,12 +397,27 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         const val REMOVE_GROUP_TIMEOUT_MILLIS = 3_000L
         const val RADIO_RESTORE_TIMEOUT_MILLIS = 15_000L
         const val WIFI_ENABLE_POLL_MILLIS = 200L
+        const val WIFI_P2P_DEVICE_NAME_SETTING = "wifi_p2p_device_name"
         fun remaining(deadlineNanos: Long): Long {
             val remaining = deadlineNanos - System.nanoTime()
             if (remaining <= 0) return 0
             return TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
         }
     }
+}
+
+internal fun resolveWifiP2pAdvertisedDeviceName(
+    ownerDeviceName: String?,
+    persistedDeviceName: String?,
+    androidId: String?,
+): String? {
+    ownerDeviceName?.takeIf(String::isNotBlank)?.let { return it }
+    if (persistedDeviceName != null) {
+        return persistedDeviceName.takeIf(String::isNotBlank)
+    }
+    return androidId
+        ?.takeIf(String::isNotBlank)
+        ?.let { "Android_${it.take(4)}" }
 }
 
 internal fun prepareWifiP2pRadio(

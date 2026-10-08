@@ -26,6 +26,16 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [28])
 class CarLifeUsbTransportTest {
     @Test
+    fun api22UsesTimedSynchronousUsbTransfers() {
+        assertTrue(usesTimedSynchronousUsbTransfer(sdkInt = 22))
+    }
+
+    @Test
+    fun api26KeepsAsynchronousUsbTransfers() {
+        assertFalse(usesTimedSynchronousUsbTransfer(sdkInt = 26))
+    }
+
+    @Test
     fun completionRouterPreservesCompletionForTheOtherEndpoint() {
         val inputRequest = Any()
         val outputRequest = Any()

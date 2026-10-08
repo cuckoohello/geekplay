@@ -217,6 +217,30 @@ class GeekPlayWideSettingsLayoutTest {
     }
 
     @Test
+    fun systemSettingsShowsManualUpdateEntryWithoutAutomaticNetworkAccess() {
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        val systemText = openCategory(activity, R.string.settings_category_diagnostics)
+
+        assertContains(
+            activity,
+            systemText,
+            R.string.software_update,
+            R.string.software_update_installed_version,
+            R.string.software_update_not_configured,
+            R.string.software_update_check,
+        )
+        val checkButton = requireNotNull(
+            findText(
+                layoutRoot(activity),
+                activity.getString(R.string.software_update_check),
+            ),
+        )
+        assertFalse(checkButton.isEnabled)
+        activity.finish()
+    }
+
+    @Test
     fun carPlayOnlyRestoresProtocolSpecificConnectionPage() {
         val application = RuntimeEnvironment.getApplication()
         AirPlayPersistence.saveProjectionProtocolMode(

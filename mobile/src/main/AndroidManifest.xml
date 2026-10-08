@@ -8,6 +8,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Xcertplay">
 
+        <meta-data
+            android:name="com.shilapi.xcertplay.UPDATE_MANIFEST_URL"
+            android:value="${geekplayUpdateManifestUrl}" />
+
         <receiver
             android:name="com.shilapi.xcertplay.BootReceiver"
             android:enabled="true" />

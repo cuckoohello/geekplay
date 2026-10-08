@@ -387,9 +387,10 @@ internal class CarLifeController(
     }
 
     private fun closeSession() {
-        onProjectionView(null)
-        runCatching { session?.close() }
+        val closingSession = session
         session = null
+        runCatching { closingSession?.close() }
+        onProjectionView(null)
     }
 
     private fun findAttachedCandidate(): UsbDevice? =

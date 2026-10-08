@@ -8,6 +8,7 @@ wired/wireless CarPlay application; Android Auto and Android Automotive targets 
 ## Source and CI builds
 
 ```sh
+python3 -m unittest scripts/test_create_update_manifest.py
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug :mobile:assembleDebug
 ```
 
@@ -33,6 +34,27 @@ Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, a
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintRelease :mobile:assembleRelease
 ```
 
-Output: `mobile/build/outputs/apk/release/mobile-release.apk`. The release APK deliberately contains the experimental identity described in the notices; it is extractable by recipients. The separate Android signing key is not included. The retired build-beta.py helper is not used; this Gradle workflow uses explicit environment inputs.
+Output: `mobile/build/outputs/apk/release/geekplay-<version>-<releaseTag>.apk`.
+The release APK deliberately contains the experimental identity described in the notices; it is
+extractable by recipients. The separate Android signing key is not included. The retired
+build-beta.py helper is not used; this Gradle workflow uses explicit environment inputs.
+
+## GitHub Actions release packaging
+
+`.github/workflows/release-r2.yml` runs only for a matching version tag or a manual dispatch on
+the private `cuckoohello/geekplay` repository. The job uses the protected `release` environment,
+reconstructs the same two MFi files and Android signing keystore under the runner's temporary
+directory, runs tests and release lint, verifies the packaged assets and pinned signing
+certificate, then publishes the APK and `latest.json` to Cloudflare R2.
+
+The required environment secrets and repository variables are listed exactly in
+`docs/GITHUB-ACTIONS-R2-UPDATES-PLAN-20261009.zh-CN.md`. Binary inputs are stored as single-line
+Base64 secrets. The workflow never uploads the keystore as an artifact and removes materialized
+private inputs even after failure.
+
+R2 publication is transactional from the application's perspective: the signed APK is uploaded
+and downloaded through the public endpoint for byte comparison, older APKs are pruned to three,
+and only then is `latest.json` replaced. Versioned APKs are immutable; rerunning a release with
+different bytes under the same file name fails.
 
 The public release source archive corresponds to the tagged source and excludes runtime identities, signing keys, local configuration and build output.

@@ -108,3 +108,27 @@ Baseline: `feat/android-5.1-wired-carplay` at `afc4df6`
     consumed.
   - Conflicting mappings are rejected or explicitly resolved in the UI.
   - Mapping decisions and rejected inputs are visible in diagnostic logs.
+
+## 6. Isolate SurfaceView output from sender-timestamp pacing
+
+- Status: Pending implementation and E01 A/B validation.
+- Current behavior: the experimental Smooth Video switch enables both direct
+  `SurfaceView` output and adaptive sender-timestamp pacing, so their effects
+  cannot be measured or tuned independently.
+- E01 evidence:
+  - The combined mode raised matched-scenario presentation efficiency from
+    49.9% to 80.6%, reduced p90 frame interval from 198.7 ms to 122.3 ms, and
+    reduced process CPU ticks per second by 25.6%.
+  - Adaptive pacing saturated at its 200 ms delay ceiling while 36.2% of
+    rendered frames were still late.
+- Target:
+  - Expose independent `TextureView/SurfaceView` and `Immediate/Paced` choices.
+  - Keep immediate rendering as the default until pacing meets latency limits.
+  - Run `TextureView + immediate`, `SurfaceView + immediate`, and
+    `SurfaceView + paced` against the same phone screen and touch trajectory.
+- Acceptance:
+  - SurfaceView-only benefit is quantified separately from pacing.
+  - Pacing does not exceed the agreed touch-latency budget or remain pinned at
+    its maximum delay.
+  - Startup, background/foreground recovery, touch overlays, and decoder
+    Surface detach complete without black screens or timeouts.

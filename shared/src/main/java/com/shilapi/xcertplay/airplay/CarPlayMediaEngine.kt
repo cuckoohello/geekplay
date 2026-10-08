@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Rendering seam for the decrypted CarPlay media streams. */
 interface MediaSink {
+    fun wantsVideoTimestamps(type: Int): Boolean = false
     fun onVideoCodec(type: Int, codec: VideoCodec) {}
     fun onVideoConfig(type: Int, codecData: ByteArray) {}
     fun onVideoFrame(type: Int, naluBytes: ByteArray) {}
@@ -105,6 +106,8 @@ class CarPlayMediaEngine(
         }
         val port = screen.listen(
             object : ScreenStream.Listener {
+                override val wantsFrameTimestamps: Boolean
+                    get() = sink.wantsVideoTimestamps(type)
                 override fun onCodec(codec: VideoCodec) = sink.onVideoCodec(type, codec)
                 override fun onConfig(codecData: ByteArray) = sink.onVideoConfig(type, codecData)
                 override fun onFrame(naluBytes: ByteArray) = sink.onVideoFrame(type, naluBytes)

@@ -184,11 +184,6 @@ internal class WirelessCarLifeController(
             val result = runCatching {
                 val info = nextNetwork.prepare(NETWORK_TIMEOUT_MILLIS)
                 check(nextNetwork.isReady()) { "Head-unit wireless network is unavailable" }
-                if (transport == CarLifeTransport.WIFI_DIRECT) {
-                    requireNotNull(info.peerDeviceName) {
-                        "Wi-Fi Direct did not report the head-unit device name"
-                    }
-                }
                 info
             }
             dispatch(attemptGeneration) {
@@ -215,6 +210,17 @@ internal class WirelessCarLifeController(
         if (closed.get() || generation != attemptGeneration) return
         clearTimeout()
         updateStatus(CarLifeStatus.StartingProtocol)
+        val wifiDirectDeviceName = if (transport == CarLifeTransport.WIFI_DIRECT) {
+            peerDeviceName?.takeIf(String::isNotBlank) ?: run {
+                fail(
+                    CarLifeFailureKind.HOTSPOT_UNAVAILABLE,
+                    "Wi-Fi Direct did not report the head-unit advertised device name",
+                )
+                return
+            }
+        } else {
+            null
+        }
         try {
             val nextSession = sessionFactory.create(
                 appContext,
@@ -235,7 +241,7 @@ internal class WirelessCarLifeController(
                 worker.execute {
                     runBootstrap(
                         attemptGeneration,
-                        requireNotNull(peerDeviceName),
+                        requireNotNull(wifiDirectDeviceName),
                         nextSession,
                     )
                 }

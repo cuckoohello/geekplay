@@ -124,6 +124,28 @@ class CarLifeControllerTest {
     }
 
     @Test
+    fun closeSessionClosesTransportBeforeRemovingProjectionView() {
+        device = accessoryDevice()
+        attachDevice(hasPermission = true)
+        val events = mutableListOf<String>()
+        val factory = FakeFactory()
+        val controller = controller(
+            factory = factory,
+            statuses = mutableListOf(),
+            onProjectionView = { view ->
+                if (view == null) events += "view-removed"
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        events.clear()
+        factory.session.onClose = { events += "session-closed" }
+
+        controller.close()
+
+        assertEquals(listOf("session-closed", "view-removed"), events)
+    }
+
+    @Test
     fun noUsbPermissionTimesOutWithTypedPermissionFailure() {
         attachDevice(hasPermission = false)
         val statuses = mutableListOf<CarLifeStatus>()
@@ -252,11 +274,12 @@ class CarLifeControllerTest {
         factory: FakeFactory,
         statuses: MutableList<CarLifeStatus>,
         switcher: CarLifeAoaSwitcher = CarLifeAoaSwitcher { _, _ -> },
+        onProjectionView: (View?) -> Unit = {},
     ): CarLifeController = CarLifeController(
         activity = activity,
         initialDevice = device,
         reportStatus = statuses::add,
-        onProjectionView = {},
+        onProjectionView = onProjectionView,
         sessionFactory = factory,
         aoaSwitcher = switcher,
     )
@@ -315,6 +338,7 @@ class CarLifeControllerTest {
         override val projectionView: View,
     ) : CarLifeSession {
         var closeCount = 0
+        var onClose: () -> Unit = {}
 
         override fun start() = Unit
         override fun onResume() = Unit
@@ -322,6 +346,7 @@ class CarLifeControllerTest {
 
         override fun close() {
             closeCount++
+            onClose()
         }
     }
 }

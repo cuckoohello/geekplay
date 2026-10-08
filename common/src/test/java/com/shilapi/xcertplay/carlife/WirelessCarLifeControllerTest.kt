@@ -95,6 +95,27 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun wifiDirectFailsBeforeProtocolStartWhenNetworkOmitsDeviceName() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession(peerDeviceName = null)
+        val spp = FakeSppStream()
+        val controller = controller(statuses, sessionFactory, network, spp)
+
+        awaitController(network) { statuses.lastOrNull() is CarLifeStatus.Failed }
+
+        val failure = (statuses.last() as CarLifeStatus.Failed).error
+        assertEquals(CarLifeFailureKind.HOTSPOT_UNAVAILABLE, failure.kind)
+        assertEquals(
+            "Wi-Fi Direct did not report the head-unit advertised device name",
+            failure.detail,
+        )
+        assertEquals(0, sessionFactory.createCount)
+        assertTrue(spp.snapshotSent().isEmpty())
+        controller.close()
+    }
+
+    @Test
     fun wifiDirectWaitsForConnectedPeerBeforeRequestingPhoneIp() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sessionFactory = FakeSessionFactory()
@@ -519,6 +540,7 @@ class WirelessCarLifeControllerTest {
 
     private class FakeNetworkSession(
         private val prepareFailure: Throwable? = null,
+        private val peerDeviceName: String? = "Android_1234",
     ) : CarLifeWirelessNetworkSession {
         val prepared = CountDownLatch(1)
         @Volatile var ready = true
@@ -538,7 +560,7 @@ class WirelessCarLifeControllerTest {
                 hostAddress = InetAddress.getByName("192.168.49.1"),
                 bandLabel = "5 GHz",
                 backend = WirelessHotspotBackend.WIFI_P2P,
-                peerDeviceName = "Android_1234",
+                peerDeviceName = peerDeviceName,
             )
         }
 
