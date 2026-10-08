@@ -119,6 +119,20 @@ class AndroidMediaSink(
         if (surfaces.remove(type, surface)) videoDecoders[type]?.setSurface(null)
     }
 
+    fun clearSurfaceAndWait(type: Int, surface: Surface): Boolean {
+        if (!surfaces.remove(type, surface)) return true
+        val videoDecoder = videoDecoders[type] ?: return true
+        val request = videoDecoder.requestDetach(surface)
+        return videoDecoder.awaitDetach(
+            request,
+            System.nanoTime() + SURFACE_DETACH_WAIT_NS,
+        )
+    }
+
+    fun refreshPicture(type: Int) {
+        videoDecoders[type]?.refreshPicture()
+    }
+
     @Synchronized
     fun setVideoDimensions(width: Int, height: Int) {
         require(width > 0 && height > 0) { "Video dimensions must be positive" }
@@ -368,6 +382,22 @@ private class VideoDecoder(
         queue.offer(VideoJob.SurfaceChanged(surface))
     }
 
+    fun requestDetach(surface: Surface): SurfaceDetachRequest {
+        check(Thread.currentThread() !== thread) {
+            "Cannot wait for a surface detach from the decoder worker"
+        }
+        return SurfaceDetachRequest(surface).also {
+            queue.offer(VideoJob.DetachSurface(it))
+        }
+    }
+
+    fun awaitDetach(request: SurfaceDetachRequest, deadlineNanos: Long): Boolean =
+        request.await(deadlineNanos - System.nanoTime(), thread::isAlive)
+
+    fun refreshPicture() {
+        queue.offer(VideoJob.RefreshPicture)
+    }
+
     override fun close() {
         running = false
         thread.interrupt()
@@ -394,6 +424,11 @@ private class VideoDecoder(
                             }
                         }
                         is VideoJob.SurfaceChanged -> changeSurface(job.surface)
+                        is VideoJob.DetachSurface -> detachSurface(job.request)
+                        VideoJob.RefreshPicture -> if (decoder != null) {
+                            lastKeyFrameRequestNs = System.nanoTime()
+                            requestKeyFrame()
+                        }
                         is VideoJob.Resync -> recover("video queue overflow")
                         null -> Unit
                     }
@@ -411,6 +446,11 @@ private class VideoDecoder(
             // Worker shut down.
         } finally {
             releaseDecoder()
+            queue.drain().forEach { job ->
+                (job as? VideoJob.DetachSurface)?.request?.complete(
+                    SurfaceDetachOutcome.RELEASED,
+                )
+            }
         }
     }
 
@@ -549,6 +589,19 @@ private class VideoDecoder(
         }
         releaseDecoder()
         lastConfig?.let(::configureDecoder)
+    }
+
+    private fun detachSurface(request: SurfaceDetachRequest) {
+        val outcome = surfaceDetachOutcome(outputSurface, request.surface)
+        try {
+            if (outcome == SurfaceDetachOutcome.RELEASED) {
+                outputSurface = null
+                releaseDecoder()
+                referenceChain.reset()
+            }
+        } finally {
+            request.complete(outcome)
+        }
     }
 
     private fun localTimeOf(frame: VideoJob.Frame): Long {
@@ -856,6 +909,7 @@ private const val MEDIA_FORMAT_KEY_STRIDE = "stride"
 private const val MEDIA_FORMAT_KEY_SLICE_HEIGHT = "slice-height"
 private const val MAIN_SCREEN_TYPE = 110
 private const val NANOS_PER_MILLISECOND = 1_000_000L
+private const val SURFACE_DETACH_WAIT_NS = 700_000_000L
 
 /** Decodes AAC-LC/Opus to PCM and plays it, or plays wired LPCM directly. */
 private class AudioRenderer(

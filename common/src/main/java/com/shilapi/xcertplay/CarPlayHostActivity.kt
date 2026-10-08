@@ -32,6 +32,8 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -109,8 +111,8 @@ internal fun shouldStopCarLifeForCarPlay(launchMode: CarPlayLaunchMode): Boolean
     launchMode == CarPlayLaunchMode.WIRED || launchMode == CarPlayLaunchMode.WIRELESS
 
 /**
- * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
- * the active AirPlay session, and drives the wired bring-up through [CarPlayController].
+ * Full-screen CarPlay host. It renders decoded video through a TextureView or SurfaceView, forwards
+ * touch to the active AirPlay session, and drives the wired bring-up through [CarPlayController].
  *
  * Apple devices are discovered by vendor ID.
  */
@@ -303,7 +305,8 @@ class CarPlayHostActivity : ComponentActivity() {
             requestStartupPrerequisites()
         }
 
-    private var videoView: TextureView? = null
+    private var videoView: View? = null
+    private var surfaceVideoView: SurfaceView? = null
     private var contentRoot: FrameLayout? = null
     private var mediaMetricsOverlay: MediaMetricsOverlayView? = null
     private var mediaMetricsMonitor: MediaMetricsMonitor? = null
@@ -320,7 +323,15 @@ class CarPlayHostActivity : ComponentActivity() {
     private var connectionStepIndex = 0
     private var sink: AndroidMediaSink? = null
     private var controller: CarPlayController? = null
-    private var currentSurface: Surface? = null
+    private val videoSurfaceOwner = CarPlayVideoSurfaceOwner<Surface>(
+        detach = { surface ->
+            sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
+            sink?.clearSurface(SCREEN_TYPE_ALT, surface)
+        },
+        release = Surface::release,
+    )
+    private val currentSurface: Surface?
+        get() = videoSurfaceOwner.current
     private var currentSurfaceTexture: SurfaceTexture? = null
     private var activeDisplaySize: DisplaySize? = null
     private var pendingDisplaySize: DisplaySize? = null
@@ -334,6 +345,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var navigationAudioStreamType = NavigationAudioRoute.DEFAULT_STREAM_TYPE
     private var autoStartOnBoot = false
     private var fps = AirPlayDisplaySettings.DEFAULT_FPS
+    private var smoothVideo = false
     private var widthPhysicalMm = AirPlayDisplaySettings.DEFAULT_WIDTH_PHYSICAL_MM
     private var physicalSizeBasis = AirPlayDisplaySettings.DEFAULT_PHYSICAL_SIZE_BASIS
     private var maximumDetectedWidthPixels = 0
@@ -400,8 +412,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 existing
             } else {
                 Surface(texture).also {
-                    existing?.release()
-                    currentSurface = it
+                    videoSurfaceOwner.replace(it, ownedByApplication = true)
                     currentSurfaceTexture = texture
                 }
             }
@@ -416,18 +427,42 @@ class CarPlayHostActivity : ComponentActivity() {
 
         override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
             if (currentSurfaceTexture !== texture) return true
-            currentSurface?.let { surface ->
-                sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
-                sink?.clearSurface(SCREEN_TYPE_ALT, surface)
-                surface.release()
-            }
-            currentSurface = null
+            currentSurface?.let(videoSurfaceOwner::clear)
             currentSurfaceTexture = null
             appendLog("Texture surface destroyed")
             return true
         }
 
         override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+    }
+
+    private val surfaceCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) {
+            if (isDestroyed || holder !== surfaceVideoView?.holder) return
+            val surface = holder.surface
+            currentSurface?.takeIf { it !== surface }?.let(::detachSurfaceAndWait)
+            videoSurfaceOwner.replace(surface, ownedByApplication = false)
+            appendLog("SurfaceView video surface created valid=${surface.isValid}")
+            attachSurface(surface)
+            sink?.refreshPicture(SCREEN_TYPE_MAIN)
+            scheduleDisplaySize(surfaceVideoView?.width ?: 0, surfaceVideoView?.height ?: 0)
+        }
+
+        override fun surfaceChanged(
+            holder: SurfaceHolder,
+            format: Int,
+            width: Int,
+            height: Int,
+        ) {
+            if (holder === surfaceVideoView?.holder) scheduleDisplaySize(width, height)
+        }
+
+        override fun surfaceDestroyed(holder: SurfaceHolder) {
+            if (holder !== surfaceVideoView?.holder) return
+            detachSurfaceAndWait(holder.surface)
+            videoSurfaceOwner.clear(holder.surface)
+            appendLog("SurfaceView video surface destroyed")
+        }
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -524,6 +559,7 @@ class CarPlayHostActivity : ComponentActivity() {
         autoStartOnBoot = AirPlayPersistence.loadAutoStartOnBoot(this)
         advertisedIdentity = AirPlayPersistence.loadCarPlayAdvertisedIdentity(this)
         fps = AirPlayPersistence.loadFps(this)
+        smoothVideo = AirPlayPersistence.loadSmoothVideo(this)
         widthPhysicalMm = AirPlayPersistence.loadWidthPhysicalMm(this)
         physicalSizeBasis = AirPlayPersistence.loadPhysicalSizeBasis(this)
         AirPlayPersistence.loadMaximumDetectedDisplay(this).let { (width, height) ->
@@ -674,7 +710,11 @@ class CarPlayHostActivity : ComponentActivity() {
         mainHandler.removeCallbacks(applyDisplaySize)
         mainHandler.removeCallbacks(waitingPoll)
         connectionPanel = null
+        surfaceVideoView?.holder?.removeCallback(surfaceCallback)
+        currentSurface?.takeIf { surfaceVideoView != null }?.let(::detachSurfaceAndWait)
+        videoSurfaceOwner.clear()
         videoView = null
+        surfaceVideoView = null
         stageStatusView = null
         connectionEyebrowView = null
         connectionDescriptionView = null
@@ -693,12 +733,6 @@ class CarPlayHostActivity : ComponentActivity() {
         mediaButtonSession = null
         e01CenterKeyBridge?.stop()
         e01CenterKeyBridge = null
-        currentSurface?.let { surface ->
-            sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
-            sink?.clearSurface(SCREEN_TYPE_ALT, surface)
-            surface.release()
-        }
-        currentSurface = null
         currentSurfaceTexture = null
         sessionLog?.append("Activity destroyed")
         sessionLog?.close()
@@ -712,9 +746,15 @@ class CarPlayHostActivity : ComponentActivity() {
         root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             mediaMetricsOverlay?.layoutParams = mediaMetricsLayout(right - left, bottom - top)
         }
-        val video = TextureView(this).apply {
-            isOpaque = true
-            surfaceTextureListener = textureListener
+        val video: View = when (carPlayVideoSurfaceMode(smoothVideo)) {
+            CarPlayVideoSurfaceMode.TEXTURE -> TextureView(this).apply {
+                isOpaque = true
+                surfaceTextureListener = textureListener
+            }
+            CarPlayVideoSurfaceMode.SURFACE -> SurfaceView(this).apply {
+                holder.addCallback(surfaceCallback)
+                surfaceVideoView = this
+            }
         }
         val gestureLayer = View(this).apply {
             isClickable = true
@@ -1163,6 +1203,8 @@ class CarPlayHostActivity : ComponentActivity() {
                     event,
                 )
             },
+            videoPacingDelayMillis =
+                if (smoothVideo) smoothVideoDelayMillis(fps) else 0,
         )
     }
 
@@ -1553,6 +1595,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 "microphone=${airPlayConfig.microphone} " +
                 "mediaAudio=${airPlayConfig.mediaAudioTransport.name.lowercase(Locale.US)} " +
                 "phoneAudio=${airPlayConfig.phoneAudioTransport.name.lowercase(Locale.US)} " +
+                "smoothVideo=$smoothVideo " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"} " +
                 "transport=${config.transport.name.lowercase(Locale.US)} " +
                 "hud=${if (config.hudEnabled) "enabled" else "disabled"} " +
@@ -1568,6 +1611,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 "microphone=${airPlayConfig.microphone} " +
                 "mediaAudio=${airPlayConfig.mediaAudioTransport.name.lowercase(Locale.US)} " +
                 "phoneAudio=${airPlayConfig.phoneAudioTransport.name.lowercase(Locale.US)} " +
+                "smoothVideo=$smoothVideo " +
                 "location=${config.locationReportingEnabled} " +
                 "transport=${config.transport.name.lowercase(Locale.US)} " +
                 "hud=${config.hudEnabled} " +
@@ -2275,6 +2319,16 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun attachSurface(surface: Surface) {
         sink?.setSurface(SCREEN_TYPE_MAIN, surface)
         sink?.setSurface(SCREEN_TYPE_ALT, surface)
+    }
+
+    private fun detachSurfaceAndWait(surface: Surface) {
+        val mainDetached = sink?.clearSurfaceAndWait(SCREEN_TYPE_MAIN, surface) ?: true
+        val alternateDetached = sink?.clearSurfaceAndWait(SCREEN_TYPE_ALT, surface) ?: true
+        if (!mainDetached || !alternateDetached) {
+            appendLog(
+                "Surface detach timed out main=$mainDetached alternate=$alternateDetached",
+            )
+        }
     }
 
     private fun onHostTouch(view: View, event: MotionEvent): Boolean {

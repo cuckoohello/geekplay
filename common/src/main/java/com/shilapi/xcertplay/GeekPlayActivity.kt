@@ -1842,6 +1842,16 @@ class GeekPlayActivity : ComponentActivity() {
             }
             toggle(
                 it,
+                getString(R.string.smooth_video),
+                getString(R.string.smooth_video_description),
+                AirPlayPersistence.loadSmoothVideo(this),
+            ) { enabled ->
+                val changed = enabled != AirPlayPersistence.loadSmoothVideo(this)
+                AirPlayPersistence.saveSmoothVideo(this, enabled)
+                if (changed && CarPlayBackgroundSession.hasSession()) connect()
+            }
+            toggle(
+                it,
                 getString(R.string.efficient_video),
                 getString(R.string.efficient_video_description),
                 AirPlayPersistence.loadHevcEnabled(this),

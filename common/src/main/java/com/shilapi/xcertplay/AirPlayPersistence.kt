@@ -82,6 +82,7 @@ object AirPlayPersistence {
     private const val KEY_AUDIO_DIAGNOSTICS_ENABLED = "audio_diagnostics_enabled"
     private const val KEY_CARPLAY_VEHICLE_NAME = "carplay_vehicle_name"
     private const val KEY_FPS = "display_fps"
+    private const val KEY_SMOOTH_VIDEO = "smooth_video"
     private const val KEY_WIDTH_PHYSICAL_MM = "display_width_physical_mm"
     private const val KEY_PHYSICAL_SIZE_BASIS = "display_physical_size_basis"
     private const val KEY_MAX_DETECTED_WIDTH = "display_max_detected_width"
@@ -817,6 +818,16 @@ object AirPlayPersistence {
     fun saveFps(context: Context, fps: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(KEY_FPS, AirPlayDisplaySettings.sanitizeFps(fps))
+            .apply()
+    }
+
+    fun loadSmoothVideo(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SMOOTH_VIDEO, false)
+
+    fun saveSmoothVideo(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SMOOTH_VIDEO, enabled)
             .apply()
     }
 

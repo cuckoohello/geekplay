@@ -239,6 +239,8 @@
     <string name="resolution">Resolution</string>
     <string name="resolution_native">Native</string>
     <string name="frame_rate">Frame rate</string>
+    <string name="smooth_video">Smooth video (experimental)</string>
+    <string name="smooth_video_description">Use a direct video surface and schedule frames from the iPhone timestamp with an adaptive 30–200 ms buffer. Motion may be steadier, but touch response is slower. Changing this reconnects CarPlay.</string>
     <string name="efficient_video">Efficient video</string>
     <string name="efficient_video_description">Use HEVC. Leave off for the widest head-unit compatibility.</string>
     <string name="right_hand_drive">Right-hand drive</string>

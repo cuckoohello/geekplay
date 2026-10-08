@@ -17,6 +17,8 @@ internal sealed interface VideoJob {
         val arrivalNanos: Long = 0L,
     ) : VideoJob
     data class SurfaceChanged(val surface: Surface?) : VideoJob
+    data class DetachSurface(val request: SurfaceDetachRequest) : VideoJob
+    data object RefreshPicture : VideoJob
     data object Resync : VideoJob
 }
 
@@ -79,6 +81,14 @@ internal class VideoDecodeQueue(
 
     fun discardFrames() = lock.withLock {
         discardFramesLocked()
+    }
+
+    fun drain(): List<VideoJob> = lock.withLock {
+        ArrayList<VideoJob>(jobs).also {
+            jobs.clear()
+            queuedFrames = 0
+            queuedBytes = 0
+        }
     }
 
     fun poll(timeoutMillis: Long): VideoJob? {

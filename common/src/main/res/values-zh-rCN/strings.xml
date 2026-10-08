@@ -239,6 +239,8 @@
     <string name="resolution">分辨率</string>
     <string name="resolution_native">原生</string>
     <string name="frame_rate">帧率</string>
+    <string name="smooth_video">流畅视频（实验性）</string>
+    <string name="smooth_video_description">使用直出 Surface，并按 iPhone 帧时间戳配合 30–200 毫秒自适应缓冲显示。动态画面可能更平稳，但触控响应会变慢。更改后将重连 CarPlay。</string>
     <string name="efficient_video">高效视频</string>
     <string name="efficient_video_description">使用 HEVC。关闭可获得最广泛的车机兼容性。</string>
     <string name="right_hand_drive">右舵车</string>

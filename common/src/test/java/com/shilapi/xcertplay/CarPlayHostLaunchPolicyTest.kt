@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
@@ -254,6 +255,15 @@ class CarPlayHostLaunchPolicyTest {
         val video = ReflectionHelpers.getField<TextureView>(activity, "videoView")
 
         assertTrue(video.isOpaque)
+    }
+
+    @Test
+    fun smoothVideoUsesSurfaceOutput() {
+        val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+        ReflectionHelpers.setField(activity, "smoothVideo", true)
+        ReflectionHelpers.callInstanceMethod<View>(activity, "buildContentView")
+
+        assertTrue(ReflectionHelpers.getField<View>(activity, "videoView") is SurfaceView)
     }
 
     @Test
