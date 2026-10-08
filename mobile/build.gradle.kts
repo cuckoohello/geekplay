@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 93
-        versionName = "0.2.83"
+        versionCode = 94
+        versionName = "0.2.84"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "e01-repair-p2p"
+val releaseTag = "carlife-performance"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
