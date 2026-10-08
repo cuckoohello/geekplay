@@ -3,6 +3,7 @@ package com.shilapi.xcertplay
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -25,6 +26,7 @@ import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightSnapshot
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightState
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1007,6 +1009,67 @@ class GeekPlayWideSettingsLayoutTest {
         assertTrue(visibleText.contains(activity.getString(R.string.stage_connection_permission)))
         assertTrue(visibleText.contains(activity.getString(R.string.grant_bluetooth_permission)))
         saveScreenshot(root, "connection-android-rfcomm-permission")
+        activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w1920dp-h720dp-land")
+    fun carLifeDirectContinuesThroughBluetoothAndWifiPermissions() {
+        val application = RuntimeEnvironment.getApplication()
+        removeGkuiSystemApp(application)
+        shadowOf(application).denyPermissions(
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.NEARBY_WIFI_DEVICES,
+        )
+        AirPlayPersistence.saveWirelessEnabled(application, true)
+        AirPlayPersistence.saveWirelessProjectionMode(
+            application,
+            WirelessProjectionMode.CARLIFE,
+        )
+        AirPlayPersistence.saveWirelessCarLifeNetworkMode(
+            application,
+            WirelessHotspotMode.WIFI_P2P,
+        )
+        AirPlayPersistence.saveWirelessCarLifeBluetoothAddress(
+            application,
+            "AA:BB:CC:DD:EE:02",
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "openWirelessCarLife")
+        val bluetoothRequest = requireNotNull(shadowOf(activity).lastRequestedPermission)
+        assertArrayEquals(
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT),
+            bluetoothRequest.requestedPermissions,
+        )
+        assertEquals(
+            "android.content.pm.action.REQUEST_PERMISSIONS",
+            shadowOf(activity).nextStartedActivity.action,
+        )
+
+        shadowOf(application).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        activity.onRequestPermissionsResult(
+            bluetoothRequest.requestCode,
+            bluetoothRequest.requestedPermissions,
+            intArrayOf(PackageManager.PERMISSION_GRANTED),
+        )
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val wifiRequest = requireNotNull(shadowOf(activity).lastRequestedPermission)
+        assertArrayEquals(
+            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES),
+            wifiRequest.requestedPermissions,
+        )
+        assertNull(shadowOf(activity).nextStartedActivity)
+
+        shadowOf(application).grantPermissions(Manifest.permission.NEARBY_WIFI_DEVICES)
+        assertTrue(
+            WirelessWifiPermissions.hasRequired(activity, WirelessHotspotMode.WIFI_P2P),
+        )
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "openWirelessCarLife")
+        assertEquals(
+            CarLifeHostActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
         activity.finish()
     }
 

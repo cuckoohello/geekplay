@@ -122,8 +122,8 @@ class GeekPlayActivity : ComponentActivity() {
     private var selectedWirelessCarLifeCandidateAddress: String? = null
     private var iphoneLookupGeneration = 0
     private var wirelessBluetoothReceiverRegistered = false
-    private var connectAfterBluetoothPermission = false
-    private var connectAfterWifiPermission = false
+    private var bluetoothPermissionContinuation = WirelessPermissionContinuation.NONE
+    private var wifiPermissionContinuation = WirelessPermissionContinuation.NONE
     private var setupError: String? = null
     private var lastConnectionUiFingerprint: String? = null
     private var initialLaunch = true
@@ -188,23 +188,30 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private val bluetoothPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val shouldConnect = connectAfterBluetoothPermission
-            connectAfterBluetoothPermission = false
+            val continuation = bluetoothPermissionContinuation
+            bluetoothPermissionContinuation = WirelessPermissionContinuation.NONE
             iphoneLookupGeneration += 1
             iphoneLookupState = AutomaticLookupState.IDLE
             connectedIphoneCandidates = emptyList()
-            if (granted && shouldConnect) connect() else render()
+            if (!continuation.resume(granted, ::connect, ::openWirelessCarLife)) render()
         }
     private val wirelessWifiPermission =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            val shouldConnect = connectAfterWifiPermission
-            connectAfterWifiPermission = false
-            val mode = AirPlayPersistence.loadWirelessHotspotMode(this)
-            if (shouldConnect && WirelessWifiPermissions.hasRequired(this, mode)) {
-                connect()
-            } else {
+            val continuation = wifiPermissionContinuation
+            wifiPermissionContinuation = WirelessPermissionContinuation.NONE
+            val mode = when (continuation) {
+                WirelessPermissionContinuation.CARPLAY ->
+                    AirPlayPersistence.loadWirelessHotspotMode(this)
+                WirelessPermissionContinuation.CARLIFE ->
+                    AirPlayPersistence.loadWirelessCarLifeNetworkMode(this)
+                WirelessPermissionContinuation.NONE -> null
+            }
+            val granted = mode != null && WirelessWifiPermissions.hasRequired(this, mode)
+            if (!continuation.resume(granted, ::connect, ::openWirelessCarLife)) {
                 render()
-                if (shouldConnect) toast(getString(R.string.wifi_direct_permission_required))
+                if (continuation != WirelessPermissionContinuation.NONE && !granted) {
+                    toast(getString(R.string.wifi_direct_permission_required))
+                }
             }
         }
     private val locationPermission =
@@ -724,7 +731,7 @@ class GeekPlayActivity : ComponentActivity() {
                     headUnitCapabilities.legacySoftAp ->
                     openWirelessCarLife()
                 !wirelessPermissionGranted ->
-                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                    requestBluetoothConnectPermission(WirelessPermissionContinuation.NONE)
                 else -> render()
             }
         }
@@ -799,7 +806,9 @@ class GeekPlayActivity : ComponentActivity() {
                         !wirelessPermissionGranted ->
                         wireless.addView(
                             button(getString(R.string.grant_bluetooth_permission), true) {
-                                requestBluetoothConnectPermission(connectAfterGrant = false)
+                                requestBluetoothConnectPermission(
+                                    WirelessPermissionContinuation.NONE,
+                                )
                             },
                             matchButton(0, 60),
                         )
@@ -1101,7 +1110,7 @@ class GeekPlayActivity : ComponentActivity() {
         if (!permissionGranted) {
             parent.addView(
                 button(getString(R.string.grant_bluetooth_permission), true) {
-                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                    requestBluetoothConnectPermission(WirelessPermissionContinuation.NONE)
                 },
                 matchButton(0, 60),
             )
@@ -1331,7 +1340,7 @@ class GeekPlayActivity : ComponentActivity() {
                     WirelessBluetoothBackendType.ANDROID_RFCOMM &&
                     !hasBluetoothConnectPermission(this)
                 ) {
-                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                    requestBluetoothConnectPermission(WirelessPermissionContinuation.NONE)
                 } else {
                     render()
                 }
@@ -2328,7 +2337,9 @@ class GeekPlayActivity : ComponentActivity() {
                     if (permissionRequired) {
                         parent.addView(
                             button(getString(R.string.grant_bluetooth_permission), true) {
-                                requestBluetoothConnectPermission(connectAfterGrant = false)
+                                requestBluetoothConnectPermission(
+                                    WirelessPermissionContinuation.NONE,
+                                )
                             },
                             matchButton(16, 60),
                         )
@@ -2361,7 +2372,7 @@ class GeekPlayActivity : ComponentActivity() {
         ) {
             parent.addView(
                 button(getString(R.string.grant_bluetooth_permission), true) {
-                    requestBluetoothConnectPermission(connectAfterGrant = false)
+                    requestBluetoothConnectPermission(WirelessPermissionContinuation.NONE)
                 },
                 matchButton(16, 60),
             )
@@ -3970,7 +3981,7 @@ class GeekPlayActivity : ComponentActivity() {
                     bluetoothBackend == WirelessBluetoothBackendType.ANDROID_RFCOMM &&
                     !hasBluetoothConnectPermission(this)
                 ) {
-                    requestBluetoothConnectPermission(connectAfterGrant = true)
+                    requestBluetoothConnectPermission(WirelessPermissionContinuation.CARLIFE)
                     return
                 }
                 if (
@@ -3983,6 +3994,13 @@ class GeekPlayActivity : ComponentActivity() {
                         ),
                     )
                     render()
+                    return
+                }
+                if (!WirelessWifiPermissions.hasRequired(this, networkMode)) {
+                    wifiPermissionContinuation = WirelessPermissionContinuation.CARLIFE
+                    wirelessWifiPermission.launch(
+                        WirelessWifiPermissions.required(networkMode).toTypedArray(),
+                    )
                     return
                 }
             }
@@ -4031,14 +4049,14 @@ class GeekPlayActivity : ComponentActivity() {
                 WirelessBluetoothBackendType.ANDROID_RFCOMM &&
             !hasBluetoothConnectPermission(this)
         ) {
-            requestBluetoothConnectPermission(connectAfterGrant = true)
+            requestBluetoothConnectPermission(WirelessPermissionContinuation.CARPLAY)
             return
         }
         if (launchMode == CarPlayLaunchMode.WIRELESS) {
             val hotspotMode = AirPlayPersistence.loadWirelessHotspotMode(this)
             val requiredWifiPermissions = WirelessWifiPermissions.required(hotspotMode)
             if (!WirelessWifiPermissions.hasRequired(this, hotspotMode)) {
-                connectAfterWifiPermission = true
+                wifiPermissionContinuation = WirelessPermissionContinuation.CARPLAY
                 wirelessWifiPermission.launch(requiredWifiPermissions.toTypedArray())
                 return
             }
@@ -4056,12 +4074,18 @@ class GeekPlayActivity : ComponentActivity() {
         else open()
     }
 
-    private fun requestBluetoothConnectPermission(connectAfterGrant: Boolean) {
+    private fun requestBluetoothConnectPermission(
+        continuation: WirelessPermissionContinuation,
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            if (connectAfterGrant) connect()
+            continuation.resume(
+                granted = true,
+                openCarPlay = ::connect,
+                openCarLife = ::openWirelessCarLife,
+            )
             return
         }
-        this.connectAfterBluetoothPermission = connectAfterGrant
+        bluetoothPermissionContinuation = continuation
         bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
     }
 

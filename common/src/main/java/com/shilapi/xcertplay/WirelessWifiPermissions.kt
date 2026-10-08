@@ -7,6 +7,32 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 
+internal enum class WirelessPermissionContinuation {
+    NONE,
+    CARPLAY,
+    CARLIFE,
+    ;
+
+    fun resume(
+        granted: Boolean,
+        openCarPlay: () -> Unit,
+        openCarLife: () -> Unit,
+    ): Boolean {
+        if (!granted) return false
+        return when (this) {
+            NONE -> false
+            CARPLAY -> {
+                openCarPlay()
+                true
+            }
+            CARLIFE -> {
+                openCarLife()
+                true
+            }
+        }
+    }
+}
+
 internal object WirelessWifiPermissions {
     fun required(mode: WirelessHotspotMode, sdkInt: Int = Build.VERSION.SDK_INT): List<String> =
         com.shilapi.xcertplay.network.WirelessNetworkPermissions.required(mode, sdkInt)
