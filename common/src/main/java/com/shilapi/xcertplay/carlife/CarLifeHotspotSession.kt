@@ -27,6 +27,7 @@ import java.util.UUID
 internal interface CarLifeWirelessNetworkSession : AutoCloseable {
     fun prepare(timeoutMillis: Long): WirelessHotspotInfo
     fun isReady(): Boolean
+    fun isPeerConnected(): Boolean = isReady()
 }
 
 internal fun interface CarLifeWirelessNetworkSessionFactory {
@@ -116,8 +117,15 @@ private class WifiDirectCarLifeNetworkSession(
                 runCatching { NetworkInterface.getByName(name)?.isUp == true }.getOrDefault(false)
             } == true
 
+    override fun isPeerConnected(): Boolean =
+        isReady() && manager.hasConnectedClient(P2P_PEER_CHECK_TIMEOUT_MILLIS)
+
     override fun close() {
         manager.close()
+    }
+
+    private companion object {
+        const val P2P_PEER_CHECK_TIMEOUT_MILLIS = 500L
     }
 }
 

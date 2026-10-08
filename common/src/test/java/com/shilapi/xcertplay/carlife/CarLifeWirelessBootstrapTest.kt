@@ -5,6 +5,7 @@ import java.io.IOException
 import java.util.ArrayDeque
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -15,7 +16,7 @@ class CarLifeWirelessBootstrapTest {
             byteArrayOf(
                 0x00, 0x04, 0x00, 0x00,
                 0x00, 0x10, 0x80.toByte(), 0x02,
-                0x08, 0x02, 0x10, 0x01,
+                0x08, 0x03, 0x10, 0x01,
             ),
             CarLifeWirelessBootstrapCodec.infoResponse(),
         )
@@ -83,6 +84,15 @@ class CarLifeWirelessBootstrapTest {
                 byteArrayOf(0x0a, 0x0b) + "phone.local".toByteArray(),
             )
         }
+    }
+
+    @Test
+    fun emptyPhoneIpCanBeRetriedByBootstrapController() {
+        assertNull(
+            CarLifeWirelessBootstrapCodec.phoneIpv4OrNull(
+                byteArrayOf(0x0a, 0x00),
+            ),
+        )
     }
 
     private class FakeStream(vararg chunks: ByteArray) : BlockingDuplexByteStream {

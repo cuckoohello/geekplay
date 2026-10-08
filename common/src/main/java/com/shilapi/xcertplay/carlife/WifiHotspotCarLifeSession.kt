@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Head-unit CarLife session over Wi-Fi.
  *
- * In hotspot mode the phone endpoint comes from its `CarlifeHost` UDP :7999
- * broadcast. In Wi-Fi Direct mode the Bluetooth bootstrap supplies the same
+ * In hotspot mode the phone endpoint comes from the source of its UDP :7999
+ * discovery datagram. In Wi-Fi Direct mode the Bluetooth bootstrap supplies the same
  * endpoint through [attachWireless]. The phone then listens on seven TCP
  * channels (7240 COMMAND, 8240 VIDEO, 9240 AUDIO, 9241 AUDIO_TTS,
  * 9242 AUDIO_VR, 9340 TOUCH, 9440 DATA). The head-unit must open all seven
@@ -226,7 +226,7 @@ internal class WifiHotspotCarLifeSession(
                 val remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L
                 if (remainingMillis <= 0) {
                     throw SocketTimeoutException(
-                        "No CarlifeHost broadcast within ${DISCOVERY_TIMEOUT_MILLIS}ms",
+                        "No CarLife UDP discovery within ${DISCOVERY_TIMEOUT_MILLIS}ms",
                     )
                 }
                 socket.soTimeout = remainingMillis.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
@@ -236,11 +236,13 @@ internal class WifiHotspotCarLifeSession(
                 } catch (_: SocketTimeoutException) {
                     continue
                 }
-                val payload = String(packet.data, 0, packet.length, Charsets.US_ASCII)
-                if (payload == DISCOVERY_PAYLOAD) {
-                    return packet.address.hostAddress
+                packet.address.hostAddress?.let { sourceAddress ->
+                    Log.i(
+                        TAG,
+                        "received UDP discovery ${packet.length}B from $sourceAddress",
+                    )
+                    return sourceAddress
                 }
-                Log.d(TAG, "ignoring UDP ${packet.length}B from ${packet.address.hostAddress}")
             }
         } finally {
             runCatching { socket.close() }
@@ -443,7 +445,6 @@ internal class WifiHotspotCarLifeSession(
     companion object {
         private const val TAG = "WifiHotspotCarLife"
         private const val DISCOVERY_PORT = 7999
-        private const val DISCOVERY_PAYLOAD = "CarlifeHost"
         private const val DISCOVERY_TIMEOUT_MILLIS = 120_000L
         private const val COMMAND_PORT = 7240
         private const val VIDEO_PORT = 8240

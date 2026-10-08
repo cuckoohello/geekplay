@@ -91,9 +91,14 @@ internal object CarLifeWirelessBootstrapCodec {
     fun ipRequest(): ByteArray = frame(WIRELESS_IP_REQUEST, ByteArray(0))
 
     fun phoneIpv4(payload: ByteArray): String {
-        val value = protobufString(payload, fieldNumber = 1)
-            ?.takeIf(String::isNotBlank)
+        return phoneIpv4OrNull(payload)
             ?: throw IOException("CarLife wireless IP response has no IP address")
+    }
+
+    fun phoneIpv4OrNull(payload: ByteArray): String? {
+        val value = protobufString(payload, fieldNumber = 1)
+            ?.takeUnless(String::isEmpty)
+            ?: return null
         val address = parseNumericIpv4(value)
             ?: throw IOException("CarLife wireless IP response is not a numeric IPv4 address")
         return address.hostAddress
@@ -207,6 +212,6 @@ internal object CarLifeWirelessBootstrapCodec {
     private const val PROTOBUF_FIXED_64 = 1
     private const val PROTOBUF_LENGTH_DELIMITED = 2
     private const val PROTOBUF_FIXED_32 = 5
-    private const val WIRELESS_TYPE_WIFI_DIRECT = 2
+    private const val WIRELESS_TYPE_WIFI_DIRECT = 3
     private const val WIFI_FREQUENCY_5_GHZ = 1
 }

@@ -15,6 +15,7 @@ import java.io.IOException
 import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -119,6 +120,29 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         val group = groupHolder.get()
             ?: throw IOException("Wi-Fi P2P reported no group owner details")
         return toInfo(group)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun hasConnectedClient(timeoutMillis: Long): Boolean {
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val activeChannel = synchronized(lock) {
+            if (closed) null else channel
+        } ?: return false
+        val result = AtomicBoolean(false)
+        val completed = CountDownLatch(1)
+        return try {
+            p2pManager.requestGroupInfo(activeChannel) { group ->
+                result.set(
+                    group != null &&
+                        group.isGroupOwner &&
+                        group.clientList.isNotEmpty(),
+                )
+                completed.countDown()
+            }
+            completed.await(timeoutMillis, TimeUnit.MILLISECONDS) && result.get()
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     @Synchronized

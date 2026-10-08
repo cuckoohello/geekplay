@@ -95,6 +95,76 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun wifiDirectWaitsForConnectedPeerBeforeRequestingPhoneIp() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession().apply { peerConnected = false }
+        val spp = FakeSppStream(
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_INFO_REQUEST,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_TARGET_REQUEST,
+                ByteArray(0),
+            ),
+        )
+        val controller = controller(statuses, sessionFactory, network, spp)
+
+        awaitController(network) { spp.sentCount() == 2 }
+        assertEquals(
+            listOf(
+                CarLifeWirelessBootstrapCodec.infoResponse().toList(),
+                CarLifeWirelessBootstrapCodec.targetResponse("Android_1234").toList(),
+            ),
+            spp.snapshotSent().map { it.toList() },
+        )
+
+        network.peerConnected = true
+        awaitCondition { spp.sentCount() == 3 }
+        assertEquals(
+            CarLifeWirelessBootstrapCodec.ipRequest().toList(),
+            spp.snapshotSent().last().toList(),
+        )
+        controller.close()
+    }
+
+    @Test
+    fun emptyPhoneIpResponseIsRetriedAfterOneSecond() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession()
+        val spp = FakeSppStream(
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_INFO_REQUEST,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_TARGET_REQUEST,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_IP_RESPONSE,
+                byteArrayOf(0x0a, 0x00),
+            ),
+        )
+        val controller = controller(statuses, sessionFactory, network, spp)
+
+        awaitController(network) { spp.sentCount() == 4 }
+        assertEquals(
+            listOf(
+                CarLifeWirelessBootstrapCodec.infoResponse().toList(),
+                CarLifeWirelessBootstrapCodec.targetResponse("Android_1234").toList(),
+                CarLifeWirelessBootstrapCodec.ipRequest().toList(),
+                CarLifeWirelessBootstrapCodec.ipRequest().toList(),
+            ),
+            spp.snapshotSent().map { it.toList() },
+        )
+        assertEquals(null, sessionFactory.session.attachedPhoneIp)
+        controller.close()
+    }
+
+    @Test
     fun hotspotStartsProtocolSessionWithoutSppBootstrap() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sessionFactory = FakeSessionFactory()
@@ -416,6 +486,7 @@ class WirelessCarLifeControllerTest {
     ) : CarLifeWirelessNetworkSession {
         val prepared = CountDownLatch(1)
         @Volatile var ready = true
+        @Volatile var peerConnected = true
 
         override fun prepare(timeoutMillis: Long): WirelessHotspotInfo {
             prepared.countDown()
@@ -436,6 +507,7 @@ class WirelessCarLifeControllerTest {
         }
 
         override fun isReady(): Boolean = ready
+        override fun isPeerConnected(): Boolean = ready && peerConnected
         override fun close() = Unit
     }
 
@@ -466,6 +538,12 @@ class WirelessCarLifeControllerTest {
 
         override fun close() {
             closed = true
+        }
+
+        fun sentCount(): Int = synchronized(sent) { sent.size }
+
+        fun snapshotSent(): List<ByteArray> = synchronized(sent) {
+            sent.map(ByteArray::copyOf)
         }
     }
 

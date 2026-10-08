@@ -187,6 +187,28 @@ class WifiHotspotCarLifeSessionTest {
     }
 
     @Test
+    fun udpDiscoveryUsesSourceAddressWithoutRequiringFixedPayload() {
+        val vendorPayloadFactory = FakeHotspotSocketFactory(
+            udp = FakeUdpSocket(payload = "vendor-specific-probe", from = "192.168.50.77"),
+            connections = socketFactory.connections,
+        )
+        val session = WifiHotspotCarLifeSession(
+            activity = activity,
+            listener = listener,
+            handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG),
+            socketFactory = vendorPayloadFactory,
+            projectionFactory = TestCarLifeProjectionFactory,
+        )
+
+        session.start()
+        listener.awaitAttached()
+        awaitRequest(commandStream, CarLifeService.HU_PROTOCOL_VERSION)
+
+        assertTrue(vendorPayloadFactory.connectedHosts.all { it == "192.168.50.77" })
+        session.close()
+    }
+
+    @Test
     fun waitsForAllSevenTcpChannelsBeforeAttachingAndStartingHandshake() {
         val dataChannelGate = CountDownLatch(1)
         val gatedFactory = FakeHotspotSocketFactory(

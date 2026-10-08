@@ -305,13 +305,24 @@ internal class WirelessCarLifeController(
                             stream.send(
                                 CarLifeWirelessBootstrapCodec.targetResponse(peerDeviceName),
                             )
-                            stream.send(CarLifeWirelessBootstrapCodec.ipRequest())
+                            if (
+                                sppValidationOnly ||
+                                awaitWirelessPeer(attemptGeneration)
+                            ) {
+                                stream.send(CarLifeWirelessBootstrapCodec.ipRequest())
+                            } else {
+                                return
+                            }
                         }
                         CarLifeWirelessBootstrapCodec.WIRELESS_IP_RESPONSE -> {
                             if (!sppValidationOnly) {
-                                val phoneIp =
-                                    CarLifeWirelessBootstrapCodec.phoneIpv4(frame.payload)
-                                requireNotNull(session).attachWireless(phoneIp)
+                                val phoneIp = CarLifeWirelessBootstrapCodec
+                                    .phoneIpv4OrNull(frame.payload)
+                                if (phoneIp == null) {
+                                    retryIpRequest(attemptGeneration, stream)
+                                } else {
+                                    requireNotNull(session).attachWireless(phoneIp)
+                                }
                             }
                         }
                     }
@@ -352,6 +363,45 @@ internal class WirelessCarLifeController(
                 return
             }
         }
+    }
+
+    private fun awaitWirelessPeer(attemptGeneration: Int): Boolean {
+        val network = requireNotNull(networkSession) {
+            "Wi-Fi Direct network session is unavailable"
+        }
+        while (!closed.get() && generation == attemptGeneration) {
+            if (!runCatching { network.isReady() }.getOrDefault(false)) {
+                throw SocketException("The head-unit Wi-Fi Direct group is no longer available")
+            }
+            if (runCatching { network.isPeerConnected() }.getOrDefault(false)) {
+                return true
+            }
+            try {
+                Thread.sleep(P2P_PEER_POLL_INTERVAL_MILLIS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+        return false
+    }
+
+    private fun retryIpRequest(
+        attemptGeneration: Int,
+        stream: BlockingDuplexByteStream,
+    ) {
+        val peerConnected = networkSession
+            ?.let { runCatching { it.isPeerConnected() }.getOrDefault(false) }
+            ?: false
+        if (!peerConnected) return
+        try {
+            Thread.sleep(IP_REQUEST_RETRY_MILLIS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return
+        }
+        if (closed.get() || generation != attemptGeneration) return
+        stream.send(CarLifeWirelessBootstrapCodec.ipRequest())
     }
 
     private fun listenerFor(attemptGeneration: Int): CarLifeSessionListener =
@@ -554,6 +604,8 @@ internal class WirelessCarLifeController(
         private const val NETWORK_MONITOR_INTERVAL_MILLIS = 2_000L
         private const val SPP_READ_TIMEOUT_MILLIS = 2_000L
         private const val SPP_RECONNECT_DELAY_MILLIS = 2_000L
+        private const val P2P_PEER_POLL_INTERVAL_MILLIS = 200L
+        private const val IP_REQUEST_RETRY_MILLIS = 1_000L
         private const val MAX_SPP_EOF_RECONNECTS = 2
         private const val VALIDATION_DEVICE_NAME = "GeekPlay"
         private const val ACTION_WIFI_AP_STATE_CHANGED =
