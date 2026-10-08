@@ -36,8 +36,10 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
     private val appContext = context.applicationContext
     private val p2pManager = appContext.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
         ?: throw WirelessNetworkException(WirelessNetworkBlocker.UNSUPPORTED, "Wi-Fi P2P service is unavailable")
+    private val legacySoftAp = WifiApConfigurationLookup(appContext)
     private var channel: WifiP2pManager.Channel? = null
     private var receiver: BroadcastReceiver? = null
+    private var restoreLegacySoftApOnClose = false
     private val lock = Any()
     @Volatile private var closed = false
 
@@ -47,7 +49,14 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         requireRuntimePermission()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        ensureWifiEnabled(remaining(deadline))
+        val legacySoftApEnabled = legacySoftAp.isEnabled()
+        if (legacySoftApEnabled) restoreLegacySoftApOnClose = true
+        prepareWifiP2pRadio(
+            legacySoftApEnabled = legacySoftApEnabled,
+            remainingTimeoutMillis = { remaining(deadline) },
+            disableLegacySoftAp = legacySoftAp::ensureDisabled,
+            enableWifi = ::ensureWifiEnabled,
+        )
         synchronized(lock) {
             check(!closed) { "WifiP2pGroupBackend is closed" }
             channel = p2pManager.initialize(appContext, appContext.mainLooper, null)
@@ -114,34 +123,48 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
 
     @Synchronized
     override fun close() {
+        var failure: Throwable? = null
         synchronized(lock) {
             closed = true
             receiver?.let { appContext.unregisterReceiver(it) }
             receiver = null
-            channel?.let { current ->
-                val removed = CountDownLatch(1)
-                val success = java.util.concurrent.atomic.AtomicBoolean(false)
-                p2pManager.removeGroup(current, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() { success.set(true); removed.countDown() }
-                    override fun onFailure(reason: Int) {
-                        // ERROR can also mean no group exists (e.g. createGroup was rejected).
-                        try {
-                            p2pManager.requestGroupInfo(current) { group ->
-                                success.set(group == null)
+            try {
+                channel?.let { current ->
+                    val removed = CountDownLatch(1)
+                    val success = java.util.concurrent.atomic.AtomicBoolean(false)
+                    p2pManager.removeGroup(current, object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() { success.set(true); removed.countDown() }
+                        override fun onFailure(reason: Int) {
+                            // ERROR can also mean no group exists (e.g. createGroup was rejected).
+                            try {
+                                p2pManager.requestGroupInfo(current) { group ->
+                                    success.set(group == null)
+                                    removed.countDown()
+                                }
+                            } catch (_: SecurityException) {
                                 removed.countDown()
                             }
-                        } catch (_: SecurityException) {
-                            removed.countDown()
                         }
+                    })
+                    if (
+                        !removed.await(REMOVE_GROUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) ||
+                        !success.get()
+                    ) {
+                        throw IOException("Wi-Fi P2P group removal was not confirmed")
                     }
-                })
-                if (!removed.await(REMOVE_GROUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS) || !success.get()) {
-                    // No completion claim until the platform acknowledges removal. Keep channel.
-                    throw IOException("Wi-Fi P2P group removal was not confirmed")
                 }
+            } catch (error: Throwable) {
+                failure = error
+            } finally {
+                channel = null
             }
-            channel = null
         }
+        try {
+            restoreLegacySoftAp()
+        } catch (error: Throwable) {
+            failure?.addSuppressed(error) ?: run { failure = error }
+        }
+        failure?.let { throw it }
     }
 
     private fun toInfo(group: WifiP2pGroup): WirelessHotspotInfo {
@@ -201,7 +224,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             throw WirelessNetworkException(
                 WirelessNetworkBlocker.WIFI_DISABLED,
                 "Wi-Fi is disabled and could not be enabled automatically. " +
-                    "Please turn on Wi-Fi to start wireless CarPlay.",
+                    "Please turn on Wi-Fi to start Wi-Fi Direct.",
             )
         }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
@@ -214,6 +237,42 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             }
             throw IOException("Wi-Fi did not reach the enabled state within ${timeoutMillis}ms")
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restoreLegacySoftAp() {
+        if (!restoreLegacySoftApOnClose) return
+        val deadline =
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RADIO_RESTORE_TIMEOUT_MILLIS)
+        restoreWifiP2pRadio(
+            restoreLegacySoftAp = true,
+            disableWifi = {
+                val timeout = remaining(deadline)
+                if (timeout <= 0) {
+                    false
+                } else {
+                    ensureWifiDisabled(timeout)
+                }
+            },
+            enableLegacySoftAp = {
+                val timeout = remaining(deadline)
+                timeout > 0 && legacySoftAp.ensureEnabled(timeout)
+            },
+        )
+        restoreLegacySoftApOnClose = false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ensureWifiDisabled(timeoutMillis: Long): Boolean {
+        val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE)
+            as? android.net.wifi.WifiManager ?: return false
+        if (!wifiManager.isWifiEnabled) return true
+        if (!runCatching { wifiManager.setWifiEnabled(false) }.getOrDefault(false)) return false
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (wifiManager.isWifiEnabled && remaining(deadline) > 0) {
+            Thread.sleep(WIFI_ENABLE_POLL_MILLIS)
+        }
+        return !wifiManager.isWifiEnabled
     }
 
     @SuppressLint("MissingPermission")
@@ -290,11 +349,48 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         const val NO_SERVICE_REQUESTS_REASON = 3
         const val CREATE_GROUP_MAX_ATTEMPTS = 2
         const val REMOVE_GROUP_TIMEOUT_MILLIS = 3_000L
+        const val RADIO_RESTORE_TIMEOUT_MILLIS = 15_000L
         const val WIFI_ENABLE_POLL_MILLIS = 200L
         fun remaining(deadlineNanos: Long): Long {
             val remaining = deadlineNanos - System.nanoTime()
             if (remaining <= 0) return 0
             return TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)
         }
+    }
+}
+
+internal fun prepareWifiP2pRadio(
+    legacySoftApEnabled: Boolean,
+    remainingTimeoutMillis: () -> Long,
+    disableLegacySoftAp: (Long) -> Boolean,
+    enableWifi: (Long) -> Unit,
+) {
+    if (legacySoftApEnabled) {
+        val timeoutMillis = remainingTimeoutMillis()
+        if (timeoutMillis <= 0 || !disableLegacySoftAp(timeoutMillis)) {
+            throw WirelessNetworkException(
+                WirelessNetworkBlocker.HOTSPOT_UNAVAILABLE,
+                "GKUI SoftAP could not be disabled before Wi-Fi Direct startup",
+            )
+        }
+    }
+    val timeoutMillis = remainingTimeoutMillis()
+    if (timeoutMillis <= 0) {
+        throw IOException("Wi-Fi Direct radio preparation exceeded its deadline")
+    }
+    enableWifi(timeoutMillis)
+}
+
+internal fun restoreWifiP2pRadio(
+    restoreLegacySoftAp: Boolean,
+    disableWifi: () -> Boolean,
+    enableLegacySoftAp: () -> Boolean,
+) {
+    if (!restoreLegacySoftAp) return
+    if (!disableWifi()) {
+        throw IOException("Wi-Fi station mode could not be disabled after Wi-Fi Direct")
+    }
+    if (!enableLegacySoftAp()) {
+        throw IOException("GKUI SoftAP could not be restored after Wi-Fi Direct")
     }
 }
