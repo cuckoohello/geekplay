@@ -204,3 +204,30 @@ R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；�
 2. 首版是否接受当前 `r2.dev` 地址，还是先配置生产自定义域名。
 3. 由人工按第 4 节录入五个文本凭据，还是允许本机通过 `gh secret set` 上传三个
    本地二进制文件；密码和 R2 key 仍需人工提供，不能从仓库推断。
+
+## 10. 当前实施状态
+
+已完成：
+
+- `c48a2976`：本手册。
+- `b00b1578`：独立 release workflow、`latest.json` 生成器及 Python 单测。
+- `3bebc48e`：应用内手工检查、下载、身份/完整性校验、FileProvider 和系统安装入口。
+- GitHub `release` environment 已创建。
+- `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL` 和
+  `ANDROID_SIGNING_CERT_SHA256` repository variables 已配置。
+- 三个二进制 environment secrets 已通过标准输入写入：
+  `MFI_IDENTITY_PK8_BASE64`、`MFI_CERTIFICATE_P7B_BASE64`、
+  `ANDROID_KEYSTORE_BASE64`。
+- 本地 `0.2.92 / 102` debug 验收：146 Gradle tasks、786 tests、0 failures、
+  lint 0 errors；APK 内更新 URL、FileProvider、安装权限和两个 MFi 文件均已核对。
+
+仍需外部输入：
+
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+
+上述五项为空时 release workflow 会在任何私密文件解码或构建前失败。R2 当前仍为空；
+在五项 secret 完成并实际运行 workflow 前，不宣称云端发布和三版本保留已通过。

@@ -6,4 +6,15 @@ The public Git tree and corresponding source archive exclude accessory keys and 
 
 The Android APK-signing key is separate, stays local and is never bundled in the APK. Current acceptance of the experimental accessory identity does not establish Apple certification or guarantee future compatibility.
 
+Private release automation uses GitHub's `release` environment. The MFi files and Android
+keystore are stored as encrypted Actions secrets, materialized only under the ephemeral runner
+temporary directory, and are unavailable to pull-request and ordinary push checks. The R2 token
+is limited to object read/write access on the `release` bucket. Release jobs verify the APK
+signing certificate against a separately pinned public fingerprint before publishing.
+
+The in-app updater treats `latest.json` as discovery metadata, not as proof of identity. Before
+opening Android's user-confirmed installer it checks the exact download size and SHA-256, package
+name, increasing version code, and equality between the downloaded and currently installed APK
+signing certificates.
+
 Review diagnostic reports before posting. Never include credentials or pairing records in public issues. Use GitHub private vulnerability reporting for sensitive findings.
