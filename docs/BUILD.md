@@ -30,6 +30,11 @@ Because the identity is bundled in the APK, every recipient can extract it.
 
 Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` locally for your Android signing key. Never commit these values or the keystore. Different signing keys cannot update an existing project-signed installation.
 
+The current GeekPlay update lineage is pinned to certificate SHA-256
+`1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`.
+Do not substitute the older `c963d6...` keystore: recent 0.2.89-0.2.92 installations use
+`1e604d...`, and Android 5.1 cannot rotate that signing key in place.
+
 ```sh
 ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintRelease :mobile:assembleRelease
 ```
