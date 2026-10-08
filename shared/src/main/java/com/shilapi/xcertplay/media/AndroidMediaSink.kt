@@ -524,7 +524,10 @@ private class VideoDecoder(
     private fun recover(reason: String) {
         Log.w(TAG, "Video recovery: $reason; waiting for keyframe")
         report("recovery: $reason; waiting for keyframe")
-        releaseDecoder()
+        // Keep the configured hardware decoder when possible. Recreating old vendor codecs after
+        // a short transport burst causes a visible multi-frame stall.
+        val codec = decoder
+        if (codec == null || runCatching { codec.flush() }.isFailure) releaseDecoder()
         referenceChain.reset()
         requestKeyFrameIfDue()
     }

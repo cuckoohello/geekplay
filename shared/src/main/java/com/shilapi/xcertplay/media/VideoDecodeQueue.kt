@@ -24,7 +24,8 @@ internal class VideoReferenceChain {
 
 /** Limit latency and memory without ever dropping a reference frame silently. */
 internal class VideoDecodeQueue(
-    private val maxFrames: Int = 8,
+    // Network and USB transports can deliver frames in bursts; age checks still bound latency.
+    private val maxFrames: Int = 60,
     private val maxBytes: Int = 8 * 1024 * 1024,
 ) {
     private val jobs = LinkedBlockingQueue<VideoJob>()

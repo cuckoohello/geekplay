@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VideoDecodeQueueTest {
+    @Test fun defaultQueueAbsorbsNormalTransportBursts() {
+        val queue = VideoDecodeQueue()
+        repeat(30) { index ->
+            queue.offer(VideoJob.Frame(byteArrayOf(index.toByte())))
+        }
+
+        repeat(30) { index ->
+            assertArrayEquals(
+                byteArrayOf(index.toByte()),
+                (queue.poll(0) as VideoJob.Frame).nalus,
+            )
+        }
+        assertNull(queue.poll(0))
+    }
+
     @Test fun lostReferenceChainWaitsForSuccessfullyQueuedKeyframe() {
         val chain = VideoReferenceChain()
         val predicted = byteArrayOf(0, 0, 0, 1, 0x41, 1)
