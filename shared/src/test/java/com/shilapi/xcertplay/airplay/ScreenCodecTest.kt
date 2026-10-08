@@ -1,10 +1,54 @@
 package com.shilapi.xcertplay.airplay
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ScreenCodecTest {
+    @Test
+    fun decryptFrameIgnoresUnusedReusableBufferCapacity() {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val header = ByteArray(128) { (it * 3).toByte() }
+        val plaintext = ByteArray(257) { it.toByte() }
+        val sealed = AirPlayCrypto.chachaSeal(
+            key,
+            AirPlayCrypto.nonce64(7),
+            plaintext,
+            header,
+        )
+        val reusableBody = ByteArray(sealed.size + 128) { 0x7f }
+        sealed.copyInto(reusableBody)
+
+        val decrypted = ScreenCodec.decryptFrame(
+            Chacha20Poly1305Opener(key),
+            counter = 7,
+            header = header,
+            body = reusableBody,
+            bodyLength = sealed.size,
+        )
+
+        assertArrayEquals(plaintext, decrypted)
+    }
+
+    @Test
+    fun clearFrameIsCopiedOutOfReusableInputBuffer() {
+        val body = ByteArray(32) { it.toByte() }
+        val expected = body.copyOf(8)
+
+        val decoded = ScreenCodec.decryptFrame(
+            Chacha20Poly1305Opener(ByteArray(32)),
+            counter = 0,
+            header = ByteArray(128),
+            body = body,
+            bodyLength = expected.size,
+        )
+        body.fill(0)
+
+        assertNotSame(body, decoded)
+        assertArrayEquals(expected, decoded)
+    }
+
     @Test
     fun validLengthPrefixesBecomeAnnexBInPlace() {
         val first = byteArrayOf(0x40, 0x01)

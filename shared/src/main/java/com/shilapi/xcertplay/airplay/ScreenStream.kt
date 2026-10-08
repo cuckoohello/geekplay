@@ -73,15 +73,16 @@ class ScreenStream(
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             val input = sock.getInputStream()
             val header = ByteArray(HEADER_LEN)
+            var body = ByteArray(0)
             while (!closed.get()) {
                 stats.reading()
                 if (!readFully(input, header)) break
                 val bodySize = readU32Le(header, 0)
                 if (bodySize !in 0..MAX_BODY) break
-                val body = ByteArray(bodySize)
-                if (!readFully(input, body)) break
-                stats.received(header.size + body.size)
-                onMessage(header, body)
+                if (body.size < bodySize) body = ByteArray(bodySize)
+                if (!readFully(input, body, bodySize)) break
+                stats.received(header.size + bodySize)
+                onMessage(header, body, bodySize)
                 stats.processed()
             }
         } catch (error: Exception) {
@@ -94,37 +95,45 @@ class ScreenStream(
         }
     }
 
-    private fun onMessage(header: ByteArray, body: ByteArray) {
+    private fun onMessage(header: ByteArray, body: ByteArray, bodySize: Int) {
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
-                val payload = if (body.size >= ScreenCodec.TAG_SIZE) {
-                    ScreenCodec.decryptFrame(frameOpener, frameCounter, header, body)
-                        .also { frameCounter++ }
-                } else {
-                    body
+                val sealed = bodySize >= ScreenCodec.TAG_SIZE
+                val payload = ScreenCodec.decryptFrame(
+                    frameOpener,
+                    frameCounter,
+                    header,
+                    body,
+                    bodySize,
+                ).also {
+                    if (sealed) frameCounter++
                 }
                 if (!firstFrameLogged) {
                     firstFrameLogged = true
                     Log.i(
                         TAG,
-                        "video first decrypted frame sealed=${body.size} plain=${payload.size}",
+                        "video first decrypted frame sealed=$bodySize plain=${payload.size}",
                     )
                 }
                 listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
             }
             OP_VIDEO_CONFIG -> {
-                val (codec, codecData) = ScreenCodec.detectConfig(body)
-                Log.i(TAG, "video codec config codec=$codec body=${body.size} data=${codecData.size}")
+                val (codec, codecData) = ScreenCodec.detectConfig(body.copyOf(bodySize))
+                Log.i(TAG, "video codec config codec=$codec body=$bodySize data=${codecData.size}")
                 listener.onCodec(codec)
                 listener.onConfig(codecData)
             }
         }
     }
 
-    private fun readFully(input: InputStream, output: ByteArray): Boolean {
+    private fun readFully(
+        input: InputStream,
+        output: ByteArray,
+        byteCount: Int = output.size,
+    ): Boolean {
         var offset = 0
-        while (offset < output.size) {
-            val read = input.read(output, offset, output.size - offset)
+        while (offset < byteCount) {
+            val read = input.read(output, offset, byteCount - offset)
             if (read < 0) return false
             offset += read
         }
@@ -148,17 +157,25 @@ object ScreenCodec {
         counter: Long,
         header: ByteArray,
         body: ByteArray,
-    ): ByteArray =
-        if (body.size < TAG_SIZE) body
-        else opener.openCounter(
-            counter = counter,
-            input = body,
-            inputOffset = 0,
-            inputLength = body.size,
-            aad = header,
-            aadOffset = 0,
-            aadLength = header.size,
-        )
+        bodyLength: Int,
+    ): ByteArray {
+        require(bodyLength in 0..body.size) {
+            "Invalid screen body length $bodyLength for buffer size ${body.size}"
+        }
+        return if (bodyLength < TAG_SIZE) {
+            body.copyOf(bodyLength)
+        } else {
+            opener.openCounter(
+                counter = counter,
+                input = body,
+                inputOffset = 0,
+                inputLength = bodyLength,
+                aad = header,
+                aadOffset = 0,
+                aadLength = header.size,
+            )
+        }
+    }
 
     /**
      * Replaces each four-byte NAL length with an Annex B start code in place.
