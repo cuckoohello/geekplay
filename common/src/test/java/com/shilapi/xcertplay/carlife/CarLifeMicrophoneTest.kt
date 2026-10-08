@@ -1,9 +1,23 @@
 package com.shilapi.xcertplay.carlife
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class CarLifeMicrophoneTest {
     @Test
     fun pcmUsesOfficialVrMicrophoneServiceAndTimestamp() {
@@ -15,5 +29,101 @@ class CarLifeMicrophoneTest {
         assertEquals(CarLifeService.VR_MIC_DATA, frame.serviceType)
         assertEquals(0x12345678, frame.timestamp)
         assertArrayEquals(pcm, frame.payload)
+    }
+
+    @Test
+    fun staleCaptureGenerationCannotStopReplacement() {
+        val generations = CarLifeMicrophoneGeneration()
+        val first = generations.begin()
+        generations.stop()
+        val second = generations.begin()
+
+        assertFalse(generations.finish(first))
+        assertTrue(generations.isActive(second))
+    }
+
+    @Test
+    fun stopWaitsForCaptureThreadBeforeRestartingRecorder() {
+        val recorder = BlockingRecorder()
+        val microphone = AndroidCarLifeMicrophone(
+            context = RuntimeEnvironment.getApplication(),
+            sender = CarLifeFrameSender { true },
+            recorderFactory = CarLifeAudioRecorderFactory { recorder },
+            permissionChecker = { true },
+            captureJoinMillis = 1_000,
+        )
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            microphone.start()
+            assertTrue(recorder.firstReadStarted.await(1, TimeUnit.SECONDS))
+
+            val stopResult = executor.submit { microphone.stop() }
+            assertTrue(recorder.firstStopCalled.await(1, TimeUnit.SECONDS))
+            val startAttempted = CountDownLatch(1)
+            val restartResult = executor.submit {
+                startAttempted.countDown()
+                microphone.start()
+            }
+            assertTrue(startAttempted.await(1, TimeUnit.SECONDS))
+            assertThrows(TimeoutException::class.java) {
+                restartResult.get(100, TimeUnit.MILLISECONDS)
+            }
+
+            recorder.allowFirstReadExit.countDown()
+            stopResult.get(1, TimeUnit.SECONDS)
+            restartResult.get(1, TimeUnit.SECONDS)
+            assertTrue(recorder.secondReadStarted.await(1, TimeUnit.SECONDS))
+            assertEquals(2, recorder.startCount.get())
+            assertTrue(recorder.recording)
+
+            microphone.close()
+            assertFalse(recorder.recording)
+            assertEquals(1, recorder.releaseCount.get())
+        } finally {
+            recorder.allowFirstReadExit.countDown()
+            recorder.allowSecondReadExit.countDown()
+            runCatching { microphone.close() }
+            executor.shutdownNow()
+        }
+    }
+
+    private class BlockingRecorder : CarLifeAudioRecorder {
+        val firstReadStarted = CountDownLatch(1)
+        val firstStopCalled = CountDownLatch(1)
+        val allowFirstReadExit = CountDownLatch(1)
+        val secondReadStarted = CountDownLatch(1)
+        val allowSecondReadExit = CountDownLatch(1)
+        val startCount = AtomicInteger()
+        val releaseCount = AtomicInteger()
+
+        @Volatile
+        override var recording = false
+            private set
+
+        override fun start() {
+            recording = true
+            startCount.incrementAndGet()
+        }
+
+        override fun read(buffer: ByteArray): Int {
+            if (startCount.get() == 1) {
+                firstReadStarted.countDown()
+                allowFirstReadExit.await()
+            } else {
+                secondReadStarted.countDown()
+                allowSecondReadExit.await()
+            }
+            return -1
+        }
+
+        override fun stop() {
+            recording = false
+            firstStopCalled.countDown()
+            if (startCount.get() > 1) allowSecondReadExit.countDown()
+        }
+
+        override fun release() {
+            releaseCount.incrementAndGet()
+        }
     }
 }
