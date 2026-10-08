@@ -1,10 +1,27 @@
 package com.shilapi.xcertplay.media
 
 import com.shilapi.xcertplay.airplay.VideoCodec
+import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 
 class VideoDecodeQueueTest {
+    @Test fun largeAccessUnitIsCopiedAcrossAvailableCodecBuffers() {
+        val source = ByteArray(10) { it.toByte() }
+        val cursor = VideoAccessUnitCursor(source)
+        val output = ArrayList<Byte>()
+
+        repeat(3) {
+            val input = ByteBuffer.allocate(4)
+            val written = cursor.writeNext(input)
+            input.flip()
+            repeat(written) { output += input.get() }
+        }
+
+        assertTrue(cursor.complete)
+        assertArrayEquals(source, output.toByteArray())
+    }
+
     @Test fun defaultQueueAbsorbsNormalTransportBursts() {
         val queue = VideoDecodeQueue()
         repeat(30) { index ->

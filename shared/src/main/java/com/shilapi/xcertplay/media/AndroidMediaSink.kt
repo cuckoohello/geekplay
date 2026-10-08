@@ -515,21 +515,24 @@ private class VideoDecoder(
                 "video decoder first input avcc=${nalus.size} annexB=${annexB.size}",
             )
         }
-        val index = VideoInputPump.acquire(
-            running = { running }, drain = { drainOutput(codec) },
-            dequeue = { codec.dequeueInputBuffer(INPUT_TIMEOUT_US) },
-        )
-        if (index < 0) { recover("video decoder input stalled"); return }
-        val input = checkNotNull(codec.getInputBuffer(index)) { "Decoder input buffer unavailable" }
-        input.clear()
-        if (annexB.size <= input.remaining()) {
-            input.put(annexB)
-            codec.queueInputBuffer(index, 0, annexB.size, receivedNs / 1000, 0)
-            referenceChain.onQueued()
-        } else {
-            recover("video frame exceeded codec input capacity")
-            return
+        val accessUnit = VideoAccessUnitCursor(annexB)
+        while (!accessUnit.complete) {
+            val index = VideoInputPump.acquire(
+                running = { running }, drain = { drainOutput(codec) },
+                dequeue = { codec.dequeueInputBuffer(INPUT_TIMEOUT_US) },
+            )
+            if (index < 0) { recover("video decoder input stalled"); return }
+            val input =
+                checkNotNull(codec.getInputBuffer(index)) { "Decoder input buffer unavailable" }
+            input.clear()
+            val byteCount = accessUnit.writeNext(input)
+            if (byteCount <= 0) {
+                recover("video decoder input buffer has no capacity")
+                return
+            }
+            codec.queueInputBuffer(index, 0, byteCount, receivedNs / 1000, 0)
         }
+        referenceChain.onQueued()
         drainOutput(codec)
     }
 

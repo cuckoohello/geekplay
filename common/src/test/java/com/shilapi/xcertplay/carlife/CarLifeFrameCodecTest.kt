@@ -5,6 +5,7 @@ import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -83,6 +84,20 @@ class CarLifeFrameCodecTest {
         )
 
         assertArrayEquals(hex("00020000000680080810"), body)
+    }
+
+    @Test
+    fun splitBodyDecoderTakesOwnershipOfPayloadWithoutCopying() {
+        val payload = hex("000000016501")
+        val frame = CarLifeFrameCodec.decodeBodyParts(
+            channel = CarLifeChannel.VIDEO,
+            header = hex("000000060102030400020001"),
+            payload = payload,
+        )
+
+        assertSame(payload, frame.payload)
+        assertEquals(CarLifeService.VIDEO_DATA, frame.serviceType)
+        assertEquals(0x01020304, frame.timestamp)
     }
 
     @Test

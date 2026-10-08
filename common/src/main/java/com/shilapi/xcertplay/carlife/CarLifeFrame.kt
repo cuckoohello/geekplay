@@ -91,40 +91,73 @@ internal object CarLifeFrameCodec {
     }
 
     fun decodeBody(channel: Int, body: ByteArray): CarLifeFrame {
-        require(channel in CarLifeChannel.COMMAND..CarLifeChannel.RESERVED) {
-            "Unsupported CarLife channel $channel"
-        }
+        val headerBytes = bodyHeaderBytes(channel)
         require(body.size <= MAX_BODY_BYTES) {
             "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
         }
+        require(body.size >= headerBytes) {
+            "CarLife channel $channel body is shorter than its header"
+        }
+        return decodeBodyParts(
+            channel = channel,
+            header = body.copyOfRange(0, headerBytes),
+            payload = body.copyOfRange(headerBytes, body.size),
+        )
+    }
+
+    internal fun decodeBodyParts(
+        channel: Int,
+        header: ByteArray,
+        payload: ByteArray,
+    ): CarLifeFrame {
+        val expectedHeaderBytes = bodyHeaderBytes(channel)
+        require(header.size == expectedHeaderBytes) {
+            "CarLife channel $channel header has ${header.size} bytes"
+        }
+        require(payload.size <= MAX_BODY_BYTES - expectedHeaderBytes) {
+            "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
+        }
         return if (CarLifeChannel.usesShortHeader(channel)) {
-            require(body.size >= SHORT_HEADER_BYTES) {
+            require(header.size == SHORT_HEADER_BYTES) {
                 "CarLife channel $channel body is shorter than its command header"
             }
-            val payloadBytes = body.readUInt16(0)
-            require(body.size == SHORT_HEADER_BYTES + payloadBytes) {
-                "CarLife command payload length $payloadBytes does not match body ${body.size}"
+            val payloadBytes = header.readUInt16(0)
+            require(payload.size == payloadBytes) {
+                "CarLife command payload length $payloadBytes does not match body " +
+                    "${header.size + payload.size}"
             }
             CarLifeFrame(
                 channel = channel,
-                serviceType = body.readInt32(4),
-                payload = body.copyOfRange(SHORT_HEADER_BYTES, body.size),
-                reserved = body.readUInt16(2),
+                serviceType = header.readInt32(4),
+                payload = payload,
+                reserved = header.readUInt16(2),
             )
         } else {
-            require(body.size >= LONG_HEADER_BYTES) {
+            require(header.size == LONG_HEADER_BYTES) {
                 "CarLife channel $channel body is shorter than its media header"
             }
-            val payloadBytes = body.readInt32(0)
-            require(payloadBytes >= 0 && body.size == LONG_HEADER_BYTES + payloadBytes) {
-                "CarLife media payload length $payloadBytes does not match body ${body.size}"
+            val payloadBytes = header.readInt32(0)
+            require(payloadBytes >= 0 && payload.size == payloadBytes) {
+                "CarLife media payload length $payloadBytes does not match body " +
+                    "${header.size + payload.size}"
             }
             CarLifeFrame(
                 channel = channel,
-                serviceType = body.readInt32(8),
-                payload = body.copyOfRange(LONG_HEADER_BYTES, body.size),
-                timestamp = body.readInt32(4),
+                serviceType = header.readInt32(8),
+                payload = payload,
+                timestamp = header.readInt32(4),
             )
+        }
+    }
+
+    internal fun bodyHeaderBytes(channel: Int): Int {
+        require(channel in CarLifeChannel.COMMAND..CarLifeChannel.RESERVED) {
+            "Unsupported CarLife channel $channel"
+        }
+        return if (CarLifeChannel.usesShortHeader(channel)) {
+            SHORT_HEADER_BYTES
+        } else {
+            LONG_HEADER_BYTES
         }
     }
 
@@ -155,11 +188,7 @@ internal class CarLifeChannelStreamReader(
     private val stream: BlockingDuplexByteStream,
     private val channel: Int,
 ) {
-    private val headerBytes = if (CarLifeChannel.usesShortHeader(channel)) {
-        CarLifeFrameCodec.SHORT_HEADER_BYTES
-    } else {
-        CarLifeFrameCodec.LONG_HEADER_BYTES
-    }
+    private val headerBytes = CarLifeFrameCodec.bodyHeaderBytes(channel)
     private val header = ByteArray(headerBytes)
     private var headerOffset = 0
     private var payload: ByteArray? = null
@@ -197,12 +226,12 @@ internal class CarLifeChannelStreamReader(
         while (payloadOffset < framePayload.size) {
             payloadOffset = readAvailable(framePayload, payloadOffset, deadlineNanos)
         }
-        val body = header + framePayload
-        resetFrame()
         return try {
-            CarLifeFrameCodec.decodeBody(channel, body)
+            CarLifeFrameCodec.decodeBodyParts(channel, header, framePayload)
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
+        } finally {
+            resetFrame()
         }
     }
 
@@ -273,9 +302,20 @@ internal class CarLifeFrameReader(
         if (bodyBytes < 0 || bodyBytes > CarLifeFrameCodec.MAX_BODY_BYTES) {
             throw CarLifeProtocolException("Invalid CarLife body length $bodyBytes")
         }
-        val body = readFully(bodyBytes, deadlineNanos)
+        val innerHeaderBytes = try {
+            CarLifeFrameCodec.bodyHeaderBytes(channel)
+        } catch (error: IllegalArgumentException) {
+            throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
+        }
+        if (bodyBytes < innerHeaderBytes) {
+            throw CarLifeProtocolException(
+                "CarLife channel $channel body is shorter than its header",
+            )
+        }
+        val innerHeader = readFully(innerHeaderBytes, deadlineNanos)
+        val payload = readFully(bodyBytes - innerHeaderBytes, deadlineNanos)
         return try {
-            CarLifeFrameCodec.decodeBody(channel, body)
+            CarLifeFrameCodec.decodeBodyParts(channel, innerHeader, payload)
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
         }

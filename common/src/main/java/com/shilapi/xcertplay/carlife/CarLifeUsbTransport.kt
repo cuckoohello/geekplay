@@ -312,6 +312,8 @@ private class AndroidCarLifeUsbStream(
     private val writeLock = Any()
     private val outRequest = UsbRequest().also { it.initialize(connection, outputEndpoint) }
     private val inRequest = UsbRequest().also { it.initialize(connection, inputEndpoint) }
+    private val inputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES)
+    private val outputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES)
     private val completionRouter = CarLifeUsbCompletionRouter<UsbRequest>(
         CarLifeUsbCompletionSource(::waitForNextRequest),
     )
@@ -334,13 +336,15 @@ private class AndroidCarLifeUsbStream(
             require(maxBytes > 0) { "maxBytes must be positive" }
             require(timeoutMillis > 0) { "timeoutMillis must be positive" }
             val capacity = minOf(maxBytes, USB_TRANSFER_BYTES)
-            val buffer = ByteBuffer.allocateDirect(capacity)
+            val buffer = inputBuffer
+            buffer.clear()
+            buffer.limit(capacity)
             if (!queueRequest(inRequest, buffer)) return@synchronized null
             if (!completionRouter.await(inRequest, timeoutMillis)) return@synchronized null
             val transferred = buffer.position()
             if (transferred <= 0) return@synchronized null
             val out = ByteArray(transferred)
-            buffer.position(0)
+            buffer.flip()
             buffer.get(out, 0, transferred)
             out
         }
@@ -361,7 +365,8 @@ private class AndroidCarLifeUsbStream(
         byteCount: Int,
         timeoutMillis: Int,
     ): Int {
-        val buffer = ByteBuffer.allocateDirect(byteCount)
+        val buffer = outputBuffer
+        buffer.clear()
         buffer.put(data, offset, byteCount)
         buffer.flip()
         if (!queueRequest(outRequest, buffer)) return -1
