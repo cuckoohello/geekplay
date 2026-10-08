@@ -138,6 +138,33 @@ class UsbProjectionDeviceClassifierTest {
     }
 
     @Test
+    fun autoRoutesHuaweiAndHonorAoaDescriptorsToCarLife() {
+        listOf(
+            Triple(
+                UsbProjectionDeviceClassifier.AOA_ACCESSORY_ADB_PRODUCT_ID,
+                "HONOR",
+                "NTH-AN00",
+            ),
+            Triple(
+                UsbProjectionDeviceClassifier.AOA_AUDIO_ACCESSORY_PRODUCT_ID,
+                "HUAWEI",
+                "Android Phone",
+            ),
+        ).forEach { (productId, manufacturerName, productName) ->
+            assertEquals(
+                UsbProjectionTarget.CARLIFE,
+                UsbProjectionDeviceClassifier.classifyAttachment(
+                    vendorId = UsbProjectionDeviceClassifier.GOOGLE_VENDOR_ID,
+                    productId = productId,
+                    manufacturerName = manufacturerName,
+                    productName = productName,
+                    routingMode = UsbProjectionRoutingMode.AUTO,
+                ),
+            )
+        }
+    }
+
+    @Test
     fun allAoaAccessoryProductIdsAreRecognized() {
         (0x2d00..0x2d05).forEach { productId ->
             assertTrue(

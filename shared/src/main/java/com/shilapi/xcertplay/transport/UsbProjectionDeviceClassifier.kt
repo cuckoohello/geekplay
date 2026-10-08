@@ -153,7 +153,9 @@ object UsbProjectionDeviceClassifier {
         productName: String?,
     ): UsbProjectionTarget = when {
         manufacturerName.containsDescriptor("Baidu") ||
-            productName.containsDescriptor("CarLife") ->
+            productName.containsDescriptor("CarLife") ||
+            manufacturerName.isHuaweiOrHonorDescriptor() ||
+            productName.isHuaweiOrHonorDescriptor() ->
             UsbProjectionTarget.CARLIFE
         else -> UsbProjectionTarget.NONE
     }
