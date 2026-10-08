@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.carlife
 
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
+import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -108,6 +109,47 @@ class CarLifeFrameCodecTest {
     }
 
     @Test
+    fun channelReaderResumesPartialHeaderAfterTimeout() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.COMMAND,
+            serviceType = CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+            payload = hex("0801"),
+        )
+        val body = CarLifeFrameCodec.encodeBody(expected)
+        val stream = ScriptedStream(
+            body.copyOfRange(0, 4),
+            null,
+            body.copyOfRange(4, body.size),
+        )
+        val reader = CarLifeChannelStreamReader(stream, CarLifeChannel.COMMAND)
+
+        assertThrows(SocketTimeoutException::class.java) { reader.read(1_000) }
+
+        assertFrameEquals(expected, reader.read(1_000))
+    }
+
+    @Test
+    fun channelReaderResumesPartialPayloadAfterTimeout() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
+            payload = hex("000000016501"),
+            timestamp = 1234,
+        )
+        val body = CarLifeFrameCodec.encodeBody(expected)
+        val stream = ScriptedStream(
+            body.copyOfRange(0, CarLifeFrameCodec.LONG_HEADER_BYTES + 2),
+            null,
+            body.copyOfRange(CarLifeFrameCodec.LONG_HEADER_BYTES + 2, body.size),
+        )
+        val reader = CarLifeChannelStreamReader(stream, CarLifeChannel.VIDEO)
+
+        assertThrows(SocketTimeoutException::class.java) { reader.read(1_000) }
+
+        assertFrameEquals(expected, reader.read(1_000))
+    }
+
+    @Test
     fun readerHandlesFragmentedAndCoalescedUsbReads() {
         val first = CarLifeFrameCodec.encode(
             CarLifeFrame(
@@ -169,6 +211,22 @@ class CarLifeFrameCodecTest {
             val next = chunks.pollFirst() ?: return null
             if (next.size <= maxBytes) return next
             chunks.addFirst(next.copyOfRange(maxBytes, next.size))
+            return next.copyOf(maxBytes)
+        }
+
+        override fun close() = Unit
+    }
+
+    private class ScriptedStream(vararg responses: ByteArray?) : BlockingDuplexByteStream {
+        private val responses = responses.toMutableList()
+
+        override fun send(data: ByteArray) = Unit
+
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+            if (responses.isEmpty()) return null
+            val next = responses.removeAt(0) ?: return null
+            if (next.size <= maxBytes) return next
+            responses.add(0, next.copyOfRange(maxBytes, next.size))
             return next.copyOf(maxBytes)
         }
 

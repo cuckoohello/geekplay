@@ -155,6 +155,15 @@ internal class CarLifeChannelStreamReader(
     private val stream: BlockingDuplexByteStream,
     private val channel: Int,
 ) {
+    private val headerBytes = if (CarLifeChannel.usesShortHeader(channel)) {
+        CarLifeFrameCodec.SHORT_HEADER_BYTES
+    } else {
+        CarLifeFrameCodec.LONG_HEADER_BYTES
+    }
+    private val header = ByteArray(headerBytes)
+    private var headerOffset = 0
+    private var payload: ByteArray? = null
+    private var payloadOffset = 0
     private var pending = ByteArray(0)
     private var pendingOffset = 0
 
@@ -168,45 +177,41 @@ internal class CarLifeChannelStreamReader(
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         val deadlineNanos = System.nanoTime() +
             TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val headerBytes = if (CarLifeChannel.usesShortHeader(channel)) {
-            CarLifeFrameCodec.SHORT_HEADER_BYTES
-        } else {
-            CarLifeFrameCodec.LONG_HEADER_BYTES
+        while (headerOffset < header.size) {
+            headerOffset = readAvailable(header, headerOffset, deadlineNanos)
         }
-        val header = readFully(headerBytes, deadlineNanos)
-        val payloadBytes = if (CarLifeChannel.usesShortHeader(channel)) {
-            header.readUInt16(0)
-        } else {
-            header.readInt32(0)
+        val framePayload = payload ?: run {
+            val payloadBytes = if (CarLifeChannel.usesShortHeader(channel)) {
+                header.readUInt16(0)
+            } else {
+                header.readInt32(0)
+            }
+            if (
+                payloadBytes < 0 ||
+                payloadBytes > CarLifeFrameCodec.MAX_BODY_BYTES - headerBytes
+            ) {
+                throw CarLifeProtocolException("Invalid CarLife payload length $payloadBytes")
+            }
+            ByteArray(payloadBytes).also { payload = it }
         }
-        if (payloadBytes < 0 || payloadBytes > CarLifeFrameCodec.MAX_BODY_BYTES - headerBytes) {
-            throw CarLifeProtocolException("Invalid CarLife payload length $payloadBytes")
+        while (payloadOffset < framePayload.size) {
+            payloadOffset = readAvailable(framePayload, payloadOffset, deadlineNanos)
         }
-        val payload = readFully(payloadBytes, deadlineNanos)
+        val body = header + framePayload
+        resetFrame()
         return try {
-            CarLifeFrameCodec.decodeBody(channel, header + payload)
+            CarLifeFrameCodec.decodeBody(channel, body)
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
         }
     }
 
-    private fun readFully(byteCount: Int, deadlineNanos: Long): ByteArray {
-        if (byteCount == 0) return ByteArray(0)
-        val result = ByteArray(byteCount)
-        var copied = 0
-        while (copied < byteCount) {
-            val available = pending.size - pendingOffset
-            if (available > 0) {
-                val count = minOf(available, byteCount - copied)
-                pending.copyInto(result, copied, pendingOffset, pendingOffset + count)
-                copied += count
-                pendingOffset += count
-                if (pendingOffset == pending.size) {
-                    pending = ByteArray(0)
-                    pendingOffset = 0
-                }
-                continue
-            }
+    private fun readAvailable(
+        target: ByteArray,
+        targetOffset: Int,
+        deadlineNanos: Long,
+    ): Int {
+        if (pendingOffset == pending.size) {
             val remainingNanos = deadlineNanos - System.nanoTime()
             if (remainingNanos <= 0) {
                 throw SocketTimeoutException("Timed out reading a CarLife channel frame")
@@ -221,7 +226,20 @@ internal class CarLifeChannelStreamReader(
             pending = next
             pendingOffset = 0
         }
-        return result
+        val count = minOf(pending.size - pendingOffset, target.size - targetOffset)
+        pending.copyInto(target, targetOffset, pendingOffset, pendingOffset + count)
+        pendingOffset += count
+        if (pendingOffset == pending.size) {
+            pending = ByteArray(0)
+            pendingOffset = 0
+        }
+        return targetOffset + count
+    }
+
+    private fun resetFrame() {
+        headerOffset = 0
+        payload = null
+        payloadOffset = 0
     }
 
     private fun ByteArray.readUInt16(offset: Int): Int =
