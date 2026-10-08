@@ -1,0 +1,98 @@
+name: Verify R2 release access
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'cuckoohello/geekplay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    env:
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+
+    steps:
+      - name: Verify credentials and published release
+        run: |
+          set -euo pipefail
+          test -n "$R2_ACCOUNT_ID"
+          test "$R2_BUCKET" = "release"
+          test -n "$R2_PUBLIC_BASE_URL"
+          test -n "$AWS_ACCESS_KEY_ID"
+          test -n "$AWS_SECRET_ACCESS_KEY"
+
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          public_base="${R2_PUBLIC_BASE_URL%/}"
+          private_manifest="$RUNNER_TEMP/private-latest.json"
+          public_manifest="$RUNNER_TEMP/public-latest.json"
+          object_list="$RUNNER_TEMP/r2-objects.json"
+
+          aws s3 cp \
+            --endpoint-url "$endpoint" \
+            --only-show-errors \
+            "s3://${R2_BUCKET}/latest.json" \
+            "$private_manifest"
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --retry 5 \
+            --retry-all-errors \
+            --output "$public_manifest" \
+            "$public_base/latest.json?verify=$GITHUB_RUN_ID"
+          cmp "$private_manifest" "$public_manifest"
+
+          apk_file="$(
+            jq -er '
+              select(
+                .schemaVersion == 1 and
+                .packageName == "com.shihab.geekplay" and
+                (.apkFile | test("^geekplay-[^/]+\\.apk$"))
+              ) |
+              .apkFile
+            ' "$private_manifest"
+          )"
+          aws s3api head-object \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --key "$apk_file" > /dev/null
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --head \
+            "$public_base/$apk_file?verify=$GITHUB_RUN_ID" > /dev/null
+
+          aws s3api list-objects-v2 \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --output json > "$object_list"
+          retained_count="$(
+            jq '[
+              .Contents[]? |
+              select(.Key | test("^geekplay-[^/]+\\.apk$"))
+            ] | length' "$object_list"
+          )"
+          test "$retained_count" -le 3
+          jq -e --arg key "$apk_file" \
+            'any(.Contents[]?; .Key == $key)' \
+            "$object_list" > /dev/null
+
+          {
+            echo "### R2 release access verified"
+            echo
+            echo "- Manifest: \`latest.json\`"
+            echo "- APK: \`$apk_file\`"
+            echo "- Retained GeekPlay APKs: $retained_count"
+          } >> "$GITHUB_STEP_SUMMARY"
