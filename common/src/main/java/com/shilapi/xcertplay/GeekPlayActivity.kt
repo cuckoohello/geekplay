@@ -61,6 +61,13 @@ import com.shilapi.xcertplay.system.E01GocFirmwareManager
 import com.shilapi.xcertplay.system.E01GocFirmwareSnapshot
 import com.shilapi.xcertplay.system.E01GocOperationResult
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
+import com.shilapi.xcertplay.update.AppUpdateCheckResult
+import com.shilapi.xcertplay.update.AppUpdateDecision
+import com.shilapi.xcertplay.update.AppUpdateDownloadResult
+import com.shilapi.xcertplay.update.AppUpdateFailureKind
+import com.shilapi.xcertplay.update.AppUpdateInstallAction
+import com.shilapi.xcertplay.update.AppUpdateManager
+import com.shilapi.xcertplay.update.AppUpdateRelease
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightController
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightSnapshot
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightState
@@ -104,6 +111,18 @@ class GeekPlayActivity : ComponentActivity() {
         IDLE,
         LOADING,
         READY,
+        FAILED,
+    }
+
+    private enum class SoftwareUpdateState {
+        IDLE,
+        CHECKING,
+        UP_TO_DATE,
+        AVAILABLE,
+        UNSUPPORTED,
+        DOWNLOADING,
+        READY_TO_INSTALL,
+        PERMISSION_REQUIRED,
         FAILED,
     }
 
@@ -152,8 +171,17 @@ class GeekPlayActivity : ComponentActivity() {
     private var audioChannelPreview: AudioChannelPreview? = null
     private var safeAreaEditorActive = false
     private var navigationTestFocus: NavigationAudioFocusController? = null
+    private var softwareUpdateState = SoftwareUpdateState.IDLE
+    private var softwareUpdateRelease: AppUpdateRelease? = null
+    private var softwareUpdateApk: File? = null
+    private var softwareUpdateFailure: AppUpdateFailureKind? = null
+    private var softwareUpdateProgress = 0
+    private var softwareUpdateGeneration = 0
     private val headUnitCapabilities by lazy {
         HeadUnitCapabilityResolver.read(applicationContext)
+    }
+    private val appUpdateManager by lazy {
+        AppUpdateManager(applicationContext)
     }
     private val daytimeRunningLightController by lazy {
         E01DaytimeRunningLightController()
@@ -365,6 +393,18 @@ class GeekPlayActivity : ComponentActivity() {
             gocFirmwareSnapshot = null
             refreshGocFirmwareInfo()
         }
+        if (
+            softwareUpdateState == SoftwareUpdateState.PERMISSION_REQUIRED &&
+            (
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                    packageManager.canRequestPackageInstalls()
+                )
+        ) {
+            softwareUpdateState = SoftwareUpdateState.READY_TO_INSTALL
+            if (page == "settings" && settingsCategory == SettingsCategory.SYSTEM) {
+                render()
+            }
+        }
         if (initialLaunch) {
             initialLaunch = false
             if (
@@ -388,6 +428,11 @@ class GeekPlayActivity : ComponentActivity() {
         stopAudioChannelPreview()
         unregisterWirelessBluetoothReceiver()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        softwareUpdateGeneration += 1
+        super.onDestroy()
     }
 
     private fun showSystemStatusBar() {
@@ -2147,6 +2192,9 @@ class GeekPlayActivity : ComponentActivity() {
                 matchButton(16, 60),
             )
         }
+        wideSection(parent, getString(R.string.software_update)) {
+            buildSoftwareUpdateControls(it)
+        }
         wideSection(parent, getString(R.string.about_and_diagnostics)) {
             it.addView(
                 button(getString(R.string.about_geekplay), false) {
@@ -2186,6 +2234,307 @@ class GeekPlayActivity : ComponentActivity() {
                 },
                 matchButton(20, 56),
             )
+        }
+    }
+
+    private fun buildSoftwareUpdateControls(parent: LinearLayout) {
+        detailValue(
+            parent,
+            getString(R.string.software_update_installed_version),
+            getString(
+                R.string.software_update_version_value,
+                version(),
+                installedVersionCode(),
+            ),
+        )
+        val updateEnabled = appUpdateManager.isEnabled
+        val status = when {
+            !updateEnabled -> getString(R.string.software_update_not_configured)
+            softwareUpdateState == SoftwareUpdateState.IDLE ->
+                getString(R.string.software_update_ready)
+            softwareUpdateState == SoftwareUpdateState.CHECKING ->
+                getString(R.string.software_update_checking)
+            softwareUpdateState == SoftwareUpdateState.UP_TO_DATE ->
+                getString(R.string.software_update_up_to_date)
+            softwareUpdateState == SoftwareUpdateState.AVAILABLE ->
+                getString(
+                    R.string.software_update_available,
+                    softwareUpdateRelease?.versionName.orEmpty(),
+                )
+            softwareUpdateState == SoftwareUpdateState.UNSUPPORTED ->
+                getString(
+                    R.string.software_update_unsupported,
+                    softwareUpdateRelease?.versionName.orEmpty(),
+                )
+            softwareUpdateState == SoftwareUpdateState.DOWNLOADING ->
+                getString(R.string.software_update_downloading, softwareUpdateProgress)
+            softwareUpdateState == SoftwareUpdateState.READY_TO_INSTALL ->
+                getString(
+                    R.string.software_update_downloaded,
+                    softwareUpdateRelease?.versionName.orEmpty(),
+                )
+            softwareUpdateState == SoftwareUpdateState.PERMISSION_REQUIRED ->
+                getString(R.string.software_update_permission_required)
+            else -> getString(
+                when (softwareUpdateFailure) {
+                    AppUpdateFailureKind.NETWORK ->
+                        R.string.software_update_network_error
+                    AppUpdateFailureKind.INVALID_RESPONSE ->
+                        R.string.software_update_invalid_response
+                    AppUpdateFailureKind.INVALID_APK ->
+                        R.string.software_update_invalid_apk
+                    null -> R.string.software_update_invalid_response
+                },
+            )
+        }
+        val statusColor = when (softwareUpdateState) {
+            SoftwareUpdateState.AVAILABLE,
+            SoftwareUpdateState.READY_TO_INSTALL,
+            -> ACCENT
+            SoftwareUpdateState.FAILED,
+            SoftwareUpdateState.UNSUPPORTED,
+            SoftwareUpdateState.PERMISSION_REQUIRED,
+            -> WARNING
+            else -> MUTED
+        }
+        parent.addView(
+            label(status, 16, statusColor).apply {
+                setPadding(0, dp(12), 0, 0)
+            },
+        )
+        softwareUpdateRelease
+            ?.takeIf {
+                softwareUpdateState == SoftwareUpdateState.AVAILABLE &&
+                    it.releaseNotes.isNotBlank()
+            }
+            ?.let { release ->
+                parent.addView(
+                    label(release.releaseNotes, 14, MUTED).apply {
+                        setPadding(0, dp(8), 0, 0)
+                    },
+                )
+            }
+
+        val actionTitle = when (softwareUpdateState) {
+            SoftwareUpdateState.AVAILABLE -> R.string.software_update_download
+            SoftwareUpdateState.READY_TO_INSTALL -> R.string.software_update_install
+            SoftwareUpdateState.PERMISSION_REQUIRED ->
+                R.string.software_update_allow_installation
+            SoftwareUpdateState.UP_TO_DATE,
+            SoftwareUpdateState.UNSUPPORTED,
+            SoftwareUpdateState.FAILED,
+            -> R.string.software_update_check_again
+            else -> R.string.software_update_check
+        }
+        val actionEnabled = updateEnabled &&
+            softwareUpdateState != SoftwareUpdateState.CHECKING &&
+            softwareUpdateState != SoftwareUpdateState.DOWNLOADING
+        parent.addView(
+            button(getString(actionTitle), false) {
+                when (softwareUpdateState) {
+                    SoftwareUpdateState.AVAILABLE -> confirmSoftwareUpdateDownload()
+                    SoftwareUpdateState.READY_TO_INSTALL,
+                    SoftwareUpdateState.PERMISSION_REQUIRED,
+                    -> installDownloadedSoftwareUpdate()
+                    else -> checkForSoftwareUpdate()
+                }
+            }.apply {
+                isEnabled = actionEnabled
+                alpha = if (actionEnabled) 1f else 0.52f
+            },
+            matchButton(16, 60),
+        )
+    }
+
+    private fun checkForSoftwareUpdate() {
+        if (
+            !appUpdateManager.isEnabled ||
+            softwareUpdateState == SoftwareUpdateState.CHECKING ||
+            softwareUpdateState == SoftwareUpdateState.DOWNLOADING
+        ) {
+            return
+        }
+        softwareUpdateGeneration += 1
+        val generation = softwareUpdateGeneration
+        softwareUpdateState = SoftwareUpdateState.CHECKING
+        softwareUpdateRelease = null
+        softwareUpdateApk = null
+        softwareUpdateFailure = null
+        softwareUpdateProgress = 0
+        renderSoftwareUpdateIfVisible()
+        val language = when (AirPlayPersistence.loadAppLanguage(this)) {
+            AppLanguage.SIMPLIFIED_CHINESE -> "zh-CN"
+            AppLanguage.ENGLISH -> "en"
+        }
+        Thread(
+            {
+                val result = appUpdateManager.check(language)
+                runOnUiThread {
+                    if (
+                        generation != softwareUpdateGeneration ||
+                        isFinishing ||
+                        isDestroyed
+                    ) {
+                        return@runOnUiThread
+                    }
+                    when (result) {
+                        AppUpdateCheckResult.Disabled -> {
+                            softwareUpdateState = SoftwareUpdateState.IDLE
+                        }
+                        is AppUpdateCheckResult.Success -> when (val decision = result.decision) {
+                            is AppUpdateDecision.Available -> {
+                                softwareUpdateRelease = decision.release
+                                softwareUpdateState = SoftwareUpdateState.AVAILABLE
+                            }
+                            is AppUpdateDecision.UpToDate -> {
+                                softwareUpdateRelease = decision.release
+                                softwareUpdateState = SoftwareUpdateState.UP_TO_DATE
+                            }
+                            is AppUpdateDecision.Unsupported -> {
+                                softwareUpdateRelease = decision.release
+                                softwareUpdateState = SoftwareUpdateState.UNSUPPORTED
+                            }
+                        }
+                        is AppUpdateCheckResult.Failure -> {
+                            softwareUpdateFailure = result.kind
+                            softwareUpdateState = SoftwareUpdateState.FAILED
+                        }
+                    }
+                    renderSoftwareUpdateIfVisible()
+                }
+            },
+            "geekplay-update-check",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun confirmSoftwareUpdateDownload() {
+        val release = softwareUpdateRelease ?: return
+        val detail = buildString {
+            if (release.releaseNotes.isNotBlank()) {
+                appendLine(release.releaseNotes)
+                appendLine()
+            }
+            append(
+                getString(
+                    R.string.software_update_download_size,
+                    release.sizeBytes / (1024.0 * 1024.0),
+                ),
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.software_update_dialog_title, release.versionName))
+            .setMessage(detail)
+            .setPositiveButton(R.string.software_update_download) { _, _ ->
+                downloadSoftwareUpdate(release)
+            }
+            .setNegativeButton(R.string.common_cancel, null)
+            .show()
+    }
+
+    private fun downloadSoftwareUpdate(release: AppUpdateRelease) {
+        softwareUpdateGeneration += 1
+        val generation = softwareUpdateGeneration
+        softwareUpdateState = SoftwareUpdateState.DOWNLOADING
+        softwareUpdateApk = null
+        softwareUpdateFailure = null
+        softwareUpdateProgress = 0
+        renderSoftwareUpdateIfVisible()
+        Thread(
+            {
+                var lastReportedProgress = -10
+                val result = appUpdateManager.download(release) { downloaded, expected ->
+                    val progress = if (expected <= 0) {
+                        0
+                    } else {
+                        ((downloaded * 100L) / expected).toInt().coerceIn(0, 100)
+                    }
+                    if (progress == 100 || progress >= lastReportedProgress + 10) {
+                        lastReportedProgress = progress
+                        runOnUiThread {
+                            if (
+                                generation == softwareUpdateGeneration &&
+                                softwareUpdateState == SoftwareUpdateState.DOWNLOADING &&
+                                !isFinishing &&
+                                !isDestroyed
+                            ) {
+                                softwareUpdateProgress = progress
+                                renderSoftwareUpdateIfVisible()
+                            }
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (
+                        generation != softwareUpdateGeneration ||
+                        isFinishing ||
+                        isDestroyed
+                    ) {
+                        return@runOnUiThread
+                    }
+                    when (result) {
+                        is AppUpdateDownloadResult.Success -> {
+                            softwareUpdateApk = result.apk
+                            softwareUpdateProgress = 100
+                            softwareUpdateState = SoftwareUpdateState.READY_TO_INSTALL
+                        }
+                        is AppUpdateDownloadResult.Failure -> {
+                            softwareUpdateFailure = result.kind
+                            softwareUpdateState = SoftwareUpdateState.FAILED
+                        }
+                    }
+                    renderSoftwareUpdateIfVisible()
+                }
+            },
+            "geekplay-update-download",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun installDownloadedSoftwareUpdate() {
+        val apk = softwareUpdateApk ?: run {
+            softwareUpdateFailure = AppUpdateFailureKind.INVALID_APK
+            softwareUpdateState = SoftwareUpdateState.FAILED
+            renderSoftwareUpdateIfVisible()
+            return
+        }
+        when (val action = appUpdateManager.installAction(apk)) {
+            is AppUpdateInstallAction.LaunchInstaller -> {
+                runCatching { startActivity(action.intent) }.onFailure {
+                    softwareUpdateFailure = AppUpdateFailureKind.INVALID_APK
+                    softwareUpdateState = SoftwareUpdateState.FAILED
+                    renderSoftwareUpdateIfVisible()
+                }
+            }
+            is AppUpdateInstallAction.RequestUnknownSourcesPermission -> {
+                softwareUpdateState = SoftwareUpdateState.PERMISSION_REQUIRED
+                renderSoftwareUpdateIfVisible()
+                runCatching { startActivity(action.intent) }.onFailure {
+                    softwareUpdateFailure = AppUpdateFailureKind.INVALID_APK
+                    softwareUpdateState = SoftwareUpdateState.FAILED
+                    renderSoftwareUpdateIfVisible()
+                }
+            }
+            is AppUpdateInstallAction.Failure -> {
+                softwareUpdateFailure = AppUpdateFailureKind.INVALID_APK
+                softwareUpdateState = SoftwareUpdateState.FAILED
+                renderSoftwareUpdateIfVisible()
+            }
+        }
+    }
+
+    private fun renderSoftwareUpdateIfVisible() {
+        if (
+            page == "settings" &&
+            settingsCategory == SettingsCategory.SYSTEM &&
+            !isFinishing &&
+            !isDestroyed
+        ) {
+            render()
         }
     }
 
@@ -4437,6 +4786,15 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private fun openSystem(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast(getString(R.string.open_car_settings_error)) } }
     private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+    private fun installedVersionCode(): Long {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+    }
     private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: "0.1.0-beta.1"
     private fun section(parent: LinearLayout, title: String, build: (LinearLayout) -> Unit) {
         val card = card(); card.addView(label(title, 22, TEXT, true).apply { setPadding(0, 0, 0, dp(16)) }); build(card)

@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reject credential files in public source
         run: python3 scripts/check_public_tree.py
+      - name: Update manifest tests
+        run: python3 -m unittest scripts/test_create_update_manifest.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

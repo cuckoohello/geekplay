@@ -58,6 +58,8 @@ val defaultLocalAuthenticationAssets =
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
     ?: defaultLocalAuthenticationAssets.takeIf { it.isDirectory }
+val updateManifestUrl =
+    providers.environmentVariable("GEEKPLAY_UPDATE_MANIFEST_URL").getOrElse("")
 
 android {
     namespace = "com.shilapi.xcertplay"
@@ -71,7 +73,7 @@ android {
         targetSdk = 37
         versionCode = 101
         versionName = "0.2.91"
-
+        manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
     }
 
 
