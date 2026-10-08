@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -244,6 +245,15 @@ class CarPlayHostLaunchPolicyTest {
             View.GONE,
             findButton(root, activity.getString(R.string.back_to_geekplay)).visibility,
         )
+    }
+
+    @Test
+    fun videoTextureIsOpaqueForDirectComposition() {
+        val activity = Robolectric.buildActivity(CarPlayHostActivity::class.java).get()
+        ReflectionHelpers.callInstanceMethod<View>(activity, "buildContentView")
+        val video = ReflectionHelpers.getField<TextureView>(activity, "videoView")
+
+        assertTrue(video.isOpaque)
     }
 
     @Test

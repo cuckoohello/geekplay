@@ -713,7 +713,7 @@ class CarPlayHostActivity : ComponentActivity() {
             mediaMetricsOverlay?.layoutParams = mediaMetricsLayout(right - left, bottom - top)
         }
         val video = TextureView(this).apply {
-            isOpaque = false
+            isOpaque = true
             surfaceTextureListener = textureListener
         }
         val gestureLayer = View(this).apply {
