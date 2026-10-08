@@ -69,8 +69,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 96
-        versionName = "0.2.86"
+        versionCode = 97
+        versionName = "0.2.87"
 
     }
 
@@ -104,7 +104,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "deep-media-performance"
+val releaseTag = "smooth-video-ab"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
