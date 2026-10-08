@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothProfile
 import android.content.Intent
+import android.os.BadParcelableException
 import com.shilapi.xcertplay.network.WirelessBluetoothDevice
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.Assert.assertEquals
@@ -13,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -177,19 +179,23 @@ class WirelessCarPlayAutoConnectPolicyTest {
 
     @Test
     fun disconnectBroadcastsAreClassifiedAcrossSupportedBackends() {
+        val context = RuntimeEnvironment.getApplication()
         assertTrue(
             WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                context,
                 Intent(BluetoothDevice.ACTION_ACL_DISCONNECTED),
             ),
         )
         assertTrue(
             WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                context,
                 Intent(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
                     .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED),
             ),
         )
         assertTrue(
             WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                context,
                 Intent(EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED)
                     .putExtra(
                         "ecarx.bluetooth.profile.extra.STATE",
@@ -199,8 +205,27 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                context,
                 Intent(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
                     .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_CONNECTED),
+            ),
+        )
+    }
+
+    @Test
+    fun malformedVendorParcelableDoesNotCrashDisconnectClassification() {
+        val malformed = object : Intent(
+            EcarxBluetoothConnectionBroadcasts.HEADSET_CONNECTION_STATE_CHANGED,
+        ) {
+            override fun getIntExtra(name: String?, defaultValue: Int): Int {
+                throw BadParcelableException("missing vendor Parcelable class")
+            }
+        }
+
+        assertFalse(
+            WirelessBluetoothConnectionBroadcasts.isDisconnect(
+                RuntimeEnvironment.getApplication(),
+                malformed,
             ),
         )
     }

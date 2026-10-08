@@ -28,7 +28,7 @@ import java.util.Locale
 class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!WirelessBluetoothConnectionBroadcasts.isKnownAction(intent.action)) return
-        if (WirelessBluetoothConnectionBroadcasts.isDisconnect(intent)) {
+        if (WirelessBluetoothConnectionBroadcasts.isDisconnect(context, intent)) {
             val pending = goAsync()
             Thread({
                 try {
@@ -258,11 +258,11 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
 }
 
 internal object WirelessBluetoothConnectionBroadcasts {
-    fun isDisconnect(intent: Intent): Boolean = when (intent.action) {
+    fun isDisconnect(context: Context, intent: Intent): Boolean = when (intent.action) {
         BluetoothDevice.ACTION_ACL_DISCONNECTED -> true
         EcarxBluetoothConnectionBroadcasts.HEADSET_CONNECTION_STATE_CHANGED,
         EcarxBluetoothConnectionBroadcasts.A2DP_CONNECTION_STATE_CHANGED ->
-            intent.getIntExtra("ecarx.bluetooth.profile.extra.STATE", -1) == BluetoothProfile.STATE_DISCONNECTED
+            EcarxBluetoothConnectionBroadcasts.isDisconnected(context, intent)
         BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED, BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
             intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_DISCONNECTED
         else -> false
@@ -305,7 +305,16 @@ internal object EcarxBluetoothConnectionBroadcasts {
         filter.addAction(A2DP_CONNECTION_STATE_CHANGED)
     }
 
-    fun isConnected(context: Context, intent: Intent): Boolean {
+    fun isConnected(context: Context, intent: Intent): Boolean =
+        isConnected(intent.action, state(context, intent))
+
+    fun isDisconnected(context: Context, intent: Intent): Boolean =
+        isDisconnected(intent.action, state(context, intent))
+
+    fun isDisconnected(action: String?, state: Int): Boolean =
+        isKnownAction(action) && state == BluetoothProfile.STATE_DISCONNECTED
+
+    private fun state(context: Context, intent: Intent): Int {
         runCatching {
             val vendorContext = context.createPackageContext(
                 SERVICE_PACKAGE,
@@ -313,7 +322,7 @@ internal object EcarxBluetoothConnectionBroadcasts {
             )
             intent.setExtrasClassLoader(vendorContext.classLoader)
         }
-        return isConnected(intent.action, intent.getIntExtra(EXTRA_STATE, -1))
+        return runCatching { intent.getIntExtra(EXTRA_STATE, -1) }.getOrDefault(-1)
     }
 
     fun isConnected(action: String?, state: Int): Boolean =
