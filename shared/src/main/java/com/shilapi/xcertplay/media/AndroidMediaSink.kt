@@ -10,6 +10,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import android.view.Surface
 import com.shilapi.xcertplay.airplay.AudioCodecKind
@@ -308,6 +309,7 @@ private class VideoDecoder(
     private var duplicateConfigLogged = false
     private val referenceChain = VideoReferenceChain()
     private var lastKeyFrameRequestNs = 0L
+    private val outputBufferInfo = MediaCodec.BufferInfo()
     private val thread = Thread(::run, "carplay-video").apply { isDaemon = true; start() }
 
     fun configure(codec: VideoCodec, codecData: ByteArray) {
@@ -329,6 +331,7 @@ private class VideoDecoder(
 
     private fun run() {
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             while (running) {
                 val job = queue.poll(5)
                 try {
@@ -555,7 +558,7 @@ private class VideoDecoder(
     }
 
     private fun drainOutput(codec: MediaCodec) {
-        val info = MediaCodec.BufferInfo()
+        val info = outputBufferInfo
         while (running) {
             val index = codec.dequeueOutputBuffer(info, 0)
             when {
@@ -688,6 +691,7 @@ private class AudioRenderer(
     private var usageFallback = false
     private var lastRoutedDeviceType: Int? = null
     private var routedDeviceObserved = false
+    private val outputBufferInfo = MediaCodec.BufferInfo()
     private val thread = Thread(::run, "carplay-audio").apply { isDaemon = true }
 
     fun start() {
@@ -715,6 +719,7 @@ private class AudioRenderer(
     private fun run() {
         var failure: String? = null
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             when (format.codec) {
                 AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
                 AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
@@ -1006,7 +1011,7 @@ private class AudioRenderer(
     }
 
     private fun drainCodec(codec: MediaCodec) {
-        val info = MediaCodec.BufferInfo()
+        val info = outputBufferInfo
         while (running) {
             val index = codec.dequeueOutputBuffer(info, 0)
             when {

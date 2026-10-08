@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Process
 import android.util.Log
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
@@ -168,10 +169,9 @@ internal class AndroidCarLifeAudioRenderer(
         }
 
         fun submit(pcm: ByteArray) {
-            val copy = pcm.copyOf()
-            if (!queue.offerLast(copy)) {
+            if (!queue.offerLast(pcm)) {
                 queue.pollFirst()
-                queue.offerLast(copy)
+                queue.offerLast(pcm)
                 Log.w(TAG, "Dropping oldest $name PCM chunk to bound latency")
             }
         }
@@ -193,6 +193,7 @@ internal class AndroidCarLifeAudioRenderer(
 
         private fun run() {
             try {
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
                 requestFocus()
                 track.play()
                 while (running.get()) {

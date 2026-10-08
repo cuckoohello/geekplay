@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.carlife
 
 import android.content.Context
+import android.os.Process
 import android.util.Log
 import android.view.View
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
@@ -126,6 +127,7 @@ internal class WifiHotspotCarLifeSession(
     private fun runSession() {
         var terminalEventReported = false
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             val phoneIp = when (discoveryMode) {
                 CarLifeWifiDiscoveryMode.UDP_BROADCAST -> waitForPhoneBroadcast()
                 CarLifeWifiDiscoveryMode.EXPLICIT_IP -> waitForAttachedPhone()
@@ -252,6 +254,14 @@ internal class WifiHotspotCarLifeSession(
     }
 
     private fun runSecondary(phoneIp: String, endpoint: SecondaryChannel) {
+        val priority = when (endpoint.channel) {
+            CarLifeChannel.VIDEO -> Process.THREAD_PRIORITY_DISPLAY
+            CarLifeChannel.MEDIA,
+            CarLifeChannel.TTS,
+            CarLifeChannel.VOICE_RECOGNITION -> Process.THREAD_PRIORITY_AUDIO
+            else -> Process.THREAD_PRIORITY_DEFAULT
+        }
+        runCatching { Process.setThreadPriority(priority) }
         val stream = connectSecondary(phoneIp, endpoint.name, endpoint.port)
         if (stream == null) return
         openStreams.add(stream)

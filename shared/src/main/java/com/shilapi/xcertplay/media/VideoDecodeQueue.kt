@@ -50,8 +50,15 @@ internal class VideoDecodeQueue(
 
     @Synchronized fun offer(job: VideoJob) {
         if (job is VideoJob.Frame) {
-            val frames = jobs.filterIsInstance<VideoJob.Frame>()
-            if (frames.size >= maxFrames || frames.sumOf { it.nalus.size.toLong() } + job.nalus.size > maxBytes) {
+            var frameCount = 0
+            var queuedBytes = job.nalus.size.toLong()
+            jobs.forEach { queued ->
+                if (queued is VideoJob.Frame) {
+                    frameCount++
+                    queuedBytes += queued.nalus.size
+                }
+            }
+            if (frameCount >= maxFrames || queuedBytes > maxBytes) {
                 discardFrames()
                 jobs.offer(VideoJob.Resync)
             }

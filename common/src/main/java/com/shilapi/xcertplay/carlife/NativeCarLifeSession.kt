@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import android.view.View
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
@@ -172,6 +173,7 @@ internal class NativeCarLifeSession(
     private fun runSession() {
         var terminalEventReported = false
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             val activeStream = streamFactory.open(usbManager, usbDevice)
             if (closed.get()) {
                 activeStream.close()

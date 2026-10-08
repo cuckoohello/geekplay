@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.airplay
 
+import android.os.Process
 import android.util.Log
 import java.io.Closeable
 import java.io.InputStream
@@ -69,6 +70,7 @@ class ScreenStream(
         var failure: Throwable? = null
         val stats = StreamReceiveStats("video", report)
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             val input = sock.getInputStream()
             while (!closed.get()) {
                 stats.reading()

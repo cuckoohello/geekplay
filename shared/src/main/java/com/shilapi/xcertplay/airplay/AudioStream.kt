@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.airplay
 
+import android.os.Process
 import java.io.Closeable
 import java.io.IOException
 import java.net.DatagramPacket
@@ -81,6 +82,7 @@ class AudioStream(
         val buffer = ByteArray(DATAGRAM_BYTES)
         val stats = StreamReceiveStats("audio type=$streamType", report)
         try {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             while (!closed.get()) {
                 val packet = DatagramPacket(buffer, buffer.size)
                 stats.reading()
