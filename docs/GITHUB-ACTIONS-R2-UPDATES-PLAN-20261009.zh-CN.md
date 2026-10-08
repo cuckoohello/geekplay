@@ -1,0 +1,206 @@
+# GitHub Actions、Cloudflare R2 与应用更新实施手册
+
+## 1. 当前边界
+
+| 字段 | 已核对值 |
+| --- | --- |
+| 本地分支 | `feat/e01-wireless-on-7b3667c` |
+| 本地 HEAD | `273062b14c55ffd69521c4dde7eaea9293f54544` |
+| 私有 GitHub 仓库 | `https://github.com/cuckoohello/geekplay` |
+| GitHub 默认分支 | `main` |
+| 远端 `main` | `9f263cb31d33b5a5782e03b52d4043c872144ffa` |
+| R2 Account ID | `511c6f3b6b540bb54ce2d6f4c2ad6f4c` |
+| R2 bucket | `release` |
+| R2 S3 endpoint | `https://511c6f3b6b540bb54ce2d6f4c2ad6f4c.r2.cloudflarestorage.com` |
+| 当前公开地址 | `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev` |
+| 当前 R2 对象 | 空 |
+| 当前 GitHub Actions 私密配置 | 无 secret、variable、environment |
+
+`git fetch geek --prune`、`git ls-remote --heads geek` 和 GitHub API 都只看到
+远端 `main`。远端没有当前分支，且不包含本地 HEAD。本轮不能把“当前分支已推送”
+作为既定事实。
+
+R2 的 Public Access 已启用，但没有自定义域名。Cloudflare Dashboard 和官方文档均
+说明 `r2.dev` 是限流的开发地址，不推荐生产发布。实施会把公开基址做成 GitHub
+variable，允许先使用当前地址，之后无代码改动切换到自定义域名。
+
+## 2. 目标数据流
+
+```text
+tag vX.Y.Z / 手工发布
+  -> GitHub environment: release
+  -> 解码 MFi 两个文件和 Android JKS 到 runner 临时目录
+  -> test + lintRelease + assembleRelease
+  -> 校验 package/version、MFi 文件、APK v1/v2 签名和固定证书指纹
+  -> 上传带版本文件名的 APK 到 R2
+  -> 公开地址下载并复算 SHA-256
+  -> 清理旧 APK，仅保留最近 3 个
+  -> 最后覆盖 latest.json
+
+GeekPlay 系统设置
+  -> 用户点击“检查更新”
+  -> HTTPS 读取 latest.json
+  -> versionCode 比较
+  -> 用户确认下载
+  -> SHA-256 + packageName + versionCode + APK 签名证书校验
+  -> Android 系统安装确认页
+```
+
+更新检查不在应用启动或投屏时弹窗，避免驾驶干扰。入口放在
+“设置 > 系统 > 软件更新”，所有下载和安装都由用户主动触发。
+
+## 3. R2 对象协议
+
+Bucket 中只长期保留：
+
+```text
+latest.json
+geekplay-<versionName>-<releaseTag>.apk
+geekplay-<versionName>-<releaseTag>.apk
+geekplay-<versionName>-<releaseTag>.apk
+```
+
+`latest.json` schema：
+
+```json
+{
+  "schemaVersion": 1,
+  "packageName": "com.shihab.geekplay",
+  "versionCode": 102,
+  "versionName": "0.2.92",
+  "minSdk": 21,
+  "apkFile": "geekplay-0.2.92-r2-updates.apk",
+  "sha256": "<64 lowercase hex>",
+  "sizeBytes": 0,
+  "publishedAt": "<UTC ISO-8601>",
+  "releaseNotes": {
+    "en": "<release notes>",
+    "zh-CN": "<release notes>"
+  }
+}
+```
+
+APK 使用 `Cache-Control: public, max-age=31536000, immutable`；`latest.json`
+使用 `Cache-Control: no-store`。发布顺序固定为“APK -> 公开下载复核 -> 清理旧 APK
+-> latest.json”，因此失败不会让客户端看到尚未可用的版本。
+
+## 4. GitHub 人工配置单
+
+创建 GitHub environment：`release`。所有私密值只放 environment secrets，
+不放 repository variables、工作流参数、Git 历史或构建日志。
+
+### Environment secrets
+
+| 精确名称 | 来源 | 用途 |
+| --- | --- | --- |
+| `MFI_IDENTITY_PK8_BASE64` | `.private/auth-assets/offline-mfi/identity.pk8` 的单行 Base64 | runner 重建 MFi 私钥 |
+| `MFI_CERTIFICATE_P7B_BASE64` | `.private/auth-assets/offline-mfi/certificate.p7b` 的单行 Base64 | runner 重建 MFi 证书 |
+| `ANDROID_KEYSTORE_BASE64` | `.private/android-signing/geekplay-release.jks` 的单行 Base64 | release APK 签名 |
+| `ANDROID_KEYSTORE_PASSWORD` | 当前 JKS store password | Gradle signing config |
+| `ANDROID_KEY_ALIAS` | 当前 JKS alias | Gradle signing config |
+| `ANDROID_KEY_PASSWORD` | 当前 alias key password | Gradle signing config |
+| `R2_ACCESS_KEY_ID` | Cloudflare R2 API token 的 Access Key ID | S3 API |
+| `R2_SECRET_ACCESS_KEY` | 同一 token 的 Secret Access Key | S3 API |
+
+R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；不要授予
+账户级 Admin 权限。Secret Access Key 只显示一次。
+
+### Repository variables
+
+| 精确名称 | 目标值 |
+| --- | --- |
+| `R2_ACCOUNT_ID` | `511c6f3b6b540bb54ce2d6f4c2ad6f4c` |
+| `R2_BUCKET` | `release` |
+| `R2_PUBLIC_BASE_URL` | 暂定 `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev`，生产应改为自定义域名 |
+| `ANDROID_SIGNING_CERT_SHA256` | 已安装正式版所使用证书的 64 位小写 SHA-256 |
+
+注意：签名证书指纹必须是独立固定值，不能在 workflow 中仅从本次 JKS 自己推导后
+再与自己比较，否则错误 JKS 仍会被发布。
+
+## 5. 代码变更矩阵
+
+| 节点 | 修改前 | 修改后 | 原因 | 影响 |
+| --- | --- | --- | --- | --- |
+| `.github/workflows/android.yml` | 只构建无 MFi 的 debug APK | 保持源代码 CI，不接触 release secrets | PR/push 不应接触私密资产 | 无发布权限 |
+| 新 release workflow | 无 | tag / 手工触发，使用 `release` environment | 隔离发布权限与普通 CI | 可撤销、可审批 |
+| Gradle 私有资产输入 | 本地目录或环境变量 | CI 从临时目录传入同一既有接口 | 不新增隐式凭据来源 | 仍只允许两个 MFi 文件 |
+| R2 发布 | 无 | 上传 APK、公开复核、最多保留 3 个、最后更新 manifest | 防止半发布和无限增长 | bucket 只保留 3 个 APK |
+| Android manifest | 无更新安装能力 | `FileProvider` 和用户发起的安装入口 | API 24+ 禁止直接暴露文件 URI | 不静默安装 |
+| 更新检查 | 无 | 系统页手工检查、下载、校验、调用系统安装器 | 适合车机且不打扰投屏 | 需要联网 |
+| 更新信任 | 仅 HTTPS/R2 | SHA、包名、版本递增和相同 APK 签名证书四重校验 | R2 manifest 本身不能替代 APK 身份 | 拒绝篡改、错包和降级 |
+| 版本 | `0.2.91 / 101` | `0.2.92 / 102` | 功能变更必须产生新版本 | 不覆盖已发布 0.2.91 |
+
+## 6. 注意事项
+
+1. MFi 身份一旦打进 APK，APK 接收者仍可提取；GitHub Secret 只保护源码和 CI
+   输入过程，不能让已发布 APK 中的共享密钥保密。
+2. Android 签名 JKS 永远不能打进 APK 或上传到 R2。
+3. release job 不在 `pull_request`、普通 branch push 或 fork 上运行。
+4. 日志不得打印 Base64、密码、R2 key、MFi hash 或 JKS 内容。
+5. Android 8+ 需要用户允许“安装未知应用”；应用只能打开系统设置和安装确认页，
+   不尝试静默安装。
+6. 当前应用不是 Google Play 分发；若未来上架，需重新评估
+   `REQUEST_INSTALL_PACKAGES` 的 Play policy。
+7. `r2.dev` 不作为长期生产 SLA。配置自定义域名后只修改
+   `R2_PUBLIC_BASE_URL` 并重新发布。
+
+## 7. 回滚
+
+### 发布失败
+
+1. `latest.json` 未更新时，客户端继续看到旧版本，无需回滚。
+2. 如果新 `latest.json` 已发布但 APK 有问题，用保留的前一版本信息重新生成并覆盖
+   `latest.json`。
+3. 不删除前一版本 APK，直到新版本完成公开下载和真机安装验收。
+
+### 工作流回滚
+
+1. revert release workflow 和发布脚本提交。
+2. 在 Cloudflare 撤销对应 R2 API token。
+3. 删除 GitHub `release` environment secrets。
+4. R2 已发布对象需单独删除；Git revert 不会删除远端对象。
+
+### 应用回滚
+
+1. revert 更新管理器、FileProvider、字符串与设置页入口提交。
+2. 版本号不得回退复用；生成下一个更高 `versionCode` 的修复版。
+3. 已安装用户仍由 Android 签名一致性保护，不能用不同签名覆盖。
+
+## 8. 验收标准
+
+### GitHub Actions
+
+- [ ] 远端目标 commit 与本地确认 commit 一致。
+- [ ] 普通 CI 无权读取 `release` environment secrets。
+- [ ] 缺任一 secret/variable 时在构建前明确失败。
+- [ ] Release APK 只包含两个预期 MFi 文件，不包含 JKS。
+- [ ] APK package、version、minSdk 与 Gradle 一致。
+- [ ] `apksigner verify` 通过 v1/v2，证书指纹等于固定 variable。
+- [ ] Actions 日志和 artifact 名称不包含任何 secret。
+
+### R2
+
+- [ ] 公开下载 APK 的 SHA-256 与 runner 本地一致。
+- [ ] `latest.json` 指向已存在且可下载的 APK。
+- [ ] 发布第 4 个版本后只剩最近 3 个 APK。
+- [ ] 清理失败时 release job 失败，不覆盖 `latest.json`。
+- [ ] `latest.json` 不缓存，版本 APK 使用 immutable cache。
+
+### 应用
+
+- [ ] 当前已是最新版本时显示明确状态。
+- [ ] 有新版本时显示版本、大小和本地化说明。
+- [ ] 离线、超时、无效 JSON 均可重试且不阻塞主线程。
+- [ ] SHA 不匹配、包名错误、版本不递增、签名不同均拒绝安装。
+- [ ] API 22 可进入系统安装确认页。
+- [ ] API 26+ 未授权未知来源时先打开对应系统设置。
+- [ ] 用户取消下载或安装后不影响投屏和其他设置。
+- [ ] 重复下载使用临时文件，失败文件不会被当作完整 APK。
+
+## 9. 开始实施前必须确认
+
+1. 以本地 `273062b1` 为基线，将新实现推送到私有仓库的新分支后再合入
+   `main`，还是远端另有尚未同步的目标 commit。
+2. 首版是否接受当前 `r2.dev` 地址，还是先配置生产自定义域名。
+3. 由人工按第 4 节录入五个文本凭据，还是允许本机通过 `gh secret set` 上传三个
+   本地二进制文件；密码和 R2 key 仍需人工提供，不能从仓库推断。
