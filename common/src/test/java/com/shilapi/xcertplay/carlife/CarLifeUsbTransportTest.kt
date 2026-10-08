@@ -6,9 +6,15 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import java.io.IOException
 import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +25,70 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarLifeUsbTransportTest {
+    @Test
+    fun completionRouterPreservesCompletionForTheOtherEndpoint() {
+        val inputRequest = Any()
+        val outputRequest = Any()
+        val completions = ArrayDeque(listOf(outputRequest, inputRequest))
+        var waits = 0
+        val router = CarLifeUsbCompletionRouter(
+            CarLifeUsbCompletionSource<Any> {
+                waits += 1
+                if (completions.isEmpty()) null else completions.removeFirst()
+            },
+        )
+
+        assertEquals(true, router.await(inputRequest, timeoutMillis = 1_000))
+        assertEquals(true, router.await(outputRequest, timeoutMillis = 1_000))
+        assertEquals(2, waits)
+    }
+
+    @Test
+    fun completionRouterKeepsUnclaimedCompletionWhenSourceTimesOut() {
+        val inputRequest = Any()
+        val outputRequest = Any()
+        val completions = ArrayDeque(listOf(outputRequest))
+        val router = CarLifeUsbCompletionRouter(
+            CarLifeUsbCompletionSource<Any> {
+                if (completions.isEmpty()) null else completions.removeFirst()
+            },
+        )
+
+        assertFalse(router.await(inputRequest, timeoutMillis = 1_000))
+        assertTrue(router.await(outputRequest, timeoutMillis = 1_000))
+    }
+
+    @Test
+    fun completionRouterWakesConcurrentOwnerOfCompletedRequest() {
+        val inputRequest = Any()
+        val outputRequest = Any()
+        val sourceStarted = CountDownLatch(1)
+        val completions = LinkedBlockingQueue<Any>()
+        val router = CarLifeUsbCompletionRouter(
+            CarLifeUsbCompletionSource<Any> { timeoutMillis ->
+                sourceStarted.countDown()
+                completions.poll(timeoutMillis, TimeUnit.MILLISECONDS)
+            },
+        )
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val inputResult = executor.submit<Boolean> {
+                router.await(inputRequest, timeoutMillis = 2_000)
+            }
+            assertTrue(sourceStarted.await(1, TimeUnit.SECONDS))
+            val outputResult = executor.submit<Boolean> {
+                router.await(outputRequest, timeoutMillis = 2_000)
+            }
+
+            completions.put(outputRequest)
+            assertTrue(outputResult.get(1, TimeUnit.SECONDS))
+            completions.put(inputRequest)
+            assertTrue(inputResult.get(1, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
     @Test
     fun bulkEndpointsAreSelectedByTypeAndDirectionInsteadOfIndex() {
         val interruptInput = endpoint(

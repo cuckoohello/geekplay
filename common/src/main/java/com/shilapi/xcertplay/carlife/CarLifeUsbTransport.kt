@@ -236,6 +236,71 @@ internal class CarLifeUsbWriter(
     }
 }
 
+internal fun interface CarLifeUsbCompletionSource<T : Any> {
+    fun waitForNext(timeoutMillis: Long): T?
+}
+
+internal class CarLifeUsbCompletionRouter<T : Any>(
+    private val source: CarLifeUsbCompletionSource<T>,
+) {
+    private val monitor = java.lang.Object()
+    private val completed = mutableListOf<T>()
+    private var sourceWaitInProgress = false
+
+    fun await(expected: T, timeoutMillis: Long): Boolean {
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val deadlineNanos = System.nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
+        while (true) {
+            var waitOnSource = false
+            synchronized(monitor) {
+                val completedIndex = completed.indexOfFirst { it === expected }
+                if (completedIndex >= 0) {
+                    completed.removeAt(completedIndex)
+                    return true
+                }
+                val remainingNanos = deadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0L) return false
+                if (sourceWaitInProgress) {
+                    try {
+                        monitor.wait(
+                            remainingNanos / NANOS_PER_MILLISECOND,
+                            (remainingNanos % NANOS_PER_MILLISECOND).toInt(),
+                        )
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return false
+                    }
+                } else {
+                    sourceWaitInProgress = true
+                    waitOnSource = true
+                }
+            }
+            if (!waitOnSource) continue
+
+            var next: T? = null
+            try {
+                val remainingNanos = deadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0L) return false
+                val remainingMillis =
+                    ((remainingNanos + NANOS_PER_MILLISECOND - 1L) /
+                        NANOS_PER_MILLISECOND).coerceAtLeast(1L)
+                next = source.waitForNext(remainingMillis)
+            } finally {
+                synchronized(monitor) {
+                    next?.let(completed::add)
+                    sourceWaitInProgress = false
+                    monitor.notifyAll()
+                }
+            }
+            if (next == null) return false
+        }
+    }
+
+    private companion object {
+        const val NANOS_PER_MILLISECOND = 1_000_000L
+    }
+}
+
 private class AndroidCarLifeUsbStream(
     private val connection: UsbDeviceConnection,
     private val usbInterface: UsbInterface,
@@ -247,6 +312,9 @@ private class AndroidCarLifeUsbStream(
     private val writeLock = Any()
     private val outRequest = UsbRequest().also { it.initialize(connection, outputEndpoint) }
     private val inRequest = UsbRequest().also { it.initialize(connection, inputEndpoint) }
+    private val completionRouter = CarLifeUsbCompletionRouter<UsbRequest>(
+        CarLifeUsbCompletionSource(::waitForNextRequest),
+    )
     private val writer = CarLifeUsbWriter(
         maxTransferBytes = USB_TRANSFER_BYTES,
         timeoutMillis = WRITE_TIMEOUT_MILLIS,
@@ -268,7 +336,7 @@ private class AndroidCarLifeUsbStream(
             val capacity = minOf(maxBytes, USB_TRANSFER_BYTES)
             val buffer = ByteBuffer.allocateDirect(capacity)
             if (!queueRequest(inRequest, buffer)) return@synchronized null
-            if (!awaitRequest(inRequest, timeoutMillis)) return@synchronized null
+            if (!completionRouter.await(inRequest, timeoutMillis)) return@synchronized null
             val transferred = buffer.position()
             if (transferred <= 0) return@synchronized null
             val out = ByteArray(transferred)
@@ -297,7 +365,7 @@ private class AndroidCarLifeUsbStream(
         buffer.put(data, offset, byteCount)
         buffer.flip()
         if (!queueRequest(outRequest, buffer)) return -1
-        if (!awaitRequest(outRequest, timeoutMillis.toLong())) return -1
+        if (!completionRouter.await(outRequest, timeoutMillis.toLong())) return -1
         return buffer.position()
     }
 
@@ -307,17 +375,6 @@ private class AndroidCarLifeUsbStream(
         } else {
             @Suppress("DEPRECATION")
             request.queue(buffer, buffer.remaining())
-        }
-    }
-
-    private fun awaitRequest(expected: UsbRequest, timeoutMillis: Long): Boolean {
-        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
-        while (true) {
-            val remainingMillis = ((deadline - System.nanoTime()) / 1_000_000L)
-                .coerceAtLeast(1L)
-            val completed = waitForNextRequest(remainingMillis) ?: return false
-            if (completed === expected) return true
-            if (System.nanoTime() >= deadline) return false
         }
     }
 
