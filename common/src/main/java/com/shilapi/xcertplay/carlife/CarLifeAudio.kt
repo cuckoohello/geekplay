@@ -7,8 +7,8 @@ import android.media.AudioTrack
 import android.os.Process
 import android.util.Log
 import java.io.Closeable
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -129,7 +129,7 @@ internal class AndroidCarLifeAudioRenderer(
         private val audioManager =
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private val focusListener = AudioManager.OnAudioFocusChangeListener {}
-        private val queue = LinkedBlockingDeque<ByteArray>(MAX_QUEUED_CHUNKS)
+        private val queue = ArrayBlockingQueue<ByteArray>(MAX_QUEUED_CHUNKS)
         private val running = AtomicBoolean(true)
         private val paused = AtomicBoolean(false)
         private val track: AudioTrack
@@ -169,9 +169,9 @@ internal class AndroidCarLifeAudioRenderer(
         }
 
         fun submit(pcm: ByteArray) {
-            if (!queue.offerLast(pcm)) {
-                queue.pollFirst()
-                queue.offerLast(pcm)
+            if (!queue.offer(pcm)) {
+                queue.poll()
+                queue.offer(pcm)
                 Log.w(TAG, "Dropping oldest $name PCM chunk to bound latency")
             }
         }

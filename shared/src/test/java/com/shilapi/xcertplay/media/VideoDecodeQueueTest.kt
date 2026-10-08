@@ -77,6 +77,22 @@ class VideoDecodeQueueTest {
         assertNull(queue.poll(0))
     }
 
+    @Test fun consumedFramesReleaseCountAndByteBudget() {
+        val queue = VideoDecodeQueue(maxFrames = 2, maxBytes = 4)
+        val first = VideoJob.Frame(ByteArray(3))
+        val second = VideoJob.Frame(ByteArray(3))
+        val third = VideoJob.Frame(ByteArray(1))
+        queue.offer(first)
+        assertSame(first, queue.poll(0))
+
+        queue.offer(second)
+        queue.offer(third)
+
+        assertSame(second, queue.poll(0))
+        assertSame(third, queue.poll(0))
+        assertNull(queue.poll(0))
+    }
+
     @Test fun fullOutputMustBeDrainedWhileRetryingTheSameInput() {
         var heldOutputs = 2
         var dequeues = 0

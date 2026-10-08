@@ -3,8 +3,10 @@ package com.shilapi.xcertplay.media
 import android.view.Surface
 import com.shilapi.xcertplay.airplay.VideoCodec
 import java.nio.ByteBuffer
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 internal sealed interface VideoJob {
     data class Config(val codec: VideoCodec, val codecData: ByteArray) : VideoJob
@@ -46,29 +48,62 @@ internal class VideoDecodeQueue(
     private val maxFrames: Int = 60,
     private val maxBytes: Int = 8 * 1024 * 1024,
 ) {
-    private val jobs = LinkedBlockingQueue<VideoJob>()
+    private val lock = ReentrantLock()
+    private val available = lock.newCondition()
+    private val jobs = ArrayDeque<VideoJob>(maxFrames + 4)
+    private var queuedFrames = 0
+    private var queuedBytes = 0L
 
-    @Synchronized fun offer(job: VideoJob) {
-        if (job is VideoJob.Frame) {
-            var frameCount = 0
-            var queuedBytes = job.nalus.size.toLong()
-            jobs.forEach { queued ->
-                if (queued is VideoJob.Frame) {
-                    frameCount++
-                    queuedBytes += queued.nalus.size
-                }
-            }
-            if (frameCount >= maxFrames || queuedBytes > maxBytes) {
-                discardFrames()
-                jobs.offer(VideoJob.Resync)
-            }
-            // A single oversized frame is also a lost reference chain.
-            if (job.nalus.size > maxBytes) return
-        }
-        jobs.offer(job)
+    init {
+        require(maxFrames > 0) { "maxFrames must be positive" }
+        require(maxBytes > 0) { "maxBytes must be positive" }
     }
 
-    @Synchronized fun discardFrames() {
+    fun offer(job: VideoJob) = lock.withLock {
+        if (job is VideoJob.Frame) {
+            if (queuedFrames >= maxFrames || queuedBytes + job.nalus.size > maxBytes) {
+                discardFramesLocked()
+                enqueue(VideoJob.Resync)
+            }
+            // A single oversized frame is also a lost reference chain.
+            if (job.nalus.size > maxBytes) {
+                available.signal()
+                return@withLock
+            }
+        }
+        enqueue(job)
+        available.signal()
+    }
+
+    fun discardFrames() = lock.withLock {
+        discardFramesLocked()
+    }
+
+    fun poll(timeoutMillis: Long): VideoJob? {
+        require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        return lock.withLock {
+            var remainingNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+            while (jobs.isEmpty() && remainingNanos > 0) {
+                remainingNanos = available.awaitNanos(remainingNanos)
+            }
+            val job = jobs.pollFirst() ?: return@withLock null
+            if (job is VideoJob.Frame) {
+                queuedFrames--
+                queuedBytes -= job.nalus.size
+            }
+            job
+        }
+    }
+
+    private fun enqueue(job: VideoJob) {
+        jobs.addLast(job)
+        if (job is VideoJob.Frame) {
+            queuedFrames++
+            queuedBytes += job.nalus.size
+        }
+    }
+
+    private fun discardFramesLocked() {
         val iterator = jobs.iterator()
         while (iterator.hasNext()) {
             when (iterator.next()) {
@@ -76,9 +111,9 @@ internal class VideoDecodeQueue(
                 else -> Unit
             }
         }
+        queuedFrames = 0
+        queuedBytes = 0
     }
-
-    fun poll(timeoutMillis: Long): VideoJob? = jobs.poll(timeoutMillis, TimeUnit.MILLISECONDS)
 }
 
 /** Drain output while waiting for input: full output buffers can otherwise starve input forever. */

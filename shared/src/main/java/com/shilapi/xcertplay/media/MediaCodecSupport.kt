@@ -121,32 +121,24 @@ object MediaCodecSupport {
     }
 
     private fun lengthPrefixedToAnnexB(input: ByteArray): ByteArray {
-        var inputOffset = 0
-        var outputSize = 0
-        while (inputOffset + 4 <= input.size) {
-            val length = readU32Be(input, inputOffset)
-            inputOffset += 4
-            if (length <= 0 || length > input.size - inputOffset) return ByteArray(0)
-            if (length > Int.MAX_VALUE - outputSize - START_CODE.size) return ByteArray(0)
-            outputSize += START_CODE.size + length
-            inputOffset += length
-        }
-        if (outputSize == 0 || inputOffset != input.size) return ByteArray(0)
-
-        val output = ByteArray(outputSize)
         var offset = 0
-        var outputOffset = 0
+        var nalUnits = 0
+        while (offset + START_CODE.size <= input.size) {
+            val length = readU32Be(input, offset)
+            offset += START_CODE.size
+            if (length <= 0 || length > input.size - offset) return ByteArray(0)
+            offset += length
+            nalUnits++
+        }
+        if (nalUnits == 0 || offset != input.size) return ByteArray(0)
+
+        offset = 0
         while (offset + 4 <= input.size) {
             val length = readU32Be(input, offset)
-            offset += 4
-            if (length <= 0 || offset + length > input.size) break
-            START_CODE.copyInto(output, outputOffset)
-            outputOffset += START_CODE.size
-            input.copyInto(output, outputOffset, offset, offset + length)
-            outputOffset += length
-            offset += length
+            START_CODE.copyInto(input, offset)
+            offset += START_CODE.size + length
         }
-        return output
+        return input
     }
 
     private fun normalizeAnnexB(input: ByteArray): ByteArray {

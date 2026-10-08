@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.media
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import com.shilapi.xcertplay.airplay.VideoCodec
 import org.junit.Assert.assertTrue
@@ -29,10 +30,13 @@ class MediaCodecSupportTest {
             byteArrayOf(0, 0, 0, first.size.toByte()) + first +
                 byteArrayOf(0, 0, 0, second.size.toByte()) + second
 
+        val converted = MediaCodecSupport.toAnnexB(lengthPrefixed)
+
+        assertSame(lengthPrefixed, converted)
         assertArrayEquals(
             byteArrayOf(0, 0, 0, 1) + first +
                 byteArrayOf(0, 0, 0, 1) + second,
-            MediaCodecSupport.toAnnexB(lengthPrefixed),
+            converted,
         )
     }
 
