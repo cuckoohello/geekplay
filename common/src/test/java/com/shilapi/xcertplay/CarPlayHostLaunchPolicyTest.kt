@@ -229,6 +229,24 @@ class CarPlayHostLaunchPolicyTest {
     }
 
     @Test
+    fun temporaryRepairValidationReturnsToProgressWithoutAnimation() {
+        installGkuiSystemApp(context)
+        val activity = Robolectric.buildActivity(
+            CarPlayHostActivity::class.java,
+            Intent(context, CarPlayHostActivity::class.java)
+                .putExtra(EXTRA_E01_GOC_REPAIR_PROTOCOL, E01GocRepairProtocol.CARPLAY.name)
+                .putExtra(EXTRA_E01_GOC_REPAIR_ADDRESS, "AA:BB:CC:DD:EE:02")
+                .putExtra(EXTRA_E01_GOC_REPAIR_TEST, true),
+        ).get()
+
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "returnToRepairProgress")
+
+        val next = shadowOf(activity).nextStartedActivity
+        assertEquals(E01GocRepairActivity::class.java.name, next.component?.className)
+        assertTrue(next.flags and Intent.FLAG_ACTIVITY_NO_ANIMATION != 0)
+    }
+
+    @Test
     fun failedRepairReconnectReturnsToRepairWithTerminalFailure() {
         installGkuiSystemApp(context)
         context.getSharedPreferences("e01_goc_firmware", Context.MODE_PRIVATE).edit()

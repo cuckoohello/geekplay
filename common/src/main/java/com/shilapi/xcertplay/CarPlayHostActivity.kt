@@ -506,6 +506,9 @@ class CarPlayHostActivity : ComponentActivity() {
         } else {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
         }
+        if (isOneClickRepairTest()) {
+            mainHandler.post(::returnToRepairProgress)
+        }
     }
 
     private fun loadPersistedSettings() {
@@ -2201,6 +2204,18 @@ class CarPlayHostActivity : ComponentActivity() {
             Intent(this, E01GocRepairActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
         )
+    }
+
+    private fun returnToRepairProgress() {
+        if (!isOneClickRepairTest() || isFinishing || isDestroyed) return
+        startActivity(
+            Intent(this, E01GocRepairActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                ),
+        )
+        overridePendingTransition(0, 0)
     }
 
     private fun registerIphoneDetachReceiver() {
