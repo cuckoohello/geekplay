@@ -8,17 +8,18 @@ import org.junit.Test
 class VideoDecodeQueueTest {
     @Test fun largeAccessUnitIsCopiedAcrossAvailableCodecBuffers() {
         val source = ByteArray(10) { it.toByte() }
-        val cursor = VideoAccessUnitCursor(source)
         val output = ArrayList<Byte>()
+        var sourceOffset = 0
 
         repeat(3) {
             val input = ByteBuffer.allocate(4)
-            val written = cursor.writeNext(input)
+            val written = writeVideoAccessUnitChunk(source, sourceOffset, input)
+            sourceOffset += written
             input.flip()
             repeat(written) { output += input.get() }
         }
 
-        assertTrue(cursor.complete)
+        assertEquals(source.size, sourceOffset)
         assertArrayEquals(source, output.toByteArray())
     }
 

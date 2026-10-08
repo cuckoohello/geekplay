@@ -25,21 +25,18 @@ internal class VideoReferenceChain {
     fun onQueued() { needsKeyFrame = false }
 }
 
-internal class VideoAccessUnitCursor(
-    private val bytes: ByteArray,
-) {
-    private var offset = 0
-
-    val complete: Boolean
-        get() = offset == bytes.size
-
-    fun writeNext(target: ByteBuffer): Int {
-        val byteCount = minOf(bytes.size - offset, target.remaining())
-        if (byteCount <= 0) return 0
-        target.put(bytes, offset, byteCount)
-        offset += byteCount
-        return byteCount
+internal fun writeVideoAccessUnitChunk(
+    source: ByteArray,
+    sourceOffset: Int,
+    target: ByteBuffer,
+): Int {
+    require(sourceOffset in 0..source.size) {
+        "Invalid video access unit offset $sourceOffset for ${source.size} bytes"
     }
+    val byteCount = minOf(source.size - sourceOffset, target.remaining())
+    if (byteCount <= 0) return 0
+    target.put(source, sourceOffset, byteCount)
+    return byteCount
 }
 
 /** Limit latency and memory without ever dropping a reference frame silently. */
@@ -118,7 +115,7 @@ internal class VideoDecodeQueue(
 
 /** Drain output while waiting for input: full output buffers can otherwise starve input forever. */
 internal object VideoInputPump {
-    fun acquire(
+    inline fun acquire(
         running: () -> Boolean,
         drain: () -> Unit,
         dequeue: () -> Int,

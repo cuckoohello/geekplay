@@ -42,6 +42,13 @@ class MediaCodecSupportTest {
     }
 
     @Test
+    fun fourByteAnnexBInputUsesTheOriginalBuffer() {
+        val annexB = byteArrayOf(0, 0, 0, 1, 0x65, 0x01)
+
+        assertSame(annexB, MediaCodecSupport.toAnnexB(annexB))
+    }
+
+    @Test
     fun threeByteAndMixedAnnexBStartCodesAreNormalized() {
         val sps = byteArrayOf(0x67, 0x42, 0x00, 0x1f)
         val pps = byteArrayOf(0x68, 0xce.toByte(), 0x06, 0xe2.toByte())

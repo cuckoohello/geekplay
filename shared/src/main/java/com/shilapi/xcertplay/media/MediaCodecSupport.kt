@@ -52,19 +52,32 @@ object MediaCodecSupport {
     private fun findStartCode(data: ByteArray, fromIndex: Int): StartCode? {
         var cursor = fromIndex.coerceAtLeast(0)
         while (cursor + 2 < data.size) {
-            if (data[cursor] == 0.toByte() && data[cursor + 1] == 0.toByte()) {
-                if (data[cursor + 2] == 1.toByte()) return StartCode(cursor, 3)
-                if (
-                    cursor + 3 < data.size &&
-                    data[cursor + 2] == 0.toByte() &&
-                    data[cursor + 3] == 1.toByte()
-                ) {
-                    return StartCode(cursor, 4)
-                }
-            }
+            val byteCount = startCodeBytesAt(data, cursor)
+            if (byteCount > 0) return StartCode(cursor, byteCount)
             cursor++
         }
         return null
+    }
+
+    private fun startCodeBytesAt(data: ByteArray, offset: Int): Int {
+        if (
+            offset < 0 ||
+            offset + 2 >= data.size ||
+            data[offset] != 0.toByte() ||
+            data[offset + 1] != 0.toByte()
+        ) {
+            return 0
+        }
+        if (data[offset + 2] == 1.toByte()) return THREE_BYTE_START_CODE_BYTES
+        return if (
+            offset + 3 < data.size &&
+            data[offset + 2] == 0.toByte() &&
+            data[offset + 3] == 1.toByte()
+        ) {
+            START_CODE.size
+        } else {
+            0
+        }
     }
 
     /**
@@ -102,19 +115,18 @@ object MediaCodecSupport {
 
     /** Converts length-prefixed NAL units and normalizes Annex B to four-byte start codes. */
     fun toAnnexB(lengthPrefixed: ByteArray): ByteArray {
-        val firstStartCode = findStartCode(lengthPrefixed, 0)
-            ?.takeIf { it.offset == 0 }
-        if (firstStartCode?.length == START_CODE.size) return lengthPrefixed
+        val firstStartCodeBytes = startCodeBytesAt(lengthPrefixed, 0)
+        if (firstStartCodeBytes == START_CODE.size) return lengthPrefixed
         if (
-            firstStartCode?.length == THREE_BYTE_START_CODE_BYTES &&
-            findStartCode(lengthPrefixed, firstStartCode.length) != null
+            firstStartCodeBytes == THREE_BYTE_START_CODE_BYTES &&
+            findStartCode(lengthPrefixed, firstStartCodeBytes) != null
         ) {
             return normalizeAnnexB(lengthPrefixed)
         }
 
         val converted = lengthPrefixedToAnnexB(lengthPrefixed)
         if (converted.isNotEmpty()) return converted
-        return if (firstStartCode?.length == THREE_BYTE_START_CODE_BYTES) {
+        return if (firstStartCodeBytes == THREE_BYTE_START_CODE_BYTES) {
             normalizeAnnexB(lengthPrefixed)
         } else {
             ByteArray(0)
