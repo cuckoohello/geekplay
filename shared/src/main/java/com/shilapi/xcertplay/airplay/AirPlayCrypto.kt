@@ -9,6 +9,7 @@ import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.params.HKDFParameters
 import org.bouncycastle.crypto.params.KeyParameter
+import org.bouncycastle.crypto.params.ParametersWithIV
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -92,15 +93,15 @@ object AirPlayCrypto {
         nonce: ByteArray,
         ciphertextAndTag: ByteArray,
         aad: ByteArray = ByteArray(0),
-    ): ByteArray {
-        val cipher = ChaCha20Poly1305()
-        cipher.init(false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
-        val output = ByteArray(cipher.getOutputSize(ciphertextAndTag.size))
-        val processed = cipher.processBytes(ciphertextAndTag, 0, ciphertextAndTag.size, output, 0)
-        val finalized = cipher.doFinal(output, processed)
-        val outputLength = processed + finalized
-        return if (outputLength == output.size) output else output.copyOf(outputLength)
-    }
+    ): ByteArray = Chacha20Poly1305Opener(key).open(
+        nonce = nonce,
+        input = ciphertextAndTag,
+        inputOffset = 0,
+        inputLength = ciphertextAndTag.size,
+        aad = aad,
+        aadOffset = 0,
+        aadLength = aad.size,
+    )
 
     /** 12-byte nonce: four zero bytes followed by an eight-byte little-endian counter. */
     fun nonce64(counter: Long): ByteArray {
@@ -126,5 +127,68 @@ object AirPlayCrypto {
         val output = ByteArray(digest.digestSize)
         digest.doFinal(output, 0)
         return output
+    }
+}
+
+/** Reuses BouncyCastle's internal engine and key schedule on one receive thread. */
+internal class Chacha20Poly1305Opener(
+    key: ByteArray,
+) {
+    private val cipher = ChaCha20Poly1305()
+    private val keyParameter = KeyParameter(key)
+    private val counterNonce = ByteArray(NONCE_BYTES)
+
+    fun openCounter(
+        counter: Long,
+        input: ByteArray,
+        inputOffset: Int,
+        inputLength: Int,
+        aad: ByteArray,
+        aadOffset: Int,
+        aadLength: Int,
+    ): ByteArray {
+        var value = counter
+        for (index in 4 until counterNonce.size) {
+            counterNonce[index] = value.toByte()
+            value = value ushr 8
+        }
+        return open(
+            counterNonce,
+            input,
+            inputOffset,
+            inputLength,
+            aad,
+            aadOffset,
+            aadLength,
+        )
+    }
+
+    fun open(
+        nonce: ByteArray,
+        input: ByteArray,
+        inputOffset: Int,
+        inputLength: Int,
+        aad: ByteArray,
+        aadOffset: Int,
+        aadLength: Int,
+    ): ByteArray {
+        requireRange(input, inputOffset, inputLength, "input")
+        requireRange(aad, aadOffset, aadLength, "aad")
+        cipher.init(false, ParametersWithIV(keyParameter, nonce))
+        if (aadLength > 0) cipher.processAADBytes(aad, aadOffset, aadLength)
+        val output = ByteArray(cipher.getOutputSize(inputLength))
+        val processed = cipher.processBytes(input, inputOffset, inputLength, output, 0)
+        val outputLength = processed + cipher.doFinal(output, processed)
+        return if (outputLength == output.size) output else output.copyOf(outputLength)
+    }
+
+    private fun requireRange(bytes: ByteArray, offset: Int, length: Int, name: String) {
+        require(offset >= 0 && length >= 0 && offset <= bytes.size - length) {
+            "Invalid $name range offset=$offset length=$length size=${bytes.size}"
+        }
+    }
+
+    private companion object {
+        const val NONCE_BYTES = 12
     }
 }

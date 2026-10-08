@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 import com.shilapi.xcertplay.airplay.VideoCodec
+import java.nio.ByteBuffer
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 
@@ -109,6 +110,20 @@ class MediaCodecSupportTest {
             .copyOfRange(0, 25)
 
         assertEquals(0, MediaCodecSupport.hevcCodecSpecificData(truncated).size)
+    }
+
+    @Test
+    fun directAdtsHeaderMatchesCombinedFrame() {
+        val accessUnit = byteArrayOf(1, 2, 3, 4)
+        val direct = ByteBuffer.allocate(MediaCodecSupport.ADTS_HEADER_BYTES + accessUnit.size)
+
+        MediaCodecSupport.writeAdtsHeader(direct, accessUnit.size, 48_000, 2)
+        direct.put(accessUnit)
+
+        assertArrayEquals(
+            MediaCodecSupport.adtsFrame(accessUnit, 48_000, 2),
+            direct.array(),
+        )
     }
 
     private fun hevcRecord(vararg parameterSets: ByteArray): ByteArray {

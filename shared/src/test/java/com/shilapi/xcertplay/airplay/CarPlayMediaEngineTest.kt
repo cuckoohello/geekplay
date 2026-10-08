@@ -26,7 +26,7 @@ class CarPlayMediaEngineTest {
         val received = LinkedBlockingQueue<Pair<AudioStreamId, Int>>()
         val stopped = mutableListOf<AudioStreamId>()
         val sink = object : MediaSink {
-            override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
+            override fun onAudioPayload(id: AudioStreamId, format: AudioFormat, payload: ByteArray, sample: Int) {
                 received.offer(id to sample)
             }
             override fun onAudioStopped(id: AudioStreamId) { stopped += id }
@@ -85,7 +85,7 @@ class CarPlayMediaEngineTest {
         val received = LinkedBlockingQueue<Pair<AudioStreamId, Int>>()
         val engine = CarPlayMediaEngine(object : MediaSink {
             override fun onAudioStopped(id: AudioStreamId) { stopped += id }
-            override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
+            override fun onAudioPayload(id: AudioStreamId, format: AudioFormat, payload: ByteArray, sample: Int) {
                 received.offer(id to sample)
             }
         })

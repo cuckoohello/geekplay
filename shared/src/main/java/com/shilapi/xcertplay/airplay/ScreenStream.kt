@@ -9,7 +9,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 enum class VideoCodec { H264, H265 }
 
@@ -21,7 +20,7 @@ enum class VideoCodec { H264, H265 }
  * and the per-frame nonce is an 8-byte little-endian counter.
  */
 class ScreenStream(
-    private val key: ByteArray,
+    key: ByteArray,
     private val report: (String) -> Unit = {},
 ) : Closeable {
     interface Listener {
@@ -32,8 +31,9 @@ class ScreenStream(
     }
 
     private val closed = AtomicBoolean(false)
-    private val frameCounter = AtomicLong(0)
-    private val firstFrameLogged = AtomicBoolean(false)
+    private val frameOpener = Chacha20Poly1305Opener(key)
+    private var frameCounter = 0L
+    private var firstFrameLogged = false
     private var server: ServerSocket? = null
     private var socket: Socket? = null
     private var thread: Thread? = null
@@ -72,12 +72,14 @@ class ScreenStream(
         try {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
             val input = sock.getInputStream()
+            val header = ByteArray(HEADER_LEN)
             while (!closed.get()) {
                 stats.reading()
-                val header = readFully(input, HEADER_LEN) ?: break
+                if (!readFully(input, header)) break
                 val bodySize = readU32Le(header, 0)
-                if (bodySize > MAX_BODY) break
-                val body = readFully(input, bodySize) ?: break
+                if (bodySize !in 0..MAX_BODY) break
+                val body = ByteArray(bodySize)
+                if (!readFully(input, body)) break
                 stats.received(header.size + body.size)
                 onMessage(header, body)
                 stats.processed()
@@ -96,12 +98,13 @@ class ScreenStream(
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
                 val payload = if (body.size >= ScreenCodec.TAG_SIZE) {
-                    ScreenCodec.decryptFrame(key, frameCounter.get(), header, body)
-                        .also { frameCounter.incrementAndGet() }
+                    ScreenCodec.decryptFrame(frameOpener, frameCounter, header, body)
+                        .also { frameCounter++ }
                 } else {
                     body
                 }
-                if (firstFrameLogged.compareAndSet(false, true)) {
+                if (!firstFrameLogged) {
+                    firstFrameLogged = true
                     Log.i(
                         TAG,
                         "video first decrypted frame sealed=${body.size} plain=${payload.size}",
@@ -118,16 +121,14 @@ class ScreenStream(
         }
     }
 
-    private fun readFully(input: InputStream, length: Int): ByteArray? {
-        if (length < 0) return null
-        val output = ByteArray(length)
+    private fun readFully(input: InputStream, output: ByteArray): Boolean {
         var offset = 0
-        while (offset < length) {
-            val read = input.read(output, offset, length - offset)
-            if (read < 0) return null
+        while (offset < output.size) {
+            val read = input.read(output, offset, output.size - offset)
+            if (read < 0) return false
             offset += read
         }
-        return output
+        return true
     }
 
     private companion object {
@@ -142,9 +143,22 @@ class ScreenStream(
 
 /** Extracts the avcC/hvcC codec-data record from a VideoConfig payload. */
 object ScreenCodec {
-    fun decryptFrame(key: ByteArray, counter: Long, header: ByteArray, body: ByteArray): ByteArray =
+    internal fun decryptFrame(
+        opener: Chacha20Poly1305Opener,
+        counter: Long,
+        header: ByteArray,
+        body: ByteArray,
+    ): ByteArray =
         if (body.size < TAG_SIZE) body
-        else AirPlayCrypto.chachaOpen(key, AirPlayCrypto.nonce64(counter), body, header)
+        else opener.openCounter(
+            counter = counter,
+            input = body,
+            inputOffset = 0,
+            inputLength = body.size,
+            aad = header,
+            aadOffset = 0,
+            aadLength = header.size,
+        )
 
     /**
      * Replaces each four-byte NAL length with an Annex B start code in place.

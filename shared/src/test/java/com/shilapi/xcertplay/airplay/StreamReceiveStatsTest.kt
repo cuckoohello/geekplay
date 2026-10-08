@@ -18,21 +18,58 @@ class StreamReceiveStatsTest {
         ) + ByteArray(8)
         val audio = CompletableFuture<Pair<ByteArray, Int>>()
         val ended = CompletableFuture<String>()
-        val stream = AudioStream(key, 100) { if (it.contains("ended=true")) ended.complete(it) }
+        val stream = AudioStream(key, 100, capturePackets = false) {
+            if (it.contains("ended=true")) ended.complete(it)
+        }
         try {
             val ports = stream.listen(object : AudioStream.Listener {
-                override fun onRtp(rtp: ByteArray, sample: Int) {
-                    audio.complete(rtp to sample)
+                override fun onPayload(payload: ByteArray, sample: Int) {
+                    audio.complete(payload to sample)
                 }
             })
             DatagramSocket().use { socket ->
                 socket.send(DatagramPacket(wire, wire.size, InetAddress.getByName("::1"), ports.first))
             }
             val received = audio.get(2, TimeUnit.SECONDS)
-            assertArrayEquals(header + payload, received.first)
+            assertArrayEquals(payload, received.first)
             assertEquals(42, received.second)
         } finally { stream.close() }
         assertTrue(ended.get(2, TimeUnit.SECONDS).contains("packets=1"))
+    }
+
+    @Test(timeout = 5_000)
+    fun optionalCaptureStillReceivesOriginalWireAndDecryptedRtp() {
+        val key = ByteArray(32) { 2 }
+        val header = ByteArray(12).also { it[7] = 21 }
+        val payload = byteArrayOf(3, 4, 5)
+        val wire = header + AirPlayCrypto.chachaSeal(
+            key,
+            ByteArray(12),
+            payload,
+            header.copyOfRange(4, 12),
+        ) + ByteArray(8)
+        val captured = CompletableFuture<Pair<ByteArray, ByteArray>>()
+        val stream = AudioStream(key, 101, capturePackets = true)
+        try {
+            val ports = stream.listen(object : AudioStream.Listener {
+                override fun onPacket(
+                    wire: ByteArray,
+                    rtp: ByteArray?,
+                    sample: Int?,
+                    error: Throwable?,
+                ) {
+                    if (error == null && rtp != null) captured.complete(wire to rtp)
+                }
+            })
+            DatagramSocket().use { socket ->
+                socket.send(DatagramPacket(wire, wire.size, InetAddress.getByName("::1"), ports.first))
+            }
+            val packet = captured.get(2, TimeUnit.SECONDS)
+            assertArrayEquals(wire, packet.first)
+            assertArrayEquals(header + payload, packet.second)
+        } finally {
+            stream.close()
+        }
     }
 
     @Test fun countsWrapGapsAndLatePacketsWithoutMovingExpectedSequenceBackwards() {

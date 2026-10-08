@@ -24,11 +24,11 @@ import org.robolectric.shadows.ShadowAudioTrack
 class AndroidMediaSinkAudioTest {
     @Test fun mainMediaStartsOnlyAfterTheConfiguredPcmDuration() {
         withPcmOutput("media", 100, 300) { sink, id, format, output, written ->
-            repeat(2) { sink.onAudioRtp(id, format, rtp(3200), it) }
+            repeat(2) { sink.onAudioPayload(id, format, payload(3200), it) }
             await { written.get() == 6400 }
             assertEquals(AudioTrack.PLAYSTATE_STOPPED, output.get().playState)
             assertEquals(16_384, output.get().bufferSizeInFrames * 2) // 500ms plus the 16KiB minimum.
-            sink.onAudioRtp(id, format, rtp(3200), 2)
+            sink.onAudioPayload(id, format, payload(3200), 2)
             await { output.get().playState == AudioTrack.PLAYSTATE_PLAYING }
             assertEquals(9600, written.get())
         }
@@ -38,7 +38,7 @@ class AndroidMediaSinkAudioTest {
         for ((purpose, type) in listOf("telephony" to 100, "speechrecognition" to 100,
             "default" to 101, "media" to 101)) {
             withPcmOutput(purpose, type, 1000) { sink, id, format, output, written ->
-                repeat(2) { sink.onAudioRtp(id, format, rtp(2048), it) }
+                repeat(2) { sink.onAudioPayload(id, format, payload(2048), it) }
                 await { output.get()?.playState == AudioTrack.PLAYSTATE_PLAYING }
                 assertEquals(4096, written.get())
             }
@@ -137,7 +137,7 @@ class AndroidMediaSinkAudioTest {
         )
         try {
             sink.onAudioStarted(id, format, 0)
-            repeat(2) { sink.onAudioRtp(id, format, rtp(2_048), it) }
+            repeat(2) { sink.onAudioPayload(id, format, payload(2_048), it) }
             await { events.any { it.state == AudioRouteDiagnosticState.PLAYING } }
             val playing = events.last { it.state == AudioRouteDiagnosticState.PLAYING }
             assertEquals("telephony", playing.audioType)
@@ -185,7 +185,7 @@ class AndroidMediaSinkAudioTest {
         }
     }
 
-    private fun rtp(pcmBytes: Int): ByteArray = ByteArray(12 + pcmBytes) { 1 }
+    private fun payload(pcmBytes: Int): ByteArray = ByteArray(pcmBytes) { 1 }
 
     private fun await(condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)

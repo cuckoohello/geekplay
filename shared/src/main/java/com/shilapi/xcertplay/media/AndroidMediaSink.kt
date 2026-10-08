@@ -183,8 +183,8 @@ class AndroidMediaSink(
     }
 
     @Synchronized
-    override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
-        if (!closed) audioRenderers[id]?.submit(rtp, sample)
+    override fun onAudioPayload(id: AudioStreamId, format: AudioFormat, payload: ByteArray, sample: Int) {
+        if (!closed) audioRenderers[id]?.submit(payload, sample)
     }
 
     @Synchronized
@@ -659,7 +659,7 @@ private class AudioRenderer(
     private val report: (String) -> Unit,
     private val routeDiagnostic: (AudioRouteDiagnosticEvent) -> Unit,
 ) : Closeable {
-    private data class AudioPacket(val rtp: ByteArray, val sample: Int)
+    private data class AudioPacket(val payload: ByteArray, val sample: Int)
 
     private val queue = ArrayBlockingQueue<AudioPacket>(MAX_QUEUED_PACKETS)
     @Volatile private var running = true
@@ -700,8 +700,8 @@ private class AudioRenderer(
         thread.start()
     }
 
-    fun submit(rtp: ByteArray, sample: Int) {
-        val accepted = started && queue.offer(AudioPacket(rtp, sample))
+    fun submit(payload: ByteArray, sample: Int) {
+        val accepted = started && queue.offer(AudioPacket(payload, sample))
         stats.received(accepted)
         if (!accepted) {
             if (started && !droppedPacketsLogged) {
@@ -953,29 +953,22 @@ private class AudioRenderer(
             .array()
 
     private fun handle(packet: AudioPacket) {
-        val rtp = packet.rtp
+        val payload = packet.payload
         val timestampUs = sampleTimestampUs(packet.sample)
         when (format.codec) {
-            AudioCodecKind.LPCM -> writePcm(byteSwapS16(rtp.copyOfRange(12, rtp.size)))
+            AudioCodecKind.LPCM -> writePcm(byteSwapS16(payload))
             AudioCodecKind.AAC_LC -> {
-                val accessUnit = rtp.copyOfRange(12, rtp.size)
-                if (accessUnit.isNotEmpty()) {
-                    feedCodec(
-                        MediaCodecSupport.adtsFrame(accessUnit, format.sampleRate, format.channels),
-                        timestampUs,
-                    )
-                }
+                if (payload.isNotEmpty()) feedCodec(payload, timestampUs, prependAdts = true)
             }
             AudioCodecKind.OPUS -> {
-                val accessUnit = rtp.copyOfRange(12, rtp.size)
-                if (accessUnit.size < MIN_OPUS_PACKET_BYTES) {
+                if (payload.size < MIN_OPUS_PACKET_BYTES) {
                     if (!firstOpusShortPacketLogged) {
                         firstOpusShortPacketLogged = true
-                        Log.w(TAG, "audio Opus skipping short packet bytes=${accessUnit.size}")
+                        Log.w(TAG, "audio Opus skipping short packet bytes=${payload.size}")
                     }
                     return
                 }
-                feedCodec(accessUnit, timestampUs)
+                feedCodec(payload, timestampUs)
             }
         }
     }
@@ -983,7 +976,11 @@ private class AudioRenderer(
     private fun sampleTimestampUs(sample: Int): Long =
         (sample.toLong() and 0xffff_ffffL) * 1_000_000L / format.sampleRate
 
-    private fun feedCodec(payload: ByteArray, presentationTimeUs: Long) {
+    private fun feedCodec(
+        payload: ByteArray,
+        presentationTimeUs: Long,
+        prependAdts: Boolean = false,
+    ) {
         val codec = codec ?: return
         val index = codec.dequeueInputBuffer(INPUT_TIMEOUT_US)
         if (index < 0) {
@@ -999,9 +996,19 @@ private class AudioRenderer(
         }
         val input = codec.getInputBuffer(index) ?: return
         input.clear()
-        if (payload.size <= input.remaining()) {
+        val headerBytes = if (prependAdts) MediaCodecSupport.ADTS_HEADER_BYTES else 0
+        val inputBytes = headerBytes + payload.size
+        if (inputBytes <= input.remaining()) {
+            if (prependAdts) {
+                MediaCodecSupport.writeAdtsHeader(
+                    input,
+                    payload.size,
+                    format.sampleRate,
+                    format.channels,
+                )
+            }
             input.put(payload)
-            codec.queueInputBuffer(index, 0, payload.size, presentationTimeUs, 0)
+            codec.queueInputBuffer(index, 0, inputBytes, presentationTimeUs, 0)
             inputQueued++
         } else {
             codec.queueInputBuffer(index, 0, 0, 0, 0)

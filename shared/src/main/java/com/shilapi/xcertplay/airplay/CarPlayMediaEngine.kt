@@ -19,7 +19,7 @@ interface MediaSink {
     fun setVideoDiagnosticHandler(type: Int, handler: (String) -> Unit) {}
     fun onScreenStreamActive(type: Int, active: Boolean) {}
     fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) {}
-    fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {}
+    fun onAudioPayload(id: AudioStreamId, format: AudioFormat, payload: ByteArray, sample: Int) {}
     fun onAudioStopped(id: AudioStreamId) {}
     fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {}
     fun onMicrophoneStopped(id: AudioStreamId) {}
@@ -145,7 +145,7 @@ class CarPlayMediaEngine(
 
         val capture = audioCaptureDirectory?.let { AudioPacketCapture(it, type) }
         if (capture != null) audioCaptures[id] = capture
-        val audio = AudioStream(key, type) {
+        val audio = AudioStream(key, type, capturePackets = capture != null) {
             if (audioDiagnosticsEnabled()) session.logDebug(it)
         }
         audioMeta[id] = meta
@@ -162,9 +162,9 @@ class CarPlayMediaEngine(
                     }
                 }
 
-                override fun onRtp(rtp: ByteArray, sample: Int) {
+                override fun onPayload(payload: ByteArray, sample: Int) {
                     synchronized(meta) {
-                        if (meta.active) sink.onAudioRtp(id, format, rtp, sample)
+                        if (meta.active) sink.onAudioPayload(id, format, payload, sample)
                     }
                 }
 
