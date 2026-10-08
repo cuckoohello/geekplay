@@ -200,6 +200,98 @@ class CarLifeFrameCodecTest {
     }
 
     @Test
+    fun framedReaderResumesPartialOuterHeaderAfterTimeout() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.COMMAND,
+            serviceType = CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+            payload = hex("0801"),
+        )
+        val packet = CarLifeFrameCodec.encode(expected)
+        val stream = ScriptedStream(
+            packet.copyOfRange(0, 4),
+            null,
+            packet.copyOfRange(4, packet.size),
+        )
+        val reader = CarLifeFrameReader(stream)
+
+        assertThrows(SocketTimeoutException::class.java) { reader.read(1_000) }
+
+        assertFrameEquals(expected, reader.read(1_000))
+    }
+
+    @Test
+    fun framedReaderResumesPartialInnerHeaderAfterTimeout() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
+            payload = hex("000000016501"),
+            timestamp = 1234,
+        )
+        val packet = CarLifeFrameCodec.encode(expected)
+        val splitAt = 8 + 5
+        val stream = ScriptedStream(
+            packet.copyOfRange(0, splitAt),
+            null,
+            packet.copyOfRange(splitAt, packet.size),
+        )
+        val reader = CarLifeFrameReader(stream)
+
+        assertThrows(SocketTimeoutException::class.java) { reader.read(1_000) }
+
+        assertFrameEquals(expected, reader.read(1_000))
+    }
+
+    @Test
+    fun framedReaderResumesPartialPayloadAfterTimeout() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
+            payload = hex("000000016501"),
+            timestamp = 1234,
+        )
+        val packet = CarLifeFrameCodec.encode(expected)
+        val splitAt = 8 + CarLifeFrameCodec.LONG_HEADER_BYTES + 2
+        val stream = ScriptedStream(
+            packet.copyOfRange(0, splitAt),
+            null,
+            packet.copyOfRange(splitAt, packet.size),
+        )
+        val reader = CarLifeFrameReader(stream)
+
+        assertThrows(SocketTimeoutException::class.java) { reader.read(1_000) }
+
+        assertFrameEquals(expected, reader.read(1_000))
+    }
+
+    @Test
+    fun framedReaderReusesFixedHeaderBuffersAcrossFrames() {
+        val command = CarLifeFrame(
+            channel = CarLifeChannel.COMMAND,
+            serviceType = CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+        )
+        val video = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_HEARTBEAT,
+        )
+        val stream = DirectStream(
+            CarLifeFrameCodec.encode(command) +
+                CarLifeFrameCodec.encode(command) +
+                CarLifeFrameCodec.encode(video) +
+                CarLifeFrameCodec.encode(video),
+        )
+        val reader = CarLifeFrameReader(stream)
+
+        repeat(4) { reader.read(1_000) }
+
+        assertEquals(8, stream.targets.size)
+        assertSame(stream.targets[0], stream.targets[2])
+        assertSame(stream.targets[0], stream.targets[4])
+        assertSame(stream.targets[0], stream.targets[6])
+        assertSame(stream.targets[1], stream.targets[3])
+        assertSame(stream.targets[5], stream.targets[7])
+    }
+
+    @Test
     fun readersRequestDataDirectlyIntoFrameBuffers() {
         val expected = CarLifeFrame(
             channel = CarLifeChannel.VIDEO,
@@ -257,6 +349,7 @@ class CarLifeFrameCodecTest {
         private val bytes: ByteArray,
     ) : BlockingDuplexByteStream {
         private var cursor = 0
+        val targets = mutableListOf<ByteArray>()
         var directReads = 0
             private set
 
@@ -272,6 +365,7 @@ class CarLifeFrameCodecTest {
             timeoutMillis: Long,
         ): Int {
             if (cursor == bytes.size) return 0
+            targets += target
             val count = minOf(maxBytes, bytes.size - cursor)
             bytes.copyInto(target, offset, cursor, cursor + count)
             cursor += count

@@ -276,11 +276,51 @@ internal class CarLifeChannelStreamReader(
 internal class CarLifeFrameReader(
     private val stream: BlockingDuplexByteStream,
 ) {
+    private val outerHeader = ByteArray(OUTER_HEADER_BYTES)
+    private val shortInnerHeader = ByteArray(CarLifeFrameCodec.SHORT_HEADER_BYTES)
+    private val longInnerHeader = ByteArray(CarLifeFrameCodec.LONG_HEADER_BYTES)
+    private var outerHeaderOffset = 0
+    private var frameChannel = 0
+    private var framePayloadBytes = -1
+    private var innerHeader: ByteArray? = null
+    private var innerHeaderOffset = 0
+    private var payload: ByteArray? = null
+    private var payloadOffset = 0
+
     fun read(timeoutMillis: Long): CarLifeFrame {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         val deadlineNanos = System.nanoTime() +
             TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        val outerHeader = readFully(OUTER_HEADER_BYTES, deadlineNanos)
+        while (outerHeaderOffset < outerHeader.size) {
+            outerHeaderOffset = readAvailable(outerHeader, outerHeaderOffset, deadlineNanos)
+        }
+        val frameInnerHeader = try {
+            innerHeader ?: prepareFrame()
+        } catch (error: CarLifeProtocolException) {
+            resetFrame()
+            throw error
+        }
+        while (innerHeaderOffset < frameInnerHeader.size) {
+            innerHeaderOffset = readAvailable(
+                frameInnerHeader,
+                innerHeaderOffset,
+                deadlineNanos,
+            )
+        }
+        val framePayload = payload ?: ByteArray(framePayloadBytes).also { payload = it }
+        while (payloadOffset < framePayload.size) {
+            payloadOffset = readAvailable(framePayload, payloadOffset, deadlineNanos)
+        }
+        return try {
+            CarLifeFrameCodec.decodeBodyParts(frameChannel, frameInnerHeader, framePayload)
+        } catch (error: IllegalArgumentException) {
+            throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
+        } finally {
+            resetFrame()
+        }
+    }
+
+    private fun prepareFrame(): ByteArray {
         val channel = outerHeader.readInt32(0)
         val bodyBytes = outerHeader.readInt32(4)
         if (bodyBytes < 0 || bodyBytes > CarLifeFrameCodec.MAX_BODY_BYTES) {
@@ -296,37 +336,46 @@ internal class CarLifeFrameReader(
                 "CarLife channel $channel body is shorter than its header",
             )
         }
-        val innerHeader = readFully(innerHeaderBytes, deadlineNanos)
-        val payload = readFully(bodyBytes - innerHeaderBytes, deadlineNanos)
-        return try {
-            CarLifeFrameCodec.decodeBodyParts(channel, innerHeader, payload)
-        } catch (error: IllegalArgumentException) {
-            throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
-        }
+        frameChannel = channel
+        framePayloadBytes = bodyBytes - innerHeaderBytes
+        return if (innerHeaderBytes == CarLifeFrameCodec.SHORT_HEADER_BYTES) {
+            shortInnerHeader
+        } else {
+            longInnerHeader
+        }.also { innerHeader = it }
     }
 
-    private fun readFully(byteCount: Int, deadlineNanos: Long): ByteArray {
-        val result = ByteArray(byteCount)
-        var copied = 0
-        while (copied < byteCount) {
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0) {
-                throw SocketTimeoutException("Timed out reading a CarLife frame")
-            }
-            val remainingMillis = maxOf(
-                1L,
-                TimeUnit.NANOSECONDS.toMillis(remainingNanos),
-            )
-            val count = stream.recvInto(
-                result,
-                copied,
-                byteCount - copied,
-                remainingMillis,
-            ) ?: throw SocketTimeoutException("Timed out reading a CarLife frame")
-            if (count == 0) throw EOFException("CarLife transport closed")
-            copied += count
+    private fun readAvailable(
+        target: ByteArray,
+        targetOffset: Int,
+        deadlineNanos: Long,
+    ): Int {
+        val remainingNanos = deadlineNanos - System.nanoTime()
+        if (remainingNanos <= 0) {
+            throw SocketTimeoutException("Timed out reading a CarLife frame")
         }
-        return result
+        val remainingMillis = maxOf(
+            1L,
+            TimeUnit.NANOSECONDS.toMillis(remainingNanos),
+        )
+        val count = stream.recvInto(
+            target,
+            targetOffset,
+            target.size - targetOffset,
+            remainingMillis,
+        ) ?: throw SocketTimeoutException("Timed out reading a CarLife frame")
+        if (count == 0) throw EOFException("CarLife transport closed")
+        return targetOffset + count
+    }
+
+    private fun resetFrame() {
+        outerHeaderOffset = 0
+        frameChannel = 0
+        framePayloadBytes = -1
+        innerHeader = null
+        innerHeaderOffset = 0
+        payload = null
+        payloadOffset = 0
     }
 
     private fun ByteArray.readInt32(offset: Int): Int =
