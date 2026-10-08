@@ -26,14 +26,12 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.shilapi.xcertplay.carlife.CarLifeConnectionController
-import com.shilapi.xcertplay.carlife.CarLifeController
 import com.shilapi.xcertplay.carlife.CarLifeFailure
 import com.shilapi.xcertplay.carlife.CarLifeFailureKind
 import com.shilapi.xcertplay.carlife.CarLifeHardKeyMapper
 import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.carlife.CarLifeUsbTransition
-import com.shilapi.xcertplay.carlife.WirelessCarLifeController
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
@@ -109,7 +107,18 @@ class CarLifeHostActivity : ComponentActivity() {
         } else {
             null
         }
-        if (!acceptsLaunch(transport, initialDevice)) {
+        if (
+            !CarLifeBackgroundSession.hasSession() &&
+            !acceptsLaunch(transport, initialDevice)
+        ) {
+            finish()
+            return
+        }
+        if (
+            !CarLifeBackgroundSession.acceptsResume(
+                intent.getStringExtra(GeekPlaySessionService.EXTRA_REQUEST_ID),
+            )
+        ) {
             finish()
             return
         }
@@ -143,17 +152,35 @@ class CarLifeHostActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (CarLifeBackgroundSession.isOwner(this)) {
+            CarLifeBackgroundSession.projectionForeground = true
+        }
         controller?.onResume()
     }
 
     override fun onPause() {
         controller?.onPause()
+        if (CarLifeBackgroundSession.isOwner(this)) {
+            CarLifeBackgroundSession.projectionForeground = false
+        }
         super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (isRepairFlowLocked()) return
+        val resumeRequestId =
+            intent.getStringExtra(GeekPlaySessionService.EXTRA_REQUEST_ID)
+        if (
+            resumeRequestId != null &&
+            CarLifeBackgroundSession.hasSession() &&
+            CarLifeBackgroundSession.acceptsResume(resumeRequestId)
+        ) {
+            setIntent(intent)
+            transport = requireNotNull(CarLifeBackgroundSession.request).transport
+            startController(null)
+            return
+        }
         val nextTransport = intent.carLifeTransport()
         if (nextTransport != CarLifeTransport.USB_AOA) {
             if (!acceptsLaunch(nextTransport, null)) return
@@ -196,7 +223,11 @@ class CarLifeHostActivity : ComponentActivity() {
         ProjectionSessionCoordinator.unregisterCarLife(this)
         e01CenterKeyBridge?.stop()
         e01CenterKeyBridge = null
-        controller?.close()
+        if (isCarLifeRepairLaunch()) {
+            CarLifeBackgroundSession.stop()
+        } else {
+            CarLifeBackgroundSession.releaseUi(this)
+        }
         controller = null
         projectionContainer?.removeAllViews()
         projectionContainer = null
@@ -263,36 +294,31 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     internal fun stopForProtocolSwitch() {
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         finish()
     }
 
     private fun startController(initialDevice: UsbDevice?) {
-        controller = when (transport) {
-            CarLifeTransport.USB_AOA -> CarLifeController(
-                activity = this,
-                initialDevice = requireNotNull(initialDevice),
-                reportStatus = ::onStatus,
-                onProjectionView = ::showProjectionView,
-            )
-            CarLifeTransport.WIFI_HOTSPOT,
-            CarLifeTransport.WIFI_DIRECT -> WirelessCarLifeController(
-                activity = this,
+        controller = CarLifeBackgroundSession.claim(
+            context = applicationContext,
+            candidate = this,
+            requested = CarLifeBackgroundRequest(
                 transport = transport,
-                reportStatus = ::onStatus,
-                onProjectionView = ::showProjectionView,
                 sppValidationOnly = isOneClickRepairTest(),
                 repairBluetoothAddress = repairBluetoothAddress(),
-            )
-        }
+            ),
+            initialDevice = initialDevice,
+            reportStatus = ::onStatus,
+            onProjectionView = ::showProjectionView,
+        )
     }
 
     private fun restartController(
         nextTransport: CarLifeTransport,
         initialDevice: UsbDevice?,
     ) {
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         transport = nextTransport
         status = initialStatus()
@@ -305,6 +331,7 @@ class CarLifeHostActivity : ComponentActivity() {
         val container = projectionContainer ?: return
         container.removeAllViews()
         if (view != null) {
+            (view.parent as? ViewGroup)?.removeView(view)
             view.contentDescription = getString(R.string.carlife_content_description)
             container.addView(
                 view,
@@ -757,7 +784,7 @@ class CarLifeHostActivity : ComponentActivity() {
         if (!gocSppFailureDetected) return
         val address = AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(this)
         val name = AirPlayPersistence.loadWirelessCarLifeBluetoothName(this)
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         startActivity(
             Intent(this, E01GocRepairActivity::class.java)
@@ -772,7 +799,7 @@ class CarLifeHostActivity : ComponentActivity() {
     private fun completeTemporarySppValidation() {
         if (temporaryValidationCompleting) return
         temporaryValidationCompleting = true
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         Thread(
             {
@@ -792,7 +819,7 @@ class CarLifeHostActivity : ComponentActivity() {
     private fun failTemporarySppValidation(detail: String) {
         if (temporaryValidationCompleting) return
         temporaryValidationCompleting = true
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         Thread(
             {
@@ -811,13 +838,13 @@ class CarLifeHostActivity : ComponentActivity() {
 
     private fun returnToHome() {
         if (isRepairFlowLocked()) return
-        controller?.close()
         startActivity(
             Intent(this, GeekPlayActivity::class.java)
                 .putExtra("page", "settings")
                 .putExtra("settings_category", "CONNECTION")
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
         )
+        CarLifeBackgroundSession.projectionForeground = false
         finish()
     }
 
@@ -859,7 +886,7 @@ class CarLifeHostActivity : ComponentActivity() {
             detail,
         )
         if (!failed) return false
-        controller?.close()
+        CarLifeBackgroundSession.stop()
         controller = null
         showGocRepairAndFinish()
         return true

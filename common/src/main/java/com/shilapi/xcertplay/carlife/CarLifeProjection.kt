@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
+import android.content.Context
 import android.graphics.SurfaceTexture
 import android.view.MotionEvent
 import android.view.Surface
@@ -24,7 +24,7 @@ internal interface CarLifeProjection : Closeable {
 
 internal fun interface CarLifeProjectionFactory {
     fun create(
-        activity: Activity,
+        context: Context,
         videoInfo: CarLifeVideoEncoderInfo,
         sender: CarLifeFrameSender,
     ): CarLifeProjection
@@ -32,10 +32,10 @@ internal fun interface CarLifeProjectionFactory {
 
 internal object AndroidCarLifeProjectionFactory : CarLifeProjectionFactory {
     override fun create(
-        activity: Activity,
+        context: Context,
         videoInfo: CarLifeVideoEncoderInfo,
         sender: CarLifeFrameSender,
-    ): CarLifeProjection = AndroidCarLifeProjection(activity, videoInfo, sender)
+    ): CarLifeProjection = AndroidCarLifeProjection(context, videoInfo, sender)
 }
 
 internal interface CarLifeVideoRenderer : Closeable {
@@ -169,14 +169,15 @@ internal class CarLifeProjectionProtocol(
 }
 
 private class AndroidCarLifeProjection(
-    activity: Activity,
+    context: Context,
     videoInfo: CarLifeVideoEncoderInfo,
     sender: CarLifeFrameSender,
 ) : CarLifeProjection {
+    private val appContext = context.applicationContext
     private val mediaSink = AndroidMediaSink(
         videoWidth = videoInfo.width,
         videoHeight = videoInfo.height,
-        appContext = activity.applicationContext,
+        appContext = appContext,
     )
     private val renderer = object : CarLifeVideoRenderer {
         override fun configureH264(codecData: ByteArray) {
@@ -194,12 +195,12 @@ private class AndroidCarLifeProjection(
         }
     }
     private val audioRenderer = AndroidCarLifeAudioRenderer(
-        context = activity.applicationContext,
-        mediaStreamType = AirPlayPersistence.loadMediaAudioStreamType(activity),
-        navigationStreamType = AirPlayPersistence.loadNavigationAudioStreamType(activity),
-        assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(activity),
+        context = appContext,
+        mediaStreamType = AirPlayPersistence.loadMediaAudioStreamType(appContext),
+        navigationStreamType = AirPlayPersistence.loadNavigationAudioStreamType(appContext),
+        assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(appContext),
     )
-    private val microphone = AndroidCarLifeMicrophone(activity.applicationContext, sender)
+    private val microphone = AndroidCarLifeMicrophone(appContext, sender)
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = videoInfo,
         sender = sender,
@@ -209,7 +210,7 @@ private class AndroidCarLifeProjection(
     )
     private var surface: Surface? = null
 
-    override val view: TextureView = TextureView(activity).apply {
+    override val view: TextureView = TextureView(appContext).apply {
         isFocusable = true
         isFocusableInTouchMode = true
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {

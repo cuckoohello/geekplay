@@ -19,13 +19,18 @@ internal object ProjectionSessionCoordinator {
     }
 
     fun hasCarLifeHost(): Boolean = synchronized(lock) {
-        carLifeHost.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+        CarLifeBackgroundSession.hasSession() ||
+            carLifeHost.get()?.let { !it.isFinishing && !it.isDestroyed } == true
     }
 
     fun stopCarLifeForCarPlay() {
         val host = synchronized(lock) {
             carLifeHost.get().also { carLifeHost.clear() }
         }
-        host?.stopForProtocolSwitch()
+        if (host != null) {
+            host.stopForProtocolSwitch()
+        } else {
+            CarLifeBackgroundSession.stop()
+        }
     }
 }

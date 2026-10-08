@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
+import android.content.Context
 import android.view.View
 import com.shilapi.xcertplay.network.WirelessHotspotBackend
 import com.shilapi.xcertplay.network.WirelessHotspotInfo
@@ -452,7 +453,7 @@ class WirelessCarLifeControllerTest {
         var createCount = 0
 
         override fun create(
-            context: Activity,
+            context: Context,
             transport: CarLifeTransport,
             usbDevice: android.hardware.usb.UsbDevice?,
             listener: CarLifeSessionListener,

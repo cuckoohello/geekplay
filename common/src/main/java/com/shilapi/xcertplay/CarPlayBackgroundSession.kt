@@ -143,7 +143,11 @@ internal object CarPlayBackgroundSession {
         projectionForeground = false
         stopObserving()
         releaseResources {
-            if (!hasSession()) context.applicationContext.stopService(Intent(context, GeekPlaySessionService::class.java))
+            if (!hasSession() && !CarLifeBackgroundSession.hasSession()) {
+                context.applicationContext.stopService(
+                    Intent(context, GeekPlaySessionService::class.java),
+                )
+            }
             completion()
         }
     }

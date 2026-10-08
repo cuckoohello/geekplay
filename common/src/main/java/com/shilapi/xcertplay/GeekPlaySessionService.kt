@@ -18,15 +18,31 @@ class GeekPlaySessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            if (CarPlayBackgroundSession.acceptsResume(intent.getStringExtra(EXTRA_REQUEST_ID))) {
+            val requestId = intent.getStringExtra(EXTRA_REQUEST_ID)
+            if (
+                CarLifeBackgroundSession.hasSession() &&
+                CarLifeBackgroundSession.acceptsResume(requestId)
+            ) {
+                CarLifeBackgroundSession.stop()
+                stopSelf()
+            } else if (
+                CarPlayBackgroundSession.hasSession() &&
+                CarPlayBackgroundSession.acceptsResume(requestId)
+            ) {
                 CarPlayBackgroundSession.stop(this)
                 stopSelf()
-            } else if (!CarPlayBackgroundSession.hasSession()) {
+            } else if (
+                !CarPlayBackgroundSession.hasSession() &&
+                !CarLifeBackgroundSession.hasSession()
+            ) {
                 stopSelf()
             }
             return START_NOT_STICKY
         }
-        if (!CarPlayBackgroundSession.hasSession()) {
+        if (
+            !CarPlayBackgroundSession.hasSession() &&
+            !CarLifeBackgroundSession.hasSession()
+        ) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -43,18 +59,23 @@ class GeekPlaySessionService : Service() {
         }
         val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        val carLifeRequest = CarLifeBackgroundSession.request
+        val openIntent = CarLifeBackgroundSession.resumeIntent(this) ?: Intent(
+            this,
+            CarPlayHostActivity::class.java,
+        ).putExtra(EXTRA_REQUEST_ID, CarPlayBackgroundSession.request?.id)
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, CarPlayHostActivity::class.java)
-                .putExtra(EXTRA_REQUEST_ID, CarPlayBackgroundSession.request?.id),
+            openIntent,
             pendingIntentFlags,
         )
+        val requestId = carLifeRequest?.id ?: CarPlayBackgroundSession.request?.id
         val stop = PendingIntent.getService(
             this,
             1,
             Intent(this, GeekPlaySessionService::class.java).setAction(ACTION_STOP)
-                .putExtra(EXTRA_REQUEST_ID, CarPlayBackgroundSession.request?.id),
+                .putExtra(EXTRA_REQUEST_ID, requestId),
             pendingIntentFlags,
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -67,6 +88,9 @@ class GeekPlaySessionService : Service() {
             .setContentTitle(localizedContext.getString(R.string.app_name))
             .setContentText(localizedContext.getString(
                 when {
+                    carLifeRequest != null && CarLifeBackgroundSession.active ->
+                        R.string.carlife_connected_notification
+                    carLifeRequest != null -> R.string.carlife_connecting_notification
                     CarPlayBackgroundSession.active -> R.string.host_connected_notification
                     CarPlayBackgroundSession.cleaning &&
                         CarPlayBackgroundSession.request?.resumeAfterCleanup == true -> R.string.host_cleanup_recovery
@@ -99,6 +123,7 @@ class GeekPlaySessionService : Service() {
         return START_NOT_STICKY
     }
     override fun onTaskRemoved(rootIntent: Intent?) {
+        CarLifeBackgroundSession.stop()
         CarPlayBackgroundSession.stop(this)
         stopSelf()
     }

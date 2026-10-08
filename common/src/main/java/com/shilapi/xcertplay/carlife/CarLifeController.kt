@@ -1,6 +1,5 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -28,19 +27,20 @@ private fun usbPermissionPendingIntentFlags(): Int =
         }
 
 internal class CarLifeController(
-    private val activity: Activity,
+    activity: Context,
     initialDevice: UsbDevice,
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
     private val sessionFactory: CarLifeSessionFactory = NativeCarLifeSessionFactory,
     private val aoaSwitcher: CarLifeAoaSwitcher = AndroidCarLifeAoaSwitcher,
 ) : CarLifeConnectionController {
+    private val appContext = activity.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val usbManager = activity.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val usbManager = appContext.getSystemService(Context.USB_SERVICE) as UsbManager
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-aoa-switch").apply { isDaemon = true }
     }
-    private val permissionAction = "${activity.packageName}.CARLIFE_USB_PERMISSION"
+    private val permissionAction = "${appContext.packageName}.CARLIFE_USB_PERMISSION"
     private val closed = AtomicBoolean(false)
     private var generation = 0
     private var selectedDevice: UsbDevice? = initialDevice
@@ -139,7 +139,7 @@ internal class CarLifeController(
             val shouldBeginAttempt =
                 awaitingAccessoryReenumeration || status is CarLifeStatus.Failed
             awaitingAccessoryReenumeration = false
-            CarLifeUsbTransition.clear(activity)
+            CarLifeUsbTransition.clear(appContext)
             if (shouldBeginAttempt) beginAttempt(device)
             return
         }
@@ -179,7 +179,7 @@ internal class CarLifeController(
         clearTimeout()
         unregisterUsbReceiver()
         closeSession()
-        CarLifeUsbTransition.clear(activity)
+        CarLifeUsbTransition.clear(appContext)
         worker.shutdownNow()
     }
 
@@ -221,7 +221,7 @@ internal class CarLifeController(
     }
 
     private fun switchToAccessoryMode(device: UsbDevice, attemptGeneration: Int) {
-        CarLifeUsbTransition.markExpected(activity)
+        CarLifeUsbTransition.markExpected(appContext)
         awaitingAccessoryReenumeration = true
         updateStatus(CarLifeStatus.SwitchingUsbMode)
         scheduleTimeout(INITIAL_CONNECTION_TIMEOUT_MILLIS)
@@ -244,7 +244,7 @@ internal class CarLifeController(
         updateStatus(CarLifeStatus.StartingProtocol)
         try {
             val nextSession = sessionFactory.create(
-                activity,
+                appContext,
                 CarLifeTransport.USB_AOA,
                 device,
                 listenerFor(attemptGeneration),
@@ -272,7 +272,7 @@ internal class CarLifeController(
             override fun onAttached() = dispatch(attemptGeneration) {
                 attached = true
                 awaitingAccessoryReenumeration = false
-                CarLifeUsbTransition.clear(activity)
+                CarLifeUsbTransition.clear(appContext)
                 updateStatus(CarLifeStatus.NegotiatingProtocol(0))
                 scheduleTimeout(PROTOCOL_TIMEOUT_MILLIS)
             }
@@ -359,7 +359,7 @@ internal class CarLifeController(
         generation++
         clearTimeout()
         running = false
-        CarLifeUsbTransition.clear(activity)
+        CarLifeUsbTransition.clear(appContext)
         updateStatus(CarLifeStatus.Failed(CarLifeFailure(kind, detail)))
         closeSession()
     }
@@ -396,8 +396,8 @@ internal class CarLifeController(
     private fun isCarLifeCandidate(device: UsbDevice): Boolean =
         UsbProjectionDeviceClassifier.classifyAttachment(
             device = device,
-            routingMode = AirPlayPersistence.loadWiredProjectionMode(activity).routingMode(),
-            expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(activity)) {
+            routingMode = AirPlayPersistence.loadWiredProjectionMode(appContext).routingMode(),
+            expectedAccessoryTarget = if (CarLifeUsbTransition.isExpected(appContext)) {
                 UsbProjectionTarget.CARLIFE
             } else {
                 UsbProjectionTarget.NONE
@@ -421,7 +421,7 @@ internal class CarLifeController(
             addAction(permissionAction)
         }
         ContextCompat.registerReceiver(
-            activity,
+            appContext,
             usbReceiver,
             filter,
             ContextCompat.RECEIVER_EXPORTED,
@@ -431,15 +431,15 @@ internal class CarLifeController(
 
     private fun unregisterUsbReceiver() {
         if (!receiverRegistered) return
-        runCatching { activity.unregisterReceiver(usbReceiver) }
+        runCatching { appContext.unregisterReceiver(usbReceiver) }
         receiverRegistered = false
     }
 
     private fun permissionPendingIntent(): PendingIntent {
         return PendingIntent.getBroadcast(
-            activity,
+            appContext,
             PERMISSION_REQUEST_CODE,
-            Intent(permissionAction).setPackage(activity.packageName),
+            Intent(permissionAction).setPackage(appContext.packageName),
             usbPermissionPendingIntentFlags(),
         )
     }

@@ -607,4 +607,9 @@
     <string name="host_open_app_permissions">Open app permissions</string>
     <string name="host_connected_notification">CarPlay connected</string>
     <string name="host_connecting_notification">Connecting to CarPlay</string>
+    <string name="carlife_connected_notification">CarLife connected</string>
+    <string name="carlife_connecting_notification">Connecting to CarLife</string>
+    <string name="status_carlife_connected">CarLife connected</string>
+    <string name="status_connecting_carlife">Connecting to CarLife</string>
+    <string name="open_carlife">Open CarLife</string>
 </resources>

@@ -1,6 +1,5 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,7 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class WirelessCarLifeController(
-    private val activity: Activity,
+    activity: Context,
     private val transport: CarLifeTransport,
     private val reportStatus: (CarLifeStatus) -> Unit,
     private val onProjectionView: (View?) -> Unit,
@@ -33,6 +32,7 @@ internal class WirelessCarLifeController(
     private val sppValidationOnly: Boolean = false,
     private val repairBluetoothAddress: String? = null,
 ) : CarLifeConnectionController {
+    private val appContext = activity.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-wireless").apply { isDaemon = true }
@@ -163,7 +163,7 @@ internal class WirelessCarLifeController(
         }
 
         val nextNetwork = try {
-            networkFactory.create(activity.applicationContext)
+            networkFactory.create(appContext)
         } catch (error: Throwable) {
             fail(
                 CarLifeFailureKind.HOTSPOT_UNAVAILABLE,
@@ -209,7 +209,7 @@ internal class WirelessCarLifeController(
         updateStatus(CarLifeStatus.StartingProtocol)
         try {
             val nextSession = sessionFactory.create(
-                activity,
+                appContext,
                 transport,
                 null,
                 listenerFor(attemptGeneration),
@@ -256,7 +256,7 @@ internal class WirelessCarLifeController(
             }
             val stream = try {
                 sppFactory.connect(
-                    activity.applicationContext,
+                    appContext,
                     repairBluetoothAddress,
                 )
             } catch (error: Throwable) {
@@ -531,7 +531,7 @@ internal class WirelessCarLifeController(
             addAction(ACTION_WIFI_AP_STATE_CHANGED)
         }
         ContextCompat.registerReceiver(
-            activity,
+            appContext,
             networkReceiver,
             filter,
             ContextCompat.RECEIVER_EXPORTED,
@@ -541,7 +541,7 @@ internal class WirelessCarLifeController(
 
     private fun unregisterNetworkReceiver() {
         if (!receiverRegistered) return
-        runCatching { activity.unregisterReceiver(networkReceiver) }
+        runCatching { appContext.unregisterReceiver(networkReceiver) }
         receiverRegistered = false
     }
 

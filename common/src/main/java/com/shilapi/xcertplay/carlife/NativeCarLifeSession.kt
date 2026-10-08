@@ -1,6 +1,5 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
 import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
@@ -15,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
     override fun create(
-        context: Activity,
+        context: Context,
         transport: CarLifeTransport,
         usbDevice: UsbDevice?,
         listener: CarLifeSessionListener,
@@ -37,7 +36,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
     }
 
     private fun createUsbSession(
-        context: Activity,
+        context: Context,
         usbDevice: UsbDevice?,
         listener: CarLifeSessionListener,
     ): CarLifeSession {
@@ -56,12 +55,12 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         )
     }
 
-    internal fun handshakeConfig(activity: Activity): CarLifeHandshakeConfig {
-        val metrics = activity.resources.displayMetrics
+    internal fun handshakeConfig(context: Context): CarLifeHandshakeConfig {
+        val metrics = context.resources.displayMetrics
         val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
         val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
         val packageInfo = runCatching {
-            activity.packageManager.getPackageInfo(activity.packageName, 0)
+            context.packageManager.getPackageInfo(context.packageName, 0)
         }.getOrNull()
         val versionName = packageInfo?.versionName ?: "unknown"
         val versionCode = packageInfo?.let {
@@ -121,7 +120,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
 }
 
 internal class NativeCarLifeSession(
-    activity: Activity,
+    activity: Context,
     private val usbDevice: UsbDevice?,
     private val listener: CarLifeSessionListener,
     private val streamFactory: CarLifeUsbStreamFactory,
@@ -129,8 +128,9 @@ internal class NativeCarLifeSession(
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
 ) : CarLifeSession {
+    private val appContext = activity.applicationContext
     private val usbManager =
-        activity.getSystemService(Context.USB_SERVICE) as UsbManager
+        appContext.getSystemService(Context.USB_SERVICE) as UsbManager
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-native-usb").apply { isDaemon = true }
     }
@@ -139,11 +139,11 @@ internal class NativeCarLifeSession(
     private val sendLock = Any()
     private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
     private val projection = projectionFactory.create(
-        activity,
+        appContext,
         handshake.videoEncoderInfo,
         frameSender,
     )
-    private val hud = hudFactory.create(activity, frameSender)
+    private val hud = hudFactory.create(appContext, frameSender)
 
     override val projectionView: View = projection.view
 

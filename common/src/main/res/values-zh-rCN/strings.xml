@@ -607,4 +607,9 @@
     <string name="host_open_app_permissions">打开应用权限</string>
     <string name="host_connected_notification">CarPlay 已连接</string>
     <string name="host_connecting_notification">正在连接 CarPlay</string>
+    <string name="carlife_connected_notification">CarLife 已连接</string>
+    <string name="carlife_connecting_notification">正在连接 CarLife</string>
+    <string name="status_carlife_connected">CarLife 已连接</string>
+    <string name="status_connecting_carlife">正在连接 CarLife</string>
+    <string name="open_carlife">打开 CarLife</string>
 </resources>

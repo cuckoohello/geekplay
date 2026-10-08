@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
+import android.content.Context
 import android.util.Log
 import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.hud.AmapHudBroadcastOutput
@@ -17,15 +17,16 @@ internal interface CarLifeHud : Closeable {
 }
 
 internal fun interface CarLifeHudFactory {
-    fun create(activity: Activity, sender: CarLifeFrameSender): CarLifeHud
+    fun create(context: Context, sender: CarLifeFrameSender): CarLifeHud
 }
 
 internal object AndroidCarLifeHudFactory : CarLifeHudFactory {
-    override fun create(activity: Activity, sender: CarLifeFrameSender): CarLifeHud {
-        if (!AirPlayPersistence.loadHudEnabled(activity)) return NoOpCarLifeHud
+    override fun create(context: Context, sender: CarLifeFrameSender): CarLifeHud {
+        val appContext = context.applicationContext
+        if (!AirPlayPersistence.loadHudEnabled(appContext)) return NoOpCarLifeHud
         return CarLifeHudController(
             sender = sender,
-            output = AmapHudBroadcastOutput(activity.applicationContext) { message ->
+            output = AmapHudBroadcastOutput(appContext) { message ->
                 Log.i(TAG, message)
             },
             log = { message -> Log.i(TAG, message) },

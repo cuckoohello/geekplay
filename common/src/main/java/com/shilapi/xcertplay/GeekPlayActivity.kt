@@ -346,7 +346,7 @@ class GeekPlayActivity : ComponentActivity() {
         if (
             headUnitCapabilities.gocFirmwareManagement &&
             E01GocFirmwareManager.repairProgress(applicationContext).reconnectPending &&
-            !CarPlayBackgroundSession.hasSession()
+            !hasProjectionSession()
         ) {
             startActivity(Intent(this, E01GocRepairActivity::class.java))
             return
@@ -368,7 +368,7 @@ class GeekPlayActivity : ComponentActivity() {
         if (initialLaunch) {
             initialLaunch = false
             if (
-                !CarPlayBackgroundSession.hasSession() &&
+                !hasProjectionSession() &&
                 intent.getStringExtra("page") == null
             ) {
                 when {
@@ -627,9 +627,18 @@ class GeekPlayActivity : ComponentActivity() {
             }
         }
         val session = CarPlayBackgroundSession.snapshot()
-        val hasSession = CarPlayBackgroundSession.hasSession()
-        val wiredOwnsSession = hasSession && session?.launchMode == CarPlayLaunchMode.WIRED
-        val wirelessOwnsSession = hasSession && session?.launchMode == CarPlayLaunchMode.WIRELESS
+        val carLifeRequest = CarLifeBackgroundSession.request
+        val hasSession = hasProjectionSession()
+        val wiredOwnsSession =
+            session?.launchMode == CarPlayLaunchMode.WIRED ||
+                carLifeRequest?.transport == com.shilapi.xcertplay.carlife.CarLifeTransport.USB_AOA
+        val wirelessOwnsSession =
+            session?.launchMode == CarPlayLaunchMode.WIRELESS ||
+                carLifeRequest?.transport in setOf(
+                    com.shilapi.xcertplay.carlife.CarLifeTransport.WIFI_HOTSPOT,
+                    com.shilapi.xcertplay.carlife.CarLifeTransport.WIFI_DIRECT,
+                )
+        val activeSession = CarPlayBackgroundSession.active || CarLifeBackgroundSession.active
         val compactLayout =
             resources.configuration.screenWidthDp < COMPACT_CONNECTION_BREAKPOINT_DP
 
@@ -658,9 +667,18 @@ class GeekPlayActivity : ComponentActivity() {
         )
         val wiredStatus = when {
             !wiredEnabled -> R.string.common_disabled
-            wiredOwnsSession && CarPlayBackgroundSession.active ->
-                R.string.status_carplay_connected
-            wiredOwnsSession -> R.string.status_connecting_iphone
+            wiredOwnsSession && activeSession ->
+                if (carLifeRequest != null) {
+                    R.string.status_carlife_connected
+                } else {
+                    R.string.status_carplay_connected
+                }
+            wiredOwnsSession ->
+                if (carLifeRequest != null) {
+                    R.string.status_connecting_carlife
+                } else {
+                    R.string.status_connecting_iphone
+                }
             hasSession -> R.string.connection_in_use
             wiredTarget == UsbProjectionTarget.CARPLAY -> R.string.wired_iphone_detected
             wiredTarget == UsbProjectionTarget.CARLIFE ->
@@ -759,7 +777,7 @@ class GeekPlayActivity : ComponentActivity() {
                     !wirelessEnabled -> getString(R.string.common_disabled)
                     !wirelessPermissionGranted ->
                         getString(R.string.stage_connection_permission)
-                    wirelessOwnsSession && CarPlayBackgroundSession.active ->
+                    wirelessOwnsSession && activeSession ->
                         getString(R.string.status_carplay_connected)
                     wirelessOwnsSession -> getString(R.string.status_connecting_iphone)
                     hasSession -> getString(R.string.connection_in_use)
@@ -839,12 +857,18 @@ class GeekPlayActivity : ComponentActivity() {
                             parent = wireless,
                             wirelessEnabled = wirelessEnabled,
                             connectionInUse = hasSession,
+                            ownsSession =
+                                carLifeRequest?.transport ==
+                                    com.shilapi.xcertplay.carlife.CarLifeTransport.WIFI_HOTSPOT,
                         )
                     WirelessHotspotMode.WIFI_P2P ->
                         buildWirelessCarLifeP2p(
                             parent = wireless,
                             wirelessEnabled = wirelessEnabled,
                             connectionInUse = hasSession,
+                            ownsSession =
+                                carLifeRequest?.transport ==
+                                    com.shilapi.xcertplay.carlife.CarLifeTransport.WIFI_DIRECT,
                             available = wirelessCarLifeP2pAvailable,
                             permissionGranted = wirelessPermissionGranted,
                         )
@@ -949,7 +973,7 @@ class GeekPlayActivity : ComponentActivity() {
                     Switch(this@GeekPlayActivity).apply {
                         contentDescription = title
                         isChecked = enabled
-                        isEnabled = available && !CarPlayBackgroundSession.hasSession()
+                        isEnabled = available && !hasProjectionSession()
                         alpha = if (isEnabled) 1f else 0.5f
                         minHeight = dp(56)
                         val thumbColors = ColorStateList(
@@ -1006,12 +1030,16 @@ class GeekPlayActivity : ComponentActivity() {
         parent: LinearLayout,
         wirelessEnabled: Boolean,
         connectionInUse: Boolean,
+        ownsSession: Boolean,
     ) {
         val automatic = headUnitCapabilities.legacySoftAp
         val manualConfigured =
             AirPlayPersistence.loadManualHotspotSsid(this).isNotBlank()
         val status = when {
             !wirelessEnabled -> getString(R.string.common_disabled)
+            ownsSession && CarLifeBackgroundSession.active ->
+                getString(R.string.status_carlife_connected)
+            ownsSession -> getString(R.string.status_connecting_carlife)
             connectionInUse -> getString(R.string.connection_in_use)
             automatic -> getString(R.string.wireless_carlife_hotspot_ready)
             manualConfigured ->
@@ -1032,6 +1060,10 @@ class GeekPlayActivity : ComponentActivity() {
                 1f,
             ),
         )
+        if (ownsSession) {
+            connectionSessionActions(parent)
+            return
+        }
         if (!wirelessEnabled || connectionInUse) return
         if (!automatic) {
             val actions = row()
@@ -1065,6 +1097,7 @@ class GeekPlayActivity : ComponentActivity() {
         parent: LinearLayout,
         wirelessEnabled: Boolean,
         connectionInUse: Boolean,
+        ownsSession: Boolean,
         available: Boolean,
         permissionGranted: Boolean,
     ) {
@@ -1073,6 +1106,9 @@ class GeekPlayActivity : ComponentActivity() {
             !available -> getString(R.string.wireless_bluetooth_unavailable)
             !permissionGranted -> getString(R.string.host_nearby_help)
             !wirelessEnabled -> getString(R.string.common_disabled)
+            ownsSession && CarLifeBackgroundSession.active ->
+                getString(R.string.status_carlife_connected)
+            ownsSession -> getString(R.string.status_connecting_carlife)
             connectionInUse -> getString(R.string.connection_in_use)
             iphoneLookupState == AutomaticLookupState.IDLE ||
                 iphoneLookupState == AutomaticLookupState.LOADING ->
@@ -1106,6 +1142,10 @@ class GeekPlayActivity : ComponentActivity() {
                 1f,
             ),
         )
+        if (ownsSession) {
+            connectionSessionActions(parent)
+            return
+        }
         if (!available || !wirelessEnabled || connectionInUse) return
         if (!permissionGranted) {
             parent.addView(
@@ -1131,12 +1171,22 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun connectionSessionActions(parent: LinearLayout) {
         parent.addView(
-            button(getString(R.string.open_carplay), true, ::openProjection),
+            button(
+                getString(
+                    if (CarLifeBackgroundSession.hasSession()) {
+                        R.string.open_carlife
+                    } else {
+                        R.string.open_carplay
+                    },
+                ),
+                true,
+                ::openActiveProjection,
+            ),
             matchButton(0, 60),
         )
         parent.addView(
             button(getString(R.string.disconnect), false) {
-                CarPlayBackgroundSession.stop(this) { runOnUiThread { render() } }
+                stopActiveProjection { runOnUiThread { render() } }
             },
             matchButton(10, 56),
         )
@@ -2041,6 +2091,10 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.session_label),
                 getString(
                     when {
+                        CarLifeBackgroundSession.active ->
+                            R.string.status_carlife_connected
+                        CarLifeBackgroundSession.hasSession() ->
+                            R.string.status_connecting_carlife
                         CarPlayBackgroundSession.active -> R.string.status_carplay_connected
                         CarPlayBackgroundSession.hasSession() -> R.string.status_connecting_iphone
                         else -> R.string.status_ready
@@ -2054,7 +2108,7 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(
                 button(getString(R.string.exit_application), false) {
-                    CarPlayBackgroundSession.stop(this@GeekPlayActivity) {
+                    stopActiveProjection {
                         runOnUiThread { finishAndRemoveTask() }
                     }
                 },
@@ -3019,7 +3073,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun buildMicrophoneHealthCheck(parent: LinearLayout) {
-        val sessionBusy = CarPlayBackgroundSession.hasSession()
+        val sessionBusy = hasProjectionSession()
         wideSection(parent, getString(R.string.microphone_health_title)) { content ->
             content.addView(label(getString(R.string.microphone_health_description), 15, MUTED))
             content.addView(
@@ -4112,8 +4166,29 @@ class GeekPlayActivity : ComponentActivity() {
         startActivity(Intent(this, destination).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
+    private fun hasProjectionSession(): Boolean =
+        CarPlayBackgroundSession.hasSession() || CarLifeBackgroundSession.hasSession()
+
+    private fun openActiveProjection() {
+        val carLifeIntent = CarLifeBackgroundSession.resumeIntent(this)
+        if (carLifeIntent != null) {
+            startActivity(carLifeIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        } else {
+            openProjection()
+        }
+    }
+
+    private fun stopActiveProjection(completion: () -> Unit) {
+        if (CarLifeBackgroundSession.hasSession()) {
+            CarLifeBackgroundSession.stop()
+            completion()
+        } else {
+            CarPlayBackgroundSession.stop(this, completion)
+        }
+    }
+
     private fun refreshSessionNotification() {
-        if (!CarPlayBackgroundSession.hasSession()) return
+        if (!hasProjectionSession()) return
         val service = Intent(this, GeekPlaySessionService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(service)
@@ -4129,8 +4204,10 @@ class GeekPlayActivity : ComponentActivity() {
         if (page == "settings" && settingsCategory == SettingsCategory.CONNECTION) {
             val session = CarPlayBackgroundSession.snapshot()
             val fingerprint = listOf(
-                CarPlayBackgroundSession.hasSession(),
+                hasProjectionSession(),
                 CarPlayBackgroundSession.active,
+                CarLifeBackgroundSession.active,
+                CarLifeBackgroundSession.request?.transport,
                 session?.launchMode,
                 wiredProjectionTarget(),
                 AirPlayPersistence.loadWiredEnabled(this),

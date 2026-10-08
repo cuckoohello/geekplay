@@ -3,6 +3,8 @@ package com.shilapi.xcertplay
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.shilapi.xcertplay.carlife.CarLifeConnectionController
+import com.shilapi.xcertplay.carlife.CarLifeTransport
 import com.shilapi.xcertplay.orchestration.WirelessHotspotMode
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,6 +30,7 @@ class GeekPlaySessionServiceTest {
     @Before
     @After
     fun resetSession() {
+        CarLifeBackgroundSession.stop()
         CarPlayBackgroundSession.cancel(context)
         shadowOf(Looper.getMainLooper()).idle()
         CarPlayBackgroundSession.disconnected(CarPlayBackgroundSession.suppressedDevices())
@@ -73,6 +76,31 @@ class GeekPlaySessionServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
+    @Test
+    fun matchingCarLifeStopTokenClosesTheBackgroundController() {
+        val controller = RecordingCarLifeController()
+        val request = CarLifeBackgroundRequest(
+            transport = CarLifeTransport.WIFI_HOTSPOT,
+            sppValidationOnly = false,
+            repairBluetoothAddress = null,
+        )
+        CarLifeBackgroundSession.claim(
+            context,
+            Any(),
+            request,
+            null,
+            {},
+            {},
+        ) { _, _, _, _, _ -> controller }
+        val service = Robolectric.buildService(GeekPlaySessionService::class.java).create().get()
+
+        service.onStartCommand(stopIntent(request.id), 0, 1)
+
+        assertEquals(1, controller.closeCount)
+        assertFalse(CarLifeBackgroundSession.hasSession())
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     private fun stopIntent(requestId: String) =
         Intent(context, GeekPlaySessionService::class.java)
             .setAction(GeekPlaySessionService.ACTION_STOP)
@@ -92,4 +120,16 @@ class GeekPlaySessionServiceTest {
             onChanged = {},
             stop = stop,
         )
+
+    private class RecordingCarLifeController : CarLifeConnectionController {
+        var closeCount = 0
+
+        override fun retry() = Unit
+        override fun sendHardKey(keyCode: Int): Boolean = false
+        override fun onResume() = Unit
+        override fun onPause() = Unit
+        override fun close() {
+            closeCount++
+        }
+    }
 }

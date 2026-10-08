@@ -51,6 +51,7 @@ class CarLifeHostActivityTest {
     @Before
     @After
     fun resetWiredMode() {
+        CarLifeBackgroundSession.stop()
         AirPlayPersistence.saveWiredEnabled(RuntimeEnvironment.getApplication(), true)
         AirPlayPersistence.saveWirelessEnabled(
             RuntimeEnvironment.getApplication(),
@@ -101,6 +102,23 @@ class CarLifeHostActivityTest {
 
         assertFalse(activity.isFinishing)
         activity.finish()
+    }
+
+    @Test
+    fun finishingProjectionActivityKeepsCarLifeSessionOwnedByService() {
+        val controller = Robolectric.buildActivity(
+            CarLifeHostActivity::class.java,
+            attachIntent(
+                UsbProjectionDeviceClassifier.OPPO_VENDOR_ID,
+                0xff96,
+            ),
+        ).create().start().resume()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        controller.pause().stop().destroy()
+
+        assertTrue(CarLifeBackgroundSession.hasSession())
+        assertFalse(CarLifeBackgroundSession.projectionForeground)
     }
 
     @Test

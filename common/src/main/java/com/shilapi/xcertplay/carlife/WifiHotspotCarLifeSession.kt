@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
+import android.content.Context
 import android.util.Log
 import android.view.View
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
  * use an 8-byte inner header; video/audio/data use a 12-byte inner header.
  */
 internal class WifiHotspotCarLifeSession(
-    activity: Activity,
+    activity: Context,
     private val listener: CarLifeSessionListener,
     private val handshake: CarLifeHandshake,
     private val discoveryMode: CarLifeWifiDiscoveryMode =
@@ -47,6 +47,7 @@ internal class WifiHotspotCarLifeSession(
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
 ) : CarLifeSession {
+    private val appContext = activity.applicationContext
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-wifi").apply { isDaemon = true }
     }
@@ -63,11 +64,11 @@ internal class WifiHotspotCarLifeSession(
     private val handshakeLock = Any()
     private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
     private val projection = projectionFactory.create(
-        activity,
+        appContext,
         handshake.videoEncoderInfo,
         frameSender,
     )
-    private val hud = hudFactory.create(activity, frameSender)
+    private val hud = hudFactory.create(appContext, frameSender)
 
     override val projectionView: View = projection.view
 

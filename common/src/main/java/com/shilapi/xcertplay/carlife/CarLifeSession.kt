@@ -1,6 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
-import android.app.Activity
+import android.content.Context
 import android.hardware.usb.UsbDevice
 import android.view.View
 import java.io.Closeable
@@ -32,7 +32,7 @@ internal interface CarLifeSession : Closeable {
 
 internal fun interface CarLifeSessionFactory {
     fun create(
-        context: Activity,
+        context: Context,
         transport: CarLifeTransport,
         usbDevice: UsbDevice?,
         listener: CarLifeSessionListener,

@@ -276,7 +276,7 @@ class CarLifeControllerTest {
         var createCount = 0
 
         override fun create(
-            context: Activity,
+            context: Context,
             transport: CarLifeTransport,
             usbDevice: UsbDevice?,
             listener: CarLifeSessionListener,
