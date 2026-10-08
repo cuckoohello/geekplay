@@ -62,4 +62,8 @@ and downloaded through the public endpoint for byte comparison, older APKs are p
 and only then is `latest.json` replaced. Versioned APKs are immutable; rerunning a release with
 different bytes under the same file name fails.
 
+After rotating R2 credentials, run `.github/workflows/verify-r2.yml` manually before revoking the
+previous token. This read-only workflow compares the private and public manifests, checks the
+referenced APK through both endpoints, and asserts that no more than three GeekPlay APKs remain.
+
 The public release source archive corresponds to the tagged source and excludes runtime identities, signing keys, local configuration and build output.

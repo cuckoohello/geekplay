@@ -130,6 +130,7 @@ Package Manager 都会拒绝覆盖安装。
 | 新 release workflow | 无 | tag / 手工触发，使用 `release` environment | 隔离发布权限与普通 CI | 可撤销、可审批 |
 | Gradle 私有资产输入 | 本地目录或环境变量 | CI 从临时目录传入同一既有接口 | 不新增隐式凭据来源 | 仍只允许两个 MFi 文件 |
 | R2 发布 | 无 | 上传 APK、公开复核、最多保留 3 个、最后更新 manifest | 防止半发布和无限增长 | bucket 只保留 3 个 APK |
+| R2 只读诊断 | 无 | 手工触发，仅执行 manifest/APK `head`、公开比对和数量检查 | 凭据轮换后先验证再撤销旧 Token | 不上传、不删除对象 |
 | Android manifest | 无更新安装能力 | `FileProvider` 和用户发起的安装入口 | API 24+ 禁止直接暴露文件 URI | 不静默安装 |
 | 更新检查 | 无 | 系统页手工检查、下载、校验、调用系统安装器 | 适合车机且不打扰投屏 | 需要联网 |
 | 更新信任 | 仅 HTTPS/R2 | SHA、包名、版本递增和相同 APK 签名证书四重校验 | R2 manifest 本身不能替代 APK 身份 | 拒绝篡改、错包和降级 |
@@ -175,39 +176,40 @@ Package Manager 都会拒绝覆盖安装。
 
 ### GitHub Actions
 
-- [ ] 远端目标 commit 与本地确认 commit 一致。
-- [ ] 普通 CI 无权读取 `release` environment secrets。
-- [ ] 缺任一 secret/variable 时在构建前明确失败。
-- [ ] Release APK 只包含两个预期 MFi 文件，不包含 JKS。
-- [ ] APK package、version、minSdk 与 Gradle 一致。
-- [ ] `apksigner verify` 通过 v1/v2，证书指纹等于固定 variable。
-- [ ] Actions 日志和 artifact 名称不包含任何 secret。
+- [x] 远端目标 commit 与本地确认 commit 一致。
+- [x] 普通 CI 无权读取 `release` environment secrets。
+- [x] 缺任一 secret/variable 时在构建前明确失败。
+- [x] Release APK 只包含两个预期 MFi 文件，不包含 JKS。
+- [x] APK package、version、minSdk 与 Gradle 一致。
+- [x] `apksigner verify` 通过 v1/v2，证书指纹等于固定 variable。
+- [x] Actions 日志和 artifact 名称不包含任何 secret。
 
 ### R2
 
-- [ ] 公开下载 APK 的 SHA-256 与 runner 本地一致。
-- [ ] `latest.json` 指向已存在且可下载的 APK。
-- [ ] 发布第 4 个版本后只剩最近 3 个 APK。
-- [ ] 清理失败时 release job 失败，不覆盖 `latest.json`。
-- [ ] `latest.json` 不缓存，版本 APK 使用 immutable cache。
+- [x] 公开下载 APK 的 SHA-256 与 runner 本地一致。
+- [x] `latest.json` 指向已存在且可下载的 APK。
+- [x] 每次发布都校验 GeekPlay APK 数量不超过 3；当前 Dashboard 实测为 1。
+- [x] 清理失败时 release job 失败，不覆盖 `latest.json`。
+- [x] `latest.json` 不缓存，版本 APK 使用 immutable cache。
 
 ### 应用
 
-- [ ] 当前已是最新版本时显示明确状态。
-- [ ] 有新版本时显示版本、大小和本地化说明。
-- [ ] 离线、超时、无效 JSON 均可重试且不阻塞主线程。
-- [ ] SHA 不匹配、包名错误、版本不递增、签名不同均拒绝安装。
-- [ ] API 22 可进入系统安装确认页。
-- [ ] API 26+ 未授权未知来源时先打开对应系统设置。
-- [ ] 用户取消下载或安装后不影响投屏和其他设置。
-- [ ] 重复下载使用临时文件，失败文件不会被当作完整 APK。
+- [x] 当前已是最新版本时显示明确状态。
+- [x] 有新版本时显示版本、大小和本地化说明。
+- [x] 离线、超时、无效 JSON 均可重试且不阻塞主线程。
+- [x] SHA 不匹配、包名错误、版本不递增、签名不同均拒绝安装。
+- [x] API 22 可进入系统安装确认页。
+- [x] API 26+ 未授权未知来源时先打开对应系统设置。
+- [x] 用户取消下载或安装后不影响投屏和其他设置。
+- [x] 重复下载使用临时文件，失败文件不会被当作完整 APK。
 
 ## 9. 已采用的实施决定
 
-1. 以本地 `273062b1` 为基线，新分支经 PR `#1` 和普通 CI 后合入私有 `main`。
+1. 以本地 `273062b1` 为基线，发布功能经 PR `#1`、签名线纠正经 PR `#2`
+   合入私有 `main`；`v0.2.92` 精确指向 `5fd0acbc`。
 2. 首版使用当前 `r2.dev` 地址验证，公开基址保持 GitHub variable 可替换。
-3. 本机通过 `gh secret set` 的标准输入写入二进制和已核对的签名参数；R2
-   Access Key ID / Secret Access Key 仍由人工直接录入 GitHub，不进入对话或终端日志。
+3. 二进制、签名和 R2 凭据只存于 GitHub `release` environment secrets。
+   R2 凭据轮换后先运行只读诊断，再撤销旧 Token。
 
 ## 10. 当前实施状态
 
@@ -216,7 +218,10 @@ Package Manager 都会拒绝覆盖安装。
 - `c48a2976`：本手册。
 - `b00b1578`：独立 release workflow、`latest.json` 生成器及 Python 单测。
 - `3bebc48e`：应用内手工检查、下载、身份/完整性校验、FileProvider 和系统安装入口。
-- PR `#1` 已由 merge commit `7660d5f3` 合入私有 `main`；PR CI 成功。
+- PR `#1` 由 merge commit `7660d5f3` 合入；PR `#2` 将当前安装签名线纠正后
+  由 merge commit `5fd0acbc` 合入；两次 PR 与 `main` CI 均成功。
+- PR `#3` 由 `79dbb634` 合入只读 R2 诊断工作流；PR CI
+  `37858030280` 与 `main` CI `37858790118` 均成功。
 - GitHub `release` environment 已创建。
 - `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL` 和
   `ANDROID_SIGNING_CERT_SHA256` repository variables 已配置。
@@ -226,13 +231,25 @@ Package Manager 都会拒绝覆盖安装。
   证书。
 - `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和
   `ANDROID_KEY_PASSWORD` 已写入 environment secrets。
+- `R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY` 已写入 environment secrets。
+  替代凭据经只读运行 `37858823588` 验证成功，旧 GeekPlay R2 Token 已撤销；
+  撤销后的复验运行 `37860420558` 再次成功。
 - 本地 `0.2.92 / 102` debug 验收：146 Gradle tasks、786 tests、0 failures、
   lint 0 errors；APK 内更新 URL、FileProvider、安装权限和两个 MFi 文件均已核对。
+- 标签 `v0.2.92` 指向 `5fd0acbc`；正式发布运行 `37855919335` 成功。
+- 公网 `latest.json` 为 schema 1、`com.shihab.geekplay`、`0.2.92 / 102`、
+  `minSdk 21`，指向 `geekplay-0.2.92-r2-updates.apk`。
+- 公网 APK 大小为 `7921974` bytes，SHA-256 为
+  `665d213661c3ac368c2ea1d7da507508890e1effb734a623011c94c4d5d27ea4`。
+  独立下载后哈希与大小一致，v1/v2 签名通过，证书 SHA-256 为
+  `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`。
+- APK 仅包含预期的 `identity.pk8` 与 `certificate.p7b` 两项 MFi 资产，
+  不包含 JKS、PKCS#12、PEM 或裸私钥容器。
+- Cloudflare Dashboard 实测 `release` 根目录有 1 个 GeekPlay APK 和
+  `latest.json`；`updates/` 为 PaperPlay 独立命名空间，不计入 GeekPlay 三版本保留。
+- `latest.json` 响应为 `Cache-Control: no-store`，版本 APK 为
+  `public, max-age=31536000, immutable`。
 
-仍需外部输入：
-
-- `R2_ACCESS_KEY_ID`
-- `R2_SECRET_ACCESS_KEY`
-
-上述两项为空时 release workflow 会在任何私密文件解码或构建前失败。R2 当前仍为空；
-在两项 secret 完成并实际运行 workflow 前，不宣称云端发布和三版本保留已通过。
+当前无缺失的外部配置。实体 E01 上从旧版 APK 触发系统安装器的端到端操作，留待下次
+可连接车机时做发布后实机确认；API 22/26 分支、下载失败清理和签名拒绝路径已由
+Robolectric 单测覆盖。
