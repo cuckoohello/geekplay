@@ -86,6 +86,31 @@ class NativeCarLifeSessionTest {
     }
 
     @Test
+    fun factoryReducesOnlyHotspotVideoRequest() {
+        activity.resources.displayMetrics.widthPixels = 1920
+        activity.resources.displayMetrics.heightPixels = 720
+
+        assertEquals(
+            CarLifeVideoEncoderInfo(1920, 720, 30),
+            NativeCarLifeSessionFactory
+                .handshakeConfig(activity, CarLifeTransport.USB_AOA)
+                .videoEncoderInfo,
+        )
+        assertEquals(
+            CarLifeVideoEncoderInfo(1280, 480, 30),
+            NativeCarLifeSessionFactory
+                .handshakeConfig(activity, CarLifeTransport.WIFI_HOTSPOT)
+                .videoEncoderInfo,
+        )
+        assertEquals(
+            CarLifeVideoEncoderInfo(1920, 720, 30),
+            NativeCarLifeSessionFactory
+                .handshakeConfig(activity, CarLifeTransport.WIFI_DIRECT)
+                .videoEncoderInfo,
+        )
+    }
+
+    @Test
     fun heartbeatContinuesWhileUsbReadIsBlocked() {
         val stream = BlockingAfterVersionMatchStream(
             CarLifeFrameCodec.encode(

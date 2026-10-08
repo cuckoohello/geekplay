@@ -71,6 +71,16 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         val metrics = context.resources.displayMetrics
         val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
         val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
+        val videoWidth = if (transport == CarLifeTransport.WIFI_HOTSPOT) {
+            width.coerceAtMost(HOTSPOT_MAX_VIDEO_WIDTH)
+        } else {
+            width
+        }
+        val videoHeight = if (videoWidth < width) {
+            ((height.toLong() * videoWidth / width).toInt() and -2).coerceAtLeast(2)
+        } else {
+            height
+        }
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
             statistics = CarLifeStatisticsInfo(
@@ -107,8 +117,8 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
                 carlifeVersion = CARLIFE_SDK_VERSION_NAME,
             ),
             videoEncoderInfo = CarLifeVideoEncoderInfo(
-                width = width,
-                height = height,
+                width = videoWidth,
+                height = videoHeight,
                 frameRate = 30,
             ),
             featureConfig = CarLifeFeatureConfigList(
@@ -150,6 +160,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
     private const val CONNECT_TYPE_USB = 2
     private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
     private const val CONNECT_TYPE_WIFI_DIRECT = 9
+    private const val HOTSPOT_MAX_VIDEO_WIDTH = 1280
     private const val VEHICLE_INFO_SUPPORTED = 1
 }
 
