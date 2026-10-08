@@ -190,6 +190,9 @@ internal fun interface CarLifeUsbBulkTransfer {
     ): Int
 }
 
+internal fun usesTimedSynchronousUsbWrite(sdkInt: Int): Boolean =
+    sdkInt < Build.VERSION_CODES.O
+
 internal class CarLifeUsbWriter(
     private val maxTransferBytes: Int,
     private val timeoutMillis: Int,
@@ -391,6 +394,15 @@ private class AndroidCarLifeUsbStream(
         byteCount: Int,
         timeoutMillis: Int,
     ): Int {
+        if (usesTimedSynchronousUsbWrite(Build.VERSION.SDK_INT)) {
+            return connection.bulkTransfer(
+                outputEndpoint,
+                data,
+                offset,
+                byteCount,
+                timeoutMillis,
+            )
+        }
         val buffer = outputBuffer
         buffer.clear()
         buffer.put(data, offset, byteCount)
