@@ -190,7 +190,7 @@ internal fun interface CarLifeUsbBulkTransfer {
     ): Int
 }
 
-internal fun usesTimedSynchronousUsbWrite(sdkInt: Int): Boolean =
+internal fun usesTimedSynchronousUsbTransfer(sdkInt: Int): Boolean =
     sdkInt < Build.VERSION_CODES.O
 
 internal class CarLifeUsbWriter(
@@ -316,6 +316,7 @@ private class AndroidCarLifeUsbStream(
     private val outRequest = UsbRequest().also { it.initialize(connection, outputEndpoint) }
     private val inRequest = UsbRequest().also { it.initialize(connection, inputEndpoint) }
     private val inputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES).apply { limit(0) }
+    private val legacyInputBytes = ByteArray(USB_TRANSFER_BYTES)
     private val outputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES)
     private val completionRouter = CarLifeUsbCompletionRouter<UsbRequest>(
         CarLifeUsbCompletionSource(::waitForNextRequest),
@@ -358,15 +359,7 @@ private class AndroidCarLifeUsbStream(
         val buffer = inputBuffer
         if (!buffer.hasRemaining()) {
             buffer.clear()
-            if (!queueRequest(inRequest, buffer)) {
-                buffer.limit(0)
-                return@synchronized null
-            }
-            if (!completionRouter.await(inRequest, timeoutMillis)) {
-                buffer.limit(0)
-                return@synchronized null
-            }
-            val transferred = buffer.position()
+            val transferred = readBulkIn(buffer, timeoutMillis)
             if (transferred <= 0) {
                 buffer.limit(0)
                 return@synchronized null
@@ -394,7 +387,7 @@ private class AndroidCarLifeUsbStream(
         byteCount: Int,
         timeoutMillis: Int,
     ): Int {
-        if (usesTimedSynchronousUsbWrite(Build.VERSION.SDK_INT)) {
+        if (usesTimedSynchronousUsbTransfer(Build.VERSION.SDK_INT)) {
             return connection.bulkTransfer(
                 outputEndpoint,
                 data,
@@ -409,6 +402,25 @@ private class AndroidCarLifeUsbStream(
         buffer.flip()
         if (!queueRequest(outRequest, buffer)) return -1
         if (!completionRouter.await(outRequest, timeoutMillis.toLong())) return -1
+        return buffer.position()
+    }
+
+    private fun readBulkIn(buffer: ByteBuffer, timeoutMillis: Long): Int {
+        if (usesTimedSynchronousUsbTransfer(Build.VERSION.SDK_INT)) {
+            val transferred = connection.bulkTransfer(
+                inputEndpoint,
+                legacyInputBytes,
+                0,
+                legacyInputBytes.size,
+                timeoutMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            )
+            if (transferred > 0) {
+                buffer.put(legacyInputBytes, 0, transferred)
+            }
+            return transferred
+        }
+        if (!queueRequest(inRequest, buffer)) return -1
+        if (!completionRouter.await(inRequest, timeoutMillis)) return -1
         return buffer.position()
     }
 
