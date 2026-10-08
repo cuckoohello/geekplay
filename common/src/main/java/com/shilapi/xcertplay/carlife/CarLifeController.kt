@@ -109,7 +109,9 @@ internal class CarLifeController(
 
     override fun retry() {
         if (closed.get()) return
-        val candidate = findAttachedCandidate()
+        val candidate = selectedDevice
+            ?.takeIf(::isStillAttached)
+            ?: findAttachedCandidate()
         if (candidate == null) {
             fail(
                 CarLifeFailureKind.DEVICE_DETACHED,
@@ -392,6 +394,15 @@ internal class CarLifeController(
 
     private fun findAttachedCandidate(): UsbDevice? =
         usbManager.deviceList.values.firstOrNull(::isCarLifeCandidate)
+
+    private fun isStillAttached(device: UsbDevice): Boolean =
+        usbManager.deviceList.values.any { attachedDevice ->
+            attachedDevice.deviceId == device.deviceId ||
+                (
+                    attachedDevice.vendorId == device.vendorId &&
+                        attachedDevice.productId == device.productId
+                    )
+        }
 
     private fun isCarLifeCandidate(device: UsbDevice): Boolean =
         UsbProjectionDeviceClassifier.classifyAttachment(

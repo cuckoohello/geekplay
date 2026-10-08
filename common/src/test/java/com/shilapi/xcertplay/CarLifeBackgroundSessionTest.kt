@@ -1,10 +1,14 @@
 package com.shilapi.xcertplay
 
 import android.content.Context
+import android.os.Looper
 import android.view.View
 import com.shilapi.xcertplay.carlife.CarLifeConnectionController
+import com.shilapi.xcertplay.carlife.CarLifeFailure
+import com.shilapi.xcertplay.carlife.CarLifeFailureKind
 import com.shilapi.xcertplay.carlife.CarLifeStatus
 import com.shilapi.xcertplay.carlife.CarLifeTransport
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,10 +19,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
+@LooperMode(LooperMode.Mode.PAUSED)
 class CarLifeBackgroundSessionTest {
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -131,6 +138,101 @@ class CarLifeBackgroundSessionTest {
         assertFalse(ProjectionSessionCoordinator.hasCarLifeHost())
     }
 
+    @Test
+    fun retryableFailuresUseCappedBackoffAndContinueWithoutUiOwner() {
+        val factory = RecordingFactory()
+        val owner = Any()
+        claim(factory, owner)
+        CarLifeBackgroundSession.releaseUi(owner)
+        val failure = CarLifeStatus.Failed(
+            CarLifeFailure(CarLifeFailureKind.NETWORK_DISCONNECTED),
+        )
+
+        for ((index, delayMillis) in listOf(5_000L, 10_000L, 20_000L, 30_000L, 30_000L)
+            .withIndex()
+        ) {
+            factory.reportStatus(failure)
+            assertTrue(CarLifeBackgroundSession.isRetryScheduled())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(delayMillis - 1))
+            assertEquals(index, factory.controller.retryCount)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+            assertEquals(index + 1, factory.controller.retryCount)
+        }
+
+        factory.reportStatus(CarLifeStatus.Running)
+        factory.reportStatus(failure)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5_000L))
+        assertEquals(6, factory.controller.retryCount)
+    }
+
+    @Test
+    fun terminalDetachAndRepairFailuresDoNotRetry() {
+        val factory = RecordingFactory()
+        claim(factory, Any())
+
+        factory.reportStatus(
+            CarLifeStatus.Failed(CarLifeFailure(CarLifeFailureKind.DEVICE_DETACHED)),
+        )
+        factory.reportStatus(
+            CarLifeStatus.Failed(CarLifeFailure(CarLifeFailureKind.AUTHENTICATION_FAILED)),
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2))
+        assertEquals(0, factory.controller.retryCount)
+
+        CarLifeBackgroundSession.stop()
+        CarLifeBackgroundSession.claim(
+            context,
+            Any(),
+            CarLifeBackgroundRequest(
+                transport = CarLifeTransport.WIFI_DIRECT,
+                sppValidationOnly = false,
+                repairBluetoothAddress = "AA:BB:CC:DD:EE:FF",
+            ),
+            null,
+            {},
+            {},
+            factory,
+        )
+        factory.reportStatus(
+            CarLifeStatus.Failed(CarLifeFailure(CarLifeFailureKind.NETWORK_DISCONNECTED)),
+        )
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2))
+
+        assertEquals(0, factory.controller.retryCount)
+        assertFalse(CarLifeBackgroundSession.isRetryScheduled())
+    }
+
+    @Test
+    fun retryNowCancelsPendingAutomaticAttempt() {
+        val factory = RecordingFactory()
+        claim(factory, Any())
+        factory.reportStatus(
+            CarLifeStatus.Failed(CarLifeFailure(CarLifeFailureKind.PROTOCOL_TIMEOUT)),
+        )
+
+        CarLifeBackgroundSession.retryNow()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+
+        assertEquals(1, factory.controller.retryCount)
+        assertFalse(CarLifeBackgroundSession.isRetryScheduled())
+    }
+
+    private fun claim(factory: RecordingFactory, owner: Any) {
+        CarLifeBackgroundSession.claim(
+            context,
+            owner,
+            CarLifeBackgroundRequest(
+                transport = CarLifeTransport.WIFI_HOTSPOT,
+                sppValidationOnly = false,
+                repairBluetoothAddress = null,
+            ),
+            null,
+            {},
+            {},
+            factory,
+        )
+    }
+
     private class RecordingFactory : CarLifeControllerFactory {
         val controller = RecordingController()
         lateinit var reportStatus: (CarLifeStatus) -> Unit
@@ -155,8 +257,11 @@ class CarLifeBackgroundSessionTest {
 
     private class RecordingController : CarLifeConnectionController {
         var closeCount = 0
+        var retryCount = 0
 
-        override fun retry() = Unit
+        override fun retry() {
+            retryCount++
+        }
         override fun sendHardKey(keyCode: Int): Boolean = true
         override fun onResume() = Unit
         override fun onPause() = Unit

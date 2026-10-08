@@ -126,6 +126,37 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun retryAfterDetachRebuildsWirelessNetworkAndProtocolSession() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession()
+        val controller = WirelessCarLifeController(
+            activity = activity,
+            transport = CarLifeTransport.WIFI_HOTSPOT,
+            reportStatus = statuses::add,
+            onProjectionView = {},
+            sessionFactory = sessionFactory,
+            networkFactory = CarLifeWirelessNetworkSessionFactory { network },
+            sppFactory = CarLifeSppStreamFactory { _, _ -> FakeSppStream() },
+        )
+        shadowOf(activity.mainLooper).idle()
+        awaitController(network) { sessionFactory.createCount == 1 }
+        val firstSession = sessionFactory.session
+
+        sessionFactory.listener.onAttached()
+        shadowOf(activity.mainLooper).idle()
+        sessionFactory.listener.onDetached()
+        shadowOf(activity.mainLooper).idle()
+        controller.retry()
+        awaitController(network) { sessionFactory.createCount == 2 }
+
+        assertEquals(1, firstSession.closeCount)
+        assertEquals(1, sessionFactory.session.startCount)
+        assertEquals(CarLifeStatus.WaitingForWirelessPhone, statuses.last())
+        controller.close()
+    }
+
+    @Test
     fun defaultNativeFactorySupportsWifiDirectAndReportsMissingBluetoothPhone() {
         val statuses = mutableListOf<CarLifeStatus>()
         val network = FakeNetworkSession()

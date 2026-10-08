@@ -482,7 +482,7 @@ class CarLifeHostActivity : ComponentActivity() {
             }.also { connectionRecoveryView = it },
         )
         retryButton = actionButton(getString(R.string.retry_now), primary = true) {
-            controller?.retry()
+            CarLifeBackgroundSession.retryNow()
         }.apply {
             visibility = View.GONE
         }.also {
@@ -621,7 +621,12 @@ class CarLifeHostActivity : ComponentActivity() {
         )
         connectionEyebrowView?.setTextColor(if (failed) WARNING else ACCENT)
         connectionRecoveryView?.text = getString(
-            if (failed) R.string.carlife_retry_hint else R.string.carlife_recovery_hint,
+            when {
+                failed && CarLifeBackgroundSession.isRetryScheduled() ->
+                    R.string.connection_retry_scheduled
+                failed -> R.string.carlife_retry_hint
+                else -> R.string.carlife_recovery_hint
+            },
         )
         retryButton?.visibility =
             if (failed && next.error.retryable) View.VISIBLE else View.GONE

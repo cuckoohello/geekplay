@@ -103,6 +103,27 @@ class CarLifeControllerTest {
     }
 
     @Test
+    fun retryAfterRuntimeFailureRebuildsUsbProtocolSession() {
+        device = accessoryDevice()
+        attachDevice(hasPermission = true)
+        val statuses = mutableListOf<CarLifeStatus>()
+        val factory = FakeFactory()
+        val controller = controller(factory, statuses)
+        shadowOf(Looper.getMainLooper()).idle()
+        val firstSession = factory.session
+
+        factory.listener.onRuntimeFailure(java.io.IOException("USB transport stopped"))
+        shadowOf(Looper.getMainLooper()).idle()
+        controller.retry()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(2, factory.createCount)
+        assertEquals(1, firstSession.closeCount)
+        assertEquals(CarLifeStatus.StartingProtocol, statuses.last())
+        controller.close()
+    }
+
+    @Test
     fun noUsbPermissionTimesOutWithTypedPermissionFailure() {
         attachDevice(hasPermission = false)
         val statuses = mutableListOf<CarLifeStatus>()
