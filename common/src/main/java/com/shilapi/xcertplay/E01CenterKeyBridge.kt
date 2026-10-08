@@ -52,7 +52,7 @@ internal class E01CenterKeyBridge(
                     handleKeyEvent(
                         keyCode = data.readInt(),
                         action = data.readInt(),
-                        eventTimeMs = SystemClock.elapsedRealtime(),
+                        eventTimeMs = SystemClock.uptimeMillis(),
                     )
                     reply?.writeNoException()
                     true

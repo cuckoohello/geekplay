@@ -88,6 +88,7 @@ class CarLifeHostActivity : ComponentActivity() {
     private var hideTopBar = true
     private var hideBottomBar = true
     private val hardKeyMapper = CarLifeHardKeyMapper()
+    private val steeringWheelCommandDeduplicator = SteeringWheelCommandDeduplicator()
     private var e01CenterKeyBridge: E01CenterKeyBridge? = null
 
     override fun attachBaseContext(newBase: Context) {
@@ -208,11 +209,19 @@ class CarLifeHostActivity : ComponentActivity() {
     }
 
     private fun handleProjectionKey(event: KeyEvent): Boolean {
+        val mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this)
+        if (
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            mappings.bindings[event.keyCode] == SteeringWheelCommand.PLAY_PAUSE
+        ) {
+            return dispatchPlayPause(source = "activity")
+        }
         val protocolKey = hardKeyMapper.protocolKey(
             keyCode = event.keyCode,
             action = event.action,
             repeatCount = event.repeatCount,
-            mappings = AirPlayPersistence.loadSteeringWheelKeyMappings(this),
+            mappings = mappings,
         ) ?: return false
         return controller?.sendHardKey(protocolKey) == true
     }
@@ -221,10 +230,27 @@ class CarLifeHostActivity : ComponentActivity() {
         val bridge = E01CenterKeyBridge(
             context = this,
             onPlayPause = {
-                controller?.sendHardKey(hardKeyMapper.toggleMedia())
+                dispatchPlayPause(source = "e01-popview")
             },
         )
         if (bridge.start()) e01CenterKeyBridge = bridge
+    }
+
+    @Synchronized
+    private fun dispatchPlayPause(source: String): Boolean {
+        if (
+            !steeringWheelCommandDeduplicator.shouldDispatch(
+                SteeringWheelCommand.PLAY_PAUSE,
+                source,
+            )
+        ) {
+            return true
+        }
+        val sent = controller?.sendHardKey(hardKeyMapper.toggleMedia()) == true
+        if (!sent) {
+            steeringWheelCommandDeduplicator.reset(SteeringWheelCommand.PLAY_PAUSE)
+        }
+        return sent
     }
 
     private fun requestMicrophonePermission() {
