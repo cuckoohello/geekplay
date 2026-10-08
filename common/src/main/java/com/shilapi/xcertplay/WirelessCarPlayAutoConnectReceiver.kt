@@ -60,7 +60,12 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         when (projectionMode) {
             WirelessProjectionMode.CARPLAY -> {
                 if (AirPlayPersistence.loadWirelessCarPlayDevices(context).isEmpty()) return
-                if (CarPlayBackgroundSession.hasSession()) return
+                if (
+                    CarPlayBackgroundSession.hasSession() ||
+                    ProjectionSessionCoordinator.hasCarLifeHost()
+                ) {
+                    return
+                }
             }
             WirelessProjectionMode.CARLIFE -> {
                 if (
@@ -121,6 +126,7 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if (
                 CarPlayBackgroundSession.hasSession() ||
+                ProjectionSessionCoordinator.hasCarLifeHost() ||
                 CarPlayBackgroundSession.automaticSuppressed(device.address) ||
                 !canStartCarPlay(context, device.address)
             ) {
@@ -195,7 +201,8 @@ class WirelessCarPlayAutoConnectReceiver : BroadcastReceiver() {
             hotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(context),
         )
         return WirelessCarPlayAutoConnectPolicy.shouldStart(
-            hasSession = CarPlayBackgroundSession.hasSession(),
+            hasCarPlaySession = CarPlayBackgroundSession.hasSession(),
+            hasCarLifeHost = ProjectionSessionCoordinator.hasCarLifeHost(),
             wirelessEnabled = AirPlayPersistence.loadWirelessEnabled(context),
             wirelessProjectionMode =
                 AirPlayPersistence.loadWirelessProjectionMode(context),
@@ -422,14 +429,16 @@ internal object WirelessCarLifeDeviceRegistry {
 
 internal object WirelessCarPlayAutoConnectPolicy {
     fun shouldStart(
-        hasSession: Boolean,
+        hasCarPlaySession: Boolean,
+        hasCarLifeHost: Boolean,
         wirelessEnabled: Boolean,
         wirelessProjectionMode: WirelessProjectionMode,
         wiredEnabled: Boolean,
         wiredIphoneAttached: Boolean,
         wirelessConfigured: Boolean,
     ): Boolean =
-        !hasSession &&
+        !hasCarPlaySession &&
+            !hasCarLifeHost &&
             wirelessEnabled &&
             wirelessProjectionMode == WirelessProjectionMode.CARPLAY &&
             wirelessConfigured &&

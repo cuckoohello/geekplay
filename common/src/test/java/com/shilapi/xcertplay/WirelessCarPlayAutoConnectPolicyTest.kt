@@ -72,10 +72,11 @@ class WirelessCarPlayAutoConnectPolicyTest {
     }
 
     @Test
-    fun startsOnlyForAnEnabledConfiguredWirelessRouteWithoutWiredPriority() {
+    fun startsOnlyForAnEnabledConfiguredWirelessRouteWithoutAnotherProjection() {
         assertTrue(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = false,
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
@@ -85,7 +86,8 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = true,
+                hasCarPlaySession = true,
+                hasCarLifeHost = false,
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
@@ -95,7 +97,19 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = false,
+                hasCarPlaySession = false,
+                hasCarLifeHost = true,
+                wirelessEnabled = true,
+                wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
+                wiredEnabled = true,
+                wiredIphoneAttached = false,
+                wirelessConfigured = true,
+            ),
+        )
+        assertFalse(
+            WirelessCarPlayAutoConnectPolicy.shouldStart(
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
                 wirelessEnabled = false,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
@@ -105,7 +119,8 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = false,
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = true,
@@ -115,7 +130,8 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = false,
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARPLAY,
                 wiredEnabled = false,
@@ -125,7 +141,8 @@ class WirelessCarPlayAutoConnectPolicyTest {
         )
         assertFalse(
             WirelessCarPlayAutoConnectPolicy.shouldStart(
-                hasSession = false,
+                hasCarPlaySession = false,
+                hasCarLifeHost = false,
                 wirelessEnabled = true,
                 wirelessProjectionMode = WirelessProjectionMode.CARLIFE,
                 wiredEnabled = false,

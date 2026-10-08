@@ -2163,7 +2163,7 @@ class GeekPlayActivity : ComponentActivity() {
                             confirmGocRestore()
                         }.apply {
                             isEnabled = !gocFirmwareOperationInProgress &&
-                                !CarPlayBackgroundSession.hasSession()
+                                !hasProjectionSession()
                             alpha = if (isEnabled) 1f else 0.52f
                         },
                         matchButton(0, 60),
@@ -3167,7 +3167,7 @@ class GeekPlayActivity : ComponentActivity() {
     }
 
     private fun requestMicrophoneHealthCheck() {
-        if (microphoneHealthRunning || CarPlayBackgroundSession.hasSession()) return
+        if (microphoneHealthRunning || hasProjectionSession()) return
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
@@ -3188,7 +3188,7 @@ class GeekPlayActivity : ComponentActivity() {
         Thread({
             val result = runCatching {
                 MicrophoneHealthProbe(diagnosticContext).run {
-                    !CarPlayBackgroundSession.hasSession()
+                    !hasProjectionSession()
                 }
             }
             runOnUiThread {
@@ -3813,7 +3813,7 @@ class GeekPlayActivity : ComponentActivity() {
     private fun testNavigationAudio(streamType: Int) {
         stopAudioChannelPreview()
         stopNavigationAudioTest()
-        if (CarPlayBackgroundSession.hasSession()) {
+        if (hasProjectionSession()) {
             toast(getString(R.string.navigation_test_disconnect))
             return
         }
@@ -3891,7 +3891,7 @@ class GeekPlayActivity : ComponentActivity() {
     ) {
         stopNavigationAudioTest()
         stopAudioChannelPreview()
-        if (CarPlayBackgroundSession.hasSession()) {
+        if (hasProjectionSession()) {
             toast(getString(R.string.audio_test_disconnect))
             return
         }
@@ -4169,6 +4169,14 @@ class GeekPlayActivity : ComponentActivity() {
     private fun hasProjectionSession(): Boolean =
         CarPlayBackgroundSession.hasSession() || CarLifeBackgroundSession.hasSession()
 
+    private fun projectionSessionDiagnosticState(): String = when {
+        CarLifeBackgroundSession.active -> "carlife-active"
+        CarLifeBackgroundSession.hasSession() -> "carlife-connecting"
+        CarPlayBackgroundSession.active -> "carplay-active"
+        CarPlayBackgroundSession.hasSession() -> "carplay-connecting"
+        else -> "stopped"
+    }
+
     private fun openActiveProjection() {
         val carLifeIntent = CarLifeBackgroundSession.resumeIntent(this)
         if (carLifeIntent != null) {
@@ -4289,7 +4297,7 @@ class GeekPlayActivity : ComponentActivity() {
                         "Navigation audio stream: " +
                             AirPlayPersistence.loadNavigationAudioStreamType(appContext),
                     )
-                    appendLine("Session: ${if (CarPlayBackgroundSession.active) "active" else if (CarPlayBackgroundSession.hasSession()) "connecting" else "stopped"}")
+                    appendLine("Session: ${projectionSessionDiagnosticState()}")
                     appendLine("Head-unit board: ${Build.BOARD}; hardware: ${Build.HARDWARE}; build: ${Build.DISPLAY}")
                     appendLine()
                     appendLine("--- Read-only head-unit capabilities ---")
