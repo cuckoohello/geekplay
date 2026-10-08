@@ -37,6 +37,35 @@ class MediaCodecSupportTest {
     }
 
     @Test
+    fun threeByteAndMixedAnnexBStartCodesAreNormalized() {
+        val sps = byteArrayOf(0x67, 0x42, 0x00, 0x1f)
+        val pps = byteArrayOf(0x68, 0xce.toByte(), 0x06, 0xe2.toByte())
+        val idr = byteArrayOf(0x65, 0x01)
+        val accessUnit =
+            byteArrayOf(0, 0, 1) + sps +
+                byteArrayOf(0, 0, 0, 1) + pps +
+                byteArrayOf(0, 0, 1) + idr
+
+        assertArrayEquals(
+            byteArrayOf(0, 0, 0, 1) + sps +
+                byteArrayOf(0, 0, 0, 1) + pps +
+                byteArrayOf(0, 0, 0, 1) + idr,
+            MediaCodecSupport.toAnnexB(accessUnit),
+        )
+    }
+
+    @Test
+    fun validLengthPrefixThatLooksLikeThreeByteStartCodeIsConverted() {
+        val nalu = ByteArray(0x165) { 0x41 }
+        val lengthPrefixed = byteArrayOf(0, 0, 1, 0x65) + nalu
+
+        assertArrayEquals(
+            byteArrayOf(0, 0, 0, 1) + nalu,
+            MediaCodecSupport.toAnnexB(lengthPrefixed),
+        )
+    }
+
+    @Test
     fun annexBAvcParameterSetsAreExtractedForCarLife() {
         val sps = byteArrayOf(0x67, 0x42, 0x00, 0x1f)
         val pps = byteArrayOf(0x68, 0xce.toByte(), 0x06, 0xe2.toByte())

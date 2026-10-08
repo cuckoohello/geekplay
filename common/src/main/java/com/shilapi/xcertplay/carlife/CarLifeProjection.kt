@@ -92,7 +92,8 @@ internal class CarLifeProjectionProtocol(
             pendingCodecData = ByteArray(0)
             videoConfigured = true
         }
-        videoRenderer.submitH264(frame.payload)
+        val annexB = MediaCodecSupport.toAnnexB(frame.payload)
+        if (annexB.isNotEmpty()) videoRenderer.submitH264(annexB)
     }
 
     private fun acceptAudio(frame: CarLifeFrame) {

@@ -99,43 +99,70 @@ object MediaCodecSupport {
         return output.toByteArray()
     }
 
-    /** Converts CarPlay's length-prefixed NAL units into an Annex B byte stream. */
+    /** Converts length-prefixed NAL units and normalizes Annex B to four-byte start codes. */
     fun toAnnexB(lengthPrefixed: ByteArray): ByteArray {
-        if (lengthPrefixed.size >= 4 &&
-            lengthPrefixed[0] == 0.toByte() &&
-            lengthPrefixed[1] == 0.toByte() &&
-            lengthPrefixed[2] == 0.toByte() &&
-            lengthPrefixed[3] == 1.toByte()
+        val firstStartCode = findStartCode(lengthPrefixed, 0)
+            ?.takeIf { it.offset == 0 }
+        if (firstStartCode?.length == START_CODE.size) return lengthPrefixed
+        if (
+            firstStartCode?.length == THREE_BYTE_START_CODE_BYTES &&
+            findStartCode(lengthPrefixed, firstStartCode.length) != null
         ) {
-            return lengthPrefixed
+            return normalizeAnnexB(lengthPrefixed)
         }
 
+        val converted = lengthPrefixedToAnnexB(lengthPrefixed)
+        if (converted.isNotEmpty()) return converted
+        return if (firstStartCode?.length == THREE_BYTE_START_CODE_BYTES) {
+            normalizeAnnexB(lengthPrefixed)
+        } else {
+            ByteArray(0)
+        }
+    }
+
+    private fun lengthPrefixedToAnnexB(input: ByteArray): ByteArray {
         var inputOffset = 0
         var outputSize = 0
-        while (inputOffset + 4 <= lengthPrefixed.size) {
-            val length = readU32Be(lengthPrefixed, inputOffset)
+        while (inputOffset + 4 <= input.size) {
+            val length = readU32Be(input, inputOffset)
             inputOffset += 4
-            if (length <= 0 || length > lengthPrefixed.size - inputOffset) return ByteArray(0)
+            if (length <= 0 || length > input.size - inputOffset) return ByteArray(0)
             if (length > Int.MAX_VALUE - outputSize - START_CODE.size) return ByteArray(0)
             outputSize += START_CODE.size + length
             inputOffset += length
         }
-        if (outputSize == 0 || inputOffset != lengthPrefixed.size) return ByteArray(0)
+        if (outputSize == 0 || inputOffset != input.size) return ByteArray(0)
 
         val output = ByteArray(outputSize)
         var offset = 0
         var outputOffset = 0
-        while (offset + 4 <= lengthPrefixed.size) {
-            val length = readU32Be(lengthPrefixed, offset)
+        while (offset + 4 <= input.size) {
+            val length = readU32Be(input, offset)
             offset += 4
-            if (length <= 0 || offset + length > lengthPrefixed.size) break
+            if (length <= 0 || offset + length > input.size) break
             START_CODE.copyInto(output, outputOffset)
             outputOffset += START_CODE.size
-            lengthPrefixed.copyInto(output, outputOffset, offset, offset + length)
+            input.copyInto(output, outputOffset, offset, offset + length)
             outputOffset += length
             offset += length
         }
         return output
+    }
+
+    private fun normalizeAnnexB(input: ByteArray): ByteArray {
+        var startCode = findStartCode(input, 0) ?: return ByteArray(0)
+        if (startCode.offset != 0) return ByteArray(0)
+        val output = ByteArrayOutputStream(input.size)
+        while (true) {
+            val payloadStart = startCode.offset + startCode.length
+            val nextStartCode = findStartCode(input, payloadStart)
+            val payloadEnd = nextStartCode?.offset ?: input.size
+            if (payloadStart >= payloadEnd) return ByteArray(0)
+            output.write(START_CODE)
+            output.write(input, payloadStart, payloadEnd - payloadStart)
+            startCode = nextStartCode ?: break
+        }
+        return output.toByteArray()
     }
 
     /** IDR (AVC) or IRAP (HEVC) starts an independently decodable reference chain. */
@@ -241,4 +268,5 @@ object MediaCodecSupport {
     private const val HEVC_ARRAY_COUNT_OFFSET = 22
     private const val AVC_NAL_SPS = 7
     private const val AVC_NAL_PPS = 8
+    private const val THREE_BYTE_START_CODE_BYTES = 3
 }

@@ -9,11 +9,12 @@ import org.junit.Test
 
 class CarLifeProjectionProtocolTest {
     @Test
-    fun configuresDecoderOnlyAfterSpsAndPpsThenSubmitsVideo() {
+    fun configuresDecoderThenNormalizesThreeByteCarLifeVideo() {
         val renderer = RecordingVideoRenderer()
         val protocol = protocol(renderer = renderer)
         val sps = hex("000000016742001f")
         val ppsAndIdr = hex("00000168ce06e2000000016501")
+        val normalizedPpsAndIdr = hex("0000000168ce06e2000000016501")
 
         protocol.accept(videoFrame(sps))
         assertEquals(0, renderer.configs.size)
@@ -23,7 +24,7 @@ class CarLifeProjectionProtocolTest {
 
         assertEquals(1, renderer.configs.size)
         assertArrayEquals(sps + ppsAndIdr, renderer.configs.single())
-        assertArrayEquals(ppsAndIdr, renderer.frames.single())
+        assertArrayEquals(normalizedPpsAndIdr, renderer.frames.single())
     }
 
     @Test
