@@ -8,6 +8,7 @@ import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -45,6 +46,46 @@ class NativeCarLifeSessionTest {
         assertEquals("12345678", statistics.cuid)
         assertEquals(0, statistics.connectCount)
         assertEquals(0, statistics.connectSuccessCount)
+    }
+
+    @Test
+    fun heartbeatContinuesWhileUsbReadIsBlocked() {
+        val stream = BlockingAfterVersionMatchStream(
+            CarLifeFrameCodec.encode(
+                command(
+                    CarLifeService.PROTOCOL_VERSION_MATCH_STATUS,
+                    byteArrayOf(8, 1),
+                ),
+            ),
+        )
+        val session = NativeCarLifeSession(
+            activity = activity,
+            usbDevice = usbDevice(),
+            listener = RecordingListener(),
+            streamFactory = CarLifeUsbStreamFactory { _: UsbManager, _: UsbDevice? ->
+                stream
+            },
+            handshake = CarLifeHandshake(config()),
+            projectionFactory = TestCarLifeProjectionFactory,
+            gpsPublisherFactory = TestCarLifeGpsPublisherFactory(),
+        )
+
+        session.start()
+
+        assertTrue(stream.heartbeatSent.await(2, TimeUnit.SECONDS))
+        assertEquals(
+            listOf(
+                CarLifeService.HU_PROTOCOL_VERSION,
+                CarLifeService.HU_STATISTICS,
+                CarLifeService.VIDEO_HEARTBEAT,
+            ),
+            synchronized(stream.sent) {
+                stream.sent.take(3).map { CarLifeFrameCodec.decode(it).serviceType }
+            },
+        )
+
+        session.close()
+        assertTrue(stream.closed)
     }
 
     @Test
@@ -97,7 +138,9 @@ class NativeCarLifeSessionTest {
 
         assertTrue(listener.firstVideo.await(3, TimeUnit.SECONDS))
         val sentServices = synchronized(stream.sent) {
-            stream.sent.map { CarLifeFrameCodec.decode(it).serviceType }
+            stream.sent
+                .map { CarLifeFrameCodec.decode(it).serviceType }
+                .filterNot { it == CarLifeService.VIDEO_HEARTBEAT }
         }
         assertEquals(
             listOf(
@@ -167,6 +210,39 @@ class NativeCarLifeSessionTest {
             ReflectionHelpers.setField(device, "mVendorId", 0x18d1)
             ReflectionHelpers.setField(device, "mProductId", 0x2d00)
         }
+
+    private class BlockingAfterVersionMatchStream(
+        private val versionMatch: ByteArray,
+    ) : BlockingDuplexByteStream {
+        private val releaseRead = CountDownLatch(1)
+        private val firstRead = AtomicBoolean(true)
+        val heartbeatSent = CountDownLatch(1)
+        val sent = mutableListOf<ByteArray>()
+        @Volatile var closed = false
+
+        override fun send(data: ByteArray) {
+            synchronized(sent) {
+                sent += data.copyOf()
+            }
+            if (
+                CarLifeFrameCodec.decode(data).serviceType ==
+                CarLifeService.VIDEO_HEARTBEAT
+            ) {
+                heartbeatSent.countDown()
+            }
+        }
+
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+            if (firstRead.compareAndSet(true, false)) return versionMatch
+            releaseRead.await()
+            return if (closed) ByteArray(0) else null
+        }
+
+        override fun close() {
+            closed = true
+            releaseRead.countDown()
+        }
+    }
 
     private class FakeStream(vararg chunks: ByteArray) : BlockingDuplexByteStream {
         private val incoming = ArrayDeque(chunks.toList())

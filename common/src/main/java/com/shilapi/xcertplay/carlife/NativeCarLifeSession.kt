@@ -10,6 +10,7 @@ import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.EOFException
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
@@ -135,8 +136,12 @@ internal class NativeCarLifeSession(
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-native-usb").apply { isDaemon = true }
     }
+    private val heartbeatWorker = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "carlife-native-heartbeat").apply { isDaemon = true }
+    }
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
+    private val heartbeatStarted = AtomicBoolean(false)
     private val sendLock = Any()
     private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
     private val projection = projectionFactory.create(
@@ -163,6 +168,7 @@ internal class NativeCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        heartbeatWorker.shutdownNow()
         runCatching { gpsPublisher.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
@@ -190,7 +196,6 @@ internal class NativeCarLifeSession(
             }
 
             val reader = CarLifeFrameReader(activeStream)
-            var nextHeartbeatMillis = System.currentTimeMillis() + HEARTBEAT_INTERVAL_MILLIS
             while (!closed.get()) {
                 val output = try {
                     val frame = reader.read(FRAME_READ_TIMEOUT_MILLIS)
@@ -217,19 +222,6 @@ internal class NativeCarLifeSession(
                     terminalEventReported = true
                     return
                 }
-                val nowMillis = System.currentTimeMillis()
-                if (
-                    nowMillis >= nextHeartbeatMillis &&
-                    handshake.state != CarLifeHandshakeState.NEW &&
-                    handshake.state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH &&
-                    handshake.state != CarLifeHandshakeState.FAILED
-                ) {
-                    sendFrame(
-                        activeStream,
-                        handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
-                    )
-                    nextHeartbeatMillis = nowMillis + HEARTBEAT_INTERVAL_MILLIS
-                }
             }
         } catch (_: EOFException) {
             if (!closed.get() && !terminalEventReported) listener.onDetached()
@@ -241,6 +233,7 @@ internal class NativeCarLifeSession(
         } finally {
             runCatching { hud.close() }
                 .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
+            heartbeatWorker.shutdownNow()
             val owned = stream
             stream = null
             runCatching { owned?.close() }
@@ -261,7 +254,12 @@ internal class NativeCarLifeSession(
         }
         output.events.forEach { event ->
             when (event) {
-                is CarLifeHandshakeEvent.Progress -> listener.onProgress(event.percent)
+                is CarLifeHandshakeEvent.Progress -> {
+                    listener.onProgress(event.percent)
+                    if (event.percent >= HEARTBEAT_START_PROGRESS) {
+                        startHeartbeat(activeStream)
+                    }
+                }
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()
@@ -287,6 +285,31 @@ internal class NativeCarLifeSession(
         return true
     }
 
+    private fun startHeartbeat(activeStream: BlockingDuplexByteStream) {
+        if (closed.get() || !heartbeatStarted.compareAndSet(false, true)) return
+        heartbeatWorker.scheduleAtFixedRate(
+            heartbeat@{
+                if (closed.get() || stream !== activeStream) return@heartbeat
+                try {
+                    val nowMillis = System.currentTimeMillis()
+                    sendFrame(
+                        activeStream,
+                        handshake.heartbeat((nowMillis and 0x7fffffff).toInt()),
+                    )
+                } catch (error: Throwable) {
+                    if (!closed.get()) {
+                        Log.w(TAG, "Could not send CarLife heartbeat", error)
+                        listener.onRuntimeFailure(error)
+                        close()
+                    }
+                }
+            },
+            HEARTBEAT_INITIAL_DELAY_MILLIS,
+            HEARTBEAT_INTERVAL_MILLIS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
     private fun sendProjectionFrame(frame: CarLifeFrame): Boolean {
         val activeStream = stream ?: return false
         return runCatching {
@@ -308,6 +331,8 @@ internal class NativeCarLifeSession(
     companion object {
         private const val TAG = "NativeCarLife"
         private const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
+        private const val HEARTBEAT_START_PROGRESS = 30
+        private const val HEARTBEAT_INITIAL_DELAY_MILLIS = 10L
         private const val HEARTBEAT_INTERVAL_MILLIS = 1_000L
     }
 }
