@@ -37,7 +37,7 @@
 
 ```bash
 export E01_SERIAL='<adb devices -l 中确认属于 E01 的 serial>'
-export APK='mobile/build/outputs/apk/debug/geekplay-0.2.87-smooth-video-ab.apk'
+export APK='mobile/build/outputs/apk/debug/geekplay-0.2.88-smooth-video-ab.apk'
 
 adb -s "$E01_SERIAL" get-state
 adb -s "$E01_SERIAL" install -r "$APK"
@@ -149,5 +149,5 @@ git revert eeb8d97e
 连同时间戳 pacing 核心一起回滚：
 
 ```bash
-git revert eeb8d97e 6c7728ec
+git revert a76a19d9 eeb8d97e 6c7728ec
 ```
