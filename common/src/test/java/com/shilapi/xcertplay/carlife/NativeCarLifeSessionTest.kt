@@ -40,12 +40,17 @@ class NativeCarLifeSessionTest {
 
     @Test
     fun factoryUsesPinnedCarlifeSdkIdentity() {
-        val statistics = NativeCarLifeSessionFactory.handshakeConfig(activity).statistics
+        val config = NativeCarLifeSessionFactory.handshakeConfig(activity)
+        val statistics = config.statistics
 
         assertEquals("20352101", statistics.channel)
         assertEquals("12345678", statistics.cuid)
+        assertEquals("4.0.0", statistics.versionName)
+        assertEquals(16, statistics.versionCode)
         assertEquals(0, statistics.connectCount)
         assertEquals(0, statistics.connectSuccessCount)
+        assertNull(config.deviceInfo.bluetoothAddress)
+        assertEquals("4.0.0", config.deviceInfo.carlifeVersion)
     }
 
     @Test

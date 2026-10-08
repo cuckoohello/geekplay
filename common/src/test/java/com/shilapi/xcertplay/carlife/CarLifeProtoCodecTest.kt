@@ -3,6 +3,7 @@ package com.shilapi.xcertplay.carlife
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +22,36 @@ class CarLifeProtoCodecTest {
                     width = 1920,
                     height = 720,
                     frameRate = 30,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun officialVehicleIdentityMessagesMatchCarlifeFourPointZeroBytes() {
+        assertArrayEquals(
+            hex(
+                "0a0831323334353637381205342e302e301810" +
+                    "22083230333532313031280030003800",
+            ),
+            CarLifeProtoCodec.encode(
+                CarLifeStatisticsInfo(
+                    cuid = "12345678",
+                    versionName = "4.0.0",
+                    versionCode = 16,
+                    channel = "20352101",
+                    connectCount = 0,
+                    connectSuccessCount = 0,
+                    connectTimeMillis = 0,
+                ),
+            ),
+        )
+        assertArrayEquals(
+            hex("0a07416e64726f6964c20105342e302e30"),
+            CarLifeProtoCodec.encode(
+                CarLifeDeviceInfo(
+                    os = "Android",
+                    carlifeVersion = "4.0.0",
                 ),
             ),
         )
@@ -52,6 +83,17 @@ class CarLifeProtoCodecTest {
 
         assertEquals("Android", info.os)
         assertEquals(7, info.sdkInt)
+    }
+
+    @Test
+    fun deviceInfoDecoderReadsCarlifeFourPointZeroVersionField() {
+        val info = CarLifeProtoCodec.decodeDeviceInfo(
+            hex("0a07416e64726f6964c20105342e302e30"),
+        )
+
+        assertEquals("Android", info.os)
+        assertNull(info.bluetoothAddress)
+        assertEquals("4.0.0", info.carlifeVersion)
     }
 
     @Test

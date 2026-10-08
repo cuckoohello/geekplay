@@ -46,6 +46,7 @@ internal data class CarLifeDeviceInfo(
     val sdkInt: Int? = null,
     val token: String? = null,
     val bluetoothAddress: String? = null,
+    val carlifeVersion: String? = null,
 )
 
 internal data class CarLifeAuthenticationResult(
@@ -175,6 +176,7 @@ internal object CarLifeProtoCodec {
             .apply { message.sdkInt?.let { int32(21, it) } }
             .optionalString(22, message.token)
             .optionalString(23, message.bluetoothAddress)
+            .optionalString(24, message.carlifeVersion)
             .toByteArray()
 
     fun decodeDeviceInfo(payload: ByteArray): CarLifeDeviceInfo {
@@ -203,6 +205,7 @@ internal object CarLifeProtoCodec {
             sdkInt = fields.optionalInt32(21),
             token = fields.optionalString(22),
             bluetoothAddress = fields.optionalString(23),
+            carlifeVersion = fields.optionalString(24),
         )
     }
 

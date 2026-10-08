@@ -60,24 +60,12 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         val metrics = context.resources.displayMetrics
         val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
         val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
-        val packageInfo = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0)
-        }.getOrNull()
-        val versionName = packageInfo?.versionName ?: "unknown"
-        val versionCode = packageInfo?.let {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                it.longVersionCode.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                it.versionCode
-            }
-        } ?: 0
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
             statistics = CarLifeStatisticsInfo(
                 cuid = CARLIFE_NON_DEVICE_CUID,
-                versionName = versionName,
-                versionCode = versionCode,
+                versionName = CARLIFE_SDK_VERSION_NAME,
+                versionCode = CARLIFE_SDK_VERSION_CODE,
                 channel = CARLIFE_SDK_CHANNEL,
                 connectCount = 0,
                 connectSuccessCount = 0,
@@ -105,7 +93,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
                 release = Build.VERSION.RELEASE,
                 sdk = Build.VERSION.SDK_INT.toString(),
                 sdkInt = Build.VERSION.SDK_INT,
-                bluetoothAddress = "unknown",
+                carlifeVersion = CARLIFE_SDK_VERSION_NAME,
             ),
             videoEncoderInfo = CarLifeVideoEncoderInfo(
                 width = width,
@@ -118,6 +106,8 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
     // Match the identity shipped in the pinned CarLife 4.0 vehicle SDK.
     private const val CARLIFE_SDK_CHANNEL = "20352101"
     private const val CARLIFE_NON_DEVICE_CUID = "12345678"
+    private const val CARLIFE_SDK_VERSION_NAME = "4.0.0"
+    private const val CARLIFE_SDK_VERSION_CODE = 16
 }
 
 internal class NativeCarLifeSession(
