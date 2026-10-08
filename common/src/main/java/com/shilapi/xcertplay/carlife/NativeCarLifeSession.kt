@@ -250,6 +250,8 @@ internal class NativeCarLifeSession(
                         startHeartbeat(activeStream)
                     }
                 }
+                is CarLifeHandshakeEvent.VideoInitialized ->
+                    projection.onVideoInitialized(event.videoInfo)
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()

@@ -19,6 +19,7 @@ internal fun interface CarLifeFrameSender {
 internal interface CarLifeProjection : Closeable {
     val view: View
     fun accept(frame: CarLifeFrame)
+    fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
     fun sendHardKey(keyCode: Int): Boolean
 }
 
@@ -44,14 +45,20 @@ internal interface CarLifeVideoRenderer : Closeable {
 }
 
 internal class CarLifeProjectionProtocol(
-    private val videoInfo: CarLifeVideoEncoderInfo,
+    videoInfo: CarLifeVideoEncoderInfo,
     private val sender: CarLifeFrameSender,
     private val videoRenderer: CarLifeVideoRenderer,
     private val audioRenderer: CarLifeAudioRenderer = NoOpCarLifeAudioRenderer,
     private val microphone: CarLifeMicrophone = NoOpCarLifeMicrophone,
 ) : Closeable {
+    @Volatile
+    private var videoInfo = videoInfo
     private var videoConfigured = false
     private var pendingCodecData = ByteArray(0)
+
+    fun updateVideoInfo(videoInfo: CarLifeVideoEncoderInfo) {
+        this.videoInfo = videoInfo
+    }
 
     fun accept(frame: CarLifeFrame) {
         when (frame.channel) {
@@ -168,12 +175,56 @@ internal class CarLifeProjectionProtocol(
     }
 }
 
+internal class CarLifeVideoLifecycle {
+    private var initialized = false
+    private var surfaceAvailable = false
+    private var encoderRunning = false
+
+    @Synchronized
+    fun onVideoInitialized(): List<Int> {
+        initialized = true
+        return startIfReady()
+    }
+
+    @Synchronized
+    fun onSurfaceAvailable(): List<Int> {
+        surfaceAvailable = true
+        return startIfReady()
+    }
+
+    @Synchronized
+    fun onSurfaceUnavailable(): List<Int> {
+        surfaceAvailable = false
+        if (!encoderRunning) return emptyList()
+        encoderRunning = false
+        return listOf(CarLifeService.VIDEO_ENCODER_STOP)
+    }
+
+    @Synchronized
+    fun onRecoveryRequested(): List<Int> =
+        if (initialized && surfaceAvailable && encoderRunning) {
+            listOf(
+                CarLifeService.VIDEO_ENCODER_STOP,
+                CarLifeService.VIDEO_ENCODER_START,
+            )
+        } else {
+            emptyList()
+        }
+
+    private fun startIfReady(): List<Int> {
+        if (!initialized || !surfaceAvailable || encoderRunning) return emptyList()
+        encoderRunning = true
+        return listOf(CarLifeService.VIDEO_ENCODER_START)
+    }
+}
+
 private class AndroidCarLifeProjection(
     context: Context,
     videoInfo: CarLifeVideoEncoderInfo,
-    sender: CarLifeFrameSender,
+    private val sender: CarLifeFrameSender,
 ) : CarLifeProjection {
     private val appContext = context.applicationContext
+    private val videoLifecycle = CarLifeVideoLifecycle()
     private val mediaSink = AndroidMediaSink(
         videoWidth = videoInfo.width,
         videoHeight = videoInfo.height,
@@ -222,6 +273,7 @@ private class AndroidCarLifeProjection(
                 val next = Surface(surfaceTexture)
                 surface = next
                 mediaSink.setSurface(SCREEN_TYPE, next)
+                sendVideoCommands(videoLifecycle.onSurfaceAvailable())
             }
 
             override fun onSurfaceTextureSizeChanged(
@@ -231,6 +283,7 @@ private class AndroidCarLifeProjection(
             ) = Unit
 
             override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                sendVideoCommands(videoLifecycle.onSurfaceUnavailable())
                 surface?.let { mediaSink.clearSurface(SCREEN_TYPE, it) }
                 surface?.release()
                 surface = null
@@ -253,20 +306,41 @@ private class AndroidCarLifeProjection(
 
     init {
         mediaSink.onScreenStreamActive(SCREEN_TYPE, true)
+        mediaSink.setVideoRecoveryHandler(SCREEN_TYPE) {
+            sendVideoCommands(videoLifecycle.onRecoveryRequested())
+        }
     }
 
     override fun accept(frame: CarLifeFrame) {
         protocol.accept(frame)
     }
 
+    override fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo) {
+        protocol.updateVideoInfo(videoInfo)
+        mediaSink.setVideoDimensions(videoInfo.width, videoInfo.height)
+        sendVideoCommands(videoLifecycle.onVideoInitialized())
+    }
+
     override fun sendHardKey(keyCode: Int): Boolean = protocol.sendHardKey(keyCode)
 
     override fun close() {
         view.setOnTouchListener(null)
+        sendVideoCommands(videoLifecycle.onSurfaceUnavailable())
         surface?.let { mediaSink.clearSurface(SCREEN_TYPE, it) }
         surface?.release()
         surface = null
         protocol.close()
+    }
+
+    private fun sendVideoCommands(serviceTypes: List<Int>) {
+        serviceTypes.forEach { serviceType ->
+            sender.send(
+                CarLifeFrame(
+                    channel = CarLifeChannel.COMMAND,
+                    serviceType = serviceType,
+                ),
+            )
+        }
     }
 
     private companion object {

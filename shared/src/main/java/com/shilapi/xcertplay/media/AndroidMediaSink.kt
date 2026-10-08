@@ -33,8 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class AndroidMediaSink(
     surface: Surface? = null,
-    private val videoWidth: Int = 1280,
-    private val videoHeight: Int = 720,
+    videoWidth: Int = 1280,
+    videoHeight: Int = 720,
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
     mediaAudioStreamType: Int = AudioOutputRoute.DEFAULT_MEDIA_STREAM_TYPE,
@@ -49,6 +49,8 @@ class AndroidMediaSink(
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     private val audioRouteDiagnostic: ((AudioRouteDiagnosticEvent) -> Unit)? = null,
 ) : MediaSink {
+    @Volatile private var videoWidth = videoWidth
+    @Volatile private var videoHeight = videoHeight
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     @Volatile private var audioDiagnostic = audioDiagnostic
     private val appContext = appContext?.applicationContext ?: appContext
@@ -113,6 +115,16 @@ class AndroidMediaSink(
 
     fun clearSurface(type: Int, surface: Surface) {
         if (surfaces.remove(type, surface)) videoDecoders[type]?.setSurface(null)
+    }
+
+    @Synchronized
+    fun setVideoDimensions(width: Int, height: Int) {
+        require(width > 0 && height > 0) { "Video dimensions must be positive" }
+        check(videoDecoders.isEmpty()) {
+            "Video dimensions must be set before decoder creation"
+        }
+        videoWidth = width
+        videoHeight = height
     }
 
     fun setScreenStreamActiveChangedListener(listener: ((Int, Boolean) -> Unit)?) {

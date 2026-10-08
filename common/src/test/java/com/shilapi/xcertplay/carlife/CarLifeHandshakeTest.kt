@@ -60,18 +60,19 @@ class CarLifeHandshakeTest {
             ),
             authenticated.events,
         )
+        val negotiatedVideo = CarLifeVideoEncoderInfo(1280, 720, 30)
         val ready = handshake.accept(
             command(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
-                CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1280, 720, 30)),
+                CarLifeProtoCodec.encode(negotiatedVideo),
             ),
         )
 
+        assertTrue(ready.frames.isEmpty())
         assertEquals(
-            listOf(CarLifeService.VIDEO_ENCODER_START),
-            ready.frames.map(CarLifeFrame::serviceType),
+            listOf(CarLifeHandshakeEvent.VideoInitialized(negotiatedVideo)),
+            ready.events,
         )
-        assertTrue(ready.events.isEmpty())
         assertEquals(CarLifeHandshakeState.WAITING_FOR_VIDEO, handshake.state)
 
         val firstVideo = handshake.accept(
@@ -115,18 +116,19 @@ class CarLifeHandshakeTest {
             authenticated.frames.map(CarLifeFrame::serviceType),
         )
         assertTrue(authenticated.events.contains(CarLifeHandshakeEvent.Established))
+        val negotiatedVideo = CarLifeVideoEncoderInfo(1920, 720, 0)
         val completed = handshake.accept(
             command(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
-                CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1920, 720, 0)),
+                CarLifeProtoCodec.encode(negotiatedVideo),
             ),
         )
 
+        assertTrue(completed.frames.isEmpty())
         assertEquals(
-            listOf(CarLifeService.VIDEO_ENCODER_START),
-            completed.frames.map(CarLifeFrame::serviceType),
+            listOf(CarLifeHandshakeEvent.VideoInitialized(negotiatedVideo)),
+            completed.events,
         )
-        assertTrue(completed.events.isEmpty())
 
         val deviceInfo = handshake.accept(
             command(

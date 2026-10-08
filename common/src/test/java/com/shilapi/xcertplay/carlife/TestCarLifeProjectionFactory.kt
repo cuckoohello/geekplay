@@ -16,6 +16,15 @@ internal object TestCarLifeProjectionFactory : CarLifeProjectionFactory {
 
         override fun accept(frame: CarLifeFrame) = Unit
 
+        override fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo) {
+            sender.send(
+                CarLifeFrame(
+                    channel = CarLifeChannel.COMMAND,
+                    serviceType = CarLifeService.VIDEO_ENCODER_START,
+                ),
+            )
+        }
+
         override fun sendHardKey(keyCode: Int): Boolean =
             sender.send(
                 CarLifeFrame(

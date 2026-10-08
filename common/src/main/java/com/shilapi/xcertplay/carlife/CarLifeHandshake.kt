@@ -18,6 +18,7 @@ internal enum class CarLifeHandshakeState {
 
 internal sealed interface CarLifeHandshakeEvent {
     data class Progress(val percent: Int) : CarLifeHandshakeEvent
+    data class VideoInitialized(val videoInfo: CarLifeVideoEncoderInfo) : CarLifeHandshakeEvent
     data object Established : CarLifeHandshakeEvent
     data object FirstVideoPacket : CarLifeHandshakeEvent
     data object VersionUnsupported : CarLifeHandshakeEvent
@@ -171,7 +172,7 @@ internal class CarLifeHandshake(
         }
         state = CarLifeHandshakeState.WAITING_FOR_VIDEO
         return CarLifeHandshakeOutput(
-            frames = listOf(command(CarLifeService.VIDEO_ENCODER_START)),
+            events = listOf(CarLifeHandshakeEvent.VideoInitialized(videoInfo)),
         )
     }
 
@@ -217,6 +218,7 @@ internal object CarLifeService {
     const val VIDEO_ENCODER_INIT = 0x00018007
     const val VIDEO_ENCODER_INIT_DONE = 0x00010008
     const val VIDEO_ENCODER_START = 0x00018009
+    const val VIDEO_ENCODER_STOP = 0x0001800a
     const val CAR_GPS = 0x00018010
     const val MIC_RECORD_WAKEUP_START = 0x00010022
     const val MIC_RECORD_END = 0x00010023

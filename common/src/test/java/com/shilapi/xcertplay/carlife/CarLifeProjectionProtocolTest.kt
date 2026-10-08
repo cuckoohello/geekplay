@@ -52,6 +52,57 @@ class CarLifeProjectionProtocolTest {
     }
 
     @Test
+    fun negotiatedVideoDimensionsReplaceRequestedTouchCoordinateSpace() {
+        val sent = mutableListOf<CarLifeFrame>()
+        val protocol = protocol(sender = CarLifeFrameSender { frame ->
+            sent += frame
+            true
+        })
+        protocol.updateVideoInfo(CarLifeVideoEncoderInfo(1280, 480, 30))
+
+        assertTrue(
+            protocol.sendTouch(
+                action = MotionEvent.ACTION_MOVE,
+                viewX = 500f,
+                viewY = 250f,
+                viewWidth = 1000,
+                viewHeight = 500,
+            ),
+        )
+
+        assertArrayEquals(hex("080210800518f001"), sent.single().payload)
+    }
+
+    @Test
+    fun videoLifecycleStartsOnlyWhenInitializedAndSurfaceIsReady() {
+        val initializedFirst = CarLifeVideoLifecycle()
+        assertTrue(initializedFirst.onVideoInitialized().isEmpty())
+        assertEquals(
+            listOf(CarLifeService.VIDEO_ENCODER_START),
+            initializedFirst.onSurfaceAvailable(),
+        )
+        assertEquals(
+            listOf(
+                CarLifeService.VIDEO_ENCODER_STOP,
+                CarLifeService.VIDEO_ENCODER_START,
+            ),
+            initializedFirst.onRecoveryRequested(),
+        )
+        assertEquals(
+            listOf(CarLifeService.VIDEO_ENCODER_STOP),
+            initializedFirst.onSurfaceUnavailable(),
+        )
+        assertTrue(initializedFirst.onRecoveryRequested().isEmpty())
+
+        val surfaceFirst = CarLifeVideoLifecycle()
+        assertTrue(surfaceFirst.onSurfaceAvailable().isEmpty())
+        assertEquals(
+            listOf(CarLifeService.VIDEO_ENCODER_START),
+            surfaceFirst.onVideoInitialized(),
+        )
+    }
+
+    @Test
     fun rejectsTouchBeforeViewHasDimensions() {
         val protocol = protocol()
 
