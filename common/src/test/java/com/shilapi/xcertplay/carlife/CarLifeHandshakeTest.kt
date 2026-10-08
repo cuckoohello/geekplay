@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.carlife
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,14 +89,12 @@ class CarLifeHandshakeTest {
             firstVideo.events,
         )
         assertEquals(CarLifeHandshakeState.STREAMING, handshake.state)
-        assertTrue(
-            handshake.accept(
-                CarLifeFrame(
-                    channel = CarLifeChannel.VIDEO,
-                    serviceType = CarLifeService.VIDEO_DATA,
-                ),
-            ).events.isEmpty(),
+        val redundantVideo = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
         )
+        assertSame(CarLifeHandshakeOutput.EMPTY, handshake.accept(redundantVideo))
+        assertSame(CarLifeHandshakeOutput.EMPTY, handshake.accept(redundantVideo))
     }
 
     @Test

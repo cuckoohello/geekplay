@@ -184,7 +184,7 @@ internal class WifiHotspotCarLifeSession(
                     projection.accept(frame)
                     synchronized(handshakeLock) { handshake.accept(frame) }
                 } catch (_: SocketTimeoutException) {
-                    CarLifeHandshakeOutput()
+                    CarLifeHandshakeOutput.EMPTY
                 }
                 if (!applyOutput(commandStream, output)) {
                     terminalEventReported = true
@@ -277,9 +277,16 @@ internal class WifiHotspotCarLifeSession(
                 } ?: continue
                 markInbound()
                 projection.accept(frame)
-                if (endpoint.channel == CarLifeChannel.VIDEO) {
+                if (
+                    endpoint.channel == CarLifeChannel.VIDEO &&
+                    handshake.state != CarLifeHandshakeState.STREAMING
+                ) {
                     val output = synchronized(handshakeLock) {
-                        handshake.accept(frame)
+                        if (handshake.state == CarLifeHandshakeState.STREAMING) {
+                            CarLifeHandshakeOutput.EMPTY
+                        } else {
+                            handshake.accept(frame)
+                        }
                     }
                     applyEvents(output.events)
                 }
@@ -549,6 +556,7 @@ internal class TcpBlockingDuplexByteStream(
 ) : BlockingDuplexByteStream {
     private val input = socket.getInputStream()
     private val output = socket.getOutputStream()
+    private var receiveTimeoutMillis = -1
 
     override fun send(data: ByteArray) {
         output.write(data)
@@ -576,7 +584,12 @@ internal class TcpBlockingDuplexByteStream(
             "Invalid receive range offset=$offset maxBytes=$maxBytes size=${target.size}"
         }
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
-        socket.soTimeout = timeoutMillis.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        val requestedTimeoutMillis =
+            timeoutMillis.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        if (receiveTimeoutMillis != requestedTimeoutMillis) {
+            socket.soTimeout = requestedTimeoutMillis
+            receiveTimeoutMillis = requestedTimeoutMillis
+        }
         return try {
             input.read(target, offset, maxBytes).coerceAtLeast(0)
         } catch (_: SocketTimeoutException) {

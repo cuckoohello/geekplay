@@ -31,7 +31,11 @@ internal sealed interface CarLifeHandshakeEvent {
 internal data class CarLifeHandshakeOutput(
     val frames: List<CarLifeFrame> = emptyList(),
     val events: List<CarLifeHandshakeEvent> = emptyList(),
-)
+) {
+    companion object {
+        val EMPTY = CarLifeHandshakeOutput()
+    }
+}
 
 internal class CarLifeHandshake(
     private val config: CarLifeHandshakeConfig,
@@ -39,6 +43,7 @@ internal class CarLifeHandshake(
     val videoEncoderInfo: CarLifeVideoEncoderInfo
         get() = config.videoEncoderInfo
 
+    @Volatile
     var state: CarLifeHandshakeState = CarLifeHandshakeState.NEW
         private set
 
@@ -67,12 +72,12 @@ internal class CarLifeHandshake(
     }
 
     fun accept(frame: CarLifeFrame): CarLifeHandshakeOutput {
-        if (state == CarLifeHandshakeState.FAILED) return CarLifeHandshakeOutput()
+        if (state == CarLifeHandshakeState.FAILED) return CarLifeHandshakeOutput.EMPTY
         return when {
             frame.channel == CarLifeChannel.COMMAND -> acceptCommand(frame)
             frame.channel == CarLifeChannel.VIDEO &&
                 frame.serviceType == CarLifeService.VIDEO_DATA -> acceptVideo()
-            else -> CarLifeHandshakeOutput()
+            else -> CarLifeHandshakeOutput.EMPTY
         }
     }
 
@@ -98,12 +103,12 @@ internal class CarLifeHandshake(
                 acceptAuthentication(frame.payload)
             CarLifeService.VIDEO_ENCODER_INIT_DONE ->
                 acceptVideoInitialization(frame.payload)
-            else -> CarLifeHandshakeOutput()
+            else -> CarLifeHandshakeOutput.EMPTY
         }
 
     private fun acceptVersionMatch(payload: ByteArray): CarLifeHandshakeOutput {
         if (state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         val match = CarLifeProtoCodec.decodeProtocolVersionMatchStatus(payload)
         if (match.matchStatus != PROTOCOL_VERSION_MATCH) {
@@ -126,7 +131,7 @@ internal class CarLifeHandshake(
 
     private fun acceptDeviceInfo(payload: ByteArray): CarLifeHandshakeOutput {
         if (!canExchangeDeviceInfo() || deviceInfoSent) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         CarLifeProtoCodec.decodeDeviceInfo(payload)
         deviceInfoSent = true
@@ -168,14 +173,14 @@ internal class CarLifeHandshake(
             module.moduleId == CarLifeVehicleModule.GPS &&
                 (module.supportFlag ?: 0) > 0
         }
-        if (!gpsSupported) return CarLifeHandshakeOutput()
+        if (!gpsSupported) return CarLifeHandshakeOutput.EMPTY
         val requested = try {
             CarLifeProtoCodec.decodeVehicleInfo(payload)
         } catch (_: CarLifeProtocolException) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         if (requested.moduleId != CarLifeVehicleModule.GPS) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         return CarLifeHandshakeOutput(
             events = listOf(CarLifeHandshakeEvent.GpsReportingChanged(enabled)),
@@ -184,7 +189,7 @@ internal class CarLifeHandshake(
 
     private fun acceptAuthentication(payload: ByteArray): CarLifeHandshakeOutput {
         if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         val result = CarLifeProtoCodec.decodeAuthenticationResult(payload)
         val acknowledgement = command(CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
@@ -213,7 +218,7 @@ internal class CarLifeHandshake(
 
     private fun acceptVideoInitialization(payload: ByteArray): CarLifeHandshakeOutput {
         if (state != CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
         val videoInfo = CarLifeProtoCodec.decodeVideoEncoderInfo(payload)
         if (videoInfo.width <= 0 || videoInfo.height <= 0) {
@@ -233,9 +238,9 @@ internal class CarLifeHandshake(
             state != CarLifeHandshakeState.WAITING_FOR_VIDEO &&
             state != CarLifeHandshakeState.STREAMING
         ) {
-            return CarLifeHandshakeOutput()
+            return CarLifeHandshakeOutput.EMPTY
         }
-        if (firstVideoReported) return CarLifeHandshakeOutput()
+        if (firstVideoReported) return CarLifeHandshakeOutput.EMPTY
         firstVideoReported = true
         state = CarLifeHandshakeState.STREAMING
         return CarLifeHandshakeOutput(

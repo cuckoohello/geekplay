@@ -248,9 +248,15 @@ internal class NativeCarLifeSession(
                     }
                     hud.accept(frame)
                     projection.accept(frame)
-                    handshake.accept(frame)
+                    when {
+                        frame.channel == CarLifeChannel.COMMAND -> handshake.accept(frame)
+                        frame.channel == CarLifeChannel.VIDEO &&
+                            handshake.state != CarLifeHandshakeState.STREAMING ->
+                            handshake.accept(frame)
+                        else -> CarLifeHandshakeOutput.EMPTY
+                    }
                 } catch (_: SocketTimeoutException) {
-                    CarLifeHandshakeOutput()
+                    CarLifeHandshakeOutput.EMPTY
                 }
                 if (!applyOutput(activeStream, output)) {
                     terminalEventReported = true
