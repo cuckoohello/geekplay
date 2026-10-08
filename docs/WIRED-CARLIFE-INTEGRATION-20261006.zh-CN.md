@@ -94,16 +94,18 @@ USB_DEVICE_ATTACHED
 |---|---|---:|---|
 | 1 | HU -> MD | `98305` | protocol `4.0` |
 | 2 | MD -> HU | `65538` | `matchStatus=1` |
-| 3 | HU -> MD | `98343` | statistics |
-| 4 | HU -> MD | `98307` | head-unit device info |
-| 5 | HU -> MD | `98311` | `1920x720@30` 上限内的视频初始化 |
-| 6 | MD -> HU | `65540` | phone device info |
-| 7 | MD -> HU | `65611` | authentication result `true` |
-| 8 | MD -> HU | `65544` | video init done |
-| 9 | HU -> MD | `98313` | video start |
-| 10 | MD -> HU | `131073` | 首视频包，状态进入 `Running` |
+| 3 | HU -> MD | `98343` | statistics，`channel=20352101`、`cuid=12345678` |
+| 4 | MD -> HU | `65540` | phone device info |
+| 5 | HU -> MD | `98307` | head-unit device info |
+| 6 | MD -> HU | `65611` | authentication result `true` |
+| 7 | HU -> MD | `98380` | authentication result acknowledgement |
+| 8 | HU -> MD | `98311` | `1920x720@30` 上限内的视频初始化 |
+| 9 | MD -> HU | `65544` | video init done |
+| 10 | HU -> MD | `98313` | video start |
+| 11 | MD -> HU | `131073` | 首视频包，状态进入 `Running` |
 
 视频通道 `131074` 为空 payload 心跳，每秒发送一次。
+认证失败仍为终止条件；兼容逻辑不跳过或伪造 `65611(true)`。
 
 ## 4. 变更矩阵
 
@@ -114,6 +116,7 @@ USB_DEVICE_ATTACHED
 | USB endpoint | SDK 私有实现 | 按 bulk 类型和方向发现 | 避免硬编码下标 | 兼容 endpoint 顺序变化 |
 | 帧读取 | SDK 私有实现 | 分片/合包安全 reader | USB read 无消息边界 | 防止短读错帧 |
 | protobuf | SDK 生成类 | 结构化 wire codec | 不引入旧运行时 | 覆盖握手、音频、触控、硬键 |
+| 认证握手 | SDK 2.1.8 顺序 | 原生实现保持同一顺序及身份 | 兼容 Vivo 等旧版手机端 | 认证仍为硬门槛 |
 | 画面 | 黑色占位 View | H.264 Annex-B + MediaCodec + TextureView | 补齐实际投屏 | USB/Wi-Fi 共用 |
 | Wi-Fi 媒体读取 | 任意 TCP chunk 当一帧 | 按通道读取 8/12 字节头和完整 payload | TCP 无消息边界 | 修复拆包、粘包 |
 | 音频 | 数据丢弃 | Media/TTS/VR 独立 PCM AudioTrack | 补齐声音链路 | 支持暂停、恢复、停止 |
@@ -217,8 +220,10 @@ adb logcat -v threadtime NativeCarLife:I '*:S'
 - [ ] 30 秒内重枚举为 `18d1:2d00..2d05`。
 - [ ] 附件 interface 成功 claim，bulk IN/OUT 地址已记录。
 - [ ] 收到 `65538(matchStatus=1)`。
-- [ ] 发出 `98343`、`98307`、`98311`。
-- [ ] 收到 `65540`、`65611(true)`、`65544`。
+- [ ] 发出 `98343`，payload 中 `channel=20352101`、`cuid=12345678`。
+- [ ] 收到 `65540` 后发出 `98307`。
+- [ ] 收到 `65611(true)` 后依次发出 `98380`、`98311`。
+- [ ] 收到 `65544`。
 - [ ] 发出 `98313`。
 - [ ] 每秒持续发送 `131074` 心跳。
 - [ ] 收到首个 `131073`，MediaCodec 输出首帧，UI 进入 Running。

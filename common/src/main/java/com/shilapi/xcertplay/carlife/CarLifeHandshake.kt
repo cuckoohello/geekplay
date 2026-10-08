@@ -9,7 +9,8 @@ internal data class CarLifeHandshakeConfig(
 internal enum class CarLifeHandshakeState {
     NEW,
     WAITING_FOR_VERSION_MATCH,
-    WAITING_FOR_PHONE_CAPABILITIES,
+    WAITING_FOR_AUTHENTICATION,
+    WAITING_FOR_VIDEO_INITIALIZATION,
     WAITING_FOR_VIDEO,
     STREAMING,
     FAILED,
@@ -37,10 +38,7 @@ internal class CarLifeHandshake(
     var state: CarLifeHandshakeState = CarLifeHandshakeState.NEW
         private set
 
-    private var receivedDeviceInfo = false
-    private var authenticated = false
-    private var videoInitialized = false
-    private var videoStartSent = false
+    private var deviceInfoSent = false
     private var firstVideoReported = false
 
     fun start(): CarLifeHandshakeOutput {
@@ -103,20 +101,12 @@ internal class CarLifeHandshake(
                 events = listOf(CarLifeHandshakeEvent.VersionUnsupported),
             )
         }
-        state = CarLifeHandshakeState.WAITING_FOR_PHONE_CAPABILITIES
+        state = CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION
         return CarLifeHandshakeOutput(
             frames = listOf(
                 command(
                     CarLifeService.HU_STATISTICS,
                     CarLifeProtoCodec.encode(config.statistics),
-                ),
-                command(
-                    CarLifeService.HU_DEVICE_INFO,
-                    CarLifeProtoCodec.encode(config.deviceInfo),
-                ),
-                command(
-                    CarLifeService.VIDEO_ENCODER_INIT,
-                    CarLifeProtoCodec.encode(config.videoEncoderInfo),
                 ),
             ),
             events = listOf(CarLifeHandshakeEvent.Progress(30)),
@@ -124,39 +114,52 @@ internal class CarLifeHandshake(
     }
 
     private fun acceptDeviceInfo(payload: ByteArray): CarLifeHandshakeOutput {
-        if (!isWaitingForCapabilities() || receivedDeviceInfo) {
+        if (!canExchangeDeviceInfo() || deviceInfoSent) {
             return CarLifeHandshakeOutput()
         }
         CarLifeProtoCodec.decodeDeviceInfo(payload)
-        receivedDeviceInfo = true
-        return completeCapabilitiesOr(
-            CarLifeHandshakeOutput(
-                events = listOf(CarLifeHandshakeEvent.Progress(50)),
+        deviceInfoSent = true
+        return CarLifeHandshakeOutput(
+            frames = listOf(
+                command(
+                    CarLifeService.HU_DEVICE_INFO,
+                    CarLifeProtoCodec.encode(config.deviceInfo),
+                ),
             ),
         )
     }
 
     private fun acceptAuthentication(payload: ByteArray): CarLifeHandshakeOutput {
-        if (!isWaitingForCapabilities() || authenticated) {
+        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION) {
             return CarLifeHandshakeOutput()
         }
         val result = CarLifeProtoCodec.decodeAuthenticationResult(payload)
+        val acknowledgement = command(CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
         if (!result.authenticated) {
             state = CarLifeHandshakeState.FAILED
             return CarLifeHandshakeOutput(
+                frames = listOf(acknowledgement),
                 events = listOf(CarLifeHandshakeEvent.AuthenticationFailed),
             )
         }
-        authenticated = true
-        return completeCapabilitiesOr(
-            CarLifeHandshakeOutput(
-                events = listOf(CarLifeHandshakeEvent.Progress(70)),
+        state = CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION
+        return CarLifeHandshakeOutput(
+            frames = listOf(
+                acknowledgement,
+                command(
+                    CarLifeService.VIDEO_ENCODER_INIT,
+                    CarLifeProtoCodec.encode(config.videoEncoderInfo),
+                ),
+            ),
+            events = listOf(
+                CarLifeHandshakeEvent.Progress(70),
+                CarLifeHandshakeEvent.Established,
             ),
         )
     }
 
     private fun acceptVideoInitialization(payload: ByteArray): CarLifeHandshakeOutput {
-        if (!isWaitingForCapabilities() || videoInitialized) {
+        if (state != CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION) {
             return CarLifeHandshakeOutput()
         }
         val videoInfo = CarLifeProtoCodec.decodeVideoEncoderInfo(payload)
@@ -166,26 +169,9 @@ internal class CarLifeHandshake(
                     "${videoInfo.width}x${videoInfo.height}",
             )
         }
-        videoInitialized = true
-        return completeCapabilitiesOr(CarLifeHandshakeOutput())
-    }
-
-    private fun completeCapabilitiesOr(
-        pendingOutput: CarLifeHandshakeOutput,
-    ): CarLifeHandshakeOutput {
-        if (
-            videoStartSent ||
-            !receivedDeviceInfo ||
-            !authenticated ||
-            !videoInitialized
-        ) {
-            return pendingOutput
-        }
-        videoStartSent = true
         state = CarLifeHandshakeState.WAITING_FOR_VIDEO
         return CarLifeHandshakeOutput(
-            frames = pendingOutput.frames + command(CarLifeService.VIDEO_ENCODER_START),
-            events = pendingOutput.events + CarLifeHandshakeEvent.Established,
+            frames = listOf(command(CarLifeService.VIDEO_ENCODER_START)),
         )
     }
 
@@ -204,8 +190,10 @@ internal class CarLifeHandshake(
         )
     }
 
-    private fun isWaitingForCapabilities(): Boolean =
-        state == CarLifeHandshakeState.WAITING_FOR_PHONE_CAPABILITIES
+    private fun canExchangeDeviceInfo(): Boolean =
+        state != CarLifeHandshakeState.NEW &&
+            state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH &&
+            state != CarLifeHandshakeState.FAILED
 
     private fun command(serviceType: Int, payload: ByteArray = ByteArray(0)): CarLifeFrame =
         CarLifeFrame(
@@ -239,6 +227,7 @@ internal object CarLifeService {
     const val CARLIFE_DATA_SUBSCRIBE_START = 0x00018045
     const val CARLIFE_DATA_SUBSCRIBE_STOP = 0x00018046
     const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
+    const val HU_AUTHENTICATION_RESULT_ACK = 0x0001804c
     const val MIC_RECORD_PREPARE_START = 0x00010071
     const val MIC_RECORD_PREPARE_DONE = 0x00018072
     const val VIDEO_DATA = 0x00020001

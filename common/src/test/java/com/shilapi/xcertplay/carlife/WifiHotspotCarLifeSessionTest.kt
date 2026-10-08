@@ -72,18 +72,21 @@ class WifiHotspotCarLifeSessionTest {
             ),
         )
         awaitRequest(commandStream, CarLifeService.HU_STATISTICS)
-        awaitRequest(commandStream, CarLifeService.HU_DEVICE_INFO)
-        awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
 
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(CarLifeService.MOBILE_DEVICE_INFO, ByteArray(0)),
         )
+        awaitRequest(commandStream, CarLifeService.HU_DEVICE_INFO)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.MOBILE_AUTHENTICATION_RESULT,
                 protoVarInt(1, 1),
             ),
         )
+        awaitRequest(commandStream, CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
+        awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
+        listener.awaitEstablished()
+        awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
@@ -92,8 +95,6 @@ class WifiHotspotCarLifeSessionTest {
         )
 
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_START)
-        listener.awaitEstablished()
-        awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE_DONE,
@@ -235,12 +236,12 @@ class WifiHotspotCarLifeSessionTest {
     private companion object {
         val SAMPLE_HANDSHAKE_CONFIG = CarLifeHandshakeConfig(
             statistics = CarLifeStatisticsInfo(
-                cuid = "test",
+                cuid = "12345678",
                 versionName = "0.0.0",
                 versionCode = 1,
-                channel = "20312173",
-                connectCount = 1,
-                connectSuccessCount = 1,
+                channel = "20352101",
+                connectCount = 0,
+                connectSuccessCount = 0,
                 connectTimeMillis = 0,
             ),
             deviceInfo = CarLifeDeviceInfo(os = "linux", model = "test"),

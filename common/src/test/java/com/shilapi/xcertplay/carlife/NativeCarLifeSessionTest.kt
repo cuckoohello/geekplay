@@ -38,6 +38,16 @@ class NativeCarLifeSessionTest {
     }
 
     @Test
+    fun factoryUsesPinnedCarlifeSdkIdentity() {
+        val statistics = NativeCarLifeSessionFactory.handshakeConfig(activity).statistics
+
+        assertEquals("20352101", statistics.channel)
+        assertEquals("12345678", statistics.cuid)
+        assertEquals(0, statistics.connectCount)
+        assertEquals(0, statistics.connectSuccessCount)
+    }
+
+    @Test
     fun sessionWritesHandshakeSequenceAndReportsFirstVideo() {
         val incoming = listOf(
             command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, byteArrayOf(8, 1)),
@@ -92,16 +102,17 @@ class NativeCarLifeSessionTest {
                 CarLifeService.HU_PROTOCOL_VERSION,
                 CarLifeService.HU_STATISTICS,
                 CarLifeService.HU_DEVICE_INFO,
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.VIDEO_ENCODER_INIT,
-                CarLifeService.VIDEO_ENCODER_START,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE,
+                CarLifeService.VIDEO_ENCODER_START,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE_START,
             ),
             sentServices,
         )
         assertEquals(1, listener.attachedCount)
         assertEquals(1, listener.establishedCount)
-        assertEquals(listOf(0, 30, 50, 70), listener.progress)
+        assertEquals(listOf(0, 30, 70), listener.progress)
         assertNull(listener.failure)
 
         assertTrue(session.sendHardKey(CarLifeHardKeyCode.NEXT_TRACK))

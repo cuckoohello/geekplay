@@ -56,7 +56,7 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         )
     }
 
-    private fun handshakeConfig(activity: Activity): CarLifeHandshakeConfig {
+    internal fun handshakeConfig(activity: Activity): CarLifeHandshakeConfig {
         val metrics = activity.resources.displayMetrics
         val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
         val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
@@ -75,12 +75,12 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
             statistics = CarLifeStatisticsInfo(
-                cuid = activity.packageName,
+                cuid = CARLIFE_NON_DEVICE_CUID,
                 versionName = versionName,
                 versionCode = versionCode,
-                channel = GEOMETRY_VEHICLE_CHANNEL,
-                connectCount = 1,
-                connectSuccessCount = 1,
+                channel = CARLIFE_SDK_CHANNEL,
+                connectCount = 0,
+                connectSuccessCount = 0,
                 connectTimeMillis = 0,
             ),
             deviceInfo = CarLifeDeviceInfo(
@@ -115,7 +115,9 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
         )
     }
 
-    private const val GEOMETRY_VEHICLE_CHANNEL = "20312173"
+    // Match the identity shipped in the pinned CarLife 4.0 vehicle SDK.
+    private const val CARLIFE_SDK_CHANNEL = "20352101"
+    private const val CARLIFE_NON_DEVICE_CUID = "12345678"
 }
 
 internal class NativeCarLifeSession(

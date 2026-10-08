@@ -23,11 +23,7 @@ class CarLifeHandshakeTest {
             command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
         )
         assertEquals(
-            listOf(
-                CarLifeService.HU_STATISTICS,
-                CarLifeService.HU_DEVICE_INFO,
-                CarLifeService.VIDEO_ENCODER_INIT,
-            ),
+            listOf(CarLifeService.HU_STATISTICS),
             negotiated.frames.map(CarLifeFrame::serviceType),
         )
         assertEquals(
@@ -35,7 +31,7 @@ class CarLifeHandshakeTest {
             negotiated.events,
         )
 
-        handshake.accept(
+        val deviceInfo = handshake.accept(
             command(
                 CarLifeService.MOBILE_DEVICE_INFO,
                 CarLifeProtoCodec.encode(
@@ -43,8 +39,26 @@ class CarLifeHandshakeTest {
                 ),
             ),
         )
-        handshake.accept(
+        assertEquals(
+            listOf(CarLifeService.HU_DEVICE_INFO),
+            deviceInfo.frames.map(CarLifeFrame::serviceType),
+        )
+        val authenticated = handshake.accept(
             command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+        )
+        assertEquals(
+            listOf(
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
+                CarLifeService.VIDEO_ENCODER_INIT,
+            ),
+            authenticated.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            listOf(
+                CarLifeHandshakeEvent.Progress(70),
+                CarLifeHandshakeEvent.Established,
+            ),
+            authenticated.events,
         )
         val ready = handshake.accept(
             command(
@@ -57,10 +71,7 @@ class CarLifeHandshakeTest {
             listOf(CarLifeService.VIDEO_ENCODER_START),
             ready.frames.map(CarLifeFrame::serviceType),
         )
-        assertEquals(
-            listOf(CarLifeHandshakeEvent.Established),
-            ready.events,
-        )
+        assertTrue(ready.events.isEmpty())
         assertEquals(CarLifeHandshakeState.WAITING_FOR_VIDEO, handshake.state)
 
         val firstVideo = handshake.accept(
@@ -86,28 +97,28 @@ class CarLifeHandshakeTest {
     }
 
     @Test
-    fun acknowledgementsCanArriveInAnyOrderWithoutStartingVideoEarly() {
+    fun lateDeviceInfoIsAcknowledgedWithoutBlockingVideoStart() {
         val handshake = CarLifeHandshake(config())
         handshake.start()
         handshake.accept(
             command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
         )
 
-        assertTrue(
-            handshake.accept(
-                command(
-                    CarLifeService.VIDEO_ENCODER_INIT_DONE,
-                    CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1920, 720, 0)),
-                ),
-            ).frames.isEmpty(),
-        )
-        handshake.accept(
+        val authenticated = handshake.accept(
             command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
         )
+        assertEquals(
+            listOf(
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
+                CarLifeService.VIDEO_ENCODER_INIT,
+            ),
+            authenticated.frames.map(CarLifeFrame::serviceType),
+        )
+        assertTrue(authenticated.events.contains(CarLifeHandshakeEvent.Established))
         val completed = handshake.accept(
             command(
-                CarLifeService.MOBILE_DEVICE_INFO,
-                CarLifeProtoCodec.encode(CarLifeDeviceInfo(os = "Android")),
+                CarLifeService.VIDEO_ENCODER_INIT_DONE,
+                CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1920, 720, 0)),
             ),
         )
 
@@ -115,7 +126,55 @@ class CarLifeHandshakeTest {
             listOf(CarLifeService.VIDEO_ENCODER_START),
             completed.frames.map(CarLifeFrame::serviceType),
         )
-        assertTrue(completed.events.contains(CarLifeHandshakeEvent.Established))
+        assertTrue(completed.events.isEmpty())
+
+        val deviceInfo = handshake.accept(
+            command(
+                CarLifeService.MOBILE_DEVICE_INFO,
+                CarLifeProtoCodec.encode(CarLifeDeviceInfo(os = "Android")),
+            ),
+        )
+        assertEquals(
+            listOf(CarLifeService.HU_DEVICE_INFO),
+            deviceInfo.frames.map(CarLifeFrame::serviceType),
+        )
+        assertTrue(deviceInfo.events.isEmpty())
+    }
+
+    @Test
+    fun videoInitializationCannotBypassAuthentication() {
+        val handshake = CarLifeHandshake(config())
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        val prematureVideoInit = handshake.accept(
+            command(
+                CarLifeService.VIDEO_ENCODER_INIT_DONE,
+                CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1920, 720, 30)),
+            ),
+        )
+        assertTrue(prematureVideoInit.frames.isEmpty())
+        assertEquals(
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
+            handshake.state,
+        )
+
+        val authenticated = handshake.accept(
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+        )
+        assertEquals(
+            listOf(
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
+                CarLifeService.VIDEO_ENCODER_INIT,
+            ),
+            authenticated.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION,
+            handshake.state,
+        )
     }
 
     @Test
@@ -140,6 +199,29 @@ class CarLifeHandshakeTest {
                 command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0800")),
             ).events,
         )
+    }
+
+    @Test
+    fun rejectedAuthenticationIsAcknowledgedBeforeFailure() {
+        val handshake = CarLifeHandshake(config())
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        val rejected = handshake.accept(
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0800")),
+        )
+
+        assertEquals(
+            listOf(CarLifeService.HU_AUTHENTICATION_RESULT_ACK),
+            rejected.frames.map(CarLifeFrame::serviceType),
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.AuthenticationFailed),
+            rejected.events,
+        )
+        assertEquals(CarLifeHandshakeState.FAILED, handshake.state)
     }
 
     @Test
