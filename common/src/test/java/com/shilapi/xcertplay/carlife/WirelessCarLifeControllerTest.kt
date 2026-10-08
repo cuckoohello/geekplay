@@ -165,6 +165,42 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun wirelessStatusAndBluetoothAudioEnableAreConsumedWithoutAdvertisingBtAudio() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession()
+        val spp = FakeSppStream(
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_STATUS_RESPONSE,
+                byteArrayOf(0x08, 0x02),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_BLUETOOTH_AUDIO_ENABLE,
+                ByteArray(0),
+            ),
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_INFO_REQUEST,
+                ByteArray(0),
+            ),
+        )
+        val controller = controller(statuses, sessionFactory, network, spp)
+
+        awaitController(network) {
+            controller.lastWirelessStatus == 2 &&
+                controller.bluetoothAudioEnabled &&
+                spp.sentCount() == 1
+        }
+        assertEquals(
+            listOf(CarLifeWirelessBootstrapCodec.infoResponse().toList()),
+            spp.snapshotSent().map { it.toList() },
+        )
+
+        controller.close()
+        assertEquals(null, controller.lastWirelessStatus)
+        assertEquals(false, controller.bluetoothAudioEnabled)
+    }
+
+    @Test
     fun hotspotStartsProtocolSessionWithoutSppBootstrap() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sessionFactory = FakeSessionFactory()

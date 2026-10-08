@@ -63,12 +63,16 @@ internal object CarLifeWirelessBootstrapCodec {
     const val WIRELESS_TARGET_RESPONSE = 1_081_349
     const val WIRELESS_IP_REQUEST = 1_081_350
     const val WIRELESS_IP_RESPONSE = 1_048_583
+    const val WIRELESS_STATUS_RESPONSE = 1_048_584
+    const val WIRELESS_BLUETOOTH_AUDIO_ENABLE = 1_081_361
 
     fun isKnownService(serviceType: Int): Boolean =
         serviceType == COMMUNICATION_READY ||
             serviceType == WIRELESS_INFO_REQUEST ||
             serviceType == WIRELESS_TARGET_REQUEST ||
-            serviceType == WIRELESS_IP_RESPONSE
+            serviceType == WIRELESS_IP_RESPONSE ||
+            serviceType == WIRELESS_STATUS_RESPONSE ||
+            serviceType == WIRELESS_BLUETOOTH_AUDIO_ENABLE
 
     fun infoResponse(
         wirelessType: Int = WIRELESS_TYPE_WIFI_DIRECT,
@@ -103,6 +107,39 @@ internal object CarLifeWirelessBootstrapCodec {
             ?: throw IOException("CarLife wireless IP response is not a numeric IPv4 address")
         return address.hostAddress
             ?: throw IOException("CarLife wireless IP response has no textual address")
+    }
+
+    fun wirelessStatus(payload: ByteArray): Int {
+        var offset = 0
+        while (offset < payload.size) {
+            val key = readVarInt(payload, offset)
+            offset = key.nextOffset
+            val number = (key.value ushr 3).toInt()
+            when ((key.value and 0x07).toInt()) {
+                PROTOBUF_VARINT -> {
+                    val value = readVarInt(payload, offset)
+                    offset = value.nextOffset
+                    if (number == 1) {
+                        if (value.value > Int.MAX_VALUE) {
+                            throw IOException("CarLife wireless status is out of range")
+                        }
+                        return value.value.toInt()
+                    }
+                }
+                PROTOBUF_FIXED_64 -> offset = checkedAdvance(payload, offset, 8)
+                PROTOBUF_LENGTH_DELIMITED -> {
+                    val length = readVarInt(payload, offset)
+                    offset = length.nextOffset
+                    if (length.value > Int.MAX_VALUE) {
+                        throw IOException("CarLife protobuf field is too large")
+                    }
+                    offset = checkedAdvance(payload, offset, length.value.toInt())
+                }
+                PROTOBUF_FIXED_32 -> offset = checkedAdvance(payload, offset, 4)
+                else -> throw IOException("Unsupported CarLife protobuf wire type")
+            }
+        }
+        return 0
     }
 
     fun frame(serviceType: Int, payload: ByteArray): ByteArray {

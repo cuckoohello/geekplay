@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarLifeWirelessBootstrapTest {
@@ -91,6 +92,27 @@ class CarLifeWirelessBootstrapTest {
         assertNull(
             CarLifeWirelessBootstrapCodec.phoneIpv4OrNull(
                 byteArrayOf(0x0a, 0x00),
+            ),
+        )
+    }
+
+    @Test
+    fun wirelessStatusParserReadsFieldOneAndSkipsUnknownFields() {
+        assertEquals(
+            3,
+            CarLifeWirelessBootstrapCodec.wirelessStatus(
+                byteArrayOf(0x10, 0x07, 0x08, 0x03),
+            ),
+        )
+        assertEquals(0, CarLifeWirelessBootstrapCodec.wirelessStatus(ByteArray(0)))
+        assertTrue(
+            CarLifeWirelessBootstrapCodec.isKnownService(
+                CarLifeWirelessBootstrapCodec.WIRELESS_STATUS_RESPONSE,
+            ),
+        )
+        assertTrue(
+            CarLifeWirelessBootstrapCodec.isKnownService(
+                CarLifeWirelessBootstrapCodec.WIRELESS_BLUETOOTH_AUDIO_ENABLE,
             ),
         )
     }

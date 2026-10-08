@@ -49,6 +49,12 @@ internal class WirelessCarLifeController(
     private var running = false
     private var status: CarLifeStatus = CarLifeStatus.PreparingHotspot
     private var receiverRegistered = false
+    @Volatile
+    internal var lastWirelessStatus: Int? = null
+        private set
+    @Volatile
+    internal var bluetoothAudioEnabled = false
+        private set
 
     private val attemptTimeout = Runnable {
         if (closed.get() || status is CarLifeStatus.Failed || running) return@Runnable
@@ -123,6 +129,7 @@ internal class WirelessCarLifeController(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         generation++
+        resetWirelessControlState()
         clearTimeout()
         mainHandler.removeCallbacks(networkCheck)
         unregisterNetworkReceiver()
@@ -145,6 +152,7 @@ internal class WirelessCarLifeController(
         attached = false
         established = false
         running = false
+        resetWirelessControlState()
         updateStatus(CarLifeStatus.PreparingHotspot)
         scheduleTimeout(NETWORK_TIMEOUT_MILLIS)
 
@@ -325,6 +333,13 @@ internal class WirelessCarLifeController(
                                 }
                             }
                         }
+                        CarLifeWirelessBootstrapCodec.WIRELESS_STATUS_RESPONSE -> {
+                            lastWirelessStatus =
+                                CarLifeWirelessBootstrapCodec.wirelessStatus(frame.payload)
+                        }
+                        CarLifeWirelessBootstrapCodec.WIRELESS_BLUETOOTH_AUDIO_ENABLE -> {
+                            bluetoothAudioEnabled = true
+                        }
                     }
                     if (!sppConnectedReported && knownService) {
                         sppConnectedReported = true
@@ -402,6 +417,11 @@ internal class WirelessCarLifeController(
         }
         if (closed.get() || generation != attemptGeneration) return
         stream.send(CarLifeWirelessBootstrapCodec.ipRequest())
+    }
+
+    private fun resetWirelessControlState() {
+        lastWirelessStatus = null
+        bluetoothAudioEnabled = false
     }
 
     private fun listenerFor(attemptGeneration: Int): CarLifeSessionListener =
