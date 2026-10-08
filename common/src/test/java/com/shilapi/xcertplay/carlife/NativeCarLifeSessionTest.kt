@@ -220,7 +220,7 @@ class NativeCarLifeSessionTest {
         private val versionMatch: ByteArray,
     ) : BlockingDuplexByteStream {
         private val releaseRead = CountDownLatch(1)
-        private val firstRead = AtomicBoolean(true)
+        private var versionOffset = 0
         val heartbeatSent = CountDownLatch(1)
         val sent = mutableListOf<ByteArray>()
         @Volatile var closed = false
@@ -238,7 +238,14 @@ class NativeCarLifeSessionTest {
         }
 
         override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
-            if (firstRead.compareAndSet(true, false)) return versionMatch
+            synchronized(this) {
+                if (versionOffset < versionMatch.size) {
+                    val count = minOf(maxBytes, versionMatch.size - versionOffset)
+                    return versionMatch.copyOfRange(versionOffset, versionOffset + count).also {
+                        versionOffset += count
+                    }
+                }
+            }
             releaseRead.await()
             return if (closed) ByteArray(0) else null
         }

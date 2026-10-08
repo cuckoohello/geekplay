@@ -193,8 +193,6 @@ internal class CarLifeChannelStreamReader(
     private var headerOffset = 0
     private var payload: ByteArray? = null
     private var payloadOffset = 0
-    private var pending = ByteArray(0)
-    private var pendingOffset = 0
 
     init {
         require(channel in CarLifeChannel.COMMAND..CarLifeChannel.RESERVED) {
@@ -240,28 +238,21 @@ internal class CarLifeChannelStreamReader(
         targetOffset: Int,
         deadlineNanos: Long,
     ): Int {
-        if (pendingOffset == pending.size) {
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0) {
-                throw SocketTimeoutException("Timed out reading a CarLife channel frame")
-            }
-            val remainingMillis = maxOf(
-                1L,
-                TimeUnit.NANOSECONDS.toMillis(remainingNanos),
-            )
-            val next = stream.recv(READ_CHUNK_BYTES, remainingMillis)
-                ?: throw SocketTimeoutException("Timed out reading a CarLife channel frame")
-            if (next.isEmpty()) throw EOFException("CarLife channel transport closed")
-            pending = next
-            pendingOffset = 0
+        val remainingNanos = deadlineNanos - System.nanoTime()
+        if (remainingNanos <= 0) {
+            throw SocketTimeoutException("Timed out reading a CarLife channel frame")
         }
-        val count = minOf(pending.size - pendingOffset, target.size - targetOffset)
-        pending.copyInto(target, targetOffset, pendingOffset, pendingOffset + count)
-        pendingOffset += count
-        if (pendingOffset == pending.size) {
-            pending = ByteArray(0)
-            pendingOffset = 0
-        }
+        val remainingMillis = maxOf(
+            1L,
+            TimeUnit.NANOSECONDS.toMillis(remainingNanos),
+        )
+        val count = stream.recvInto(
+            target,
+            targetOffset,
+            target.size - targetOffset,
+            remainingMillis,
+        ) ?: throw SocketTimeoutException("Timed out reading a CarLife channel frame")
+        if (count == 0) throw EOFException("CarLife channel transport closed")
         return targetOffset + count
     }
 
@@ -280,18 +271,11 @@ internal class CarLifeChannelStreamReader(
             ((this[offset + 1].toInt() and 0xff) shl 16) or
             ((this[offset + 2].toInt() and 0xff) shl 8) or
             (this[offset + 3].toInt() and 0xff)
-
-    private companion object {
-        const val READ_CHUNK_BYTES = 64 * 1024
-    }
 }
 
 internal class CarLifeFrameReader(
     private val stream: BlockingDuplexByteStream,
 ) {
-    private var pending = ByteArray(0)
-    private var pendingOffset = 0
-
     fun read(timeoutMillis: Long): CarLifeFrame {
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         val deadlineNanos = System.nanoTime() +
@@ -325,19 +309,6 @@ internal class CarLifeFrameReader(
         val result = ByteArray(byteCount)
         var copied = 0
         while (copied < byteCount) {
-            val available = pending.size - pendingOffset
-            if (available > 0) {
-                val count = minOf(available, byteCount - copied)
-                pending.copyInto(result, copied, pendingOffset, pendingOffset + count)
-                copied += count
-                pendingOffset += count
-                if (pendingOffset == pending.size) {
-                    pending = ByteArray(0)
-                    pendingOffset = 0
-                }
-                continue
-            }
-
             val remainingNanos = deadlineNanos - System.nanoTime()
             if (remainingNanos <= 0) {
                 throw SocketTimeoutException("Timed out reading a CarLife frame")
@@ -346,13 +317,14 @@ internal class CarLifeFrameReader(
                 1L,
                 TimeUnit.NANOSECONDS.toMillis(remainingNanos),
             )
-            val next = stream.recv(
-                READ_CHUNK_BYTES,
+            val count = stream.recvInto(
+                result,
+                copied,
+                byteCount - copied,
                 remainingMillis,
             ) ?: throw SocketTimeoutException("Timed out reading a CarLife frame")
-            if (next.isEmpty()) throw EOFException("CarLife transport closed")
-            pending = next
-            pendingOffset = 0
+            if (count == 0) throw EOFException("CarLife transport closed")
+            copied += count
         }
         return result
     }
@@ -365,7 +337,6 @@ internal class CarLifeFrameReader(
 
     companion object {
         private const val OUTER_HEADER_BYTES = 8
-        private const val READ_CHUNK_BYTES = 16 * 1024
     }
 }
 

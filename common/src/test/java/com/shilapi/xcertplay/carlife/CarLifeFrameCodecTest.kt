@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarLifeFrameCodecTest {
@@ -199,6 +200,26 @@ class CarLifeFrameCodecTest {
     }
 
     @Test
+    fun readersRequestDataDirectlyIntoFrameBuffers() {
+        val expected = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
+            payload = hex("000000016501"),
+            timestamp = 1234,
+        )
+        val framedStream = DirectStream(CarLifeFrameCodec.encode(expected))
+        val channelStream = DirectStream(CarLifeFrameCodec.encodeBody(expected))
+
+        assertFrameEquals(expected, CarLifeFrameReader(framedStream).read(1_000))
+        assertFrameEquals(
+            expected,
+            CarLifeChannelStreamReader(channelStream, CarLifeChannel.VIDEO).read(1_000),
+        )
+        assertTrue(framedStream.directReads > 0)
+        assertTrue(channelStream.directReads > 0)
+    }
+
+    @Test
     fun oversizedOuterBodyIsRejectedBeforeAllocation() {
         val stream = FakeStream(
             hex("0000000104000001"),
@@ -227,6 +248,35 @@ class CarLifeFrameCodecTest {
             if (next.size <= maxBytes) return next
             chunks.addFirst(next.copyOfRange(maxBytes, next.size))
             return next.copyOf(maxBytes)
+        }
+
+        override fun close() = Unit
+    }
+
+    private class DirectStream(
+        private val bytes: ByteArray,
+    ) : BlockingDuplexByteStream {
+        private var cursor = 0
+        var directReads = 0
+            private set
+
+        override fun send(data: ByteArray) = Unit
+
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? =
+            throw AssertionError("Reader allocated through recv() instead of using recvInto()")
+
+        override fun recvInto(
+            target: ByteArray,
+            offset: Int,
+            maxBytes: Int,
+            timeoutMillis: Long,
+        ): Int {
+            if (cursor == bytes.size) return 0
+            val count = minOf(maxBytes, bytes.size - cursor)
+            bytes.copyInto(target, offset, cursor, cursor + count)
+            cursor += count
+            directReads++
+            return count
         }
 
         override fun close() = Unit

@@ -505,7 +505,10 @@ private class ScriptedStream : BlockingDuplexByteStream {
                 val millis = TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1L)
                 recvGate.wait(millis)
             }
-            return incoming.removeFirst()
+            val next = incoming.removeFirst()
+            if (next.size <= maxBytes) return next
+            incoming.addFirst(next.copyOfRange(maxBytes, next.size))
+            return next.copyOf(maxBytes)
         }
     }
 

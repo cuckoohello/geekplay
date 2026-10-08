@@ -550,18 +550,30 @@ internal class TcpBlockingDuplexByteStream(
 
     override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
         require(maxBytes > 0) { "maxBytes must be positive" }
+        val buffer = ByteArray(maxBytes)
+        val read = recvInto(buffer, 0, buffer.size, timeoutMillis) ?: return null
+        return when {
+            read == 0 -> ByteArray(0)
+            read == buffer.size -> buffer
+            else -> buffer.copyOf(read)
+        }
+    }
+
+    override fun recvInto(
+        target: ByteArray,
+        offset: Int,
+        maxBytes: Int,
+        timeoutMillis: Long,
+    ): Int? {
+        require(offset >= 0 && maxBytes > 0 && offset <= target.size - maxBytes) {
+            "Invalid receive range offset=$offset maxBytes=$maxBytes size=${target.size}"
+        }
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         socket.soTimeout = timeoutMillis.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-        val buffer = ByteArray(maxBytes)
-        val read = try {
-            input.read(buffer)
+        return try {
+            input.read(target, offset, maxBytes).coerceAtLeast(0)
         } catch (_: SocketTimeoutException) {
-            return null
-        }
-        return when {
-            read < 0 -> ByteArray(0)
-            read == buffer.size -> buffer
-            else -> buffer.copyOfRange(0, read)
+            null
         }
     }
 

@@ -312,7 +312,7 @@ private class AndroidCarLifeUsbStream(
     private val writeLock = Any()
     private val outRequest = UsbRequest().also { it.initialize(connection, outputEndpoint) }
     private val inRequest = UsbRequest().also { it.initialize(connection, inputEndpoint) }
-    private val inputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES)
+    private val inputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES).apply { limit(0) }
     private val outputBuffer = ByteBuffer.allocateDirect(USB_TRANSFER_BYTES)
     private val completionRouter = CarLifeUsbCompletionRouter<UsbRequest>(
         CarLifeUsbCompletionSource(::waitForNextRequest),
@@ -330,24 +330,50 @@ private class AndroidCarLifeUsbStream(
         writer.send(data)
     }
 
-    override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? =
-        synchronized(readLock) {
-            checkOpen()
-            require(maxBytes > 0) { "maxBytes must be positive" }
-            require(timeoutMillis > 0) { "timeoutMillis must be positive" }
-            val capacity = minOf(maxBytes, USB_TRANSFER_BYTES)
-            val buffer = inputBuffer
-            buffer.clear()
-            buffer.limit(capacity)
-            if (!queueRequest(inRequest, buffer)) return@synchronized null
-            if (!completionRouter.await(inRequest, timeoutMillis)) return@synchronized null
-            val transferred = buffer.position()
-            if (transferred <= 0) return@synchronized null
-            val out = ByteArray(transferred)
-            buffer.flip()
-            buffer.get(out, 0, transferred)
-            out
+    override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+        require(maxBytes > 0) { "maxBytes must be positive" }
+        val output = ByteArray(minOf(maxBytes, USB_TRANSFER_BYTES))
+        val read = recvInto(output, 0, output.size, timeoutMillis) ?: return null
+        return when {
+            read == 0 -> ByteArray(0)
+            read == output.size -> output
+            else -> output.copyOf(read)
         }
+    }
+
+    override fun recvInto(
+        target: ByteArray,
+        offset: Int,
+        maxBytes: Int,
+        timeoutMillis: Long,
+    ): Int? = synchronized(readLock) {
+        checkOpen()
+        require(offset >= 0 && maxBytes > 0 && offset <= target.size - maxBytes) {
+            "Invalid receive range offset=$offset maxBytes=$maxBytes size=${target.size}"
+        }
+        require(timeoutMillis > 0) { "timeoutMillis must be positive" }
+        val buffer = inputBuffer
+        if (!buffer.hasRemaining()) {
+            buffer.clear()
+            if (!queueRequest(inRequest, buffer)) {
+                buffer.limit(0)
+                return@synchronized null
+            }
+            if (!completionRouter.await(inRequest, timeoutMillis)) {
+                buffer.limit(0)
+                return@synchronized null
+            }
+            val transferred = buffer.position()
+            if (transferred <= 0) {
+                buffer.limit(0)
+                return@synchronized null
+            }
+            buffer.flip()
+        }
+        val count = minOf(maxBytes, buffer.remaining())
+        buffer.get(target, offset, count)
+        count
+    }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return

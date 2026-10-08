@@ -134,8 +134,13 @@ class CarLifeHotspotStreamReaderTest {
     private class QueueStream(chunks: List<ByteArray>) : BlockingDuplexByteStream {
         private val pending = ArrayDeque(chunks)
         override fun send(data: ByteArray) = Unit
-        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? =
-            if (pending.isEmpty()) null else pending.removeFirst()
+        override fun recv(maxBytes: Int, timeoutMillis: Long): ByteArray? {
+            if (pending.isEmpty()) return null
+            val next = pending.removeFirst()
+            if (next.size <= maxBytes) return next
+            pending.addFirst(next.copyOfRange(maxBytes, next.size))
+            return next.copyOf(maxBytes)
+        }
         override fun close() = Unit
     }
 }
