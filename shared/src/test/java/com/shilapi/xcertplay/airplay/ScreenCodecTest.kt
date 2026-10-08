@@ -1,11 +1,32 @@
 package com.shilapi.xcertplay.airplay
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Test
 
 class ScreenCodecTest {
+    @Test
+    fun readsFrameTimeFromScreenHeader() {
+        val header = ByteArray(128)
+        val timestamp = (3L shl 32) or 0x4000_0000L
+        for (index in 0 until 8) {
+            header[8 + index] = (timestamp ushr (8 * index)).toByte()
+        }
+        assertEquals(3_250_000_000L, ScreenCodec.senderNanos(header))
+
+        val nextTimestamp = timestamp + 0x0444_4444L
+        for (index in 0 until 8) {
+            header[8 + index] = (nextTimestamp ushr (8 * index)).toByte()
+        }
+        assertEquals(
+            16_666_666L,
+            ScreenCodec.senderNanos(header) - 3_250_000_000L,
+        )
+        assertEquals(0L, ScreenCodec.senderNanos(ByteArray(12)))
+    }
+
     @Test
     fun decryptFrameIgnoresUnusedReusableBufferCapacity() {
         val key = ByteArray(32) { (it + 1).toByte() }

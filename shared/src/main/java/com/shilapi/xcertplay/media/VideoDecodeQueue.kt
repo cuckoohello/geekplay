@@ -10,7 +10,12 @@ import kotlin.concurrent.withLock
 
 internal sealed interface VideoJob {
     data class Config(val codec: VideoCodec, val codecData: ByteArray) : VideoJob
-    data class Frame(val nalus: ByteArray, val receivedNs: Long = System.nanoTime()) : VideoJob
+    data class Frame(
+        val nalus: ByteArray,
+        val receivedNs: Long = System.nanoTime(),
+        val senderNanos: Long = 0L,
+        val arrivalNanos: Long = 0L,
+    ) : VideoJob
     data class SurfaceChanged(val surface: Surface?) : VideoJob
     data object Resync : VideoJob
 }

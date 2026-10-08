@@ -27,6 +27,8 @@ class ScreenStream(
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
         fun onFrame(naluBytes: ByteArray) {}
+        fun onFrame(naluBytes: ByteArray, senderNanos: Long, arrivalNanos: Long) =
+            onFrame(naluBytes)
         fun onClosed(cause: Throwable?) {}
     }
 
@@ -81,8 +83,9 @@ class ScreenStream(
                 if (bodySize !in 0..MAX_BODY) break
                 if (body.size < bodySize) body = ByteArray(bodySize)
                 if (!readFully(input, body, bodySize)) break
+                val arrivalNanos = System.nanoTime()
                 stats.received(header.size + bodySize)
-                onMessage(header, body, bodySize)
+                onMessage(header, body, bodySize, arrivalNanos)
                 stats.processed()
             }
         } catch (error: Exception) {
@@ -95,7 +98,12 @@ class ScreenStream(
         }
     }
 
-    private fun onMessage(header: ByteArray, body: ByteArray, bodySize: Int) {
+    private fun onMessage(
+        header: ByteArray,
+        body: ByteArray,
+        bodySize: Int,
+        arrivalNanos: Long,
+    ) {
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
                 val sealed = bodySize >= ScreenCodec.TAG_SIZE
@@ -115,7 +123,11 @@ class ScreenStream(
                         "video first decrypted frame sealed=$bodySize plain=${payload.size}",
                     )
                 }
-                listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
+                listener.onFrame(
+                    ScreenCodec.lengthPrefixedToAnnexB(payload),
+                    ScreenCodec.senderNanos(header),
+                    arrivalNanos,
+                )
             }
             OP_VIDEO_CONFIG -> {
                 val (codec, codecData) = ScreenCodec.detectConfig(body.copyOf(bodySize))
@@ -152,6 +164,18 @@ class ScreenStream(
 
 /** Extracts the avcC/hvcC codec-data record from a VideoConfig payload. */
 object ScreenCodec {
+    /** Reads the little-endian NTP 32.32 frame timestamp from bytes 8 through 15. */
+    fun senderNanos(header: ByteArray): Long {
+        if (header.size < SENDER_TIME_OFFSET + Long.SIZE_BYTES) return 0L
+        var raw = 0L
+        for (index in Long.SIZE_BYTES - 1 downTo 0) {
+            raw = (raw shl 8) or
+                (header[SENDER_TIME_OFFSET + index].toLong() and 0xff)
+        }
+        return (raw ushr 32) * NANOS_PER_SECOND +
+            ((raw and 0xffff_ffffL) * NANOS_PER_SECOND ushr 32)
+    }
+
     internal fun decryptFrame(
         opener: Chacha20Poly1305Opener,
         counter: Long,
@@ -230,6 +254,8 @@ object ScreenCodec {
         ((source[offset].toInt() and 0xff) shl 8) or (source[offset + 1].toInt() and 0xff)
 
     const val TAG_SIZE = 16
+    private const val SENDER_TIME_OFFSET = 8
+    private const val NANOS_PER_SECOND = 1_000_000_000L
 }
 
 private fun ByteArray.startsWithStartCode(): Boolean =
