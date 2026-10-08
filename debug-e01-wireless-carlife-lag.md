@@ -1,5 +1,5 @@
 # Debug Session: e01-wireless-carlife-lag
-- **Status**: [OPEN - FIX READY FOR DEVICE VERIFICATION]
+- **Status**: [LOCAL VERIFIED - DEVICE RE-VERIFICATION PENDING]
 - **Issue**: Wireless CarLife is connected on the GKUI E01 but video and interaction are visibly sluggish.
 - **Debug Server**: http://127.0.0.1:7779/event
 - **Log File**: `.dbg/trae-debug-log-e01-wireless-carlife-lag.ndjson`
@@ -39,7 +39,10 @@
 ## Rollback
 - Baseline phase is read-only and requires no rollback.
 - Any later instrumentation must be wrapped in `debug-point` regions and removed after confirmation.
-- Any later behavioral fix must be independently revertible and must not alter the wired USB fix commits.
+- Revert `c997203a`, then `4e75de68`, to remove both the corrected and interim
+  Wi-Fi Direct device-name changes.
+- Revert `680f9b1f` to restore the prior hotspot video request.
+- These wireless reverts do not alter the wired USB fix commits.
 
 ## Acceptance Criteria
 - Identify the active wireless transport and endpoint from device evidence.
@@ -95,4 +98,9 @@
   group-callback completeness defect. The name is a discovery key, not display-only identity:
   the controller may continue only after the backend recovers the exact framework-advertised
   value from the same GE13 sources used by `WifiP2pServiceImpl`.
-- Local tests and build verification remain pending. Post-fix E01 results remain pending because the head unit is disconnected.
+- `WifiP2pRadioTransitionTest` and `WirelessCarLifeControllerTest` pass for the exact-name
+  source priority and fail-fast behavior.
+- `NativeCarLifeSessionTest` passes for 1280x480 hotspot output and unchanged
+  1920x720 USB/Wi-Fi Direct output.
+- Full build verification is recorded against the final release artifact. Post-fix E01
+  results remain pending because the head unit is disconnected.
