@@ -78,12 +78,22 @@ internal data class CarLifeSubscriptionList(
     val modules: List<CarLifeSubscriptionModule>,
 )
 
+internal data class CarLifeModuleStatus(
+    val moduleId: Int,
+    val statusId: Int,
+)
+
+internal data class CarLifeModuleStatusList(
+    val statuses: List<CarLifeModuleStatus>,
+)
+
 internal data class CarLifeNavigationInfo(
     val action: Int,
     val nextTurn: Int,
     val roadName: String,
     val totalDistanceMeters: Int,
     val remainDistanceMeters: Int,
+    val remainingTimeSeconds: Int,
 )
 
 internal data class CarLifeCarGps(
@@ -296,6 +306,24 @@ internal object CarLifeProtoCodec {
         return CarLifeSubscriptionList(modules)
     }
 
+    fun decodeModuleStatusList(payload: ByteArray): CarLifeModuleStatusList {
+        val fields = ProtoFields.parse(payload)
+        val expectedCount = fields.requiredInt32(1)
+        val statuses = fields.repeatedBytes(2).map { encoded ->
+            val statusFields = ProtoFields.parse(encoded)
+            CarLifeModuleStatus(
+                moduleId = statusFields.requiredInt32(1),
+                statusId = statusFields.requiredInt32(2),
+            )
+        }
+        if (expectedCount != statuses.size) {
+            throw CarLifeProtocolException(
+                "Module status count $expectedCount does not match ${statuses.size} entries",
+            )
+        }
+        return CarLifeModuleStatusList(statuses)
+    }
+
     fun decodeNavigationInfo(payload: ByteArray): CarLifeNavigationInfo {
         val fields = ProtoFields.parse(payload)
         return CarLifeNavigationInfo(
@@ -304,6 +332,7 @@ internal object CarLifeProtoCodec {
             roadName = fields.requiredString(3),
             totalDistanceMeters = fields.requiredInt32(4),
             remainDistanceMeters = fields.requiredInt32(5),
+            remainingTimeSeconds = fields.requiredInt32(6),
         )
     }
 

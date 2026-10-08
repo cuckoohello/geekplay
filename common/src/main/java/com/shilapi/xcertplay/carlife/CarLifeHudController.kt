@@ -103,6 +103,7 @@ internal class CarLifeHudController(
         if (frame.channel != CarLifeChannel.COMMAND) return
         if (
             frame.serviceType != CarLifeService.CARLIFE_DATA_SUBSCRIBE_DONE &&
+            frame.serviceType != CarLifeService.MODULE_STATUS &&
             frame.serviceType != CarLifeService.NAVI_NEXT_TURN_INFO
         ) {
             return
@@ -113,6 +114,8 @@ internal class CarLifeHudController(
                 when (frame.serviceType) {
                     CarLifeService.CARLIFE_DATA_SUBSCRIBE_DONE ->
                         acceptSubscription(frame.payload)
+                    CarLifeService.MODULE_STATUS ->
+                        acceptModuleStatus(frame.payload)
                     CarLifeService.NAVI_NEXT_TURN_INFO ->
                         acceptNavigation(frame.payload)
                 }
@@ -174,6 +177,23 @@ internal class CarLifeHudController(
         }
     }
 
+    private fun acceptModuleStatus(payload: ByteArray) {
+        val status = CarLifeProtoCodec.decodeModuleStatusList(payload)
+            .statuses
+            .lastOrNull { it.moduleId == NAVIGATION_MODULE_ID }
+            ?: return
+        when (status.statusId) {
+            NAVIGATION_STATUS_START ->
+                log("CarLife HUD navigation module started")
+            NAVIGATION_STATUS_IDLE,
+            NAVIGATION_STATUS_STOP -> {
+                lastGuidanceNs = null
+                output.clear()
+                log("CarLife HUD navigation module stopped status=${status.statusId}")
+            }
+        }
+    }
+
     private fun acceptNavigation(payload: ByteArray) {
         if (state != SubscriptionState.ACTIVE) return
         val navigation = CarLifeProtoCodec.decodeNavigationInfo(payload)
@@ -185,8 +205,8 @@ internal class CarLifeHudController(
                     roundaboutExit = 0,
                     nextRoad = navigation.roadName,
                     nextDistanceMeters = navigation.remainDistanceMeters.toLong(),
-                    destinationDistanceMeters = UNKNOWN_HUD_VALUE,
-                    etaSeconds = UNKNOWN_HUD_VALUE,
+                    destinationDistanceMeters = navigation.totalDistanceMeters.toLong(),
+                    etaSeconds = navigation.remainingTimeSeconds.toLong(),
                 )
                 output.showGuidance(info)
                 lastGuidanceNs = nanoTime()
@@ -241,10 +261,13 @@ internal class CarLifeHudController(
 
     private companion object {
         const val TURN_BY_TURN_MODULE_ID = 0
+        const val NAVIGATION_MODULE_ID = 2
+        const val NAVIGATION_STATUS_IDLE = 0
+        const val NAVIGATION_STATUS_START = 1
+        const val NAVIGATION_STATUS_STOP = 2
         const val ACTION_SHOW = 1
         const val ACTION_UPDATE = 2
         const val ACTION_HIDE = 3
-        const val UNKNOWN_HUD_VALUE = -1L
         const val STALE_CHECK_MILLIS = 1_000L
         const val STALE_GUIDANCE_NS = 30_000_000_000L
         val SUBSCRIPTION_PAYLOAD = CarLifeProtoCodec.encode(

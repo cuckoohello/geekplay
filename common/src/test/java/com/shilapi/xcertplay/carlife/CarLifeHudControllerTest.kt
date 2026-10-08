@@ -67,7 +67,7 @@ class CarLifeHudControllerTest {
     }
 
     @Test
-    fun showUpdateAndHidePublishOnlySupportedHudFields() {
+    fun showUpdateAndHidePublishStandardNavigationFields() {
         val output = RecordingHudOutput()
         val logs = mutableListOf<String>()
         val controller = controller(output = output, logs = logs)
@@ -82,6 +82,7 @@ class CarLifeHudControllerTest {
                     roadName = "Secret Road",
                     totalDistance = 4_500,
                     remainDistance = 120,
+                    remainingTime = 600,
                 ),
             ),
         )
@@ -94,6 +95,7 @@ class CarLifeHudControllerTest {
                     roadName = "Secret Road",
                     totalDistance = 4_500,
                     remainDistance = 80,
+                    remainingTime = 570,
                 ),
             ),
         )
@@ -105,13 +107,15 @@ class CarLifeHudControllerTest {
                 roundaboutExit = 0,
                 nextRoad = "Secret Road",
                 nextDistanceMeters = 120,
-                destinationDistanceMeters = -1,
-                etaSeconds = -1,
+                destinationDistanceMeters = 4_500,
+                etaSeconds = 600,
             ),
             output.guidance.first(),
         )
         assertEquals(20, output.guidance.last().icon)
         assertEquals(80, output.guidance.last().nextDistanceMeters)
+        assertEquals(4_500, output.guidance.last().destinationDistanceMeters)
+        assertEquals(570, output.guidance.last().etaSeconds)
         assertFalse(logs.any { it.contains("Secret Road") })
 
         controller.accept(
@@ -121,6 +125,40 @@ class CarLifeHudControllerTest {
             ),
         )
         assertEquals(1, output.clearCount)
+        controller.close()
+    }
+
+    @Test
+    fun navigationModuleIdleAndStopClearGuidance() {
+        val output = RecordingHudOutput()
+        val controller = controller(output = output)
+        activate(controller)
+        controller.accept(command(CarLifeService.NAVI_NEXT_TURN_INFO, navigationPayload()))
+
+        controller.accept(
+            command(
+                CarLifeService.MODULE_STATUS,
+                moduleStatusPayload(2 to 1, 3 to 0),
+            ),
+        )
+        assertEquals(0, output.clearCount)
+
+        controller.accept(
+            command(
+                CarLifeService.MODULE_STATUS,
+                moduleStatusPayload(2 to 2),
+            ),
+        )
+        assertEquals(1, output.clearCount)
+
+        controller.accept(command(CarLifeService.NAVI_NEXT_TURN_INFO, navigationPayload()))
+        controller.accept(
+            command(
+                CarLifeService.MODULE_STATUS,
+                moduleStatusPayload(2 to 0),
+            ),
+        )
+        assertEquals(2, output.clearCount)
         controller.close()
     }
 
@@ -228,6 +266,7 @@ class CarLifeHudControllerTest {
         roadName: String = "Road",
         totalDistance: Int = 1_000,
         remainDistance: Int = 100,
+        remainingTime: Int = 300,
     ): ByteArray =
         ByteArrayOutputStream().apply {
             int32(1, action)
@@ -235,7 +274,21 @@ class CarLifeHudControllerTest {
             string(3, roadName)
             int32(4, totalDistance)
             int32(5, remainDistance)
-            bytes(6, byteArrayOf(1, 2, 3))
+            int32(6, remainingTime)
+        }.toByteArray()
+
+    private fun moduleStatusPayload(vararg statuses: Pair<Int, Int>): ByteArray =
+        ByteArrayOutputStream().apply {
+            int32(1, statuses.size)
+            statuses.forEach { (moduleId, statusId) ->
+                bytes(
+                    2,
+                    ByteArrayOutputStream().apply {
+                        int32(1, moduleId)
+                        int32(2, statusId)
+                    }.toByteArray(),
+                )
+            }
         }.toByteArray()
 
     private fun ByteArrayOutputStream.int32(fieldNumber: Int, value: Int) {

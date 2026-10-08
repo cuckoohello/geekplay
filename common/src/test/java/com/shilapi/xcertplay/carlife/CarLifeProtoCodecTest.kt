@@ -134,13 +134,14 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
-    fun navigationDecoderIgnoresOldAndHonorFieldSixWireTypes() {
+    fun decodesStandardNavigationAndModuleStatusMessages() {
         val expected = CarLifeNavigationInfo(
             action = 1,
             nextTurn = 3,
             roadName = "East Road",
             totalDistanceMeters = 1_200,
             remainDistanceMeters = 85,
+            remainingTimeSeconds = 300,
         )
         val fieldsOneToFive = "080110031a094561737420526f616420b0092855"
 
@@ -151,11 +152,27 @@ class CarLifeProtoCodecTest {
             ),
         )
         assertEquals(
-            expected,
-            CarLifeProtoCodec.decodeNavigationInfo(
-                hex(fieldsOneToFive + "3203010203"),
+            CarLifeModuleStatusList(
+                statuses = listOf(
+                    CarLifeModuleStatus(moduleId = 2, statusId = 1),
+                    CarLifeModuleStatus(moduleId = 3, statusId = 0),
+                ),
+            ),
+            CarLifeProtoCodec.decodeModuleStatusList(
+                hex("0802120408021001120408031000"),
             ),
         )
+    }
+
+    @Test
+    fun rejectsNonStandardNavigationFieldSix() {
+        val fieldsOneToFive = "080110031a094561737420526f616420b0092855"
+
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeNavigationInfo(
+                hex(fieldsOneToFive + "3203010203"),
+            )
+        }
     }
 
     @Test
@@ -180,6 +197,9 @@ class CarLifeProtoCodecTest {
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeSubscriptionList(hex("0802120408001001"))
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeModuleStatusList(hex("0802120408021001"))
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeNavigationInfo(hex("080110031a00"))
