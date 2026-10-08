@@ -125,6 +125,7 @@ internal class NativeCarLifeSession(
     private val streamFactory: CarLifeUsbStreamFactory,
     private val handshake: CarLifeHandshake,
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
+    hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
 ) : CarLifeSession {
     private val usbManager =
         activity.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -134,11 +135,13 @@ internal class NativeCarLifeSession(
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val sendLock = Any()
+    private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
     private val projection = projectionFactory.create(
         activity,
         handshake.videoEncoderInfo,
-        CarLifeFrameSender(::sendProjectionFrame),
+        frameSender,
     )
+    private val hud = hudFactory.create(activity, frameSender)
 
     override val projectionView: View = projection.view
 
@@ -156,6 +159,8 @@ internal class NativeCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { hud.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
         stream?.let { runCatching { it.close() } }
         stream = null
         projection.close()
@@ -196,6 +201,7 @@ internal class NativeCarLifeSession(
                                 "service=${frame.serviceType} payload=${frame.payload.size}",
                         )
                     }
+                    hud.accept(frame)
                     projection.accept(frame)
                     handshake.accept(frame)
                 } catch (_: SocketTimeoutException) {
@@ -227,6 +233,8 @@ internal class NativeCarLifeSession(
                 listener.onRuntimeFailure(error)
             }
         } finally {
+            runCatching { hud.close() }
+                .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
             val owned = stream
             stream = null
             runCatching { owned?.close() }
@@ -248,7 +256,10 @@ internal class NativeCarLifeSession(
         output.events.forEach { event ->
             when (event) {
                 is CarLifeHandshakeEvent.Progress -> listener.onProgress(event.percent)
-                CarLifeHandshakeEvent.Established -> listener.onEstablished()
+                CarLifeHandshakeEvent.Established -> {
+                    listener.onEstablished()
+                    hud.onEstablished()
+                }
                 CarLifeHandshakeEvent.FirstVideoPacket -> {
                     Log.i(TAG, "first video packet received")
                     listener.onFirstVideoPacket()

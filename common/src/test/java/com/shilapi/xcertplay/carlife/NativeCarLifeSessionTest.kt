@@ -53,6 +53,10 @@ class NativeCarLifeSessionTest {
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
                 CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1280, 720, 30)),
             ),
+            command(
+                CarLifeService.CARLIFE_DATA_SUBSCRIBE_DONE,
+                byteArrayOf(8, 1, 18, 4, 8, 0, 16, 1),
+            ),
             CarLifeFrame(
                 channel = CarLifeChannel.VIDEO,
                 serviceType = CarLifeService.VIDEO_DATA,
@@ -90,6 +94,8 @@ class NativeCarLifeSessionTest {
                 CarLifeService.HU_DEVICE_INFO,
                 CarLifeService.VIDEO_ENCODER_INIT,
                 CarLifeService.VIDEO_ENCODER_START,
+                CarLifeService.CARLIFE_DATA_SUBSCRIBE,
+                CarLifeService.CARLIFE_DATA_SUBSCRIBE_START,
             ),
             sentServices,
         )
@@ -109,6 +115,12 @@ class NativeCarLifeSessionTest {
 
         session.close()
         assertTrue(stream.closed)
+        assertEquals(
+            CarLifeService.CARLIFE_DATA_SUBSCRIBE_STOP,
+            synchronized(stream.sent) {
+                CarLifeFrameCodec.decode(stream.sent.last()).serviceType
+            },
+        )
     }
 
     private fun config(): CarLifeHandshakeConfig =

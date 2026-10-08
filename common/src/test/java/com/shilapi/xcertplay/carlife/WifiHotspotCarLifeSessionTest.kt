@@ -93,6 +93,14 @@ class WifiHotspotCarLifeSessionTest {
 
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_START)
         listener.awaitEstablished()
+        awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.CARLIFE_DATA_SUBSCRIBE_DONE,
+                hex("0801120408001001"),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE_START)
 
         videoStream.enqueue(
             CarLifeFrameCodec.encodeBody(
@@ -105,6 +113,7 @@ class WifiHotspotCarLifeSessionTest {
         )
         listener.awaitFirstVideoPacket()
         session.close()
+        awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE_STOP)
     }
 
     @Test
@@ -259,6 +268,9 @@ class WifiHotspotCarLifeSessionTest {
 
         fun encodeVideoInit(width: Int, height: Int, frameRate: Int): ByteArray =
             protoVarInt(1, width) + protoVarInt(2, height) + protoVarInt(3, frameRate)
+
+        fun hex(value: String): ByteArray =
+            value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }
 }
 

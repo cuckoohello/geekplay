@@ -45,6 +45,7 @@ internal class WifiHotspotCarLifeSession(
         CarLifeWifiDiscoveryMode.UDP_BROADCAST,
     private val socketFactory: HotspotSocketFactory = DefaultHotspotSocketFactory,
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
+    hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
 ) : CarLifeSession {
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-wifi").apply { isDaemon = true }
@@ -60,11 +61,13 @@ internal class WifiHotspotCarLifeSession(
     private val attachedPhoneIp = AtomicReference<String?>()
     private val attachedPhone = CountDownLatch(1)
     private val handshakeLock = Any()
+    private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
     private val projection = projectionFactory.create(
         activity,
         handshake.videoEncoderInfo,
-        CarLifeFrameSender(::sendProjectionFrame),
+        frameSender,
     )
+    private val hud = hudFactory.create(activity, frameSender)
 
     override val projectionView: View = projection.view
 
@@ -92,6 +95,8 @@ internal class WifiHotspotCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { hud.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
         runCatching { udpSocket?.close() }
         udpSocket = null
         commandStream = null
@@ -142,6 +147,7 @@ internal class WifiHotspotCarLifeSession(
                         TAG,
                         "rx 7240 service=${frame.serviceType} payload=${frame.payload.size}",
                     )
+                    hud.accept(frame)
                     projection.accept(frame)
                     synchronized(handshakeLock) { handshake.accept(frame) }
                 } catch (_: SocketTimeoutException) {
@@ -162,6 +168,8 @@ internal class WifiHotspotCarLifeSession(
         } finally {
             runCatching { udpSocket?.close() }
             udpSocket = null
+            runCatching { hud.close() }
+                .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
             commandStream = null
         }
     }
@@ -326,7 +334,10 @@ internal class WifiHotspotCarLifeSession(
         events.forEach { event ->
             when (event) {
                 is CarLifeHandshakeEvent.Progress -> listener.onProgress(event.percent)
-                CarLifeHandshakeEvent.Established -> listener.onEstablished()
+                CarLifeHandshakeEvent.Established -> {
+                    listener.onEstablished()
+                    hud.onEstablished()
+                }
                 CarLifeHandshakeEvent.FirstVideoPacket -> {
                     Log.i(TAG, "first video packet received")
                     listener.onFirstVideoPacket()

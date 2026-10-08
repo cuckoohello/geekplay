@@ -9,7 +9,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal data class AmapNavigationInfo(
+data class AmapNavigationInfo(
     val icon: Int,
     val roundaboutExit: Int,
     val nextRoad: String,
@@ -18,7 +18,7 @@ internal data class AmapNavigationInfo(
     val etaSeconds: Long,
 ) {
     companion object {
-        fun active(guidance: RouteGuidance): AmapNavigationInfo = AmapNavigationInfo(
+        internal fun active(guidance: RouteGuidance): AmapNavigationInfo = AmapNavigationInfo(
             icon = AmapManeuverIcons.icon(guidance.maneuverType, guidance.drivingSide),
             roundaboutExit = AmapManeuverIcons.roundaboutExit(guidance.maneuverType),
             nextRoad = guidance.road,
@@ -75,22 +75,187 @@ internal object AmapManeuverIcons {
     private const val ICON_KEEP_DIRECTION = 20
 }
 
-/** Sends CarPlay route guidance through the implicit broadcast contract used by AMap Auto. */
+interface AmapHudOutput {
+    fun showGuidance(info: AmapNavigationInfo)
+    fun showArrival()
+    fun clear()
+}
+
+/** Publishes normalized route guidance through the implicit broadcast contract used by AMap Auto. */
+class AmapHudBroadcastOutput(
+    context: Context,
+    private val log: (String) -> Unit,
+) : AmapHudOutput {
+    private val appContext = context.applicationContext
+    private var showing = false
+    private var arrivalShowing = false
+    private var lastSent: AmapNavigationInfo? = null
+
+    @Synchronized
+    override fun showGuidance(info: AmapNavigationInfo) {
+        if (info == lastSent) return
+        if (arrivalShowing && !clearArrivalForNewRoute()) return
+        val firstUpdate = !showing
+        val previousIcon = lastSent?.icon
+
+        if (!showing && !sendNavigationState(NAVIGATION_STARTED)) {
+            return
+        }
+        if (!sendNavigationInfo(info)) {
+            if (!showing) sendNavigationState(NAVIGATION_ENDED)
+            return
+        }
+        if (firstUpdate) {
+            log(
+                "HUD guidance broadcast started icon=${info.icon} " +
+                    "nextMeters=${info.nextDistanceMeters} " +
+                    "remainingMeters=${info.destinationDistanceMeters}",
+            )
+        } else if (previousIcon != info.icon) {
+            log("HUD maneuver broadcast changed icon=${info.icon}")
+        }
+        showing = true
+        lastSent = info
+    }
+
+    @Synchronized
+    override fun showArrival() {
+        if (arrivalShowing) return
+        val needsStart = !showing
+        if (needsStart && !sendNavigationState(NAVIGATION_STARTED)) {
+            return
+        }
+        if (!sendNavigationState(NAVIGATION_ARRIVED)) {
+            if (needsStart) sendNavigationState(NAVIGATION_ENDED)
+            return
+        }
+        showing = true
+        arrivalShowing = true
+        lastSent = null
+        log("HUD destination indication started")
+    }
+
+    @Synchronized
+    override fun clear() {
+        if (!showing) {
+            showing = false
+            arrivalShowing = false
+            lastSent = null
+            return
+        }
+        val stopped = sendNavigationState(NAVIGATION_ENDED)
+        showing = false
+        arrivalShowing = false
+        lastSent = null
+        if (stopped) log("HUD guidance broadcast cleared")
+    }
+
+    private fun clearArrivalForNewRoute(): Boolean {
+        if (!sendNavigationState(NAVIGATION_ENDED)) {
+            return false
+        }
+        showing = false
+        arrivalShowing = false
+        lastSent = null
+        return true
+    }
+
+    private fun sendNavigationState(state: Int): Boolean =
+        sendHudBroadcast(
+            point = "broadcast-state",
+            intent = newHudIntent()
+                .putExtra(EXTRA_KEY_TYPE, NAVIGATION_STATE_KEY_TYPE)
+                .putExtra(EXTRA_STATE, state),
+        )
+
+    private fun sendNavigationInfo(info: AmapNavigationInfo): Boolean =
+        sendHudBroadcast(
+            point = "broadcast-guidance",
+            intent = newHudIntent()
+                .putExtra(EXTRA_KEY_TYPE, GUIDANCE_KEY_TYPE)
+                // Route guidance inputs do not include vehicle heading.
+                .putExtra(EXTRA_CAR_DIRECTION, -1)
+                .putExtra(EXTRA_ICON, info.icon)
+                .putExtra(EXTRA_SEG_REMAIN_DISTANCE, info.nextDistanceMeters.asHudInt())
+                .putExtra(EXTRA_SEG_REMAIN_TIME, -1)
+                .putExtra(EXTRA_ROAD_TYPE, -1)
+                .putExtra(EXTRA_LIMITED_SPEED, -1)
+                .putExtra(EXTRA_CAMERA_DISTANCE, -1)
+                .putExtra(EXTRA_ROUTE_ALL_DISTANCE, -1)
+                .putExtra(EXTRA_CAMERA_TYPE, -1)
+                .putExtra(EXTRA_NEXT_ROAD_NAME, info.nextRoad)
+                .putExtra(EXTRA_SAPA_DISTANCE, -1)
+                .putExtra(EXTRA_SAPA_TYPE, -1)
+                .putExtra(
+                    EXTRA_ROUTE_REMAIN_DISTANCE,
+                    info.destinationDistanceMeters.asHudOptionalInt(),
+                )
+                .putExtra(EXTRA_ROUTE_REMAIN_TIME, info.etaSeconds.asHudOptionalInt())
+                .putExtra(EXTRA_ROUNDABOUT_NUMBER, info.roundaboutExit)
+                .putExtra(EXTRA_SAPA_NAME, ""),
+        )
+
+    private fun sendHudBroadcast(
+        point: String,
+        intent: Intent,
+    ): Boolean {
+        return try {
+            appContext.sendBroadcast(intent)
+            true
+        } catch (error: Throwable) {
+            log("HUD $point failed=${error.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun newHudIntent(): Intent =
+        Intent(AUTONAVI_STANDARD_BROADCAST_SEND)
+
+    private fun Long.asHudInt(): Int = coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+
+    private fun Long.asHudOptionalInt(): Int =
+        if (this < 0) -1 else coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    private companion object {
+        const val AUTONAVI_STANDARD_BROADCAST_SEND = "AUTONAVI_STANDARD_BROADCAST_SEND"
+        const val EXTRA_KEY_TYPE = "KEY_TYPE"
+        const val EXTRA_STATE = "EXTRA_STATE"
+        const val EXTRA_CAR_DIRECTION = "CAR_DIRECTION"
+        const val EXTRA_ICON = "ICON"
+        const val EXTRA_SEG_REMAIN_DISTANCE = "SEG_REMAIN_DIS"
+        const val EXTRA_SEG_REMAIN_TIME = "SEG_REMAIN_TIME"
+        const val EXTRA_ROAD_TYPE = "ROAD_TYPE"
+        const val EXTRA_LIMITED_SPEED = "LIMITED_SPEED"
+        const val EXTRA_CAMERA_DISTANCE = "CAMERA_DIST"
+        const val EXTRA_ROUTE_ALL_DISTANCE = "ROUTE_ALL_DIS"
+        const val EXTRA_CAMERA_TYPE = "CAMERA_TYPE"
+        const val EXTRA_NEXT_ROAD_NAME = "NEXT_ROAD_NAME"
+        const val EXTRA_SAPA_DISTANCE = "SAPA_DIST"
+        const val EXTRA_SAPA_TYPE = "SAPA_TYPE"
+        const val EXTRA_ROUTE_REMAIN_DISTANCE = "ROUTE_REMAIN_DIS"
+        const val EXTRA_ROUTE_REMAIN_TIME = "ROUTE_REMAIN_TIME"
+        const val EXTRA_ROUNDABOUT_NUMBER = "ROUNG_ABOUT_NUM"
+        const val EXTRA_SAPA_NAME = "SAPA_NAME"
+        const val GUIDANCE_KEY_TYPE = 10001
+        const val NAVIGATION_STATE_KEY_TYPE = 10019
+        const val NAVIGATION_STARTED = 8
+        const val NAVIGATION_ARRIVED = 39
+        const val NAVIGATION_ENDED = 9
+    }
+}
+
+/** Parses CarPlay route guidance and forwards normalized updates to the AMap HUD output. */
 internal class AmapHudBroadcastBridge(
     context: Context,
     private val log: (String) -> Unit,
 ) : Closeable {
-    private val appContext = context.applicationContext
     private val route = RouteGuidanceState()
+    private val output: AmapHudOutput = AmapHudBroadcastOutput(context, log)
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val worker = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "geekplay-amap-hud").apply { isDaemon = true }
     }
-
-    private var showing = false
-    private var arrivalShowing = false
-    private var lastSent: AmapNavigationInfo? = null
 
     fun start() {
         if (!started.compareAndSet(false, true) || closed.get()) return
@@ -116,8 +281,8 @@ internal class AmapHudBroadcastBridge(
             val change = route.accept(frame.messageId, frame.payload)
             when (change) {
                 RouteGuidanceChange.GUIDANCE -> publishCurrent()
-                RouteGuidanceChange.ARRIVED -> publishArrival()
-                RouteGuidanceChange.CLEAR -> clearOutput()
+                RouteGuidanceChange.ARRIVED -> output.showArrival()
+                RouteGuidanceChange.CLEAR -> output.clear()
                 RouteGuidanceChange.NONE -> Unit
             }
         }
@@ -126,7 +291,7 @@ internal class AmapHudBroadcastBridge(
     fun clear() {
         dispatch("clear") {
             route.clear()
-            clearOutput()
+            output.clear()
         }
     }
 
@@ -136,7 +301,7 @@ internal class AmapHudBroadcastBridge(
             worker.execute {
                 runSafely("close") {
                     route.clear()
-                    clearOutput()
+                    output.clear()
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -148,11 +313,11 @@ internal class AmapHudBroadcastBridge(
 
     private fun tick() {
         if (route.arrivalActive()) {
-            if (!arrivalShowing) publishArrival()
+            output.showArrival()
             return
         }
         if (route.current() == null) {
-            clearOutput()
+            output.clear()
         } else {
             publishCurrent()
         }
@@ -160,123 +325,11 @@ internal class AmapHudBroadcastBridge(
 
     private fun publishCurrent() {
         val guidance = route.current() ?: run {
-            clearOutput()
+            output.clear()
             return
         }
-        val info = AmapNavigationInfo.active(guidance)
-        if (info == lastSent) return
-        if (arrivalShowing && !clearArrivalForNewRoute()) return
-        val firstUpdate = !showing
-        val previousIcon = lastSent?.icon
-
-        if (!showing && !sendNavigationState(NAVIGATION_STARTED)) {
-            return
-        }
-        if (!sendNavigationInfo(info)) {
-            if (!showing) sendNavigationState(NAVIGATION_ENDED)
-            return
-        }
-        if (firstUpdate) {
-            log(
-                "HUD guidance broadcast started icon=${info.icon} " +
-                    "nextMeters=${info.nextDistanceMeters} remainingMeters=${info.destinationDistanceMeters}",
-            )
-        } else if (previousIcon != info.icon) {
-            log("HUD maneuver broadcast changed icon=${info.icon}")
-        }
-        showing = true
-        lastSent = info
+        output.showGuidance(AmapNavigationInfo.active(guidance))
     }
-
-    private fun publishArrival() {
-        if (arrivalShowing) return
-        val needsStart = !showing
-        if (needsStart && !sendNavigationState(NAVIGATION_STARTED)) {
-            return
-        }
-        if (!sendNavigationState(NAVIGATION_ARRIVED)) {
-            if (needsStart) sendNavigationState(NAVIGATION_ENDED)
-            return
-        }
-        showing = true
-        arrivalShowing = true
-        lastSent = null
-        log("HUD destination indication started")
-    }
-
-    private fun clearArrivalForNewRoute(): Boolean {
-        if (!sendNavigationState(NAVIGATION_ENDED)) {
-            return false
-        }
-        showing = false
-        arrivalShowing = false
-        lastSent = null
-        return true
-    }
-
-    private fun clearOutput() {
-        if (!showing) {
-            showing = false
-            arrivalShowing = false
-            lastSent = null
-            return
-        }
-        val stopped = sendNavigationState(NAVIGATION_ENDED)
-        showing = false
-        arrivalShowing = false
-        lastSent = null
-        if (stopped) log("HUD guidance broadcast cleared")
-    }
-
-    private fun sendNavigationState(state: Int): Boolean =
-        sendHudBroadcast(
-            point = "broadcast-state",
-            intent = newHudIntent()
-                .putExtra(EXTRA_KEY_TYPE, NAVIGATION_STATE_KEY_TYPE)
-                .putExtra(EXTRA_STATE, state),
-        )
-
-    private fun sendNavigationInfo(info: AmapNavigationInfo): Boolean =
-        sendHudBroadcast(
-            point = "broadcast-guidance",
-            intent = newHudIntent()
-                .putExtra(EXTRA_KEY_TYPE, GUIDANCE_KEY_TYPE)
-                // RouteGuidance does not include vehicle heading; -1 preserves the protocol default.
-                .putExtra(EXTRA_CAR_DIRECTION, -1)
-                .putExtra(EXTRA_ICON, info.icon)
-                .putExtra(EXTRA_SEG_REMAIN_DISTANCE, info.nextDistanceMeters.asHudInt())
-                .putExtra(EXTRA_SEG_REMAIN_TIME, -1)
-                .putExtra(EXTRA_ROAD_TYPE, -1)
-                .putExtra(EXTRA_LIMITED_SPEED, -1)
-                .putExtra(EXTRA_CAMERA_DISTANCE, -1)
-                .putExtra(EXTRA_ROUTE_ALL_DISTANCE, -1)
-                .putExtra(EXTRA_CAMERA_TYPE, -1)
-                .putExtra(EXTRA_NEXT_ROAD_NAME, info.nextRoad)
-                .putExtra(EXTRA_SAPA_DISTANCE, -1)
-                .putExtra(EXTRA_SAPA_TYPE, -1)
-                .putExtra(EXTRA_ROUTE_REMAIN_DISTANCE, info.destinationDistanceMeters.asHudInt())
-                .putExtra(EXTRA_ROUTE_REMAIN_TIME, info.etaSeconds.asHudInt())
-                .putExtra(EXTRA_ROUNDABOUT_NUMBER, info.roundaboutExit)
-                .putExtra(EXTRA_SAPA_NAME, ""),
-        )
-
-    private fun sendHudBroadcast(
-        point: String,
-        intent: Intent,
-    ): Boolean {
-        return try {
-            appContext.sendBroadcast(intent)
-            true
-        } catch (error: Throwable) {
-            logFailure("HUD $point", error)
-            false
-        }
-    }
-
-    private fun newHudIntent(): Intent =
-        Intent(AUTONAVI_STANDARD_BROADCAST_SEND)
-
-    private fun Long.asHudInt(): Int = coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
     private fun dispatch(operation: String, block: () -> Unit) {
         if (closed.get()) return
@@ -300,30 +353,6 @@ internal class AmapHudBroadcastBridge(
     }
 
     companion object {
-        private const val AUTONAVI_STANDARD_BROADCAST_SEND = "AUTONAVI_STANDARD_BROADCAST_SEND"
-        private const val EXTRA_KEY_TYPE = "KEY_TYPE"
-        private const val EXTRA_STATE = "EXTRA_STATE"
-        private const val EXTRA_CAR_DIRECTION = "CAR_DIRECTION"
-        private const val EXTRA_ICON = "ICON"
-        private const val EXTRA_SEG_REMAIN_DISTANCE = "SEG_REMAIN_DIS"
-        private const val EXTRA_SEG_REMAIN_TIME = "SEG_REMAIN_TIME"
-        private const val EXTRA_ROAD_TYPE = "ROAD_TYPE"
-        private const val EXTRA_LIMITED_SPEED = "LIMITED_SPEED"
-        private const val EXTRA_CAMERA_DISTANCE = "CAMERA_DIST"
-        private const val EXTRA_ROUTE_ALL_DISTANCE = "ROUTE_ALL_DIS"
-        private const val EXTRA_CAMERA_TYPE = "CAMERA_TYPE"
-        private const val EXTRA_NEXT_ROAD_NAME = "NEXT_ROAD_NAME"
-        private const val EXTRA_SAPA_DISTANCE = "SAPA_DIST"
-        private const val EXTRA_SAPA_TYPE = "SAPA_TYPE"
-        private const val EXTRA_ROUTE_REMAIN_DISTANCE = "ROUTE_REMAIN_DIS"
-        private const val EXTRA_ROUTE_REMAIN_TIME = "ROUTE_REMAIN_TIME"
-        private const val EXTRA_ROUNDABOUT_NUMBER = "ROUNG_ABOUT_NUM"
-        private const val EXTRA_SAPA_NAME = "SAPA_NAME"
-        private const val GUIDANCE_KEY_TYPE = 10001
-        private const val NAVIGATION_STATE_KEY_TYPE = 10019
-        private const val NAVIGATION_STARTED = 8
-        private const val NAVIGATION_ARRIVED = 39
-        private const val NAVIGATION_ENDED = 9
         private const val STALE_CHECK_MILLIS = 1_000L
     }
 }

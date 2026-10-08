@@ -158,7 +158,7 @@
     <string name="central_display">中控画面</string>
     <string name="instrument_and_hud">仪表与 HUD</string>
     <string name="hud_navigation">HUD 导航提示</string>
-    <string name="hud_navigation_description">通过高德车机广播协议显示 CarPlay 导航提示。</string>
+    <string name="hud_navigation_description">通过高德车机广播协议显示 CarPlay 与 CarLife 导航提示。</string>
     <string name="audio_advanced">高级音频</string>
     <string name="advanced_audio_description">配置 Android 输出流与主媒体缓冲。</string>
     <string name="display_calibration">显示校准</string>

@@ -158,7 +158,7 @@
     <string name="central_display">Center display</string>
     <string name="instrument_and_hud">Instrument display &amp; HUD</string>
     <string name="hud_navigation">HUD navigation guidance</string>
-    <string name="hud_navigation_description">Show CarPlay guidance through the AMap in-car broadcast protocol.</string>
+    <string name="hud_navigation_description">Show CarPlay and CarLife guidance through the AMap in-car broadcast protocol.</string>
     <string name="audio_advanced">Advanced audio</string>
     <string name="advanced_audio_description">Configure Android output streams and the main media buffer.</string>
     <string name="display_calibration">Display calibration</string>

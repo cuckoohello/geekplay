@@ -73,6 +73,51 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
+    fun subscriptionListMatchesKnownModuleZeroBytes() {
+        val request = CarLifeSubscriptionList(
+            modules = listOf(CarLifeSubscriptionModule(moduleId = 0)),
+        )
+
+        assertArrayEquals(
+            hex("080112020800"),
+            CarLifeProtoCodec.encode(request),
+        )
+        assertEquals(
+            CarLifeSubscriptionList(
+                modules = listOf(
+                    CarLifeSubscriptionModule(moduleId = 0, supported = true),
+                ),
+            ),
+            CarLifeProtoCodec.decodeSubscriptionList(hex("0801120408001001")),
+        )
+    }
+
+    @Test
+    fun navigationDecoderIgnoresOldAndHonorFieldSixWireTypes() {
+        val expected = CarLifeNavigationInfo(
+            action = 1,
+            nextTurn = 3,
+            roadName = "East Road",
+            totalDistanceMeters = 1_200,
+            remainDistanceMeters = 85,
+        )
+        val fieldsOneToFive = "080110031a094561737420526f616420b0092855"
+
+        assertEquals(
+            expected,
+            CarLifeProtoCodec.decodeNavigationInfo(
+                hex(fieldsOneToFive + "30ac02"),
+            ),
+        )
+        assertEquals(
+            expected,
+            CarLifeProtoCodec.decodeNavigationInfo(
+                hex(fieldsOneToFive + "3203010203"),
+            ),
+        )
+    }
+
+    @Test
     fun decodesOfficialPcmInitializationFields() {
         assertEquals(
             CarLifeAudioConfig(
@@ -91,6 +136,12 @@ class CarLifeProtoCodecTest {
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeProtocolVersionMatchStatus(hex("0880"))
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeSubscriptionList(hex("0802120408001001"))
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeNavigationInfo(hex("080110031a00"))
         }
     }
 

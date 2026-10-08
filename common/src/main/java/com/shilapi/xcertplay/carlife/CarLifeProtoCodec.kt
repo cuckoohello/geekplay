@@ -68,6 +68,24 @@ internal data class CarLifeHardKey(
     val keyCode: Int,
 )
 
+internal data class CarLifeSubscriptionModule(
+    val moduleId: Int,
+    val supported: Boolean? = null,
+    val frequency: Int? = null,
+)
+
+internal data class CarLifeSubscriptionList(
+    val modules: List<CarLifeSubscriptionModule>,
+)
+
+internal data class CarLifeNavigationInfo(
+    val action: Int,
+    val nextTurn: Int,
+    val roadName: String,
+    val totalDistanceMeters: Int,
+    val remainDistanceMeters: Int,
+)
+
 internal object CarLifeProtoCodec {
     fun encode(message: CarLifeProtocolVersion): ByteArray =
         ProtoWriter()
@@ -192,6 +210,55 @@ internal object CarLifeProtoCodec {
             .int32(1, message.keyCode)
             .toByteArray()
 
+    fun encode(message: CarLifeSubscriptionList): ByteArray =
+        ProtoWriter()
+            .int32(1, message.modules.size)
+            .apply {
+                message.modules.forEach { module ->
+                    bytes(2, encodeSubscriptionModule(module))
+                }
+            }
+            .toByteArray()
+
+    fun decodeSubscriptionList(payload: ByteArray): CarLifeSubscriptionList {
+        val fields = ProtoFields.parse(payload)
+        val expectedCount = fields.requiredInt32(1)
+        val modules = fields.repeatedBytes(2).map { encoded ->
+            val moduleFields = ProtoFields.parse(encoded)
+            CarLifeSubscriptionModule(
+                moduleId = moduleFields.requiredInt32(1),
+                supported = moduleFields.optionalInt32(2)?.let { it != 0 },
+                frequency = moduleFields.optionalInt32(3),
+            )
+        }
+        if (expectedCount != modules.size) {
+            throw CarLifeProtocolException(
+                "Subscription count $expectedCount does not match ${modules.size} modules",
+            )
+        }
+        return CarLifeSubscriptionList(modules)
+    }
+
+    fun decodeNavigationInfo(payload: ByteArray): CarLifeNavigationInfo {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeNavigationInfo(
+            action = fields.requiredInt32(1),
+            nextTurn = fields.requiredInt32(2),
+            roadName = fields.requiredString(3),
+            totalDistanceMeters = fields.requiredInt32(4),
+            remainDistanceMeters = fields.requiredInt32(5),
+        )
+    }
+
+    private fun encodeSubscriptionModule(module: CarLifeSubscriptionModule): ByteArray =
+        ProtoWriter()
+            .int32(1, module.moduleId)
+            .apply {
+                module.supported?.let { int32(2, if (it) 1 else 0) }
+                module.frequency?.let { int32(3, it) }
+            }
+            .toByteArray()
+
     private class ProtoWriter {
         private val output = ByteArrayOutputStream()
 
@@ -212,6 +279,13 @@ internal object CarLifeProtoCodec {
 
         fun optionalString(fieldNumber: Int, value: String?): ProtoWriter {
             if (value != null) string(fieldNumber, value)
+            return this
+        }
+
+        fun bytes(fieldNumber: Int, value: ByteArray): ProtoWriter {
+            tag(fieldNumber, WIRE_LENGTH_DELIMITED)
+            varint(value.size.toLong())
+            output.write(value)
             return this
         }
 
@@ -241,6 +315,12 @@ internal object CarLifeProtoCodec {
                     "Missing required protobuf varint field $fieldNumber",
                 )
 
+        fun requiredString(fieldNumber: Int): String =
+            optionalString(fieldNumber)
+                ?: throw CarLifeProtocolException(
+                    "Missing required protobuf string field $fieldNumber",
+                )
+
         fun optionalInt32(fieldNumber: Int): Int? {
             val value = values[fieldNumber]?.lastOrNull() ?: return null
             val number = (value as? ProtoValue.Varint)?.value
@@ -263,6 +343,14 @@ internal object CarLifeProtoCodec {
                 )
             return bytes.toString(Charsets.UTF_8)
         }
+
+        fun repeatedBytes(fieldNumber: Int): List<ByteArray> =
+            values[fieldNumber].orEmpty().map { value ->
+                (value as? ProtoValue.Bytes)?.value
+                    ?: throw CarLifeProtocolException(
+                        "Protobuf field $fieldNumber has the wrong wire type",
+                    )
+            }
 
         companion object {
             fun parse(payload: ByteArray): ProtoFields {
