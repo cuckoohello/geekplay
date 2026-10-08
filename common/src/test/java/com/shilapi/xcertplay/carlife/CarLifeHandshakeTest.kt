@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay.carlife
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,6 +94,139 @@ class CarLifeHandshakeTest {
                     channel = CarLifeChannel.VIDEO,
                     serviceType = CarLifeService.VIDEO_DATA,
                 ),
+            ).events.isEmpty(),
+        )
+    }
+
+    @Test
+    fun featureConfigRequestIsOptionalAndDoesNotBlockAuthentication() {
+        val config = config()
+        val handshake = CarLifeHandshake(config)
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        repeat(2) {
+            val response = handshake.accept(
+                command(CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST, hex("0800")),
+            )
+
+            assertEquals(
+                listOf(CarLifeService.HU_FEATURE_CONFIG_RESPONSE),
+                response.frames.map(CarLifeFrame::serviceType),
+            )
+            assertEquals(
+                config.featureConfig,
+                CarLifeProtoCodec.decodeFeatureConfigList(
+                    response.frames.single().payload,
+                ),
+            )
+            assertEquals(
+                CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
+                handshake.state,
+            )
+        }
+
+        val authenticated = handshake.accept(
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+        )
+        assertEquals(
+            listOf(
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
+                CarLifeService.VIDEO_ENCODER_INIT,
+            ),
+            authenticated.frames.map(CarLifeFrame::serviceType),
+        )
+    }
+
+    @Test
+    fun gpsCapabilityAndSubscriptionControlsDoNotChangeHandshakeState() {
+        val handshake = CarLifeHandshake(config())
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        val response = handshake.accept(
+            command(CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST, ByteArray(0)),
+        )
+
+        assertEquals(
+            listOf(CarLifeService.HU_CAR_DATA_SUBSCRIBE_RESPONSE),
+            response.frames.map(CarLifeFrame::serviceType),
+        )
+        assertArrayEquals(
+            hex("0801120408001001"),
+            response.frames.single().payload,
+        )
+        assertEquals(
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
+            handshake.state,
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.GpsReportingChanged(true)),
+            handshake.accept(
+                command(
+                    CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
+                    hex("080010011800"),
+                ),
+            ).events,
+        )
+        assertEquals(
+            listOf(CarLifeHandshakeEvent.GpsReportingChanged(false)),
+            handshake.accept(
+                command(
+                    CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP,
+                    hex("080010011800"),
+                ),
+            ).events,
+        )
+        assertEquals(
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
+            handshake.state,
+        )
+    }
+
+    @Test
+    fun disabledGpsReportsNoCapabilityAndIgnoresSubscriptionControls() {
+        val handshake = CarLifeHandshake(config(gpsSupported = false))
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        val response = handshake.accept(
+            command(CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST, ByteArray(0)),
+        )
+        val start = handshake.accept(
+            command(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
+                hex("080010011800"),
+            ),
+        )
+
+        assertArrayEquals(hex("0800"), response.frames.single().payload)
+        assertTrue(start.frames.isEmpty())
+        assertTrue(start.events.isEmpty())
+    }
+
+    @Test
+    fun unsupportedOrMalformedCarDataControlsAreIgnored() {
+        val handshake = CarLifeHandshake(config())
+        handshake.start()
+        handshake.accept(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+        )
+
+        assertTrue(
+            handshake.accept(
+                command(CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START, hex("0801")),
+            ).events.isEmpty(),
+        )
+        assertTrue(
+            handshake.accept(
+                command(CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START, ByteArray(0)),
             ).events.isEmpty(),
         )
     }
@@ -236,7 +370,7 @@ class CarLifeHandshakeTest {
         assertEquals(0, frame.payload.size)
     }
 
-    private fun config(): CarLifeHandshakeConfig =
+    private fun config(gpsSupported: Boolean = true): CarLifeHandshakeConfig =
         CarLifeHandshakeConfig(
             statistics = CarLifeStatisticsInfo(
                 cuid = "GeekPlay",
@@ -256,6 +390,23 @@ class CarLifeHandshakeTest {
                 width = 1920,
                 height = 720,
                 frameRate = 30,
+            ),
+            featureConfig = CarLifeFeatureConfigList(
+                features = listOf(
+                    CarLifeFeatureConfig("CONNECT_TYPE", 2),
+                ),
+            ),
+            vehicleInfo = CarLifeVehicleInfoList(
+                modules = if (gpsSupported) {
+                    listOf(
+                        CarLifeVehicleInfo(
+                            moduleId = CarLifeVehicleModule.GPS,
+                            supportFlag = 1,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
             ),
         )
 

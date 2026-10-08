@@ -59,6 +59,25 @@ internal data class CarLifeVideoEncoderInfo(
     val frameRate: Int,
 )
 
+internal data class CarLifeFeatureConfig(
+    val key: String,
+    val value: Int,
+)
+
+internal data class CarLifeFeatureConfigList(
+    val features: List<CarLifeFeatureConfig>,
+)
+
+internal data class CarLifeVehicleInfo(
+    val moduleId: Int,
+    val supportFlag: Int? = null,
+    val frequency: Int? = null,
+)
+
+internal data class CarLifeVehicleInfoList(
+    val modules: List<CarLifeVehicleInfo>,
+)
+
 internal data class CarLifeTouchAction(
     val action: Int,
     val x: Int,
@@ -230,6 +249,65 @@ internal object CarLifeProtoCodec {
         )
     }
 
+    fun encode(message: CarLifeFeatureConfigList): ByteArray =
+        ProtoWriter()
+            .int32(1, message.features.size)
+            .apply {
+                message.features.forEach { feature ->
+                    bytes(2, encodeFeatureConfig(feature))
+                }
+            }
+            .toByteArray()
+
+    fun decodeFeatureConfigList(payload: ByteArray): CarLifeFeatureConfigList {
+        val fields = ProtoFields.parse(payload)
+        val expectedCount = fields.requiredInt32(1)
+        val features = fields.repeatedBytes(2).map { encoded ->
+            val featureFields = ProtoFields.parse(encoded)
+            CarLifeFeatureConfig(
+                key = featureFields.requiredString(1),
+                value = featureFields.requiredInt32(2),
+            )
+        }
+        if (expectedCount != features.size) {
+            throw CarLifeProtocolException(
+                "Feature count $expectedCount does not match ${features.size} entries",
+            )
+        }
+        return CarLifeFeatureConfigList(features)
+    }
+
+    fun encode(message: CarLifeVehicleInfoList): ByteArray =
+        ProtoWriter()
+            .int32(1, message.modules.size)
+            .apply {
+                message.modules.forEach { module ->
+                    bytes(2, encodeVehicleInfo(module))
+                }
+            }
+            .toByteArray()
+
+    fun decodeVehicleInfo(payload: ByteArray): CarLifeVehicleInfo {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeVehicleInfo(
+            moduleId = fields.requiredInt32(1),
+            supportFlag = fields.optionalInt32(2),
+            frequency = fields.optionalInt32(3),
+        )
+    }
+
+    fun decodeVehicleInfoList(payload: ByteArray): CarLifeVehicleInfoList {
+        val fields = ProtoFields.parse(payload)
+        val expectedCount = fields.requiredInt32(1)
+        val modules = fields.repeatedBytes(2).map(::decodeVehicleInfo)
+        if (expectedCount != modules.size) {
+            throw CarLifeProtocolException(
+                "Vehicle info count $expectedCount does not match ${modules.size} entries",
+            )
+        }
+        return CarLifeVehicleInfoList(modules)
+    }
+
     fun decodeAudioConfig(payload: ByteArray): CarLifeAudioConfig {
         val fields = ProtoFields.parse(payload)
         return CarLifeAudioConfig(
@@ -344,6 +422,21 @@ internal object CarLifeProtoCodec {
             .int32(1, module.moduleId)
             .apply {
                 module.supported?.let { int32(2, if (it) 1 else 0) }
+                module.frequency?.let { int32(3, it) }
+            }
+            .toByteArray()
+
+    private fun encodeFeatureConfig(feature: CarLifeFeatureConfig): ByteArray =
+        ProtoWriter()
+            .string(1, feature.key)
+            .int32(2, feature.value)
+            .toByteArray()
+
+    private fun encodeVehicleInfo(module: CarLifeVehicleInfo): ByteArray =
+        ProtoWriter()
+            .int32(1, module.moduleId)
+            .apply {
+                module.supportFlag?.let { int32(2, it) }
                 module.frequency?.let { int32(3, it) }
             }
             .toByteArray()

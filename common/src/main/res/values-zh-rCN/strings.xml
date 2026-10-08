@@ -546,9 +546,9 @@
     <string name="exit_application">退出应用</string>
     <string name="manufacturer">制造商</string>
     <string name="model">型号</string>
-    <string name="report_location_to_iphone">向 iPhone 提供位置</string>
-    <string name="report_location_content_description">向 iPhone 提供 Android 设备位置</string>
-    <string name="report_location_description">当 iPhone 请求时，将 Android 精确位置作为 CarPlay GPS 数据发送。</string>
+    <string name="report_location_to_iphone">向手机提供位置</string>
+    <string name="report_location_content_description">向已连接的手机提供车机位置</string>
+    <string name="report_location_description">当 CarPlay 或 CarLife 手机请求时，将车机精确位置发送给手机。</string>
     <string name="gps_status_description">仅显示车机 GPS 接收器状态；获得 GPS 定位后才会显示坐标。</string>
     <string name="gps_status_permission_required">GPS：需要“精确位置”权限</string>
     <string name="gps_status_provider_disabled">GPS：已在车机设置中关闭</string>

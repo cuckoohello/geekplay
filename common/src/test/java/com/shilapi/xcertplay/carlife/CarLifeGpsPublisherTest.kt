@@ -4,6 +4,7 @@ import com.shilapi.xcertplay.location.GpsLocationFix
 import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +26,7 @@ class CarLifeGpsPublisherTest {
         )
 
         publisher.start()
+        publisher.setReportingEnabled(true)
         source.emit(snapshot)
         now += 999L
         source.emit(snapshot)
@@ -75,6 +77,7 @@ class CarLifeGpsPublisherTest {
             elapsedRealtimeMillis = { now },
         )
         publisher.start()
+        publisher.setReportingEnabled(true)
 
         source.emit(GpsStatusSnapshot(GpsStatusState.SEARCHING))
         source.emit(snapshot(0.0, 0.0, now))
@@ -99,11 +102,47 @@ class CarLifeGpsPublisherTest {
         )
         val snapshot = snapshot(30.0, 120.0, 10_000L)
         publisher.start()
+        publisher.setReportingEnabled(true)
 
         source.emit(snapshot)
         source.emit(snapshot)
 
         assertEquals(2, attempts)
+    }
+
+    @Test
+    fun observesContinuouslyButReportsOnlyWhileEnabled() {
+        val source = RecordingSource()
+        val sent = mutableListOf<CarLifeFrame>()
+        var now = 10_000L
+        val publisher = DefaultCarLifeGpsPublisher(
+            source = source,
+            sender = CarLifeFrameSender { frame -> sent += frame; true },
+            elapsedRealtimeMillis = { now },
+        )
+        val snapshot = snapshot(30.0, 120.0, now)
+
+        publisher.start()
+        source.emit(snapshot)
+        assertTrue(sent.isEmpty())
+        assertFalse(source.closed)
+
+        publisher.setReportingEnabled(true)
+        source.emit(snapshot)
+        assertEquals(1, sent.size)
+
+        publisher.setReportingEnabled(false)
+        now += 1_000L
+        source.emit(snapshot)
+        assertEquals(1, sent.size)
+        assertFalse(source.closed)
+
+        publisher.setReportingEnabled(true)
+        source.emit(snapshot)
+        assertEquals(2, sent.size)
+
+        publisher.close()
+        assertTrue(source.closed)
     }
 
     private fun snapshot(

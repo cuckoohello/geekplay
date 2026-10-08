@@ -18,9 +18,25 @@ internal class TestCarLifeGpsPublisher(
 ) : CarLifeGpsPublisher {
     var startCount = 0
     var closeCount = 0
+    val reportingChanges = mutableListOf<Boolean>()
+    private var started = false
+    private var reportingEnabled = false
 
     override fun start() {
         startCount++
+        started = true
+        sendGpsIfReady()
+    }
+
+    override fun setReportingEnabled(enabled: Boolean) {
+        if (reportingEnabled == enabled) return
+        reportingEnabled = enabled
+        reportingChanges += enabled
+        sendGpsIfReady()
+    }
+
+    private fun sendGpsIfReady() {
+        if (!started || !reportingEnabled) return
         sender.send(
             CarLifeFrame(
                 channel = CarLifeChannel.COMMAND,
@@ -32,5 +48,7 @@ internal class TestCarLifeGpsPublisher(
 
     override fun close() {
         closeCount++
+        started = false
+        reportingEnabled = false
     }
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.view.View
+import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
@@ -31,6 +32,7 @@ class NativeCarLifeSessionTest {
     @Before
     fun setUp() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        AirPlayPersistence.saveLocationReportingEnabled(activity, false)
     }
 
     @After
@@ -40,7 +42,10 @@ class NativeCarLifeSessionTest {
 
     @Test
     fun factoryUsesPinnedCarlifeSdkIdentity() {
-        val config = NativeCarLifeSessionFactory.handshakeConfig(activity)
+        val config = NativeCarLifeSessionFactory.handshakeConfig(
+            activity,
+            CarLifeTransport.USB_AOA,
+        )
         val statistics = config.statistics
 
         assertEquals("20352101", statistics.channel)
@@ -51,6 +56,33 @@ class NativeCarLifeSessionTest {
         assertEquals(0, statistics.connectSuccessCount)
         assertNull(config.deviceInfo.bluetoothAddress)
         assertEquals("4.0.0", config.deviceInfo.carlifeVersion)
+        assertTrue(config.vehicleInfo.modules.isEmpty())
+        AirPlayPersistence.saveLocationReportingEnabled(activity, true)
+        assertEquals(
+            listOf(
+                CarLifeVehicleInfo(
+                    moduleId = CarLifeVehicleModule.GPS,
+                    supportFlag = 1,
+                ),
+            ),
+            NativeCarLifeSessionFactory
+                .handshakeConfig(activity, CarLifeTransport.USB_AOA)
+                .vehicleInfo
+                .modules,
+        )
+        mapOf(
+            CarLifeTransport.USB_AOA to 2,
+            CarLifeTransport.WIFI_HOTSPOT to 5,
+            CarLifeTransport.WIFI_DIRECT to 9,
+        ).forEach { (transport, expectedConnectType) ->
+            assertEquals(
+                listOf(CarLifeFeatureConfig("CONNECT_TYPE", expectedConnectType)),
+                NativeCarLifeSessionFactory
+                    .handshakeConfig(activity, transport)
+                    .featureConfig
+                    .features,
+            )
+        }
     }
 
     @Test
@@ -97,13 +129,23 @@ class NativeCarLifeSessionTest {
     fun sessionWritesHandshakeSequenceAndReportsFirstVideo() {
         val incoming = listOf(
             command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, byteArrayOf(8, 1)),
+            command(CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST, byteArrayOf(8, 0)),
             command(
                 CarLifeService.MOBILE_DEVICE_INFO,
                 CarLifeProtoCodec.encode(CarLifeDeviceInfo(os = "Android", sdkInt = 33)),
             ),
+            command(CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST, ByteArray(0)),
             command(
                 CarLifeService.MOBILE_AUTHENTICATION_RESULT,
                 byteArrayOf(8, 1),
+            ),
+            command(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
+                byteArrayOf(8, 0, 16, 1, 24, 0),
+            ),
+            command(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP,
+                byteArrayOf(8, 0, 16, 1, 24, 0),
             ),
             command(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
@@ -151,7 +193,9 @@ class NativeCarLifeSessionTest {
             listOf(
                 CarLifeService.HU_PROTOCOL_VERSION,
                 CarLifeService.HU_STATISTICS,
+                CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
                 CarLifeService.HU_DEVICE_INFO,
+                CarLifeService.HU_CAR_DATA_SUBSCRIBE_RESPONSE,
                 CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.VIDEO_ENCODER_INIT,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE,
@@ -166,6 +210,7 @@ class NativeCarLifeSessionTest {
         assertEquals(listOf(0, 30, 70), listener.progress)
         assertNull(listener.failure)
         assertEquals(1, gpsPublisherFactory.publisher.startCount)
+        assertEquals(listOf(true, false), gpsPublisherFactory.publisher.reportingChanges)
 
         assertTrue(session.sendHardKey(CarLifeHardKeyCode.NEXT_TRACK))
         val hardKey = synchronized(stream.sent) {
@@ -200,6 +245,12 @@ class NativeCarLifeSessionTest {
             ),
             deviceInfo = CarLifeDeviceInfo(os = "Android", model = "E01"),
             videoEncoderInfo = CarLifeVideoEncoderInfo(1920, 720, 30),
+            featureConfig = CarLifeFeatureConfigList(
+                listOf(CarLifeFeatureConfig("CONNECT_TYPE", 2)),
+            ),
+            vehicleInfo = CarLifeVehicleInfoList(
+                listOf(CarLifeVehicleInfo(CarLifeVehicleModule.GPS, supportFlag = 1)),
+            ),
         )
 
     private fun command(serviceType: Int, payload: ByteArray): CarLifeFrame =

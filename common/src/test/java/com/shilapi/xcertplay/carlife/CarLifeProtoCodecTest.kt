@@ -58,6 +58,59 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
+    fun featureConfigAndEmptyVehicleInfoMatchOfficialSchemas() {
+        val featureConfig = CarLifeFeatureConfigList(
+            features = listOf(
+                CarLifeFeatureConfig(
+                    key = "CONNECT_TYPE",
+                    value = 5,
+                ),
+            ),
+        )
+
+        assertArrayEquals(
+            hex("080112100a0c434f4e4e4543545f545950451005"),
+            CarLifeProtoCodec.encode(featureConfig),
+        )
+        assertEquals(
+            featureConfig,
+            CarLifeProtoCodec.decodeFeatureConfigList(
+                hex("080112100a0c434f4e4e4543545f545950451005"),
+            ),
+        )
+        assertArrayEquals(
+            hex("0800"),
+            CarLifeProtoCodec.encode(CarLifeVehicleInfoList(emptyList())),
+        )
+        val gpsCapability = CarLifeVehicleInfoList(
+            modules = listOf(
+                CarLifeVehicleInfo(
+                    moduleId = CarLifeVehicleModule.GPS,
+                    supportFlag = 1,
+                ),
+            ),
+        )
+        assertArrayEquals(
+            hex("0801120408001001"),
+            CarLifeProtoCodec.encode(gpsCapability),
+        )
+        assertEquals(
+            gpsCapability,
+            CarLifeProtoCodec.decodeVehicleInfoList(
+                hex("0801120408001001"),
+            ),
+        )
+        assertEquals(
+            CarLifeVehicleInfo(
+                moduleId = CarLifeVehicleModule.GPS,
+                supportFlag = 1,
+                frequency = 0,
+            ),
+            CarLifeProtoCodec.decodeVehicleInfo(hex("080010011800")),
+        )
+    }
+
+    @Test
     fun typedDecodersReadPhoneHandshakeMessages() {
         assertEquals(
             1,
@@ -239,6 +292,17 @@ class CarLifeProtoCodecTest {
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeSubscriptionList(hex("0802120408001001"))
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeFeatureConfigList(
+                hex("080212100a0c434f4e4e4543545f545950451005"),
+            )
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeVehicleInfoList(hex("08011202080012020801"))
+        }
+        assertThrows(CarLifeProtocolException::class.java) {
+            CarLifeProtoCodec.decodeVehicleInfo(ByteArray(0))
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeModuleStatusList(hex("0802120408021001"))

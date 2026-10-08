@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import android.view.View
+import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.io.EOFException
 import java.net.SocketTimeoutException
@@ -26,12 +27,16 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
             CarLifeTransport.WIFI_HOTSPOT -> WifiHotspotCarLifeSession(
                 activity = context,
                 listener = listener,
-                handshake = CarLifeHandshake(handshakeConfig(context)),
+                handshake = CarLifeHandshake(
+                    handshakeConfig(context, CarLifeTransport.WIFI_HOTSPOT),
+                ),
             )
             CarLifeTransport.WIFI_DIRECT -> WifiHotspotCarLifeSession(
                 activity = context,
                 listener = listener,
-                handshake = CarLifeHandshake(handshakeConfig(context)),
+                handshake = CarLifeHandshake(
+                    handshakeConfig(context, CarLifeTransport.WIFI_DIRECT),
+                ),
                 discoveryMode = CarLifeWifiDiscoveryMode.EXPLICIT_IP,
             )
         }
@@ -53,11 +58,16 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
             usbDevice = usbDevice,
             listener = listener,
             streamFactory = AndroidCarLifeUsbStreamFactory,
-            handshake = CarLifeHandshake(handshakeConfig(context)),
+            handshake = CarLifeHandshake(
+                handshakeConfig(context, CarLifeTransport.USB_AOA),
+            ),
         )
     }
 
-    internal fun handshakeConfig(context: Context): CarLifeHandshakeConfig {
+    internal fun handshakeConfig(
+        context: Context,
+        transport: CarLifeTransport,
+    ): CarLifeHandshakeConfig {
         val metrics = context.resources.displayMetrics
         val width = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1920)
         val height = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtMost(1080)
@@ -101,14 +111,46 @@ internal object NativeCarLifeSessionFactory : CarLifeSessionFactory {
                 height = height,
                 frameRate = 30,
             ),
+            featureConfig = CarLifeFeatureConfigList(
+                features = listOf(
+                    CarLifeFeatureConfig(
+                        key = FEATURE_CONNECT_TYPE,
+                        value = connectType(transport),
+                    ),
+                ),
+            ),
+            vehicleInfo = CarLifeVehicleInfoList(
+                modules = if (AirPlayPersistence.loadLocationReportingEnabled(context)) {
+                    listOf(
+                        CarLifeVehicleInfo(
+                            moduleId = CarLifeVehicleModule.GPS,
+                            supportFlag = VEHICLE_INFO_SUPPORTED,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+            ),
         )
     }
+
+    private fun connectType(transport: CarLifeTransport): Int =
+        when (transport) {
+            CarLifeTransport.USB_AOA -> CONNECT_TYPE_USB
+            CarLifeTransport.WIFI_HOTSPOT -> CONNECT_TYPE_WIFI_HOTSPOT
+            CarLifeTransport.WIFI_DIRECT -> CONNECT_TYPE_WIFI_DIRECT
+        }
 
     // Match the identity shipped in the pinned CarLife 4.0 vehicle SDK.
     private const val CARLIFE_SDK_CHANNEL = "20352101"
     private const val CARLIFE_NON_DEVICE_CUID = "12345678"
     private const val CARLIFE_SDK_VERSION_NAME = "4.0.0"
     private const val CARLIFE_SDK_VERSION_CODE = 16
+    private const val FEATURE_CONNECT_TYPE = "CONNECT_TYPE"
+    private const val CONNECT_TYPE_USB = 2
+    private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
+    private const val CONNECT_TYPE_WIFI_DIRECT = 9
+    private const val VEHICLE_INFO_SUPPORTED = 1
 }
 
 internal class NativeCarLifeSession(
@@ -254,6 +296,13 @@ internal class NativeCarLifeSession(
                 }
                 is CarLifeHandshakeEvent.VideoInitialized ->
                     projection.onVideoInitialized(event.videoInfo)
+                is CarLifeHandshakeEvent.GpsReportingChanged -> {
+                    gpsPublisher.setReportingEnabled(event.enabled)
+                    Log.i(
+                        TAG,
+                        "GPS reporting ${if (event.enabled) "started" else "stopped"} by phone",
+                    )
+                }
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()

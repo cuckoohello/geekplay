@@ -18,6 +18,7 @@ internal fun interface CarLifeGpsSource {
 
 internal interface CarLifeGpsPublisher : Closeable {
     fun start()
+    fun setReportingEnabled(enabled: Boolean)
 }
 
 internal fun interface CarLifeGpsPublisherFactory {
@@ -49,6 +50,7 @@ internal class DefaultCarLifeGpsPublisher(
     private val lock = Any()
     private var subscription: AutoCloseable? = null
     private var started = false
+    private var reportingEnabled = false
     private var lastSentElapsedRealtimeMillis: Long? = null
 
     override fun start() {
@@ -64,11 +66,20 @@ internal class DefaultCarLifeGpsPublisher(
         }
     }
 
+    override fun setReportingEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            if (reportingEnabled == enabled) return
+            reportingEnabled = enabled
+            lastSentElapsedRealtimeMillis = null
+        }
+    }
+
     override fun close() {
         val owned = synchronized(lock) {
             val current = subscription
             subscription = null
             started = false
+            reportingEnabled = false
             lastSentElapsedRealtimeMillis = null
             current
         }
@@ -81,7 +92,7 @@ internal class DefaultCarLifeGpsPublisher(
         val now = elapsedRealtimeMillis()
         if (!isUsable(fix, now)) return
         synchronized(lock) {
-            if (!started) return
+            if (!started || !reportingEnabled) return
             val lastSent = lastSentElapsedRealtimeMillis
             if (lastSent != null && now - lastSent < minimumSendIntervalMillis) return
             val sent = sender.send(

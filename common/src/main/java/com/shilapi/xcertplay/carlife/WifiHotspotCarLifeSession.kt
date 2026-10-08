@@ -429,6 +429,13 @@ internal class WifiHotspotCarLifeSession(
                 }
                 is CarLifeHandshakeEvent.VideoInitialized ->
                     projection.onVideoInitialized(event.videoInfo)
+                is CarLifeHandshakeEvent.GpsReportingChanged -> {
+                    gpsPublisher.setReportingEnabled(event.enabled)
+                    Log.i(
+                        TAG,
+                        "GPS reporting ${if (event.enabled) "started" else "stopped"} by phone",
+                    )
+                }
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()

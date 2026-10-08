@@ -77,9 +77,23 @@ class WifiHotspotCarLifeSessionTest {
         awaitRequest(commandStream, CarLifeService.HU_STATISTICS)
 
         commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST,
+                protoVarInt(1, 0),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.HU_FEATURE_CONFIG_RESPONSE)
+        commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(CarLifeService.MOBILE_DEVICE_INFO, ByteArray(0)),
         )
         awaitRequest(commandStream, CarLifeService.HU_DEVICE_INFO)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST,
+                ByteArray(0),
+            ),
+        )
+        awaitRequest(commandStream, CarLifeService.HU_CAR_DATA_SUBSCRIBE_RESPONSE)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.MOBILE_AUTHENTICATION_RESULT,
@@ -90,8 +104,15 @@ class WifiHotspotCarLifeSessionTest {
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
         listener.awaitEstablished()
         awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
+        commandStream.enqueue(
+            CarLifeHotspotFrameCodec.encode(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
+                hex("080010011800"),
+            ),
+        )
         awaitRequest(commandStream, CarLifeService.CAR_GPS)
         assertEquals(1, gpsPublisherFactory.publisher.startCount)
+        assertEquals(listOf(true), gpsPublisherFactory.publisher.reportingChanges)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
@@ -375,6 +396,12 @@ class WifiHotspotCarLifeSessionTest {
             ),
             deviceInfo = CarLifeDeviceInfo(os = "linux", model = "test"),
             videoEncoderInfo = CarLifeVideoEncoderInfo(1280, 720, 30),
+            featureConfig = CarLifeFeatureConfigList(
+                listOf(CarLifeFeatureConfig("CONNECT_TYPE", 5)),
+            ),
+            vehicleInfo = CarLifeVehicleInfoList(
+                listOf(CarLifeVehicleInfo(CarLifeVehicleModule.GPS, supportFlag = 1)),
+            ),
         )
 
         fun protoVarInt(fieldNumber: Int, value: Int): ByteArray {

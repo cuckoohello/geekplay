@@ -4,6 +4,8 @@ internal data class CarLifeHandshakeConfig(
     val statistics: CarLifeStatisticsInfo,
     val deviceInfo: CarLifeDeviceInfo,
     val videoEncoderInfo: CarLifeVideoEncoderInfo,
+    val featureConfig: CarLifeFeatureConfigList,
+    val vehicleInfo: CarLifeVehicleInfoList,
 )
 
 internal enum class CarLifeHandshakeState {
@@ -21,6 +23,7 @@ internal sealed interface CarLifeHandshakeEvent {
     data class VideoInitialized(val videoInfo: CarLifeVideoEncoderInfo) : CarLifeHandshakeEvent
     data object Established : CarLifeHandshakeEvent
     data object FirstVideoPacket : CarLifeHandshakeEvent
+    data class GpsReportingChanged(val enabled: Boolean) : CarLifeHandshakeEvent
     data object VersionUnsupported : CarLifeHandshakeEvent
     data object AuthenticationFailed : CarLifeHandshakeEvent
 }
@@ -84,6 +87,13 @@ internal class CarLifeHandshake(
         when (frame.serviceType) {
             CarLifeService.PROTOCOL_VERSION_MATCH_STATUS -> acceptVersionMatch(frame.payload)
             CarLifeService.MOBILE_DEVICE_INFO -> acceptDeviceInfo(frame.payload)
+            CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST -> acceptFeatureConfigRequest()
+            CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST ->
+                acceptCarDataSubscribeRequest()
+            CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START ->
+                acceptCarDataSubscription(frame.payload, enabled = true)
+            CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP ->
+                acceptCarDataSubscription(frame.payload, enabled = false)
             CarLifeService.MOBILE_AUTHENTICATION_RESULT ->
                 acceptAuthentication(frame.payload)
             CarLifeService.VIDEO_ENCODER_INIT_DONE ->
@@ -127,6 +137,48 @@ internal class CarLifeHandshake(
                     CarLifeProtoCodec.encode(config.deviceInfo),
                 ),
             ),
+        )
+    }
+
+    private fun acceptFeatureConfigRequest(): CarLifeHandshakeOutput =
+        CarLifeHandshakeOutput(
+            frames = listOf(
+                command(
+                    CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
+                    CarLifeProtoCodec.encode(config.featureConfig),
+                ),
+            ),
+        )
+
+    private fun acceptCarDataSubscribeRequest(): CarLifeHandshakeOutput =
+        CarLifeHandshakeOutput(
+            frames = listOf(
+                command(
+                    CarLifeService.HU_CAR_DATA_SUBSCRIBE_RESPONSE,
+                    CarLifeProtoCodec.encode(config.vehicleInfo),
+                ),
+            ),
+        )
+
+    private fun acceptCarDataSubscription(
+        payload: ByteArray,
+        enabled: Boolean,
+    ): CarLifeHandshakeOutput {
+        val gpsSupported = config.vehicleInfo.modules.any { module ->
+            module.moduleId == CarLifeVehicleModule.GPS &&
+                (module.supportFlag ?: 0) > 0
+        }
+        if (!gpsSupported) return CarLifeHandshakeOutput()
+        val requested = try {
+            CarLifeProtoCodec.decodeVehicleInfo(payload)
+        } catch (_: CarLifeProtocolException) {
+            return CarLifeHandshakeOutput()
+        }
+        if (requested.moduleId != CarLifeVehicleModule.GPS) {
+            return CarLifeHandshakeOutput()
+        }
+        return CarLifeHandshakeOutput(
+            events = listOf(CarLifeHandshakeEvent.GpsReportingChanged(enabled)),
         )
     }
 
@@ -210,6 +262,10 @@ internal class CarLifeHandshake(
     }
 }
 
+internal object CarLifeVehicleModule {
+    const val GPS = 0
+}
+
 internal object CarLifeService {
     const val HU_PROTOCOL_VERSION = 0x00018001
     const val PROTOCOL_VERSION_MATCH_STATUS = 0x00010002
@@ -226,12 +282,18 @@ internal object CarLifeService {
     const val MODULE_STATUS = 0x00010026
     const val HU_STATISTICS = 0x00018027
     const val NAVI_NEXT_TURN_INFO = 0x00010030
+    const val MOBILE_CAR_DATA_SUBSCRIBE_REQUEST = 0x00010031
+    const val HU_CAR_DATA_SUBSCRIBE_RESPONSE = 0x00018032
+    const val MOBILE_CAR_DATA_SUBSCRIBE_START = 0x00010033
+    const val MOBILE_CAR_DATA_SUBSCRIBE_STOP = 0x00010034
     const val CARLIFE_DATA_SUBSCRIBE = 0x00018043
     const val CARLIFE_DATA_SUBSCRIBE_DONE = 0x00010044
     const val CARLIFE_DATA_SUBSCRIBE_START = 0x00018045
     const val CARLIFE_DATA_SUBSCRIBE_STOP = 0x00018046
     const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
     const val HU_AUTHENTICATION_RESULT_ACK = 0x0001804c
+    const val MOBILE_FEATURE_CONFIG_REQUEST = 0x00010051
+    const val HU_FEATURE_CONFIG_RESPONSE = 0x00018052
     const val MIC_RECORD_PREPARE_START = 0x00010071
     const val MIC_RECORD_PREPARE_DONE = 0x00018072
     const val VIDEO_DATA = 0x00020001
