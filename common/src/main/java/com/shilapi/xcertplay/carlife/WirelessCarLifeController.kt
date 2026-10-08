@@ -184,11 +184,6 @@ internal class WirelessCarLifeController(
             val result = runCatching {
                 val info = nextNetwork.prepare(NETWORK_TIMEOUT_MILLIS)
                 check(nextNetwork.isReady()) { "Head-unit wireless network is unavailable" }
-                if (transport == CarLifeTransport.WIFI_DIRECT) {
-                    requireNotNull(info.peerDeviceName) {
-                        "Wi-Fi Direct did not report the head-unit device name"
-                    }
-                }
                 info
             }
             dispatch(attemptGeneration) {
@@ -235,7 +230,7 @@ internal class WirelessCarLifeController(
                 worker.execute {
                     runBootstrap(
                         attemptGeneration,
-                        requireNotNull(peerDeviceName),
+                        resolveWifiDirectDeviceName(peerDeviceName),
                         nextSession,
                     )
                 }
@@ -627,9 +622,13 @@ internal class WirelessCarLifeController(
         private const val P2P_PEER_POLL_INTERVAL_MILLIS = 200L
         private const val IP_REQUEST_RETRY_MILLIS = 1_000L
         private const val MAX_SPP_EOF_RECONNECTS = 2
-        private const val VALIDATION_DEVICE_NAME = "GeekPlay"
+        private const val DEFAULT_DEVICE_NAME = "GeekPlay"
+        private const val VALIDATION_DEVICE_NAME = DEFAULT_DEVICE_NAME
         private const val ACTION_WIFI_AP_STATE_CHANGED =
             "android.net.wifi.WIFI_AP_STATE_CHANGED"
+
+        private fun resolveWifiDirectDeviceName(reportedName: String?): String =
+            reportedName?.trim()?.takeIf(String::isNotEmpty) ?: DEFAULT_DEVICE_NAME
 
         private fun defaultNetworkFactory(
             transport: CarLifeTransport,

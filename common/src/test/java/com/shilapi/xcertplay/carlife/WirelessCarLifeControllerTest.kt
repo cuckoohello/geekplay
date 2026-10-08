@@ -95,6 +95,31 @@ class WirelessCarLifeControllerTest {
     }
 
     @Test
+    fun wifiDirectBootstrapUsesFallbackWhenNetworkOmitsDeviceName() {
+        val statuses = mutableListOf<CarLifeStatus>()
+        val sessionFactory = FakeSessionFactory()
+        val network = FakeNetworkSession(peerDeviceName = null)
+        val spp = FakeSppStream(
+            CarLifeWirelessBootstrapCodec.frame(
+                CarLifeWirelessBootstrapCodec.WIRELESS_TARGET_REQUEST,
+                ByteArray(0),
+            ),
+        )
+        val controller = controller(statuses, sessionFactory, network, spp)
+
+        awaitController(network) { spp.sentCount() == 2 }
+
+        assertEquals(
+            listOf(
+                CarLifeWirelessBootstrapCodec.targetResponse("GeekPlay").toList(),
+                CarLifeWirelessBootstrapCodec.ipRequest().toList(),
+            ),
+            spp.snapshotSent().map { it.toList() },
+        )
+        controller.close()
+    }
+
+    @Test
     fun wifiDirectWaitsForConnectedPeerBeforeRequestingPhoneIp() {
         val statuses = mutableListOf<CarLifeStatus>()
         val sessionFactory = FakeSessionFactory()
@@ -519,6 +544,7 @@ class WirelessCarLifeControllerTest {
 
     private class FakeNetworkSession(
         private val prepareFailure: Throwable? = null,
+        private val peerDeviceName: String? = " Android_1234 ",
     ) : CarLifeWirelessNetworkSession {
         val prepared = CountDownLatch(1)
         @Volatile var ready = true
@@ -538,7 +564,7 @@ class WirelessCarLifeControllerTest {
                 hostAddress = InetAddress.getByName("192.168.49.1"),
                 bandLabel = "5 GHz",
                 backend = WirelessHotspotBackend.WIFI_P2P,
-                peerDeviceName = "Android_1234",
+                peerDeviceName = peerDeviceName,
             )
         }
 
