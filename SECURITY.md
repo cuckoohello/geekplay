@@ -11,6 +11,8 @@ keystore are stored as encrypted Actions secrets, materialized only under the ep
 temporary directory, and are unavailable to pull-request and ordinary push checks. The R2 token
 is limited to object read/write access on the `release` bucket. Release jobs verify the APK
 signing certificate against a separately pinned public fingerprint before publishing.
+That fingerprint must remain on the existing installation lineage; switching to another locally
+available keystore would make both Android and the in-app verifier reject the update.
 
 The in-app updater treats `latest.json` as discovery metadata, not as proof of identity. Before
 opening Android's user-confirmed installer it checks the exact download size and SHA-256, package

@@ -95,7 +95,7 @@ APK 使用 `Cache-Control: public, max-age=31536000, immutable`；`latest.json`
 | --- | --- | --- |
 | `MFI_IDENTITY_PK8_BASE64` | `.private/auth-assets/offline-mfi/identity.pk8` 的单行 Base64 | runner 重建 MFi 私钥 |
 | `MFI_CERTIFICATE_P7B_BASE64` | `.private/auth-assets/offline-mfi/certificate.p7b` 的单行 Base64 | runner 重建 MFi 证书 |
-| `ANDROID_KEYSTORE_BASE64` | `.private/android-signing/geekplay-release.jks` 的单行 Base64 | release APK 签名 |
+| `ANDROID_KEYSTORE_BASE64` | 当前安装线 keystore（本机为 `~/.android/debug.keystore`）的单行 Base64 | release APK 签名 |
 | `ANDROID_KEYSTORE_PASSWORD` | 当前 JKS store password | Gradle signing config |
 | `ANDROID_KEY_ALIAS` | 当前 JKS alias | Gradle signing config |
 | `ANDROID_KEY_PASSWORD` | 当前 alias key password | Gradle signing config |
@@ -112,10 +112,15 @@ R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；�
 | `R2_ACCOUNT_ID` | `511c6f3b6b540bb54ce2d6f4c2ad6f4c` |
 | `R2_BUCKET` | `release` |
 | `R2_PUBLIC_BASE_URL` | 暂定 `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev`，生产应改为自定义域名 |
-| `ANDROID_SIGNING_CERT_SHA256` | 已安装正式版所使用证书的 64 位小写 SHA-256 |
+| `ANDROID_SIGNING_CERT_SHA256` | `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871` |
 
 注意：签名证书指纹必须是独立固定值，不能在 workflow 中仅从本次 JKS 自己推导后
 再与自己比较，否则错误 JKS 仍会被发布。
+
+最近交付的 0.2.89、0.2.90、0.2.91 和本轮 0.2.92 debug APK 均使用上述
+`1e604d...` 证书。本地旧 `.private/android-signing/geekplay-release.jks` 的证书为
+`c963d6...`，与当前安装线不兼容，不得用于 R2 更新发布，否则应用校验和 Android
+Package Manager 都会拒绝覆盖安装。
 
 ## 5. 代码变更矩阵
 
@@ -197,13 +202,12 @@ R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；�
 - [ ] 用户取消下载或安装后不影响投屏和其他设置。
 - [ ] 重复下载使用临时文件，失败文件不会被当作完整 APK。
 
-## 9. 开始实施前必须确认
+## 9. 已采用的实施决定
 
-1. 以本地 `273062b1` 为基线，将新实现推送到私有仓库的新分支后再合入
-   `main`，还是远端另有尚未同步的目标 commit。
-2. 首版是否接受当前 `r2.dev` 地址，还是先配置生产自定义域名。
-3. 由人工按第 4 节录入五个文本凭据，还是允许本机通过 `gh secret set` 上传三个
-   本地二进制文件；密码和 R2 key 仍需人工提供，不能从仓库推断。
+1. 以本地 `273062b1` 为基线，新分支经 PR `#1` 和普通 CI 后合入私有 `main`。
+2. 首版使用当前 `r2.dev` 地址验证，公开基址保持 GitHub variable 可替换。
+3. 本机通过 `gh secret set` 的标准输入写入二进制和已核对的签名参数；R2
+   Access Key ID / Secret Access Key 仍由人工直接录入 GitHub，不进入对话或终端日志。
 
 ## 10. 当前实施状态
 
@@ -212,22 +216,23 @@ R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；�
 - `c48a2976`：本手册。
 - `b00b1578`：独立 release workflow、`latest.json` 生成器及 Python 单测。
 - `3bebc48e`：应用内手工检查、下载、身份/完整性校验、FileProvider 和系统安装入口。
+- PR `#1` 已由 merge commit `7660d5f3` 合入私有 `main`；PR CI 成功。
 - GitHub `release` environment 已创建。
 - `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_PUBLIC_BASE_URL` 和
   `ANDROID_SIGNING_CERT_SHA256` repository variables 已配置。
 - 三个二进制 environment secrets 已通过标准输入写入：
   `MFI_IDENTITY_PK8_BASE64`、`MFI_CERTIFICATE_P7B_BASE64`、
-  `ANDROID_KEYSTORE_BASE64`。
+  `ANDROID_KEYSTORE_BASE64`。签名 keystore 已纠正为当前安装线的 `1e604d...`
+  证书。
+- `ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和
+  `ANDROID_KEY_PASSWORD` 已写入 environment secrets。
 - 本地 `0.2.92 / 102` debug 验收：146 Gradle tasks、786 tests、0 failures、
   lint 0 errors；APK 内更新 URL、FileProvider、安装权限和两个 MFi 文件均已核对。
 
 仍需外部输入：
 
-- `ANDROID_KEYSTORE_PASSWORD`
-- `ANDROID_KEY_ALIAS`
-- `ANDROID_KEY_PASSWORD`
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
 
-上述五项为空时 release workflow 会在任何私密文件解码或构建前失败。R2 当前仍为空；
-在五项 secret 完成并实际运行 workflow 前，不宣称云端发布和三版本保留已通过。
+上述两项为空时 release workflow 会在任何私密文件解码或构建前失败。R2 当前仍为空；
+在两项 secret 完成并实际运行 workflow 前，不宣称云端发布和三版本保留已通过。
