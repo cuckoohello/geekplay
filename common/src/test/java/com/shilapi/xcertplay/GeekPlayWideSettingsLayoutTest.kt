@@ -325,6 +325,7 @@ class GeekPlayWideSettingsLayoutTest {
     @Test
     fun carLifeWifiDirectRequiresPhoneSelectionAndExplicitConnect() {
         val application = RuntimeEnvironment.getApplication()
+        shadowOf(application).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         AirPlayPersistence.saveWirelessEnabled(application, true)
         AirPlayPersistence.saveWirelessProjectionMode(
             application,
