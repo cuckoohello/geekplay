@@ -73,6 +73,47 @@ class CarLifeProtoCodecTest {
     }
 
     @Test
+    fun carGpsMatchesOfficialProto2GeneratedBytesIncludingSignedFields() {
+        val gps = CarLifeCarGps(
+            antennaState = 0,
+            signalQuality = 0,
+            latitude = -12_345_678,
+            longitude = 120_155_070,
+            height = -12,
+            speed = 456,
+            heading = 2_712,
+            year = 2026,
+            month = 10,
+            day = 8,
+            hours = 6,
+            minutes = 7,
+            seconds = 8,
+            fix = 0,
+            hdop = 0,
+            pdop = 85,
+            vdop = 0,
+            satellitesUsed = 8,
+            satellitesVisible = 12,
+            horizontalPositionError = 0,
+            verticalPositionError = 0,
+            northSpeed = -123,
+            eastSpeed = 456,
+            verticalSpeed = 0,
+            timestampMillis = 1_791_443_228_000L,
+        )
+
+        assertArrayEquals(
+            hex(
+                "0800100018b2bd8efaffffffffff0120bed7a539" +
+                    "28f4ffffffffffffffff0130c80338981540ea0f480a5008580660076808" +
+                    "7000780080015588010090010898010ca00100a80100b00185ffffffff" +
+                    "ffffffff01b801c803c00100c801e0aad9d29134",
+            ),
+            CarLifeProtoCodec.encode(gps),
+        )
+    }
+
+    @Test
     fun subscriptionListMatchesKnownModuleZeroBytes() {
         val request = CarLifeSubscriptionList(
             modules = listOf(CarLifeSubscriptionModule(moduleId = 0)),

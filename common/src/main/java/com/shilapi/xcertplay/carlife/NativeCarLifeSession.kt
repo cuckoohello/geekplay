@@ -127,6 +127,7 @@ internal class NativeCarLifeSession(
     private val handshake: CarLifeHandshake,
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
+    gpsPublisherFactory: CarLifeGpsPublisherFactory = AndroidCarLifeGpsPublisherFactory,
 ) : CarLifeSession {
     private val appContext = activity.applicationContext
     private val usbManager =
@@ -144,6 +145,7 @@ internal class NativeCarLifeSession(
         frameSender,
     )
     private val hud = hudFactory.create(appContext, frameSender)
+    private val gpsPublisher = gpsPublisherFactory.create(appContext, frameSender)
 
     override val projectionView: View = projection.view
 
@@ -161,6 +163,8 @@ internal class NativeCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { gpsPublisher.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
         stream?.let { runCatching { it.close() } }
@@ -261,6 +265,10 @@ internal class NativeCarLifeSession(
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()
+                    runCatching { gpsPublisher.start() }
+                        .onFailure { error ->
+                            Log.w(TAG, "Could not start CarLife GPS publisher", error)
+                        }
                 }
                 CarLifeHandshakeEvent.FirstVideoPacket -> {
                     Log.i(TAG, "first video packet received")

@@ -86,6 +86,34 @@ internal data class CarLifeNavigationInfo(
     val remainDistanceMeters: Int,
 )
 
+internal data class CarLifeCarGps(
+    val antennaState: Int,
+    val signalQuality: Int,
+    val latitude: Int,
+    val longitude: Int,
+    val height: Int,
+    val speed: Int,
+    val heading: Int,
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val hours: Int,
+    val minutes: Int,
+    val seconds: Int,
+    val fix: Int,
+    val hdop: Int,
+    val pdop: Int,
+    val vdop: Int,
+    val satellitesUsed: Int,
+    val satellitesVisible: Int,
+    val horizontalPositionError: Int,
+    val verticalPositionError: Int,
+    val northSpeed: Int,
+    val eastSpeed: Int,
+    val verticalSpeed: Int,
+    val timestampMillis: Long,
+)
+
 internal object CarLifeProtoCodec {
     fun encode(message: CarLifeProtocolVersion): ByteArray =
         ProtoWriter()
@@ -210,6 +238,35 @@ internal object CarLifeProtoCodec {
             .int32(1, message.keyCode)
             .toByteArray()
 
+    fun encode(message: CarLifeCarGps): ByteArray =
+        ProtoWriter()
+            .int32(1, message.antennaState)
+            .int32(2, message.signalQuality)
+            .signedInt32(3, message.latitude)
+            .signedInt32(4, message.longitude)
+            .signedInt32(5, message.height)
+            .int32(6, message.speed)
+            .int32(7, message.heading)
+            .int32(8, message.year)
+            .int32(9, message.month)
+            .int32(10, message.day)
+            .int32(11, message.hours)
+            .int32(12, message.minutes)
+            .int32(13, message.seconds)
+            .int32(14, message.fix)
+            .int32(15, message.hdop)
+            .int32(16, message.pdop)
+            .int32(17, message.vdop)
+            .int32(18, message.satellitesUsed)
+            .int32(19, message.satellitesVisible)
+            .int32(20, message.horizontalPositionError)
+            .int32(21, message.verticalPositionError)
+            .signedInt32(22, message.northSpeed)
+            .signedInt32(23, message.eastSpeed)
+            .signedInt32(24, message.verticalSpeed)
+            .uint64(25, message.timestampMillis)
+            .toByteArray()
+
     fun encode(message: CarLifeSubscriptionList): ByteArray =
         ProtoWriter()
             .int32(1, message.modules.size)
@@ -266,6 +323,19 @@ internal object CarLifeProtoCodec {
             require(value >= 0) { "Negative protobuf int32 values are not supported" }
             tag(fieldNumber, WIRE_VARINT)
             varint(value.toLong())
+            return this
+        }
+
+        fun signedInt32(fieldNumber: Int, value: Int): ProtoWriter {
+            tag(fieldNumber, WIRE_VARINT)
+            varint(value.toLong())
+            return this
+        }
+
+        fun uint64(fieldNumber: Int, value: Long): ProtoWriter {
+            require(value >= 0) { "Negative protobuf uint64 values are not supported" }
+            tag(fieldNumber, WIRE_VARINT)
+            varint(value)
             return this
         }
 

@@ -64,8 +64,8 @@ internal fun shouldOfferE01GocRepair(
         status.error.kind == CarLifeFailureKind.GOC_SPP_UNAVAILABLE
 
 class CarLifeHostActivity : ComponentActivity() {
-    private val microphonePermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val projectionPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
 
     private var controller: CarLifeConnectionController? = null
     private var transport = CarLifeTransport.USB_AOA
@@ -130,7 +130,7 @@ class CarLifeHostActivity : ComponentActivity() {
         applySystemBars()
         setContentView(buildContentView())
         initializeE01CenterKeyBridge()
-        requestMicrophonePermission()
+        requestProjectionPermissions()
 
         val start = {
             if (!isFinishing && !isDestroyed) startController(initialDevice)
@@ -284,13 +284,15 @@ class CarLifeHostActivity : ComponentActivity() {
         return sent
     }
 
-    private fun requestMicrophonePermission() {
-        if (
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+    private fun requestProjectionPermissions() {
+        val missing = listOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ).filter { permission ->
+            ContextCompat.checkSelfPermission(this, permission) !=
+                PackageManager.PERMISSION_GRANTED
         }
+        if (missing.isNotEmpty()) projectionPermissions.launch(missing.toTypedArray())
     }
 
     internal fun stopForProtocolSwitch() {

@@ -46,6 +46,7 @@ internal class WifiHotspotCarLifeSession(
     private val socketFactory: HotspotSocketFactory = DefaultHotspotSocketFactory,
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
+    gpsPublisherFactory: CarLifeGpsPublisherFactory = AndroidCarLifeGpsPublisherFactory,
 ) : CarLifeSession {
     private val appContext = activity.applicationContext
     private val worker = Executors.newSingleThreadExecutor { task ->
@@ -69,6 +70,7 @@ internal class WifiHotspotCarLifeSession(
         frameSender,
     )
     private val hud = hudFactory.create(appContext, frameSender)
+    private val gpsPublisher = gpsPublisherFactory.create(appContext, frameSender)
 
     override val projectionView: View = projection.view
 
@@ -96,6 +98,8 @@ internal class WifiHotspotCarLifeSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        runCatching { gpsPublisher.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife HUD", error) }
         runCatching { udpSocket?.close() }
@@ -338,6 +342,10 @@ internal class WifiHotspotCarLifeSession(
                 CarLifeHandshakeEvent.Established -> {
                     listener.onEstablished()
                     hud.onEstablished()
+                    runCatching { gpsPublisher.start() }
+                        .onFailure { error ->
+                            Log.w(TAG, "Could not start CarLife GPS publisher", error)
+                        }
                 }
                 CarLifeHandshakeEvent.FirstVideoPacket -> {
                     Log.i(TAG, "first video packet received")

@@ -53,12 +53,14 @@ class WifiHotspotCarLifeSessionTest {
     @Test
     fun completesHandshakeAndReportsFirstVideoPacket() {
         val handshake = CarLifeHandshake(SAMPLE_HANDSHAKE_CONFIG)
+        val gpsPublisherFactory = TestCarLifeGpsPublisherFactory()
         val session = WifiHotspotCarLifeSession(
             activity = activity,
             listener = listener,
             handshake = handshake,
             socketFactory = socketFactory,
             projectionFactory = TestCarLifeProjectionFactory,
+            gpsPublisherFactory = gpsPublisherFactory,
         )
 
         session.start()
@@ -87,6 +89,8 @@ class WifiHotspotCarLifeSessionTest {
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
         listener.awaitEstablished()
         awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
+        awaitRequest(commandStream, CarLifeService.CAR_GPS)
+        assertEquals(1, gpsPublisherFactory.publisher.startCount)
         commandStream.enqueue(
             CarLifeHotspotFrameCodec.encode(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
@@ -114,6 +118,7 @@ class WifiHotspotCarLifeSessionTest {
         )
         listener.awaitFirstVideoPacket()
         session.close()
+        assertEquals(1, gpsPublisherFactory.publisher.closeCount)
         awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE_STOP)
     }
 

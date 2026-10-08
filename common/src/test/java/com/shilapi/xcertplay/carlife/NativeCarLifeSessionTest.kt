@@ -80,6 +80,7 @@ class NativeCarLifeSessionTest {
             allIncoming.copyOfRange(23, allIncoming.size),
         )
         val listener = RecordingListener()
+        val gpsPublisherFactory = TestCarLifeGpsPublisherFactory()
         val session = NativeCarLifeSession(
             activity = activity,
             usbDevice = usbDevice(),
@@ -89,6 +90,7 @@ class NativeCarLifeSessionTest {
             },
             handshake = CarLifeHandshake(config()),
             projectionFactory = TestCarLifeProjectionFactory,
+            gpsPublisherFactory = gpsPublisherFactory,
         )
 
         session.start()
@@ -105,6 +107,7 @@ class NativeCarLifeSessionTest {
                 CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.VIDEO_ENCODER_INIT,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE,
+                CarLifeService.CAR_GPS,
                 CarLifeService.VIDEO_ENCODER_START,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE_START,
             ),
@@ -114,6 +117,7 @@ class NativeCarLifeSessionTest {
         assertEquals(1, listener.establishedCount)
         assertEquals(listOf(0, 30, 70), listener.progress)
         assertNull(listener.failure)
+        assertEquals(1, gpsPublisherFactory.publisher.startCount)
 
         assertTrue(session.sendHardKey(CarLifeHardKeyCode.NEXT_TRACK))
         val hardKey = synchronized(stream.sent) {
@@ -125,6 +129,7 @@ class NativeCarLifeSessionTest {
         assertArrayEquals(byteArrayOf(0x08, 0x10), hardKey.payload)
 
         session.close()
+        assertEquals(1, gpsPublisherFactory.publisher.closeCount)
         assertTrue(stream.closed)
         assertEquals(
             CarLifeService.CARLIFE_DATA_SUBSCRIBE_STOP,

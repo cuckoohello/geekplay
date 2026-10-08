@@ -217,6 +217,7 @@ internal object CarLifeService {
     const val VIDEO_ENCODER_INIT = 0x00018007
     const val VIDEO_ENCODER_INIT_DONE = 0x00010008
     const val VIDEO_ENCODER_START = 0x00018009
+    const val CAR_GPS = 0x00018010
     const val MIC_RECORD_WAKEUP_START = 0x00010022
     const val MIC_RECORD_END = 0x00010023
     const val MIC_RECORD_RECOGNITION_START = 0x00010024
