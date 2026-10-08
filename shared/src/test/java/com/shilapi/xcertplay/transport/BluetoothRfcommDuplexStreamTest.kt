@@ -90,6 +90,7 @@ class BluetoothRfcommDuplexStreamTest {
         }
 
         assertEquals("read failed", actual.message)
+        assertTrue(socket.closed.await(1, TimeUnit.SECONDS))
         assertEquals(1, socket.closeCount)
     }
 
@@ -147,6 +148,7 @@ class BluetoothRfcommDuplexStreamTest {
         var flushCount = 0
         var connectCount = 0
         var closeCount = 0
+        val closed = CountDownLatch(1)
 
         override val outputStream: OutputStream = object : OutputStream() {
             override fun write(value: Int) {
@@ -169,8 +171,12 @@ class BluetoothRfcommDuplexStreamTest {
 
         override fun close() {
             closeCount += 1
-            closeAction()
-            inputStream.close()
+            try {
+                closeAction()
+                inputStream.close()
+            } finally {
+                closed.countDown()
+            }
         }
     }
 
