@@ -6,6 +6,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AndroidMediaSinkStateTest {
+    @Test fun cachedCodecBuffersAreLimitedToTheAndroidFiveTarget() {
+        assertFalse(shouldReuseCachedCodecBuffers(20))
+        assertTrue(shouldReuseCachedCodecBuffers(21))
+        assertTrue(shouldReuseCachedCodecBuffers(22))
+        assertFalse(shouldReuseCachedCodecBuffers(23))
+    }
+
+    @Test fun cachedCodecBufferLookupSkipsTheModernPerBufferCall() {
+        val cached = arrayOf("first", "second")
+        var currentLookups = 0
+
+        assertEquals("second", codecBufferAt(cached, 1) {
+            currentLookups++
+            "fallback"
+        })
+        assertEquals(0, currentLookups)
+        assertEquals("fallback", codecBufferAt<String>(null, 0) {
+            currentLookups++
+            "fallback"
+        })
+        assertEquals(1, currentLookups)
+    }
+
     @Test fun recreatingTheScreenRestoresItsActiveVideoState() {
         val sink = AndroidMediaSink()
         sink.onScreenStreamActive(110, true)
