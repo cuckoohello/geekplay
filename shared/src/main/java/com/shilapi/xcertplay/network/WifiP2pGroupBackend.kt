@@ -213,7 +213,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
             bssid = group.owner?.deviceAddress,
             interfaceName = interfaceName,
             hostAddress = hostAddress,
-            bandLabel = if (frequencyMHz != null && frequencyMHz >= 5000) "5 GHz" else "2.4 GHz",
+            bandLabel = "Auto",
             backend = WirelessHotspotBackend.WIFI_P2P,
             peerDeviceName = advertisedDeviceName(group.owner?.deviceName),
         )
@@ -374,17 +374,7 @@ class WifiP2pGroupBackend(context: Context) : WirelessHotspotManager {
         val stationConnected = connectionInfo != null &&
             connectionInfo.networkId != -1 &&
             !stationSsid.isNullOrBlank()
-        return "wifiEnabled=$wifiEnabled stationConnected=$stationConnected " +
-            "stationBand=${stationBand(connectionInfo)}"
-    }
-
-    private fun stationBand(info: android.net.wifi.WifiInfo?): String {
-        val freq = info?.frequency ?: return "unknown"
-        return when {
-            freq <= 0 -> "unknown"
-            freq >= 5000 -> "5GHz(${freq}MHz)"
-            else -> "2.4GHz(${freq}MHz)"
-        }
+        return "wifiEnabled=$wifiEnabled stationConnected=$stationConnected"
     }
 
     private companion object {

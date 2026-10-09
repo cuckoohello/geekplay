@@ -621,8 +621,8 @@ class GeekPlayWideSettingsLayoutTest {
         AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
         AirPlayPersistence.saveManualHotspotSsid(application, "Saved vehicle Wi-Fi")
         AirPlayPersistence.saveManualHotspotPassphrase(application, "saved-pass")
-        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_5)
-        AirPlayPersistence.saveManualHotspotChannel(application, 149)
+        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_2_4)
+        AirPlayPersistence.saveManualHotspotChannel(application, 6)
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         requireNotNull(
@@ -695,8 +695,8 @@ class GeekPlayWideSettingsLayoutTest {
         AirPlayPersistence.saveWirelessHotspotMode(application, WirelessHotspotMode.WIFI_P2P)
         AirPlayPersistence.saveManualHotspotSsid(application, "Original Wi-Fi")
         AirPlayPersistence.saveManualHotspotPassphrase(application, "original-pass")
-        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_5)
-        AirPlayPersistence.saveManualHotspotChannel(application, 149)
+        AirPlayPersistence.saveManualHotspotBand(application, ManualHotspotBand.GHZ_2_4)
+        AirPlayPersistence.saveManualHotspotChannel(application, 6)
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
 
         requireNotNull(
@@ -718,8 +718,8 @@ class GeekPlayWideSettingsLayoutTest {
         )
         assertEquals("Original Wi-Fi", AirPlayPersistence.loadManualHotspotSsid(application))
         assertEquals("original-pass", AirPlayPersistence.loadManualHotspotPassphrase(application))
-        assertEquals(ManualHotspotBand.GHZ_5, AirPlayPersistence.loadManualHotspotBand(application))
-        assertEquals(149, AirPlayPersistence.loadManualHotspotChannel(application))
+        assertEquals(ManualHotspotBand.GHZ_2_4, AirPlayPersistence.loadManualHotspotBand(application))
+        assertEquals(6, AirPlayPersistence.loadManualHotspotChannel(application))
         activity.finish()
     }
 

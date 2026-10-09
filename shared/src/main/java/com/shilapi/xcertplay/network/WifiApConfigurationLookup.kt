@@ -134,8 +134,7 @@ internal fun readLegacyWifiApSnapshot(
         ?.trim()?.removeSurrounding("\"").orEmpty()
     val band = when (readIntField(configuration, "apBand")) {
         0 -> ManualHotspotBand.GHZ_2_4
-        1 -> ManualHotspotBand.GHZ_5
-        -1 -> ManualHotspotBand.AUTO
+        1, -1 -> ManualHotspotBand.AUTO
         else -> null
     }
     val channel = readIntField(configuration, "apChannel")

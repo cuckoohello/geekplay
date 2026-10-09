@@ -54,10 +54,6 @@ internal fun wifiFrequencyMhzToChannel(frequencyMHz: Int): Int? = when {
     frequencyMHz in 2412..2472 && (frequencyMHz - 2407) % 5 == 0 ->
         (frequencyMHz - 2407) / 5
     frequencyMHz == 2484 -> 14
-    frequencyMHz in 5160..5895 && (frequencyMHz - 5000) % 5 == 0 ->
-        (frequencyMHz - 5000) / 5
-    frequencyMHz in 5955..7115 && (frequencyMHz - 5950) % 5 == 0 ->
-        (frequencyMHz - 5950) / 5
     else -> null
 }
 
@@ -66,8 +62,6 @@ internal fun wifiChannelToFrequencyMhz(channel: Int, band: Int? = null): Int? = 
     channel == 0 -> null
     band == 1 && channel in 1..13 -> 2407 + channel * 5
     band == 1 && channel == 14 -> 2484
-    band == 2 && channel in 32..177 -> 5000 + channel * 5
-    band == 4 && channel in 1..233 -> 5950 + channel * 5
     else -> null
 }
 

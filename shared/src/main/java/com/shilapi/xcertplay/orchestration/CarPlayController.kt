@@ -188,8 +188,6 @@ class CarPlayController(
         @Volatile var hotspot: WirelessHotspotManager? = null
         @Volatile var bonjour: CarPlayBonjour? = null
         @Volatile var service: CarPlayVpnService? = null
-        @Volatile var softApBandOverride: com.shilapi.xcertplay.network.E01SoftApBandOverride? = null
-        @Volatile var p2pBandOverride: com.shilapi.xcertplay.network.E01P2pBandOverride? = null
     }
     @Volatile private var wirelessRun: WirelessRun? = null
 
@@ -662,7 +660,6 @@ class CarPlayController(
                             com.shilapi.xcertplay.network.WifiP2pGroupBackend(appContext)
                     }
                 run.hotspot = hotspotManager
-                applyWirelessBandOverrides(run, config.wirelessHotspotMode)
                 val hotspot = hotspotManager.start(WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS)
                 if (!isCurrentWirelessRun(run)) return@execute
                 val hostAddress = hotspot.hostAddress
@@ -947,35 +944,6 @@ class CarPlayController(
             .apply { isDaemon = true; start() }
     }
 
-    private fun applyWirelessBandOverrides(
-        run: WirelessRun,
-        mode: WirelessHotspotMode,
-    ) {
-        if (!isGkui) return
-        when (mode) {
-            WirelessHotspotMode.HEAD_UNIT_HOTSPOT -> {
-                if (!config.softApPreferFiveGhz) return
-                val override = com.shilapi.xcertplay.network.E01SoftApBandOverride(
-                    context = appContext,
-                    onDiagnostic = ::debugLog,
-                )
-                val apControl = com.shilapi.xcertplay.network.WifiApConfigurationLookup(appContext)
-                run.softApBandOverride = override
-                val result = override.applyFiveGhz(apControl)
-                debugLog("softap-5g override result=$result")
-            }
-            WirelessHotspotMode.WIFI_P2P -> {
-                if (!config.p2pPreferFiveGhz) return
-                val override = com.shilapi.xcertplay.network.E01P2pBandOverride(
-                    context = appContext,
-                    onDiagnostic = ::debugLog,
-                )
-                run.p2pBandOverride = override
-                override.applyFiveGhz()
-            }
-        }
-    }
-
     private fun closeWirelessRun(run: WirelessRun) {
         run.stopped.set(true)
         closeBestEffort("wireless bootstrap") { run.bootstrap?.close() }
@@ -987,8 +955,6 @@ class CarPlayController(
                 media.setIapTunnelHandler(null)
                 closeBestEffort("wireless AirPlay listener") { run.service?.detach() }
                 closeBestEffort("wireless hotspot") { run.hotspot?.close() }
-                closeBestEffort("softap-5g override") { run.softApBandOverride?.close() }
-                closeBestEffort("p2p-5g override") { run.p2pBandOverride?.close() }
                 // Keep the attempt registered until its bootstrap finally block has cleaned up
                 // resources created concurrently with a close during bring-up.
                 if (run.bootstrapLoopFinished) wirelessRun = null

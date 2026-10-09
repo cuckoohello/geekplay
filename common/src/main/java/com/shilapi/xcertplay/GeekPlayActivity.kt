@@ -2819,70 +2819,6 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideWirelessSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.wireless_settings))
-        if (headUnitCapabilities.isGkui) {
-            lateinit var softApSwitch: Switch
-            softApSwitch = toggle(
-                parent,
-                getString(R.string.wifi_softap_prefer_5ghz),
-                getString(R.string.wifi_softap_prefer_5ghz_description),
-                AirPlayPersistence.loadWifiSoftApPreferFiveGhz(this),
-            ) { enabled ->
-                if (enabled) {
-                    verifyWifi5GhzSwitch(
-                        control = softApSwitch,
-                        probe = {
-                            val verifyResult = com.shilapi.xcertplay.network
-                                .E01SoftApBandOverride(applicationContext).verify()
-                            when (verifyResult) {
-                                com.shilapi.xcertplay.network.E01SoftApBandOverride.VerifyResult.Supported ->
-                                    Wifi5GhzVerify.Supported
-                                com.shilapi.xcertplay.network.E01SoftApBandOverride.VerifyResult.NotGkui ->
-                                    Wifi5GhzVerify.Failed("non-GKUI")
-                                is com.shilapi.xcertplay.network.E01SoftApBandOverride.VerifyResult.Failed ->
-                                    Wifi5GhzVerify.Failed(verifyResult.reason)
-                            }
-                        },
-                        onResolved = { supported ->
-                            AirPlayPersistence.saveWifiSoftApPreferFiveGhz(this, supported)
-                        },
-                    )
-                } else {
-                    AirPlayPersistence.saveWifiSoftApPreferFiveGhz(this, false)
-                    toast(getString(R.string.wifi_5ghz_disabled_toast))
-                }
-            }
-            lateinit var p2pSwitch: Switch
-            p2pSwitch = toggle(
-                parent,
-                getString(R.string.wifi_direct_prefer_5ghz),
-                getString(R.string.wifi_direct_prefer_5ghz_description),
-                AirPlayPersistence.loadWifiDirectPreferFiveGhz(this),
-            ) { enabled ->
-                if (enabled) {
-                    verifyWifi5GhzSwitch(
-                        control = p2pSwitch,
-                        probe = {
-                            val verifyResult = com.shilapi.xcertplay.network
-                                .E01P2pBandOverride(applicationContext).verify()
-                            when (verifyResult) {
-                                com.shilapi.xcertplay.network.E01P2pBandOverride.VerifyResult.Supported ->
-                                    Wifi5GhzVerify.Supported
-                                com.shilapi.xcertplay.network.E01P2pBandOverride.VerifyResult.NotGkui ->
-                                    Wifi5GhzVerify.Failed("non-GKUI")
-                                is com.shilapi.xcertplay.network.E01P2pBandOverride.VerifyResult.Failed ->
-                                    Wifi5GhzVerify.Failed(verifyResult.reason)
-                            }
-                        },
-                        onResolved = { supported ->
-                            AirPlayPersistence.saveWifiDirectPreferFiveGhz(this, supported)
-                        },
-                    )
-                } else {
-                    AirPlayPersistence.saveWifiDirectPreferFiveGhz(this, false)
-                    toast(getString(R.string.wifi_5ghz_disabled_toast))
-                }
-            }
-        }
         if (
             AirPlayPersistence.loadEffectiveWirelessProjectionMode(this) ==
             WirelessProjectionMode.CARLIFE
@@ -4907,47 +4843,6 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private fun openSystem(intent: Intent) { runCatching { startActivity(intent) }.onFailure { toast(getString(R.string.open_car_settings_error)) } }
     private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
-
-    private sealed class Wifi5GhzVerify {
-        data object Supported : Wifi5GhzVerify()
-        data class Failed(val reason: String) : Wifi5GhzVerify()
-    }
-
-    private val wifi5GhzSuppressChange = HashSet<Switch>()
-
-    private fun verifyWifi5GhzSwitch(
-        control: Switch,
-        probe: () -> Wifi5GhzVerify,
-        onResolved: (Boolean) -> Unit,
-    ) {
-        if (control in wifi5GhzSuppressChange) {
-            wifi5GhzSuppressChange.remove(control)
-            return
-        }
-        control.isEnabled = false
-        toast(getString(R.string.wifi_5ghz_verifying))
-        Thread({
-            val result = runCatching { probe() }.getOrElse { error ->
-                Wifi5GhzVerify.Failed(error.javaClass.simpleName)
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                control.isEnabled = true
-                when (result) {
-                    Wifi5GhzVerify.Supported -> {
-                        onResolved(true)
-                        toast(getString(R.string.wifi_5ghz_enabled_toast))
-                    }
-                    is Wifi5GhzVerify.Failed -> {
-                        wifi5GhzSuppressChange.add(control)
-                        control.isChecked = false
-                        onResolved(false)
-                        toast(getString(R.string.wifi_5ghz_unsupported_toast, result.reason))
-                    }
-                }
-            }
-        }, "geekplay-wifi-5g-verify").apply { isDaemon = true; start() }
-    }
 
     private fun installedVersionCode(): Long {
         val info = packageManager.getPackageInfo(packageName, 0)

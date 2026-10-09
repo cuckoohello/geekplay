@@ -82,8 +82,8 @@ class HeadUnitInfoScreenTest {
             assertFalse(allText(activity).contains(activity.getString(R.string.head_info_read_failed)))
             listOf(
                 R.string.head_info_android, R.string.head_info_gkui, R.string.head_info_usb_devices,
-                R.string.head_info_bt_vendor, R.string.head_info_spp_listener, R.string.head_info_wifi_5ghz,
-                R.string.head_info_wifi_direct, R.string.head_info_hotspot_band, R.string.head_info_fingerprint,
+                R.string.head_info_bt_vendor, R.string.head_info_spp_listener, R.string.head_info_wifi_direct,
+                R.string.head_info_fingerprint,
                 R.string.head_info_screen, R.string.microphone_health_title,
                 R.string.microphone_health_run, R.string.microphone_health_not_run,
                 R.string.microphone_health_limits, R.string.phone_diagnostics_title,
@@ -320,7 +320,7 @@ class HeadUnitInfoScreenTest {
         val report = output.toString("UTF-8")
         assertTrue(report.contains("--- Read-only head-unit capabilities ---"))
         listOf(
-            R.string.head_info_android, R.string.head_info_bt_mode, R.string.head_info_wifi_5ghz,
+            R.string.head_info_android, R.string.head_info_bt_mode,
             R.string.head_info_usb_host, R.string.head_info_screen,
         ).forEach { assertTrue(report.contains(activity.getString(it))) }
         assertTrue(report.contains("--- Last microphone health check ---"))

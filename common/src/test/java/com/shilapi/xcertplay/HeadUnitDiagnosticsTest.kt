@@ -7,8 +7,6 @@ import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
-import android.net.wifi.WifiConfiguration
-import android.net.wifi.WifiManager
 import com.shilapi.xcertplay.host.R
 import org.junit.After
 import org.junit.Assert.*
@@ -119,55 +117,18 @@ class HeadUnitDiagnosticsTest {
         val snapshot = HeadUnitDiagnostics(denied).collect()
         val rows = snapshot.values()
         assertEquals(context.getString(R.string.head_info_unknown), rows[R.string.head_info_usb_devices])
-        listOf(R.string.head_info_bt_adapter, R.string.head_info_wifi_5ghz).forEach {
-            assertEquals(context.getString(R.string.head_info_unreadable, "SecurityException"), rows[it])
-        }
+        assertEquals(
+            context.getString(R.string.head_info_unreadable, "SecurityException"),
+            rows[R.string.head_info_bt_adapter],
+        )
         assertEquals("9 · API 28", rows[R.string.head_info_android])
         assertFalse(snapshot.report(context).contains("private data"))
-    }
-
-    @Test
-    fun reportsFiveGhzWithoutInferringHotspotSupportOrChangingRadios() {
-        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val wifiShadow = shadowOf(wifi)
-        wifiShadow.setWifiState(WifiManager.WIFI_STATE_DISABLED)
-        wifiShadow.setIs5GHzBandSupported(true)
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_WIFI_DIRECT, true)
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-        shadowOf(adapter).setState(BluetoothAdapter.STATE_OFF)
-        var rows = HeadUnitDiagnostics(context).collect().values()
-        assertEquals(context.getString(R.string.head_info_supported), rows[R.string.head_info_wifi_5ghz])
-        assertEquals(context.getString(R.string.head_info_supported), rows[R.string.head_info_wifi_direct])
-        listOf(
-            R.string.head_info_gocsdk,
-            R.string.head_info_mtkbt,
-            R.string.head_info_ro_btstack,
-            R.string.head_info_spp_socket,
-            R.string.head_info_spp_listener,
-            R.string.head_info_hotspot_state,
-            R.string.head_info_hotspot_band,
-        ).forEach { assertFalse(rows.containsKey(it)) }
-        assertEquals(WifiManager.WIFI_STATE_DISABLED, wifi.wifiState)
-        assertEquals(BluetoothAdapter.STATE_OFF, adapter.state)
-        assertFalse(adapter.isDiscovering)
-        wifiShadow.setIs5GHzBandSupported(false)
-        rows = HeadUnitDiagnostics(context).collect().values()
-        assertEquals(context.getString(R.string.head_info_not_advertised), rows[R.string.head_info_wifi_5ghz])
     }
 
     @Test
     fun exportsAllSectionsWithoutHotspotCredentialsOrPhoneIdentifiers() {
         ShadowBuild.setProduct("GKUI")
         installGkuiSystemApp(RuntimeEnvironment.getApplication())
-        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val configuration = WifiConfiguration().apply {
-            SSID = "private-hotspot-name"
-            preSharedKey = "private-hotspot-password"
-        }
-        ReflectionHelpers.setField(configuration, "apBand", 1)
-        ReflectionHelpers.setField(configuration, "apChannel", 149)
-        wifi.javaClass.getMethod("setWifiApConfiguration", WifiConfiguration::class.java)
-            .invoke(wifi, configuration)
         val usb = Shadow.newInstanceOf(UsbDevice::class.java)
         ReflectionHelpers.setField(usb, "mName", "private-usb-path")
         ReflectionHelpers.setField(usb, "mVendorId", 0x05ac)
@@ -181,7 +142,6 @@ class HeadUnitDiagnosticsTest {
         shadowOf(context.getSystemService(Context.USB_SERVICE) as UsbManager).addOrUpdateUsbDevice(usb, false)
         val snapshot = HeadUnitDiagnostics(context).collect()
         val rows = snapshot.values()
-        assertEquals("5 GHz", rows[R.string.head_info_hotspot_band])
         assertEquals(
             "VID:PID=05AC:12A8 · interfaces=[2/13/0] · permission=false",
             rows[R.string.head_info_usb_devices],
@@ -209,7 +169,6 @@ class HeadUnitDiagnosticsTest {
                 localized.getString(R.string.head_info_android_rfcomm),
                 snapshot.values()[R.string.head_info_wireless_eligibility],
             )
-            assertTrue(snapshot.report(localized).contains(localized.getString(R.string.head_info_wifi_limits_value)))
         }
     }
 

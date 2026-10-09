@@ -110,9 +110,7 @@ class ManualHotspotManager(
                     hostAddress = localInterface.hostAddress,
                     bandLabel = when (expectedBand) {
                         ManualHotspotBand.GHZ_2_4 -> "2.4 GHz"
-                        ManualHotspotBand.GHZ_5 -> "5 GHz"
-                        ManualHotspotBand.AUTO ->
-                            frequencyMHz?.let(::bandLabel) ?: "Auto"
+                        ManualHotspotBand.AUTO -> "Auto"
                     },
                     backend = WirelessHotspotBackend.MANUAL_HOTSPOT,
                 )
@@ -140,9 +138,6 @@ class ManualHotspotManager(
             ManualHotspotBand.GHZ_2_4 -> if (frequency !in 2_400..2_500) {
                 throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "Manual hotspot is not running on 2.4 GHz")
             }
-            ManualHotspotBand.GHZ_5 -> if (frequency !in 5_150..5_895) {
-                throw WirelessNetworkException(WirelessNetworkBlocker.CONFIGURATION, "Manual hotspot is not running on 5 GHz")
-            }
             ManualHotspotBand.AUTO -> Unit
         }
     }
@@ -150,7 +145,6 @@ class ManualHotspotManager(
     private fun configuredFrequency(channel: Int): Int? {
         val band = when (expectedBand) {
             ManualHotspotBand.GHZ_2_4 -> 1
-            ManualHotspotBand.GHZ_5 -> 2
             ManualHotspotBand.AUTO -> null
         }
         return wifiChannelToFrequencyMhz(channel, band)
@@ -178,13 +172,6 @@ class ManualHotspotManager(
                 result.BSSID.equals(localBssid, ignoreCase = true) &&
                 result.frequency > 0
         }?.frequency
-    }
-
-    private fun bandLabel(frequencyMHz: Int): String = when (frequencyMHz) {
-        in 2400..2500 -> "2.4 GHz"
-        in 5150..5895 -> "5 GHz"
-        in 5925..7125 -> "6 GHz"
-        else -> "Unknown band"
     }
 
     private fun unquote(value: String?): String? {

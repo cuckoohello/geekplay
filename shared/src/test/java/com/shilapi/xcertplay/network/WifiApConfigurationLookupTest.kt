@@ -15,8 +15,8 @@ class WifiApConfigurationLookupTest {
                 LegacyConfiguration(
                     SSID = "\"E01-CarPlay\"",
                     preSharedKey = "\"12345678\"",
-                    apBand = 1,
-                    apChannel = 149,
+                    apBand = 0,
+                    apChannel = 6,
                     allowedKeyManagement = BitSet().apply { set(1) },
                 ),
             ),
@@ -24,8 +24,8 @@ class WifiApConfigurationLookupTest {
 
         assertEquals("E01-CarPlay", snapshot.ssid)
         assertEquals("12345678", snapshot.passphrase)
-        assertEquals(ManualHotspotBand.GHZ_5, snapshot.band)
-        assertEquals(149, snapshot.channel)
+        assertEquals(ManualHotspotBand.GHZ_2_4, snapshot.band)
+        assertEquals(6, snapshot.channel)
         assertEquals(ManualHotspotSecurity.WPA2, snapshot.security)
     }
 

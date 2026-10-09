@@ -14,10 +14,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import com.shilapi.xcertplay.host.R
-import com.shilapi.xcertplay.network.WifiApConfigurationLookup
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendResolver
 import com.shilapi.xcertplay.network.WirelessBluetoothBackendType
-import com.shilapi.xcertplay.orchestration.ManualHotspotBand
 import com.shilapi.xcertplay.system.HeadUnitCapabilities
 import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.io.File
@@ -299,13 +297,9 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                     else -> unknown(manager.failure)
                 }
             },
-            row(R.string.head_info_wifi_5ghz) {
-                wifi?.let { supported(it.is5GHzBandSupported) } ?: unknown(manager.failure)
-            },
             feature(R.string.head_info_wifi_direct, PackageManager.FEATURE_WIFI_DIRECT),
         )
         if (capabilities.e01Diagnostics) {
-            val ap = readHeadUnitValue { WifiApConfigurationLookup(context).read() }
             rows += row(R.string.head_info_hotspot_state) {
                 if (wifi == null) return@row unknown(manager.failure)
                 when (wifi.javaClass.getMethod("getWifiApState").invoke(wifi) as? Int) {
@@ -316,16 +310,7 @@ internal class HeadUnitDiagnostics(private val context: Context) {
                     else -> null
                 }
             }
-            rows += HeadUnitInfoRow(R.string.head_info_hotspot_band, describe(ap) {
-                when (it.band) {
-                    ManualHotspotBand.GHZ_2_4 -> "2.4 GHz"
-                    ManualHotspotBand.GHZ_5 -> "5 GHz"
-                    ManualHotspotBand.AUTO -> text(R.string.head_info_band_auto)
-                    null -> unknown()
-                }
-            })
         }
-        rows += row(R.string.head_info_wifi_limits) { text(R.string.head_info_wifi_limits_value) }
         return HeadUnitInfoSection(
             R.string.head_info_wifi,
             rows,

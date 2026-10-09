@@ -198,10 +198,6 @@ class CarPlayHostActivity : ComponentActivity() {
             manualHotspotChannel = AirPlayPersistence.loadManualHotspotChannel(this),
             manualHotspotSecurity = AirPlayPersistence.loadManualHotspotSecurity(this),
             hudEnabled = AirPlayPersistence.loadHudEnabled(this),
-            softApPreferFiveGhz = isGkui &&
-                AirPlayPersistence.loadWifiSoftApPreferFiveGhz(this),
-            p2pPreferFiveGhz = isGkui &&
-                AirPlayPersistence.loadWifiDirectPreferFiveGhz(this),
         )
     }
 

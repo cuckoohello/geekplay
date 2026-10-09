@@ -459,8 +459,8 @@ class CarPlayFeaturePersistenceTest {
 
     @Test
     fun savingManualHeadUnitHotspotSelectsItWithAutomaticRadioSettings() {
-        AirPlayPersistence.saveManualHotspotBand(context, ManualHotspotBand.GHZ_5)
-        AirPlayPersistence.saveManualHotspotChannel(context, 149)
+        AirPlayPersistence.saveManualHotspotBand(context, ManualHotspotBand.GHZ_2_4)
+        AirPlayPersistence.saveManualHotspotChannel(context, 6)
         AirPlayPersistence.saveWirelessHotspotMode(context, WirelessHotspotMode.WIFI_P2P)
 
         AirPlayPersistence.saveAndSelectManualHeadUnitHotspot(

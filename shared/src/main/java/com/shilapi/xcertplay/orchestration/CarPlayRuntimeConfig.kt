@@ -25,7 +25,6 @@ enum class WirelessHotspotMode {
 enum class ManualHotspotBand {
     AUTO,
     GHZ_2_4,
-    GHZ_5,
 }
 
 enum class ManualHotspotSecurity {
@@ -64,8 +63,6 @@ class CarPlayRuntimeConfig(
     val wirelessBluetoothDeviceAddress: String? = null,
     val locationReportingEnabled: Boolean = false,
     val hudEnabled: Boolean = true,
-    val softApPreferFiveGhz: Boolean = false,
-    val p2pPreferFiveGhz: Boolean = false,
 ) {
     init {
         require(iphoneDevices.all { it.vendorId == APPLE_VENDOR_ID }) {
@@ -156,5 +153,4 @@ class CarPlayRuntimeConfig(
 fun isManualHotspotChannelCompatible(band: ManualHotspotBand, channel: Int): Boolean = when (band) {
     ManualHotspotBand.AUTO -> channel in 1..196
     ManualHotspotBand.GHZ_2_4 -> channel in 1..14
-    ManualHotspotBand.GHZ_5 -> channel in 32..177
 }
