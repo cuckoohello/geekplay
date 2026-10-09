@@ -15,6 +15,7 @@ from scripts.publish_gitee_release import (
     _multipart_body,
     prune_releases,
     publish_release,
+    remove_release_asset,
 )
 
 
@@ -160,6 +161,41 @@ class PublishGiteeReleaseTest(unittest.TestCase):
         self.assertEqual(15 * 60, UPLOAD_TIMEOUT_SECONDS)
         self.assertEqual(1, client.max_attempts)
 
+    def test_removes_only_requested_release_asset(self) -> None:
+        client = FakeGiteeClient()
+        client.create_release(
+            tag="v0.2.95",
+            name="GeekPlay 0.2.95",
+            body="existing",
+            target_commitish="master",
+        )
+        client.add_asset("geekplay-0.2.95.apk", APK_BYTES)
+        client.add_asset("geekplay-0.2.95.json", b"stale")
+        client.add_asset("latest.json", b"canonical")
+
+        removed = remove_release_asset(
+            client=client,
+            tag="v0.2.95",
+            asset_name="geekplay-0.2.95.json",
+        )
+
+        self.assertTrue(removed)
+        self.assertEqual(
+            {"geekplay-0.2.95.apk", "latest.json"},
+            set(client.files),
+        )
+
+    def test_does_not_delete_missing_release_asset(self) -> None:
+        client = FakeGiteeClient()
+
+        removed = remove_release_asset(
+            client=client,
+            tag="v0.2.95",
+            asset_name="geekplay-0.2.95.json",
+        )
+
+        self.assertFalse(removed)
+
     def test_prunes_only_stable_release_versions_after_newest_three(self) -> None:
         client = FakeGiteeClient()
         client.releases = [
@@ -224,6 +260,7 @@ class FakeGiteeClient:
         self.uploads: list[str] = []
         self.deleted_release_ids: list[int] = []
         self.latest_reads = 0
+        self.next_asset_id = 1
 
     def release_by_tag(self, tag: str) -> dict | None:
         return next(
@@ -258,12 +295,14 @@ class FakeGiteeClient:
 
     def add_asset(self, name: str, content: bytes) -> dict:
         asset = {
+            "id": self.next_asset_id,
             "name": name,
             "browser_download_url": (
                 "https://gitee.com/cuckoohello/geekplay-releases/"
                 f"releases/download/v0.2.95/{name}"
             ),
         }
+        self.next_asset_id += 1
         target = next(item for item in self.releases if item["id"] == 95)
         target["assets"].append(asset)
         self.files[name] = content
@@ -281,6 +320,14 @@ class FakeGiteeClient:
         self.releases = [
             item for item in self.releases if item["id"] != release_id
         ]
+
+    def delete_asset(self, release_id: int, asset_id: int) -> None:
+        target = next(item for item in self.releases if item["id"] == release_id)
+        asset = next(item for item in target["assets"] if item["id"] == asset_id)
+        target["assets"] = [
+            item for item in target["assets"] if item["id"] != asset_id
+        ]
+        self.files.pop(asset["name"])
 
 
 class TimeoutAfterPersistingAssetClient(FakeGiteeClient):
