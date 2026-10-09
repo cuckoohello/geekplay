@@ -31,6 +31,7 @@ jobs:
     env:
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PREFIX: ${{ vars.R2_PREFIX }}
       R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
       ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
 
@@ -62,6 +63,7 @@ jobs:
           required_variables=(
             R2_ACCOUNT_ID
             R2_BUCKET
+            R2_PREFIX
             R2_PUBLIC_BASE_URL
             ANDROID_SIGNING_CERT_SHA256
           )
@@ -79,6 +81,10 @@ jobs:
           done
           test "$R2_BUCKET" = "release" || {
             echo "::error::R2_BUCKET must be release"
+            exit 1
+          }
+          test "$R2_PREFIX" = "geekplay" || {
+            echo "::error::R2_PREFIX must be geekplay"
             exit 1
           }
           case "$R2_PUBLIC_BASE_URL" in
@@ -145,9 +151,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          GEEKPLAY_UPDATE_MANIFEST_URL: ${{ vars.R2_PUBLIC_BASE_URL }}/latest.json
         run: |
           set -euo pipefail
+          export GEEKPLAY_UPDATE_MANIFEST_URL="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
           ./gradlew \
             :shared:testDebugUnitTest \
             :common:testDebugUnitTest \
@@ -234,6 +240,21 @@ jobs:
               head -n 1
           )"
           test "$package_name" = "com.shihab.geekplay"
+          expected_update_url="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
+          embedded_update_url="$(
+            "$aapt" dump xmltree "$apk" AndroidManifest.xml |
+              sed -n '
+                /com\.shilapi\.xcertplay\.UPDATE_MANIFEST_URL/ {
+                  n
+                  s/.*="\([^"]*\)".*/\1/p
+                  q
+                }
+              '
+          )"
+          test "$embedded_update_url" = "$expected_update_url" || {
+            echo "::error::Release APK update manifest URL does not match the R2 prefix"
+            exit 1
+          }
           if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
             test "$GITHUB_REF_NAME" = "v$version_name" || {
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version $version_name"
@@ -277,12 +298,14 @@ jobs:
           aws --version
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           public_base="${R2_PUBLIC_BASE_URL%/}"
-          object_uri="s3://${R2_BUCKET}/${APK_NAME}"
+          object_key="${R2_PREFIX}/${APK_NAME}"
+          manifest_key="${R2_PREFIX}/latest.json"
+          object_uri="s3://${R2_BUCKET}/${object_key}"
 
           if aws s3api head-object \
             --endpoint-url "$endpoint" \
             --bucket "$R2_BUCKET" \
-            --key "$APK_NAME" > /dev/null 2>&1; then
+            --key "$object_key" > /dev/null 2>&1; then
             aws s3 cp \
               --endpoint-url "$endpoint" \
               --only-show-errors \
@@ -310,7 +333,7 @@ jobs:
             --retry 5 \
             --retry-all-errors \
             --output "$RUNNER_TEMP/public.apk" \
-            "$public_base/$APK_NAME?verify=$GITHUB_RUN_ID"
+            "$public_base/$object_key?verify=$GITHUB_RUN_ID"
           cmp -s "$APK" "$RUNNER_TEMP/public.apk" || {
             echo "::error::Public R2 APK bytes do not match the signed build"
             exit 1
@@ -319,11 +342,16 @@ jobs:
           aws s3api list-objects-v2 \
             --endpoint-url "$endpoint" \
             --bucket "$R2_BUCKET" \
+            --prefix "${R2_PREFIX}/" \
             --output json > "$RUNNER_TEMP/r2-objects.json"
           mapfile -t stale_keys < <(
-            jq -r '
+            jq -r --arg prefix "${R2_PREFIX}/" '
               [.Contents[]? |
-                select(.Key | test("^geekplay-[^/]+\\.apk$"))
+                select(.Key | startswith($prefix)) |
+                select(
+                  (.Key | ltrimstr($prefix)) |
+                  test("^geekplay-[^/]+\\.apk$")
+                )
               ] |
               sort_by(.LastModified) |
               reverse |
@@ -341,18 +369,23 @@ jobs:
           aws s3api list-objects-v2 \
             --endpoint-url "$endpoint" \
             --bucket "$R2_BUCKET" \
+            --prefix "${R2_PREFIX}/" \
             --output json > "$RUNNER_TEMP/r2-retained.json"
           retained_count="$(
-            jq '[
+            jq --arg prefix "${R2_PREFIX}/" '[
               .Contents[]? |
-              select(.Key | test("^geekplay-[^/]+\\.apk$"))
+              select(.Key | startswith($prefix)) |
+              select(
+                (.Key | ltrimstr($prefix)) |
+                test("^geekplay-[^/]+\\.apk$")
+              )
             ] | length' "$RUNNER_TEMP/r2-retained.json"
           )"
           test "$retained_count" -le 3 || {
             echo "::error::R2 retention failed: $retained_count APKs remain"
             exit 1
           }
-          jq -e --arg key "$APK_NAME" \
+          jq -e --arg key "$object_key" \
             'any(.Contents[]?; .Key == $key)' \
             "$RUNNER_TEMP/r2-retained.json" > /dev/null
 
@@ -362,7 +395,7 @@ jobs:
             --content-type application/json \
             --cache-control 'no-store' \
             "$RUNNER_TEMP/latest.json" \
-            "s3://${R2_BUCKET}/latest.json"
+            "s3://${R2_BUCKET}/${manifest_key}"
           curl \
             --fail \
             --silent \
@@ -371,7 +404,7 @@ jobs:
             --retry 5 \
             --retry-all-errors \
             --output "$RUNNER_TEMP/public-latest.json" \
-            "$public_base/latest.json?verify=$GITHUB_RUN_ID"
+            "$public_base/$manifest_key?verify=$GITHUB_RUN_ID"
           cmp -s "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/public-latest.json" || {
             echo "::error::Public latest.json does not match the published manifest"
             exit 1
@@ -381,7 +414,8 @@ jobs:
             echo "### R2 release published"
             echo
             echo "- Version: ${{ steps.package.outputs.version_name }} (${{ steps.package.outputs.version_code }})"
-            echo "- APK: \`$APK_NAME\`"
+            echo "- Manifest: \`$manifest_key\`"
+            echo "- APK: \`$object_key\`"
             echo "- Retained APK versions: $retained_count"
           } >> "$GITHUB_STEP_SUMMARY"
 
