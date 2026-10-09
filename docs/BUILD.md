@@ -57,13 +57,15 @@ The required environment secrets and repository variables are listed exactly in
 Base64 secrets. The workflow never uploads the keystore as an artifact and removes materialized
 private inputs even after failure.
 
-R2 publication is transactional from the application's perspective: the signed APK is uploaded
-and downloaded through the public endpoint for byte comparison, older APKs are pruned to three,
-and only then is `latest.json` replaced. Versioned APKs are immutable; rerunning a release with
+`R2_PREFIX` must be the repository variable `geekplay`. R2 publication is transactional from the
+application's perspective: the signed APK is uploaded under `geekplay/` and downloaded through
+the public endpoint for byte comparison, older APKs in that prefix are pruned to three, and only
+then is `geekplay/latest.json` replaced. Versioned APKs are immutable; rerunning a release with
 different bytes under the same file name fails.
 
 After rotating R2 credentials, run `.github/workflows/verify-r2.yml` manually before revoking the
 previous token. This read-only workflow compares the private and public manifests, checks the
-referenced APK through both endpoints, and asserts that no more than three GeekPlay APKs remain.
+referenced APK through both endpoints, asserts that no more than three GeekPlay APKs remain under
+`geekplay/`, and rejects legacy GeekPlay release objects in the bucket root.
 
 The public release source archive corresponds to the tagged source and excludes runtime identities, signing keys, local configuration and build output.

@@ -1,3 +1,12 @@
+# 0.2.93 R2 发布目录隔离 — 2026-10-09
+
+- GeekPlay 的更新清单和版本 APK 迁移到 `release/geekplay/`，不再与 bucket
+  根目录或 PaperPlay 的 `updates/` 命名空间混放。
+- 发布与只读验证工作流统一使用 `R2_PREFIX=geekplay`，三版本保留只统计
+  `geekplay/` 目录内的 GeekPlay APK。
+- 保持现有 `1e604d...1871` Android 签名线，正式 APK 内置更新地址改为
+  `/geekplay/latest.json`。
+
 # 0.2.65 Android 有线投屏收敛 — 2026-10-06
 
 - 完全移除废弃的 Android 有线投屏协议栈、Host、媒体渲染器、证书资产、

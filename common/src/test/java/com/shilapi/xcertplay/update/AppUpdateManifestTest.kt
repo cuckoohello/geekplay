@@ -32,6 +32,20 @@ class AppUpdateManifestTest {
     }
 
     @Test
+    fun resolvesApkNextToPrefixedManifest() {
+        val release = AppUpdateManifestCodec.decode(
+            json = manifestJson(),
+            manifestUrl = URL("https://updates.example.test/geekplay/latest.json"),
+            preferredLanguage = "en",
+        )
+
+        assertEquals(
+            "https://updates.example.test/geekplay/geekplay-0.2.92-r2-updates.apk",
+            release.apkUrl.toString(),
+        )
+    }
+
+    @Test
     fun rejectsUnsafeApkFileName() {
         val error = assertThrows(IllegalArgumentException::class.java) {
             AppUpdateManifestCodec.decode(
