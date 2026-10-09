@@ -16,34 +16,35 @@ class GiteeReleaseCodecTest {
 
     @Test
     fun resolvesLatestManifestFromConfiguredRepositoryAndTag() {
-        val manifestUrl = GiteeReleaseCodec.latestManifestUrl(
+        val release = GiteeReleaseCodec.latestManifest(
             releaseJson(),
             apiUrl,
         )
 
+        assertEquals("v0.2.95", release.tag)
         assertEquals(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
-                "releases/download/v0.2.95/latest.json",
-            manifestUrl.toExternalForm(),
+                "releases/download/v0.2.95/geekplay-0.2.95.json",
+            release.url.toExternalForm(),
         )
     }
 
     @Test
     fun rejectsDuplicateLatestManifestAssets() {
         val error = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(
                     assets = """
                     [
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
                       },
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
                       }
                     ]
                     """.trimIndent(),
@@ -53,7 +54,7 @@ class GiteeReleaseCodecTest {
         }
 
         assertEquals(
-            "Gitee release must contain exactly one latest.json asset",
+            "Gitee release must contain exactly one geekplay-0.2.95.json asset",
             error.message,
         )
     }
@@ -61,14 +62,14 @@ class GiteeReleaseCodecTest {
     @Test
     fun rejectsManifestFromAnotherRepository() {
         val error = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(
                     assets = """
                     [
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/attacker/repo/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/attacker/repo/releases/download/v0.2.95/geekplay-0.2.95.json"
                       }
                     ]
                     """.trimIndent(),
@@ -83,7 +84,7 @@ class GiteeReleaseCodecTest {
     @Test
     fun rejectsPrereleaseAndUnexpectedApiHost() {
         val prereleaseError = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(prerelease = true),
                 apiUrl,
             )
@@ -94,7 +95,7 @@ class GiteeReleaseCodecTest {
         )
 
         val hostError = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(),
                 URL(
                     "https://example.test/api/v5/repos/" +
@@ -110,9 +111,9 @@ class GiteeReleaseCodecTest {
         assets: String = """
             [
               {
-                "name": "latest.json",
+                "name": "geekplay-0.2.95.json",
                 "browser_download_url":
-                  "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                  "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
               }
             ]
         """.trimIndent(),

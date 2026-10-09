@@ -97,12 +97,15 @@ internal class AppUpdateManager(
         var networkDetail: String? = null
         sources.forEachIndexed { index, source ->
             try {
+                var giteeTag: String? = null
                 val manifestUrl = when (source) {
                     is AppUpdateSource.DirectManifest -> source.url
                     is AppUpdateSource.GiteeLatestRelease -> {
                         val releaseJson =
                             transport.readText(source.url, MAX_GITEE_RELEASE_BYTES)
-                        GiteeReleaseCodec.latestManifestUrl(releaseJson, source.url)
+                        GiteeReleaseCodec.latestManifest(releaseJson, source.url).also {
+                            giteeTag = it.tag
+                        }.url
                     }
                 }
                 val json = transport.readText(manifestUrl, MAX_MANIFEST_BYTES)
@@ -111,6 +114,11 @@ internal class AppUpdateManager(
                     manifestUrl,
                     preferredLanguage,
                 )
+                giteeTag?.let { tag ->
+                    require(tag == "v${decodedRelease.versionName}") {
+                        "Gitee release tag does not match manifest version"
+                    }
+                }
                 val release = decodedRelease.copy(
                     fallbackApkUrls = sources
                         .drop(index + 1)

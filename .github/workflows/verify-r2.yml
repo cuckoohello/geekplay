@@ -43,6 +43,8 @@ jobs:
           private_manifest="$RUNNER_TEMP/private-latest.json"
           public_manifest="$RUNNER_TEMP/public-latest.json"
           public_apk="$RUNNER_TEMP/public.apk"
+          private_release_manifest="$RUNNER_TEMP/private-release-manifest.json"
+          public_release_manifest="$RUNNER_TEMP/public-release-manifest.json"
           gitee_release="$RUNNER_TEMP/gitee-latest-release.json"
           gitee_manifest="$RUNNER_TEMP/gitee-latest.json"
           gitee_apk="$RUNNER_TEMP/gitee.apk"
@@ -90,6 +92,21 @@ jobs:
             "$public_base/$apk_key?verify=$GITHUB_RUN_ID"
           test "$(stat --printf='%s' "$public_apk")" = "$apk_size"
           test "$(sha256sum "$public_apk" | awk '{print $1}')" = "$apk_sha256"
+          release_manifest_key="${prefix}manifests/${apk_file%.apk}.json"
+          aws s3 cp \
+            --endpoint-url "$endpoint" \
+            --only-show-errors \
+            "s3://${R2_BUCKET}/${release_manifest_key}" \
+            "$private_release_manifest"
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --output "$public_release_manifest" \
+            "$public_base/$release_manifest_key?verify=$GITHUB_RUN_ID"
+          cmp "$private_manifest" "$private_release_manifest"
+          cmp "$private_manifest" "$public_release_manifest"
 
           gitee_api="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/latest"
           curl \
@@ -103,16 +120,17 @@ jobs:
             "$gitee_api"
           gitee_tag="$(jq -er '.tag_name | select(test("^v[0-9]+(\\.[0-9]+){2}$"))' "$gitee_release")"
           test "$gitee_tag" = "v$(jq -er '.versionName' "$private_manifest")"
+          gitee_manifest_file="${apk_file%.apk}.json"
           gitee_manifest_url="$(
-            jq -er '
+            jq -er --arg manifest "$gitee_manifest_file" '
               [.assets[]? |
-                select(.name == "latest.json") |
+                select(.name == $manifest) |
                 .browser_download_url
               ] |
-              if length == 1 then .[0] else error("expected exactly one latest.json asset") end
+              if length == 1 then .[0] else error("expected exactly one version manifest asset") end
             ' "$gitee_release"
           )"
-          expected_gitee_manifest_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${gitee_tag}/latest.json"
+          expected_gitee_manifest_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${gitee_tag}/${gitee_manifest_file}"
           test "$gitee_manifest_url" = "$expected_gitee_manifest_url"
           curl \
             --fail \
@@ -180,6 +198,7 @@ jobs:
             echo "### Gitee and R2 release access verified"
             echo
             echo "- Manifest: \`$manifest_key\`"
+            echo "- Immutable manifest: \`$release_manifest_key\`"
             echo "- APK: \`$apk_key\`"
             echo "- Gitee Release: \`$gitee_tag\`"
             echo "- Retained GeekPlay APKs: $retained_count"

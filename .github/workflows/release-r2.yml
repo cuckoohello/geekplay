@@ -5,6 +5,11 @@ on:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing vX.Y.Z tag to publish or recover from R2'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,7 +22,7 @@ jobs:
   publish:
     if: github.repository == 'cuckoohello/geekplay'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     environment: release
     env:
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -31,6 +36,33 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release target
+        id: release
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="${{ inputs.release_tag }}"
+          fi
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+){2}$ ]] || {
+            echo "::error::release tag must be vX.Y.Z"
+            exit 1
+          }
+          git rev-parse --verify --quiet "$tag^{commit}" > /dev/null || {
+            echo "::error::Release tag $tag does not exist"
+            exit 1
+          }
+          version_name="${tag#v}"
+          {
+            echo "tag=$tag"
+            echo "source_commit=$(git rev-list -n 1 "$tag")"
+            echo "version_name=$version_name"
+            echo "apk_name=geekplay-$version_name.apk"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify release configuration
         env:
@@ -135,6 +167,37 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Reuse immutable R2 APK when available
+        id: checkpoint
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          APK_NAME: ${{ steps.release.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          object_key="${R2_PREFIX}/${APK_NAME}"
+          canonical_apk="$RUNNER_TEMP/$APK_NAME"
+          if aws s3api head-object \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --key "$object_key" > /dev/null 2>&1; then
+            aws s3 cp \
+              --endpoint-url "$endpoint" \
+              --only-show-errors \
+              "s3://${R2_BUCKET}/${object_key}" \
+              "$canonical_apk"
+            reuse=true
+          else
+            reuse=false
+          fi
+          {
+            echo "reuse=$reuse"
+            echo "apk=$canonical_apk"
+            echo "object_key=$object_key"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Materialize private release inputs
         env:
           MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
@@ -161,6 +224,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Test, lint and build signed release APK
+        if: steps.checkpoint.outputs.reuse != 'true'
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -176,18 +240,27 @@ jobs:
             :mobile:assembleRelease \
             --stacktrace
 
-      - name: Verify release APK and create latest.json
+      - name: Verify canonical release APK
         id: package
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          EXPECTED_APK_NAME: ${{ steps.release.outputs.apk_name }}
+          REUSE_R2_APK: ${{ steps.checkpoint.outputs.reuse }}
+          STAGED_APK: ${{ steps.checkpoint.outputs.apk }}
         run: |
           set -euo pipefail
-          mapfile -t apks < <(
-            find mobile/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print
-          )
-          test "${#apks[@]}" -eq 1 || {
-            echo "::error::Expected exactly one release APK, found ${#apks[@]}"
-            exit 1
-          }
-          apk="${apks[0]}"
+          if [[ "$REUSE_R2_APK" = "true" ]]; then
+            apk="$STAGED_APK"
+          else
+            mapfile -t apks < <(
+              find mobile/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print
+            )
+            test "${#apks[@]}" -eq 1 || {
+              echo "::error::Expected exactly one release APK, found ${#apks[@]}"
+              exit 1
+            }
+            apk="${apks[0]}"
+          fi
           apk_name="$(basename "$apk")"
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
@@ -252,8 +325,12 @@ jobs:
               head -n 1
           )"
           test "$package_name" = "com.shihab.geekplay"
-          test "$apk_name" = "geekplay-$version_name.apk" || {
-            echo "::error::APK name must contain only the GeekPlay version: geekplay-$version_name.apk"
+          test "$apk_name" = "$EXPECTED_APK_NAME" || {
+            echo "::error::APK name must match the release tag: $EXPECTED_APK_NAME"
+            exit 1
+          }
+          test "$RELEASE_TAG" = "v$version_name" || {
+            echo "::error::Release tag $RELEASE_TAG does not match APK version $version_name"
             exit 1
           }
           expected_gitee_update_url="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/latest"
@@ -286,13 +363,6 @@ jobs:
             echo "::error::Release APK R2 update source does not match the configured prefix"
             exit 1
           }
-          if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
-            test "$GITHUB_REF_NAME" = "v$version_name" || {
-              echo "::error::Tag $GITHUB_REF_NAME does not match APK version $version_name"
-              exit 1
-            }
-          fi
-
           release_notes_entry_count="$(
             zipinfo -1 "$apk" |
               grep -cx 'assets/geekplay-release-notes.json' || true
@@ -303,34 +373,29 @@ jobs:
           }
           unzip -p "$apk" assets/geekplay-release-notes.json \
             > "$RUNNER_TEMP/geekplay-release-notes.json"
-          python3 scripts/create_update_manifest.py \
-            --apk "$apk" \
-            --aapt "$aapt" \
-            --output "$RUNNER_TEMP/latest.json" \
-            --release-notes "$RUNNER_TEMP/geekplay-release-notes.json"
-          jq -e \
-            --arg package "$package_name" \
-            --arg version_name "$version_name" \
-            --argjson version_code "$version_code" \
-            '.packageName == $package and
-             .versionName == $version_name and
-             .versionCode == $version_code and
-             .schemaVersion == 1' \
-            "$RUNNER_TEMP/latest.json" > /dev/null
           {
             echo "apk=$apk"
             echo "apk_name=$apk_name"
+            echo "package_name=$package_name"
             echo "version_name=$version_name"
             echo "version_code=$version_code"
+            echo "release_notes=$RUNNER_TEMP/geekplay-release-notes.json"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Stage immutable APK in R2
+      - name: Stage immutable R2 release bundle
+        id: bundle
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
           APK: ${{ steps.package.outputs.apk }}
           APK_NAME: ${{ steps.package.outputs.apk_name }}
+          PACKAGE_NAME: ${{ steps.package.outputs.package_name }}
+          VERSION_NAME: ${{ steps.package.outputs.version_name }}
+          VERSION_CODE: ${{ steps.package.outputs.version_code }}
+          RELEASE_NOTES: ${{ steps.package.outputs.release_notes }}
+          REUSE_R2_APK: ${{ steps.checkpoint.outputs.reuse }}
         run: |
           set -euo pipefail
           aws --version
@@ -338,21 +403,10 @@ jobs:
           public_base="${R2_PUBLIC_BASE_URL%/}"
           object_key="${R2_PREFIX}/${APK_NAME}"
           object_uri="s3://${R2_BUCKET}/${object_key}"
+          release_manifest_key="${R2_PREFIX}/manifests/${APK_NAME%.apk}.json"
+          release_manifest="$RUNNER_TEMP/${APK_NAME%.apk}.json"
 
-          if aws s3api head-object \
-            --endpoint-url "$endpoint" \
-            --bucket "$R2_BUCKET" \
-            --key "$object_key" > /dev/null 2>&1; then
-            aws s3 cp \
-              --endpoint-url "$endpoint" \
-              --only-show-errors \
-              "$object_uri" \
-              "$RUNNER_TEMP/existing.apk"
-            cmp -s "$APK" "$RUNNER_TEMP/existing.apk" || {
-              echo "::error::R2 already contains different bytes for $APK_NAME"
-              exit 1
-            }
-          else
+          if [[ "$REUSE_R2_APK" != "true" ]]; then
             aws s3 cp \
               --endpoint-url "$endpoint" \
               --only-show-errors \
@@ -361,7 +415,6 @@ jobs:
               "$APK" \
               "$object_uri"
           fi
-
           curl \
             --fail \
             --silent \
@@ -372,28 +425,91 @@ jobs:
             --output "$RUNNER_TEMP/public.apk" \
             "$public_base/$object_key?verify=$GITHUB_RUN_ID"
           cmp -s "$APK" "$RUNNER_TEMP/public.apk" || {
-            echo "::error::Public R2 APK bytes do not match the signed build"
+            echo "::error::Public R2 APK bytes do not match the canonical APK"
             exit 1
           }
+          if aws s3api head-object \
+            --endpoint-url "$endpoint" \
+            --bucket "$R2_BUCKET" \
+            --key "$release_manifest_key" > /dev/null 2>&1; then
+            aws s3 cp \
+              --endpoint-url "$endpoint" \
+              --only-show-errors \
+              "s3://${R2_BUCKET}/${release_manifest_key}" \
+              "$release_manifest"
+          else
+            python3 scripts/create_update_manifest.py \
+              --apk "$APK" \
+              --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+              --output "$release_manifest" \
+              --release-notes "$RELEASE_NOTES"
+            aws s3 cp \
+              --endpoint-url "$endpoint" \
+              --only-show-errors \
+              --content-type application/json \
+              --cache-control 'public, max-age=31536000, immutable' \
+              "$release_manifest" \
+              "s3://${R2_BUCKET}/${release_manifest_key}"
+          fi
+          python3 - "$RELEASE_TAG" "$APK" "$release_manifest" <<'PY'
+          import sys
+          from pathlib import Path
 
-      - name: Publish APK and latest.json to Gitee
+          from scripts.publish_gitee_release import _validate_local_release
+
+          _validate_local_release(
+              tag=sys.argv[1],
+              apk_path=Path(sys.argv[2]),
+              manifest_path=Path(sys.argv[3]),
+          )
+          PY
+          jq -e \
+            --arg package "$PACKAGE_NAME" \
+            --arg version_name "$VERSION_NAME" \
+            --argjson version_code "$VERSION_CODE" \
+            '.packageName == $package and
+             .versionName == $version_name and
+             .versionCode == $version_code and
+             .schemaVersion == 1' \
+            "$release_manifest" > /dev/null
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --retry 5 \
+            --retry-all-errors \
+            --output "$RUNNER_TEMP/public-release-manifest.json" \
+            "$public_base/$release_manifest_key?verify=$GITHUB_RUN_ID"
+          cmp -s "$release_manifest" "$RUNNER_TEMP/public-release-manifest.json" || {
+            echo "::error::Public R2 release manifest does not match the canonical manifest"
+            exit 1
+          }
+          {
+            echo "apk_key=$object_key"
+            echo "manifest_key=$release_manifest_key"
+            echo "manifest=$release_manifest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK and version manifest to Gitee
         env:
           GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
           APK: ${{ steps.package.outputs.apk }}
+          MANIFEST: ${{ steps.bundle.outputs.manifest }}
         run: |
           set -euo pipefail
           python3 scripts/publish_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
             publish \
-            --tag "v${{ steps.package.outputs.version_name }}" \
+            --tag "${{ steps.release.outputs.tag }}" \
             --target-commitish "$GITEE_TARGET_COMMITISH" \
-            --source-commit "$GITHUB_SHA" \
+            --source-commit "${{ steps.release.outputs.source_commit }}" \
             --apk "$APK" \
-            --manifest "$RUNNER_TEMP/latest.json" \
+            --manifest "$MANIFEST" \
             > "$RUNNER_TEMP/gitee-publish-result.json"
           jq -e \
-            --arg tag "v${{ steps.package.outputs.version_name }}" \
+            --arg tag "${{ steps.release.outputs.tag }}" \
             --arg apk "${{ steps.package.outputs.apk_name }}" \
             '.tag == $tag and .apkFile == $apk' \
             "$RUNNER_TEMP/gitee-publish-result.json" > /dev/null
@@ -405,6 +521,8 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
           APK_NAME: ${{ steps.package.outputs.apk_name }}
+          MANIFEST: ${{ steps.bundle.outputs.manifest }}
+          RELEASE_MANIFEST_KEY: ${{ steps.bundle.outputs.manifest_key }}
         run: |
           set -euo pipefail
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -433,10 +551,21 @@ jobs:
             ' "$RUNNER_TEMP/r2-objects.json"
           )
           for key in "${stale_keys[@]}"; do
+            stale_name="$(basename "$key" .apk)"
             aws s3api delete-object \
               --endpoint-url "$endpoint" \
               --bucket "$R2_BUCKET" \
               --key "$key" > /dev/null
+            stale_manifest_key="${R2_PREFIX}/manifests/${stale_name}.json"
+            if aws s3api head-object \
+              --endpoint-url "$endpoint" \
+              --bucket "$R2_BUCKET" \
+              --key "$stale_manifest_key" > /dev/null 2>&1; then
+              aws s3api delete-object \
+                --endpoint-url "$endpoint" \
+                --bucket "$R2_BUCKET" \
+                --key "$stale_manifest_key" > /dev/null
+            fi
           done
           aws s3api list-objects-v2 \
             --endpoint-url "$endpoint" \
@@ -472,7 +601,7 @@ jobs:
             --only-show-errors \
             --content-type application/json \
             --cache-control 'no-store' \
-            "$RUNNER_TEMP/latest.json" \
+            "$MANIFEST" \
             "s3://${R2_BUCKET}/${manifest_key}"
           curl \
             --fail \
@@ -483,7 +612,7 @@ jobs:
             --retry-all-errors \
             --output "$RUNNER_TEMP/public-latest.json" \
             "$public_base/$manifest_key?verify=$GITHUB_RUN_ID"
-          cmp -s "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/public-latest.json" || {
+          cmp -s "$MANIFEST" "$RUNNER_TEMP/public-latest.json" || {
             echo "::error::Public R2 latest.json does not match the published manifest"
             exit 1
           }
@@ -492,8 +621,9 @@ jobs:
             echo "### Gitee and R2 release published"
             echo
             echo "- Version: ${{ steps.package.outputs.version_name }} (${{ steps.package.outputs.version_code }})"
-            echo "- Gitee tag: \`v${{ steps.package.outputs.version_name }}\`"
+            echo "- Gitee tag: \`${{ steps.release.outputs.tag }}\`"
             echo "- R2 manifest: \`${R2_PREFIX}/latest.json\`"
+            echo "- R2 immutable manifest: \`$RELEASE_MANIFEST_KEY\`"
             echo "- APK: \`${{ steps.package.outputs.apk_name }}\`"
             echo "- Retained R2 APK versions: $retained_count"
           } >> "$GITHUB_STEP_SUMMARY"
