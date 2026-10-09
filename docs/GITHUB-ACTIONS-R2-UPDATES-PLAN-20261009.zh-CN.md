@@ -51,13 +51,14 @@ GeekPlay 系统设置
 
 ## 3. R2 对象协议
 
-Bucket 中只长期保留：
+Bucket 中 GeekPlay 只长期保留在专用前缀：
 
 ```text
-latest.json
-geekplay-<versionName>-<releaseTag>.apk
-geekplay-<versionName>-<releaseTag>.apk
-geekplay-<versionName>-<releaseTag>.apk
+geekplay/
+├── latest.json
+├── geekplay-<versionName>-<releaseTag>.apk
+├── geekplay-<versionName>-<releaseTag>.apk
+└── geekplay-<versionName>-<releaseTag>.apk
 ```
 
 `latest.json` schema：
@@ -66,10 +67,10 @@ geekplay-<versionName>-<releaseTag>.apk
 {
   "schemaVersion": 1,
   "packageName": "com.shihab.geekplay",
-  "versionCode": 102,
-  "versionName": "0.2.92",
+  "versionCode": 103,
+  "versionName": "0.2.93",
   "minSdk": 21,
-  "apkFile": "geekplay-0.2.92-r2-updates.apk",
+  "apkFile": "geekplay-0.2.93-r2-updates.apk",
   "sha256": "<64 lowercase hex>",
   "sizeBytes": 0,
   "publishedAt": "<UTC ISO-8601>",
@@ -111,6 +112,7 @@ R2 token 必须选择 `Object Read & Write`，并限制为 `release` bucket；�
 | --- | --- |
 | `R2_ACCOUNT_ID` | `511c6f3b6b540bb54ce2d6f4c2ad6f4c` |
 | `R2_BUCKET` | `release` |
+| `R2_PREFIX` | `geekplay` |
 | `R2_PUBLIC_BASE_URL` | 暂定 `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev`，生产应改为自定义域名 |
 | `ANDROID_SIGNING_CERT_SHA256` | `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871` |
 
@@ -131,10 +133,11 @@ Package Manager 都会拒绝覆盖安装。
 | Gradle 私有资产输入 | 本地目录或环境变量 | CI 从临时目录传入同一既有接口 | 不新增隐式凭据来源 | 仍只允许两个 MFi 文件 |
 | R2 发布 | 无 | 上传 APK、公开复核、最多保留 3 个、最后更新 manifest | 防止半发布和无限增长 | bucket 只保留 3 个 APK |
 | R2 只读诊断 | 无 | 手工触发，仅执行 manifest/APK `head`、公开比对和数量检查 | 凭据轮换后先验证再撤销旧 Token | 不上传、不删除对象 |
+| R2 对象前缀 | 根目录 | `geekplay/` | 与 PaperPlay 及其他产物隔离 | 根目录旧对象在新发布验证后删除 |
 | Android manifest | 无更新安装能力 | `FileProvider` 和用户发起的安装入口 | API 24+ 禁止直接暴露文件 URI | 不静默安装 |
 | 更新检查 | 无 | 系统页手工检查、下载、校验、调用系统安装器 | 适合车机且不打扰投屏 | 需要联网 |
 | 更新信任 | 仅 HTTPS/R2 | SHA、包名、版本递增和相同 APK 签名证书四重校验 | R2 manifest 本身不能替代 APK 身份 | 拒绝篡改、错包和降级 |
-| 版本 | `0.2.91 / 101` | `0.2.92 / 102` | 功能变更必须产生新版本 | 不覆盖已发布 0.2.91 |
+| 版本 | `0.2.92 / 102` | `0.2.93 / 103` | 更新地址和发布协议变化必须产生新版本 | 不覆盖已发布 0.2.92 |
 
 ## 6. 注意事项
 
@@ -253,3 +256,48 @@ Package Manager 都会拒绝覆盖安装。
 当前无缺失的外部配置。实体 E01 上从旧版 APK 触发系统安装器的端到端操作，留待下次
 可连接车机时做发布后实机确认；API 22/26 分支、下载失败清理和签名拒绝路径已由
 Robolectric 单测覆盖。
+
+## 11. `geekplay/` 前缀迁移（0.2.93）
+
+### 决策与边界
+
+- 保持当前 `1e604d...1871` Android 签名线，保证后续同签名覆盖安装。
+- 当前没有设备依赖 `0.2.92` 根目录更新地址，因此不保留根目录兼容副本。
+- PaperPlay 的 `updates/` 目录不属于本次迁移，禁止移动、覆盖或删除。
+- 先发布并验证 `geekplay/`，再删除根目录 `latest.json` 和
+  `geekplay-0.2.92-r2-updates.apk`。
+
+### 人工配置单
+
+| 系统 | 路径 | 字段 | 目标值 | 验证方式 |
+| --- | --- | --- | --- | --- |
+| GitHub | `cuckoohello/geekplay` → Settings → Secrets and variables → Actions → Variables | `R2_PREFIX` | `geekplay` | `gh variable get R2_PREFIX --repo cuckoohello/geekplay` |
+| Cloudflare R2 | `release/geekplay/` | `latest.json` | 0.2.93 manifest | 公网下载内容与 runner 一致 |
+| Cloudflare R2 | `release/geekplay/` | `geekplay-0.2.93-r2-updates.apk` | 已签名 APK | SHA、大小、签名与 MFi 校验 |
+| Cloudflare R2 | `release/` 根目录 | 旧 GeekPlay 发布对象 | 删除 | Dashboard 根目录不再显示两项旧对象 |
+
+### 操作步骤
+
+1. 配置 repository variable `R2_PREFIX=geekplay`。
+2. 合并路径迁移代码，并确认普通 `main` CI 成功。
+3. 创建 `v0.2.93`，等待 release workflow 完成。
+4. 独立验证 `/geekplay/latest.json` 与 `/geekplay/<apk>`。
+5. 删除根目录旧 `latest.json` 与旧 APK，保持 `updates/` 不变。
+6. 运行只读 R2 workflow；它必须确认目录内 APK 不超过 3 且根目录旧对象为 0。
+
+### 回滚
+
+1. 根对象删除前：revert 路径迁移提交，旧 `0.2.92` 发布保持可用。
+2. 根对象删除后：如需恢复，将 `geekplay/` 中已经验证的 manifest 与 APK
+   复制回根目录；不要重新构建同版本不同字节的 APK。
+3. 代码回滚仍必须使用更高 `versionCode`，不得复用已发布的 `103`。
+
+### 验收
+
+- [ ] `v0.2.93` 精确指向合并后的目标提交。
+- [ ] Release APK 内更新地址为 `/geekplay/latest.json`。
+- [ ] `geekplay/latest.json` 指向同目录已存在 APK。
+- [ ] `geekplay/` 内 GeekPlay APK 数量不超过 3。
+- [ ] 根目录旧 `latest.json` 和旧 GeekPlay APK 均不存在。
+- [ ] `updates/` 内容在迁移前后保持不变。
+- [ ] APK SHA、大小、v1/v2 签名、证书指纹和两项 MFi 资产全部通过。
