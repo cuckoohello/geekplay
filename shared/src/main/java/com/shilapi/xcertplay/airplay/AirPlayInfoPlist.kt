@@ -33,17 +33,17 @@ object AirPlayInfoPlist {
             emptyList()
         } else {
             audioFormats(config.entertainmentSampleRate, config.microphone)
-                .filter { shouldAdvertiseAudio(it, config) }
+                .filter { shouldAdvertiseAudioFormat(it, config) }
         }
         val advertisedAudioLatencies = if (config.disableAudioOutput) {
             emptyList()
         } else {
-            audioLatencies().filter { shouldAdvertiseAudio(it, config) }
+            audioLatencies()
         }
 
         val info = linkedMapOf<String, Any?>(
             "sourceVersion" to config.sourceVersion,
-            "features" to if (advertisedAudioFormats.isEmpty()) {
+            "features" to if (config.disableAudioOutput) {
                 CARPLAY_FEATURES_NO_AUDIO
             } else {
                 CARPLAY_FEATURES
@@ -87,13 +87,16 @@ object AirPlayInfoPlist {
         return info
     }
 
-    private fun shouldAdvertiseAudio(
+    private fun shouldAdvertiseAudioFormat(
         entry: Map<String, Any?>,
         config: AirPlayConfig,
     ): Boolean = when (entry["audioType"]?.toString()?.lowercase()) {
+        "media", "alert" -> config.mediaAudioTransport == AudioTransportMode.CARPLAY
         "telephony" -> config.phoneAudioTransport == AudioTransportMode.CARPLAY
-        "speechrecognition" -> true
-        else -> config.mediaAudioTransport == AudioTransportMode.CARPLAY
+        // Siri stays on CarPlay; default, compatibility and unqualified formats are protocol
+        // fallbacks shared by all audio classes and must not follow the media preference.
+        "speechrecognition", "default", "compatibility", null -> true
+        else -> true
     }
 
     private fun resource(resourceId: Int): Map<String, Any?> = linkedMapOf(

@@ -100,13 +100,8 @@ class BluetoothAudioTransportPolicyTest {
     }
 
     @Test
-    fun ambiguousOrDisconnectedTargetsFallBackToCarPlay() {
-        val ambiguous = resolve(
-            requestedMedia = AudioTransportMode.BLUETOOTH,
-            requestedPhone = AudioTransportMode.CARPLAY,
-            mediaAddresses = setOf(DRIVER, PASSENGER),
-        )
-        val disconnected = resolve(
+    fun stalePreferredAddressUsesTheOnlyConnectedCandidate() {
+        val resolution = resolve(
             requestedMedia = AudioTransportMode.BLUETOOTH,
             requestedPhone = AudioTransportMode.BLUETOOTH,
             preferredAddress = DRIVER,
@@ -114,11 +109,51 @@ class BluetoothAudioTransportPolicyTest {
             phoneAddresses = setOf(PASSENGER),
         )
 
+        assertEquals(PASSENGER, resolution.targetAddress)
+        assertEquals(
+            BluetoothAudioTargetSelection.PREFERRED_FALLBACK_SINGLE_CONNECTED,
+            resolution.targetSelection,
+        )
+        assertEquals(AudioTransportMode.BLUETOOTH, resolution.effectiveMedia)
+        assertEquals(AudioTransportMode.BLUETOOTH, resolution.effectivePhone)
+    }
+
+    @Test
+    fun ambiguousOrUnavailableTargetsFallBackToCarPlay() {
+        val ambiguous = resolve(
+            requestedMedia = AudioTransportMode.BLUETOOTH,
+            requestedPhone = AudioTransportMode.CARPLAY,
+            mediaAddresses = setOf(DRIVER, PASSENGER),
+        )
+        val unavailable = resolve(
+            requestedMedia = AudioTransportMode.BLUETOOTH,
+            requestedPhone = AudioTransportMode.BLUETOOTH,
+            preferredAddress = DRIVER,
+            mediaAddresses = setOf(PASSENGER, REAR_SEAT),
+            phoneAddresses = setOf(PASSENGER, REAR_SEAT),
+        )
+
         assertEquals(BluetoothAudioTargetSelection.AMBIGUOUS, ambiguous.targetSelection)
         assertTrue(ambiguous.mediaFellBack)
-        assertEquals(BluetoothAudioTargetSelection.PREFERRED, disconnected.targetSelection)
-        assertTrue(disconnected.mediaFellBack)
-        assertTrue(disconnected.phoneFellBack)
+        assertEquals(
+            BluetoothAudioTargetSelection.PREFERRED_UNAVAILABLE,
+            unavailable.targetSelection,
+        )
+        assertTrue(unavailable.mediaFellBack)
+        assertTrue(unavailable.phoneFellBack)
+    }
+
+    @Test
+    fun missingBluetoothProfilesFallBackToCarPlay() {
+        val resolution = resolve(
+            requestedMedia = AudioTransportMode.CARPLAY,
+            requestedPhone = AudioTransportMode.BLUETOOTH,
+        )
+
+        assertEquals(BluetoothAudioTargetSelection.NONE_CONNECTED, resolution.targetSelection)
+        assertEquals(AudioTransportMode.CARPLAY, resolution.effectiveMedia)
+        assertEquals(AudioTransportMode.CARPLAY, resolution.effectivePhone)
+        assertTrue(resolution.phoneFellBack)
     }
 
     private fun resolve(
@@ -141,5 +176,6 @@ class BluetoothAudioTransportPolicyTest {
     private companion object {
         const val DRIVER = "AA:BB:CC:DD:EE:01"
         const val PASSENGER = "AA:BB:CC:DD:EE:02"
+        const val REAR_SEAT = "AA:BB:CC:DD:EE:03"
     }
 }

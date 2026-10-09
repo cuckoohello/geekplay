@@ -1978,6 +1978,7 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.media_audio_transport),
                 transportLabels,
                 transports.indexOf(AirPlayPersistence.loadMediaAudioTransport(this)),
+                reconnectOnChange = true,
             ) { selection ->
                 AirPlayPersistence.saveMediaAudioTransport(this, transports[selection])
             }
@@ -1986,6 +1987,7 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.phone_audio_transport),
                 transportLabels,
                 transports.indexOf(AirPlayPersistence.loadPhoneAudioTransport(this)),
+                reconnectOnChange = true,
             ) { selection ->
                 AirPlayPersistence.savePhoneAudioTransport(this, transports[selection])
             }

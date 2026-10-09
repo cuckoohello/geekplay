@@ -4,7 +4,7 @@
     <string name="phone_audio_transport">Call audio</string>
     <string name="audio_transport_carplay">CarPlay</string>
     <string name="audio_transport_bluetooth">Bluetooth</string>
-    <string name="audio_transport_description">Bluetooth requires the selected iPhone profile to be connected. Siri remains on CarPlay.</string>
+    <string name="audio_transport_description">Changes apply after reconnecting CarPlay. Bluetooth requires the matching iPhone profile; otherwise that route falls back to CarPlay. Siri remains on CarPlay.</string>
     <string name="audio_output_channels">Output channels</string>
     <string name="media_output_channel">Media channel</string>
     <string name="phone_output_channel">Call channel</string>

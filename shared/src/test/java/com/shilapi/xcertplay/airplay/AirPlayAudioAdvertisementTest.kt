@@ -32,7 +32,7 @@ class AirPlayAudioAdvertisementTest {
     }
 
     @Test
-    fun bluetoothMediaAndPhoneLeaveOnlySiriDeclared() {
+    fun bluetoothMediaAndPhoneKeepFallbackAndSiriFormats() {
         val advertisement = AirPlayAudioAdvertisementReader.fromInfo(
             AirPlayInfoPlist.build(
                 base.copy(
@@ -42,9 +42,15 @@ class AirPlayAudioAdvertisementTest {
             ),
         )
 
-        assertEquals(listOf("speechRecognition"), advertisement.outputAudioTypes)
-        assertEquals(listOf("speechRecognition"), advertisement.inputAudioTypes)
-        assertEquals(1, advertisement.formatCount)
-        assertEquals(1, advertisement.latencyCount)
+        assertEquals(
+            listOf("compatibility", "type-101", "default", "speechRecognition"),
+            advertisement.outputAudioTypes,
+        )
+        assertEquals(
+            listOf("compatibility", "default", "speechRecognition"),
+            advertisement.inputAudioTypes,
+        )
+        assertEquals(6, advertisement.formatCount)
+        assertEquals(9, advertisement.latencyCount)
     }
 }

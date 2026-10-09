@@ -214,24 +214,25 @@ class AirPlayInfoPlistTest {
     }
 
     @Test
-    fun bluetoothMediaKeepsOnlyCarPlayPhoneAndSiriAudio() {
+    fun bluetoothMediaRetainsFallbackPhoneAndSiriFormats() {
         val info = audioInfo(
             media = AudioTransportMode.BLUETOOTH,
             phone = AudioTransportMode.CARPLAY,
         )
 
         assertEquals(
-            setOf("telephony", "speechRecognition"),
+            setOf("compatibility", "default", "telephony", "speechRecognition"),
             audioTypes(info, "audioFormats"),
         )
         assertEquals(
-            setOf("telephony", "speechRecognition"),
+            setOf("default", "media", "telephony", "speechRecognition", "alert"),
             audioTypes(info, "audioLatencies"),
         )
         assertEquals(
-            setOf(100),
+            setOf(100, 101),
             audioEntries(info, "audioFormats").map { it["type"] }.toSet(),
         )
+        assertTrue(audioEntries(info, "audioFormats").any { !it.containsKey("audioType") })
     }
 
     @Test
@@ -242,7 +243,7 @@ class AirPlayInfoPlistTest {
         )
 
         assertFalse(audioTypes(info, "audioFormats").contains("telephony"))
-        assertFalse(audioTypes(info, "audioLatencies").contains("telephony"))
+        assertTrue(audioTypes(info, "audioLatencies").contains("telephony"))
         assertTrue(audioTypes(info, "audioFormats").contains("speechRecognition"))
         assertEquals(
             setOf(100, 101, 102),
@@ -251,16 +252,61 @@ class AirPlayInfoPlistTest {
     }
 
     @Test
-    fun bluetoothMediaAndPhoneStillKeepSiriOnCarPlay() {
+    fun bluetoothMediaAndPhoneKeepFallbackAndSiriFormats() {
         val info = audioInfo(
             media = AudioTransportMode.BLUETOOTH,
             phone = AudioTransportMode.BLUETOOTH,
         )
 
-        assertEquals(setOf("speechRecognition"), audioTypes(info, "audioFormats"))
-        assertEquals(setOf("speechRecognition"), audioTypes(info, "audioLatencies"))
-        assertEquals(100, audioEntries(info, "audioFormats").single()["type"])
+        assertEquals(
+            setOf("compatibility", "default", "speechRecognition"),
+            audioTypes(info, "audioFormats"),
+        )
+        assertEquals(
+            setOf("default", "media", "telephony", "speechRecognition", "alert"),
+            audioTypes(info, "audioLatencies"),
+        )
+        assertEquals(
+            setOf(100, 101),
+            audioEntries(info, "audioFormats").map { it["type"] }.toSet(),
+        )
         assertTrue(info.containsKey("audioFormats"))
+    }
+
+    @Test
+    fun transportChoicesKeepGlobalAudioFeaturesAndCompleteLatencies() {
+        val combinations = AudioTransportMode.entries.flatMap { media ->
+            AudioTransportMode.entries.map { phone -> audioInfo(media, phone) }
+        }
+        val allCarPlay = audioInfo(
+            media = AudioTransportMode.CARPLAY,
+            phone = AudioTransportMode.CARPLAY,
+        )
+        val expectedFeatures = allCarPlay["features"]
+        val expectedLatencies = audioEntries(allCarPlay, "audioLatencies")
+
+        combinations.forEach { info ->
+            assertEquals(expectedFeatures, info["features"])
+            assertEquals(expectedLatencies, audioEntries(info, "audioLatencies"))
+        }
+    }
+
+    @Test
+    fun disabledAudioOutputRemovesFormatsLatenciesAndGlobalFeatures() {
+        val config = AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "366.0",
+            main = AirPlayDisplayConfig(widthPixels = 1280, heightPixels = 720),
+            disableAudioOutput = true,
+        )
+        val enabled = AirPlayInfoPlist.build(config.copy(disableAudioOutput = false))
+        val disabled = AirPlayInfoPlist.build(config)
+
+        assertFalse(disabled.containsKey("audioFormats"))
+        assertFalse(disabled.containsKey("audioLatencies"))
+        assertFalse(enabled["features"] == disabled["features"])
     }
 
     @Test
