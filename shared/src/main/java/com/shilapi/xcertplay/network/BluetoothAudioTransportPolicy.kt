@@ -11,6 +11,8 @@ data class BluetoothAudioProfileSnapshot(
 enum class BluetoothAudioTargetSelection {
     NOT_REQUIRED,
     PREFERRED,
+    PREFERRED_FALLBACK_SINGLE_CONNECTED,
+    PREFERRED_UNAVAILABLE,
     SINGLE_CONNECTED,
     NONE_CONNECTED,
     AMBIGUOUS,
@@ -68,20 +70,37 @@ object BluetoothAudioTransportPolicy {
             needsMedia -> mediaAddresses
             else -> phoneAddresses
         }
+        val preferredConnected = normalizedPreferred != null &&
+            (
+                needsMedia && normalizedPreferred in mediaAddresses ||
+                    needsPhone && normalizedPreferred in phoneAddresses
+            )
         val targetSelection: BluetoothAudioTargetSelection
-        val targetAddress = if (hasPreferred) {
-            targetSelection = BluetoothAudioTargetSelection.PREFERRED
-            normalizedPreferred
-        } else if (candidates.size == 1) {
-            targetSelection = BluetoothAudioTargetSelection.SINGLE_CONNECTED
-            candidates.single()
-        } else {
-            targetSelection = if (candidates.isEmpty()) {
-                BluetoothAudioTargetSelection.NONE_CONNECTED
-            } else {
-                BluetoothAudioTargetSelection.AMBIGUOUS
+        val targetAddress = when {
+            preferredConnected -> {
+                targetSelection = BluetoothAudioTargetSelection.PREFERRED
+                normalizedPreferred
             }
-            null
+            candidates.size == 1 -> {
+                targetSelection = if (hasPreferred) {
+                    BluetoothAudioTargetSelection.PREFERRED_FALLBACK_SINGLE_CONNECTED
+                } else {
+                    BluetoothAudioTargetSelection.SINGLE_CONNECTED
+                }
+                candidates.single()
+            }
+            hasPreferred -> {
+                targetSelection = BluetoothAudioTargetSelection.PREFERRED_UNAVAILABLE
+                null
+            }
+            candidates.isEmpty() -> {
+                targetSelection = BluetoothAudioTargetSelection.NONE_CONNECTED
+                null
+            }
+            else -> {
+                targetSelection = BluetoothAudioTargetSelection.AMBIGUOUS
+                null
+            }
         }
         val mediaConnected = targetAddress != null && targetAddress in mediaAddresses
         val phoneConnected = targetAddress != null && targetAddress in phoneAddresses
