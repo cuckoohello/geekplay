@@ -186,7 +186,7 @@ common/src/main/assets/geekplay-release-notes.json
 
 ### 8.4 发布门禁
 
-- [ ] Draft PR #7 保持 Draft。
+- [x] Draft PR #7 保持 Draft。
 - [x] 未创建 tag、未合并、未运行 `release-r2.yml`。
 - [ ] E01 实车完成连续三次无线 CarLife 重连且无 `CL-207/CL-208` 后，才可另行请求发布。
 
@@ -207,3 +207,4 @@ common/src/main/assets/geekplay-release-notes.json
   `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev/geekplay/latest.json`。
 - 截图输出位于 `common/build/reports/settings-*.png`；已人工查看中英文
   1920×720 与 800×480 关键页面。
+- GitHub Android checks 运行 `37880644100` 成功；PR #7 继续保持 Draft。
