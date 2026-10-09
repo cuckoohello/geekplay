@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.network.AndroidWirelessBluetoothBackend
+import com.shilapi.xcertplay.network.E01P2pBandOverride
+import com.shilapi.xcertplay.network.E01SoftApBandOverride
 import com.shilapi.xcertplay.network.EcarxConnectedIphoneLookup
 import com.shilapi.xcertplay.network.GkuiLegacySoftApManager
 import com.shilapi.xcertplay.network.ManualHotspotManager
@@ -43,7 +45,15 @@ internal object HotspotCarLifeNetworkSessionFactory :
 private class HotspotCarLifeNetworkSession(
     private val context: Context,
 ) : CarLifeWirelessNetworkSession {
-    private val legacySoftAp = HeadUnitCapabilityResolver.read(context).legacySoftAp
+    private val capabilities = HeadUnitCapabilityResolver.read(context)
+    private val legacySoftAp = capabilities.legacySoftAp
+    private val bandOverride: E01SoftApBandOverride? =
+        if (capabilities.isGkui &&
+            AirPlayPersistence.loadWifiSoftApPreferFiveGhz(context)) {
+            E01SoftApBandOverride(context) { Log.d(TAG, it) }
+        } else {
+            null
+        }
     private val manager: WirelessHotspotManager =
         if (legacySoftAp) {
             GkuiLegacySoftApManager(
@@ -70,8 +80,13 @@ private class HotspotCarLifeNetworkSession(
         }
     private var activeInterfaceName: String? = null
 
-    override fun prepare(timeoutMillis: Long): WirelessHotspotInfo =
-        manager.start(timeoutMillis).also { activeInterfaceName = it.interfaceName }
+    override fun prepare(timeoutMillis: Long): WirelessHotspotInfo {
+        bandOverride?.let { override ->
+            val result = override.applyFiveGhz(WifiApConfigurationLookup(context))
+            Log.d(TAG, "softap-5g override result=$result")
+        }
+        return manager.start(timeoutMillis).also { activeInterfaceName = it.interfaceName }
+    }
 
     override fun isReady(): Boolean =
         (!legacySoftAp || WifiApConfigurationLookup(context).isEnabled()) &&
@@ -86,6 +101,7 @@ private class HotspotCarLifeNetworkSession(
 
     override fun close() {
         manager.close()
+        bandOverride?.close()
     }
 
     private companion object {
@@ -102,10 +118,19 @@ internal object WifiDirectCarLifeNetworkSessionFactory :
 private class WifiDirectCarLifeNetworkSession(
     private val context: Context,
 ) : CarLifeWirelessNetworkSession {
+    private val capabilities = HeadUnitCapabilityResolver.read(context)
+    private val bandOverride: E01P2pBandOverride? =
+        if (capabilities.isGkui &&
+            AirPlayPersistence.loadWifiDirectPreferFiveGhz(context)) {
+            E01P2pBandOverride(context) { Log.d(TAG, it) }
+        } else {
+            null
+        }
     private val manager = WifiP2pGroupBackend(context)
     private var activeInterfaceName: String? = null
 
     override fun prepare(timeoutMillis: Long): WirelessHotspotInfo {
+        bandOverride?.applyFiveGhz()
         val info = manager.start(timeoutMillis)
         activeInterfaceName = info.interfaceName
         return info
@@ -122,10 +147,12 @@ private class WifiDirectCarLifeNetworkSession(
 
     override fun close() {
         manager.close()
+        bandOverride?.close()
     }
 
     private companion object {
         const val P2P_PEER_CHECK_TIMEOUT_MILLIS = 500L
+        const val TAG = "geekplay-carlife"
     }
 }
 

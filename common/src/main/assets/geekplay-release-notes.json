@@ -2,6 +2,20 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.2.96",
+      "releaseNotes": {
+        "en": "CarLife projection now accepts the same three-finger-down gesture as CarPlay to return to GeekPlay settings.",
+        "zh-CN": "CarLife 投屏页面现已支持与 CarPlay 一致的三指下滑手势返回 GeekPlay 设置。"
+      }
+    },
+    {
+      "versionName": "0.2.95",
+      "releaseNotes": {
+        "en": "Added two GKUI-only wireless settings at the top of Wireless settings: a head-unit SoftAp 5 GHz preference and a Wi-Fi Direct 5 GHz preference. Both are off by default and apply to CarPlay and CarLife bring-up without patching the firmware.",
+        "zh-CN": "无线设置顶部新增两个仅 GKUI 开关：车机热点优先 5 GHz、Wi-Fi Direct 优先 5 GHz。两者默认关闭，CarPlay 与 CarLife 启动时自动生效，不修改固件。"
+      }
+    },
+    {
       "versionName": "0.2.94",
       "releaseNotes": {
         "en": "Wireless CarLife now accepts either connected phone-audio profile before starting the real GOC SPP link, while unmatched devices still fail with CL-207.\nProjection day/night mode now also synchronizes to CarLife using only the compatible 0/1 states.\nSettings now distinguish shared projection behavior from CarPlay-only controls, with a compact, balanced category sidebar.\nGPS collection, CarLife theme listeners and HUD expiry work now run only while the phone or active feature needs them; CarLife navigation audio also follows the selected mixing policy.\nAPK names now use only the version, and every APK carries its own versioned release notes.",

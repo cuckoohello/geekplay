@@ -167,7 +167,7 @@ class CarLifeHostActivityTest {
         assertTrue(text.contains(activity.getString(R.string.carlife_connection_mode)))
         assertTrue(hasImageDescription(root, activity.getString(R.string.app_name)))
         val content = root.getChildAt(0) as ViewGroup
-        val panel = content.getChildAt(1) as ViewGroup
+        val panel = content.getChildAt(2) as ViewGroup
         val columns = panel.getChildAt(0) as ViewGroup
         assertEquals(3, columns.childCount)
         saveScreenshot(root, "carlife-native-protocol-failure")

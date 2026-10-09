@@ -11,7 +11,7 @@ import java.io.File
  * validation below. No Intent, preference, network value, or other user-controlled shell input is
  * accepted by this bridge.
  */
-internal object E01RootBridge {
+object E01RootBridge {
     private const val SERVICE_NAME = "ExtraUtilsService"
     private const val DESCRIPTOR = "com.neusoft.alfus.os.IExtraUtilsService"
     private const val TRANSACTION_GET_MESSAGE = 6
@@ -64,14 +64,14 @@ internal object E01RootBridge {
         return classify(output)
     }
 
-    internal fun wrap(command: String): String {
+    fun wrap(command: String): String {
         if (command.trimEnd().endsWith('&')) {
             return "$command rc=\$?; echo ${RC_MARKER}\$rc"
         }
         return "{ $command; } 2>&1; rc=\$?; echo ${RC_MARKER}\$rc"
     }
 
-    internal fun classify(output: String): Result {
+    fun classify(output: String): Result {
         val marker = output.lastIndexOf(RC_MARKER)
         if (marker < 0) return Result.MalformedReply(output.trim())
         val body = output.substring(0, marker).trim()

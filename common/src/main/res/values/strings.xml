@@ -147,6 +147,14 @@
     <string name="bluetooth_connection_required">The iPhone will appear here automatically</string>
     <string name="choose_iphone">Choose iPhone</string>
     <string name="wireless_settings">Wireless settings</string>
+    <string name="wifi_softap_prefer_5ghz">Prefer 5 GHz for head-unit hotspot</string>
+    <string name="wifi_softap_prefer_5ghz_description">Pin the head-unit SoftAp to 5 GHz for faster projection.</string>
+    <string name="wifi_direct_prefer_5ghz">Prefer 5 GHz for Wi-Fi Direct</string>
+    <string name="wifi_direct_prefer_5ghz_description">Constrain the Wi-Fi Direct group owner to 5 GHz for faster projection.</string>
+    <string name="wifi_5ghz_verifying">Checking head-unit support…</string>
+    <string name="wifi_5ghz_enabled_toast">5 GHz override enabled.</string>
+    <string name="wifi_5ghz_disabled_toast">5 GHz override disabled.</string>
+    <string name="wifi_5ghz_unsupported_toast">This head unit does not support the 5 GHz override: %1$s</string>
     <string name="applies_next_connection">Applies to the next connection.</string>
     <string name="carplay_controls">CarPlay controls</string>
     <string name="steering_wheel_siri">Steering-wheel Siri</string>
