@@ -294,10 +294,48 @@ Robolectric 单测覆盖。
 
 ### 验收
 
-- [ ] `v0.2.93` 精确指向合并后的目标提交。
-- [ ] Release APK 内更新地址为 `/geekplay/latest.json`。
-- [ ] `geekplay/latest.json` 指向同目录已存在 APK。
-- [ ] `geekplay/` 内 GeekPlay APK 数量不超过 3。
-- [ ] 根目录旧 `latest.json` 和旧 GeekPlay APK 均不存在。
-- [ ] `updates/` 内容在迁移前后保持不变。
-- [ ] APK SHA、大小、v1/v2 签名、证书指纹和两项 MFi 资产全部通过。
+- [x] `v0.2.93` 精确指向合并后的目标提交。
+- [x] Release APK 内更新地址为 `/geekplay/latest.json`。
+- [x] `geekplay/latest.json` 指向同目录已存在 APK。
+- [x] `geekplay/` 内 GeekPlay APK 数量不超过 3。
+- [x] 根目录旧 `latest.json` 和旧 GeekPlay APK 均不存在。
+- [x] `updates/` 内容在迁移前后保持不变。
+- [x] APK SHA、大小、v1/v2 签名、证书指纹和两项 MFi 资产全部通过。
+
+### 发布证据
+
+- PR `#5` 以 `cc341fde70cc02567e3d79e7e8cf094293106563` 合入 `main`；
+  PR CI `37863312685` 与 `main` CI `37864028203` 均成功。
+- repository variable `R2_PREFIX` 已配置为 `geekplay`；标签 `v0.2.93`
+  精确指向 `cc341fde70cc02567e3d79e7e8cf094293106563`。
+- 正式发布运行 `37864829256` 成功。公开 manifest 为 schema 1、
+  `com.shihab.geekplay`、`0.2.93 / 103`、`minSdk 21`，并指向
+  `geekplay-0.2.93-r2-updates.apk`。
+- 独立下载的 APK 为 `7921977` bytes，SHA-256 为
+  `b925264f5642372f369e2b81d90de9ce9f3593e32feb3affe217e57671e4a608`；
+  manifest、实际文件和 HTTP `Content-Length` 三者一致。
+- APK 的 v1/v2 签名均通过，证书 SHA-256 为
+  `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`。
+  包内更新地址为
+  `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev/geekplay/latest.json`。
+- APK 仅包含 `assets/offline-mfi/identity.pk8` 与
+  `assets/offline-mfi/certificate.p7b`；两项内容均与当前本地私有输入逐字节一致，
+  且 APK 内没有 JKS、keystore、PKCS#12、PEM 或额外裸私钥容器。
+- `geekplay/latest.json` 返回 `Cache-Control: no-store`；版本 APK 返回
+  `Cache-Control: public, max-age=31536000, immutable`。
+- 删除前，Cloudflare Dashboard 根目录仅有 `geekplay/`、`updates/`、
+  `geekplay-0.2.92-r2-updates.apk` 和 `latest.json`。删除后仅剩两个目录；
+  两个旧根 URL 均返回 HTTP 404，两个新前缀 URL 均返回 HTTP 200。
+- `updates/` 在删除前后均显示 `bundles/`、`keys/`、`releases/` 和 `stable/`，
+  本轮没有选择或修改该前缀。
+- 删除后的只读复验运行 `37865752447` 在 `main@cc341fde` 成功，验证
+  `geekplay/` 内 APK 数量不超过 3、manifest 指向对象存在，且根目录遗留计数为 0。
+
+### 本轮复盘
+
+1. zsh 中 `path` 是与 `PATH` 绑定的特殊数组变量；工具探测脚本不得将局部变量命名为
+   `path`，应使用 `tool_path`，避免后续命令临时不可见。
+2. `gh run watch` 在 PTY 中会重复输出完整历史；后续长构建使用
+   `gh run view --json` 做有界状态检查，只在终态读取完整步骤结果。
+3. Cloudflare R2 bucket 列表页是 `/buckets/release`，目录通过 `?prefix=...`
+   进入；`/buckets/release/objects` 会被解释为名为 `objects` 的对象详情路径。
