@@ -88,6 +88,7 @@ App 只接受 `https://gitee.com` 下与配置仓库、最新 Release tag 和附
 | APK 下载 | manifest 同目录单 URL | Gitee APK 失败后尝试 R2 同名 APK | manifest 成功不代表大文件一定可下载 | 两次下载都执行完整 APK 校验 |
 | Gitee 仓库 | 私有空仓库 | 公开发布仓库、默认分支初始化 | 车机不能携带 Gitee 凭据 | Release API 与附件可匿名读取 |
 | Gitee 凭据 | 无 | 仓库级 Token，仅 `projects` 权限 | workflow 需要创建 Release/附件 | Token 只存 GitHub release environment |
+| Gitee APK 上传 | 通用请求 60 秒超时，超时后底层直接重放 POST | 单次上传专用 300 秒超时；超时后先回读 Release 附件，仅未落库的可重试错误才有限重传 | 避免慢链路误判，并防止已落库附件被重复上传 | 同 tag 重跑保持幂等；4xx 不重传 |
 | 保留策略 | R2 最多 3 个 APK | R2 最多 3 个 APK；Gitee 最多 3 个 Release | 控制附件空间 | 删除只发生在新版本双端验证后 |
 | 发布完成点 | R2 manifest 替换成功 | Gitee 公开回读成功且 R2 manifest 最后替换成功 | 防止 R2 宣告一个 Gitee 未完成的版本 | 失败可安全重跑同 tag |
 
@@ -154,6 +155,9 @@ gh variable get GITEE_TARGET_COMMITISH --repo cuckoohello/geekplay
 - workflow 日志不得打印 Token；Token 只通过环境变量和请求体使用。
 - Gitee Release 在附件上传期间可能短暂可见，但 `latest.json` 最后上传；此时 App
   会把附件缺失视为失败并回退仍指向上一版本的 R2。
+- APK 附件上传使用 300 秒请求超时且不在 HTTP 层自动重放。若连接在写入或响应阶段
+  超时，脚本会先最多三次回读同 tag Release；确认附件已存在则直接校验字节，不重复
+  上传。仅在附件仍不存在且错误属于网络或 5xx 时，才最多重新提交三次。
 - 删除旧 Gitee Release/R2 APK 只在新 APK 已完成 Gitee 与 R2 公开回读后执行；
   R2 `latest.json` 始终最后替换。
 

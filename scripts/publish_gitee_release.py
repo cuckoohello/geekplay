@@ -22,10 +22,21 @@ GITEE_API_BASE = "https://gitee.com/api/v5"
 GITEE_PUBLIC_HOST = "gitee.com"
 RELEASE_TAG = re.compile(r"v[0-9]+(?:\.[0-9]+){2}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+REQUEST_TIMEOUT_SECONDS = 60
+REQUEST_MAX_ATTEMPTS = 4
+UPLOAD_TIMEOUT_SECONDS = 300
+UPLOAD_MAX_ATTEMPTS = 3
+UPLOAD_VISIBILITY_ATTEMPTS = 3
 
 
 class GiteeReleaseError(RuntimeError):
     pass
+
+
+class GiteeRequestError(GiteeReleaseError):
+    def __init__(self, message: str, retryable: bool) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class GiteeClient:
@@ -103,6 +114,8 @@ class GiteeClient:
             body=body,
             content_type=f"multipart/form-data; boundary={boundary}",
             authenticated=False,
+            request_timeout_seconds=UPLOAD_TIMEOUT_SECONDS,
+            max_attempts=1,
         )
         if result is None:
             raise GiteeReleaseError(f"Gitee did not return uploaded asset {path.name}")
@@ -145,6 +158,8 @@ class GiteeClient:
         authenticated: bool = True,
         allow_not_found: bool = False,
         expect_json: bool = True,
+        request_timeout_seconds: int = REQUEST_TIMEOUT_SECONDS,
+        max_attempts: int = REQUEST_MAX_ATTEMPTS,
     ) -> Any:
         url = f"{self.api_base}/{path}"
         if authenticated:
@@ -161,7 +176,14 @@ class GiteeClient:
             response = self._request_bytes(
                 Request(url, data=body, headers=headers, method=method),
                 allow_not_found=allow_not_found,
+                request_timeout_seconds=request_timeout_seconds,
+                max_attempts=max_attempts,
             )
+        except GiteeRequestError as error:
+            raise GiteeRequestError(
+                f"Gitee API {method} {path} failed: {error}",
+                retryable=error.retryable,
+            ) from error
         except GiteeReleaseError as error:
             raise GiteeReleaseError(f"Gitee API {method} {path} failed: {error}") from error
         if response is None:
@@ -179,23 +201,30 @@ class GiteeClient:
     def _request_bytes(
         request: Request,
         allow_not_found: bool = False,
+        request_timeout_seconds: int = REQUEST_TIMEOUT_SECONDS,
+        max_attempts: int = REQUEST_MAX_ATTEMPTS,
     ) -> bytes | None:
-        last_error: Exception | None = None
-        for attempt in range(4):
+        if request_timeout_seconds < 1 or max_attempts < 1:
+            raise ValueError("Gitee request timeout and attempts must be positive")
+        last_error: GiteeRequestError | None = None
+        for attempt in range(max_attempts):
             try:
-                with urlopen(request, timeout=60) as response:
+                with urlopen(request, timeout=request_timeout_seconds) as response:
                     return response.read()
             except HTTPError as error:
                 if allow_not_found and error.code == 404:
                     return None
-                last_error = GiteeReleaseError(f"HTTP {error.code}")
-                if error.code < 500:
+                last_error = GiteeRequestError(
+                    f"HTTP {error.code}",
+                    retryable=error.code >= 500,
+                )
+                if not last_error.retryable:
                     break
             except (URLError, TimeoutError) as error:
-                last_error = error
-            if attempt < 3:
+                last_error = GiteeRequestError(str(error), retryable=True)
+            if attempt < max_attempts - 1:
                 time.sleep(2**attempt)
-        raise GiteeReleaseError(str(last_error or "request failed"))
+        raise last_error or GiteeRequestError("request failed", retryable=True)
 
 
 def publish_release(
@@ -230,13 +259,13 @@ def publish_release(
     for asset_name, local_path in expected_assets:
         asset = _find_asset(release, asset_name)
         if asset is None:
-            client.upload_asset(release_id, local_path)
-            release = client.release_by_tag(tag)
-            if release is None:
-                raise GiteeReleaseError("Gitee release disappeared after asset upload")
-            asset = _find_asset(release, asset_name)
-        if asset is None:
-            raise GiteeReleaseError(f"Gitee asset {asset_name} is unavailable after upload")
+            release, asset = _upload_or_reconcile_asset(
+                client=client,
+                release_id=release_id,
+                tag=tag,
+                asset_name=asset_name,
+                local_path=local_path,
+            )
         _verify_public_asset(client, asset, local_path, client.owner, client.repo, tag)
 
     latest = client.latest_release(authenticated=False)
@@ -254,6 +283,44 @@ def publish_release(
         "sha256": manifest["sha256"],
         "sizeBytes": manifest["sizeBytes"],
     }
+
+
+def _upload_or_reconcile_asset(
+    client: GiteeClient,
+    release_id: int,
+    tag: str,
+    asset_name: str,
+    local_path: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    last_error: GiteeRequestError | None = None
+    for upload_attempt in range(UPLOAD_MAX_ATTEMPTS):
+        try:
+            client.upload_asset(release_id, local_path)
+            last_error = None
+        except GiteeRequestError as error:
+            last_error = error
+
+        for visibility_attempt in range(UPLOAD_VISIBILITY_ATTEMPTS):
+            release = client.release_by_tag(tag)
+            if release is None:
+                raise GiteeReleaseError("Gitee release disappeared after asset upload")
+            asset = _find_asset(release, asset_name)
+            if asset is not None:
+                return release, asset
+            if visibility_attempt < UPLOAD_VISIBILITY_ATTEMPTS - 1:
+                time.sleep(2**visibility_attempt)
+
+        if last_error is None:
+            raise GiteeReleaseError(
+                f"Gitee asset {asset_name} is unavailable after upload",
+            )
+        if not last_error.retryable:
+            raise last_error
+        if upload_attempt < UPLOAD_MAX_ATTEMPTS - 1:
+            time.sleep(2**upload_attempt)
+    raise last_error or GiteeReleaseError(
+        f"Gitee asset {asset_name} is unavailable after upload",
+    )
 
 
 def prune_releases(

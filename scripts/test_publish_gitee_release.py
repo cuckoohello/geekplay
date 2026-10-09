@@ -5,9 +5,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.publish_gitee_release import (
+    GiteeClient,
+    GiteeRequestError,
     GiteeReleaseError,
+    UPLOAD_TIMEOUT_SECONDS,
     _multipart_body,
     prune_releases,
     publish_release,
@@ -83,6 +87,77 @@ class PublishGiteeReleaseTest(unittest.TestCase):
                     apk_path=apk,
                     manifest_path=manifest,
                 )
+
+    def test_recovers_when_timed_out_upload_was_completed_by_gitee(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = TimeoutAfterPersistingAssetClient()
+
+            with patch("scripts.publish_gitee_release.time.sleep"):
+                publish_release(
+                    client=client,
+                    tag="v0.2.95",
+                    target_commitish="master",
+                    source_commit="a" * 40,
+                    apk_path=apk,
+                    manifest_path=manifest,
+                )
+
+        self.assertEqual(1, client.uploads.count(apk.name))
+        self.assertEqual(
+            ["geekplay-0.2.95.apk", "latest.json"],
+            client.uploads,
+        )
+
+    def test_retries_retryable_upload_only_after_release_has_no_asset(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = RetryOnceUploadClient()
+
+            with patch("scripts.publish_gitee_release.time.sleep"):
+                publish_release(
+                    client=client,
+                    tag="v0.2.95",
+                    target_commitish="master",
+                    source_commit="a" * 40,
+                    apk_path=apk,
+                    manifest_path=manifest,
+                )
+
+        self.assertEqual(2, client.uploads.count(apk.name))
+        self.assertEqual(
+            ["geekplay-0.2.95.apk", "geekplay-0.2.95.apk", "latest.json"],
+            client.uploads,
+        )
+
+    def test_does_not_retry_nonretryable_upload_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = NonRetryableUploadClient()
+
+            with patch("scripts.publish_gitee_release.time.sleep"):
+                with self.assertRaisesRegex(GiteeRequestError, "HTTP 401"):
+                    publish_release(
+                        client=client,
+                        tag="v0.2.95",
+                        target_commitish="master",
+                        source_commit="a" * 40,
+                        apk_path=apk,
+                        manifest_path=manifest,
+                    )
+
+        self.assertEqual([apk.name], client.uploads)
+
+    def test_upload_uses_one_long_timeout_request(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            asset = Path(directory) / "geekplay-0.2.95.apk"
+            asset.write_bytes(APK_BYTES)
+            client = RecordingUploadClient()
+
+            client.upload_asset(95, asset)
+
+        self.assertEqual(UPLOAD_TIMEOUT_SECONDS, client.request_timeout_seconds)
+        self.assertEqual(1, client.max_attempts)
 
     def test_prunes_only_stable_release_versions_after_newest_three(self) -> None:
         client = FakeGiteeClient()
@@ -205,6 +280,55 @@ class FakeGiteeClient:
         self.releases = [
             item for item in self.releases if item["id"] != release_id
         ]
+
+
+class TimeoutAfterPersistingAssetClient(FakeGiteeClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failed = False
+
+    def upload_asset(self, release_id: int, path: Path) -> dict:
+        self.uploads.append(path.name)
+        if not self.failed and path.name.endswith(".apk"):
+            self.failed = True
+            self.add_asset(path.name, path.read_bytes())
+            raise GiteeRequestError("write timed out", retryable=True)
+        return self.add_asset(path.name, path.read_bytes())
+
+
+class RetryOnceUploadClient(FakeGiteeClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failed = False
+
+    def upload_asset(self, release_id: int, path: Path) -> dict:
+        self.uploads.append(path.name)
+        if not self.failed and path.name.endswith(".apk"):
+            self.failed = True
+            raise GiteeRequestError("write timed out", retryable=True)
+        return self.add_asset(path.name, path.read_bytes())
+
+
+class NonRetryableUploadClient(FakeGiteeClient):
+    def upload_asset(self, release_id: int, path: Path) -> dict:
+        self.uploads.append(path.name)
+        raise GiteeRequestError("HTTP 401", retryable=False)
+
+
+class RecordingUploadClient(GiteeClient):
+    def __init__(self) -> None:
+        super().__init__(
+            owner="cuckoohello",
+            repo="geekplay-releases",
+            access_token="test-token",
+        )
+        self.request_timeout_seconds: int | None = None
+        self.max_attempts: int | None = None
+
+    def _request_json(self, *args, **kwargs) -> dict:
+        self.request_timeout_seconds = kwargs["request_timeout_seconds"]
+        self.max_attempts = kwargs["max_attempts"]
+        return {}
 
 
 APK_BYTES = b"signed-apk"
