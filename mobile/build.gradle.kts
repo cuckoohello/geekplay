@@ -84,8 +84,10 @@ val defaultLocalAuthenticationAssets =
 val localAuthenticationAssets = providers.environmentVariable("GEEKPLAY_AUTH_ASSETS_DIR")
     .orNull?.let { file(it).canonicalFile }
     ?: defaultLocalAuthenticationAssets.takeIf { it.isDirectory }
-val updateManifestUrl =
-    providers.environmentVariable("GEEKPLAY_UPDATE_MANIFEST_URL").getOrElse("")
+val giteeReleaseApiUrl =
+    providers.environmentVariable("GEEKPLAY_GITEE_RELEASE_API_URL").getOrElse("")
+val r2UpdateManifestUrl =
+    providers.environmentVariable("GEEKPLAY_R2_UPDATE_MANIFEST_URL").getOrElse("")
 
 android {
     namespace = "com.shilapi.xcertplay"
@@ -97,9 +99,10 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 106
-        versionName = "0.2.96"
-        manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
+        versionCode = 107
+        versionName = "0.2.97"
+        manifestPlaceholders["geekplayGiteeReleaseApiUrl"] = giteeReleaseApiUrl
+        manifestPlaceholders["geekplayR2UpdateManifestUrl"] = r2UpdateManifestUrl
     }
 
 

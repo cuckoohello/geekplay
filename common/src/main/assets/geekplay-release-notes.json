@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.2.97",
+      "releaseNotes": {
+        "en": "Updates now use Gitee as the primary domestic source and automatically fall back to Cloudflare R2 when the Gitee release API, manifest, or APK is unavailable.\nGitHub Actions publishes one verified APK and one byte-identical update manifest to both services.",
+        "zh-CN": "应用更新现优先使用国内的 Gitee 源；Gitee Release API、更新清单或 APK 不可用时，会自动回退到 Cloudflare R2。\nGitHub Actions 只构建一次，并将同一份已验证 APK 和逐字节一致的更新清单发布到两个服务。"
+      }
+    },
+    {
       "versionName": "0.2.96",
       "releaseNotes": {
         "en": "CarLife projection now accepts the same three-finger-down gesture as CarPlay to return to GeekPlay settings.",

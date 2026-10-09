@@ -11,6 +11,7 @@ internal data class AppUpdateRelease(
     val minSdk: Int,
     val apkFile: String,
     val apkUrl: URL,
+    val fallbackApkUrls: List<URL> = emptyList(),
     val sha256: String,
     val sizeBytes: Long,
     val publishedAt: String,
@@ -73,6 +74,25 @@ internal object AppUpdateManifestCodec {
             "Update release notes are too long"
         }
 
+        return AppUpdateRelease(
+            packageName = packageName,
+            versionCode = versionCode,
+            versionName = versionName,
+            minSdk = minSdk,
+            apkFile = apkFile,
+            apkUrl = resolveApkUrl(manifestUrl, apkFile),
+            sha256 = sha256,
+            sizeBytes = sizeBytes,
+            publishedAt = publishedAt,
+            releaseNotes = releaseNotes,
+        )
+    }
+
+    fun resolveApkUrl(
+        manifestUrl: URL,
+        apkFile: String,
+    ): URL {
+        require(APK_FILE_NAME.matches(apkFile)) { "Invalid update APK file name" }
         val manifestUri = manifestUrl.toURI()
         require(
             manifestUri.scheme.equals("https", ignoreCase = true) &&
@@ -93,19 +113,7 @@ internal object AppUpdateManifestCodec {
         ) {
             "Update APK URL must stay on the manifest host"
         }
-
-        return AppUpdateRelease(
-            packageName = packageName,
-            versionCode = versionCode,
-            versionName = versionName,
-            minSdk = minSdk,
-            apkFile = apkFile,
-            apkUrl = apkUri.toURL(),
-            sha256 = sha256,
-            sizeBytes = sizeBytes,
-            publishedAt = publishedAt,
-            releaseNotes = releaseNotes,
-        )
+        return apkUri.toURL()
     }
 
     fun decide(

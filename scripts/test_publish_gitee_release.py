@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.publish_gitee_release import (
+    GiteeReleaseError,
+    _multipart_body,
+    prune_releases,
+    publish_release,
+)
+
+
+class PublishGiteeReleaseTest(unittest.TestCase):
+    def test_publishes_apk_before_manifest_and_verifies_latest_release(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = FakeGiteeClient()
+
+            result = publish_release(
+                client=client,
+                tag="v0.2.95",
+                target_commitish="master",
+                source_commit="a" * 40,
+                apk_path=apk,
+                manifest_path=manifest,
+            )
+
+        self.assertEqual(["geekplay-0.2.95.apk", "latest.json"], client.uploads)
+        self.assertEqual("v0.2.95", result["tag"])
+        self.assertEqual(hashlib.sha256(APK_BYTES).hexdigest(), result["sha256"])
+        self.assertEqual(APK_BYTES, client.files["geekplay-0.2.95.apk"])
+        self.assertEqual(1, client.latest_reads)
+
+    def test_reuses_identical_assets_without_uploading(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = FakeGiteeClient()
+            client.create_release(
+                tag="v0.2.95",
+                name="GeekPlay 0.2.95",
+                body="existing",
+                target_commitish="master",
+            )
+            client.add_asset(apk.name, apk.read_bytes())
+            client.add_asset("latest.json", manifest.read_bytes())
+
+            publish_release(
+                client=client,
+                tag="v0.2.95",
+                target_commitish="master",
+                source_commit="a" * 40,
+                apk_path=apk,
+                manifest_path=manifest,
+            )
+
+        self.assertEqual([], client.uploads)
+
+    def test_rejects_existing_asset_with_different_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            client = FakeGiteeClient()
+            client.create_release(
+                tag="v0.2.95",
+                name="GeekPlay 0.2.95",
+                body="existing",
+                target_commitish="master",
+            )
+            client.add_asset(apk.name, b"different")
+
+            with self.assertRaisesRegex(
+                GiteeReleaseError,
+                "Gitee asset size differs",
+            ):
+                publish_release(
+                    client=client,
+                    tag="v0.2.95",
+                    target_commitish="master",
+                    source_commit="a" * 40,
+                    apk_path=apk,
+                    manifest_path=manifest,
+                )
+
+    def test_prunes_only_stable_release_versions_after_newest_three(self) -> None:
+        client = FakeGiteeClient()
+        client.releases = [
+            release(95, "v0.2.95", "2026-10-09T05:00:00+08:00"),
+            release(94, "v0.2.94", "2026-10-09T04:00:00+08:00"),
+            release(93, "v0.2.93", "2026-10-09T03:00:00+08:00"),
+            release(92, "v0.2.92", "2026-10-09T02:00:00+08:00"),
+            release(1, "manual", "2026-10-09T06:00:00+08:00"),
+        ]
+
+        deleted = prune_releases(client, keep=3)
+
+        self.assertEqual([92], deleted)
+        self.assertEqual([92], client.deleted_release_ids)
+        self.assertEqual(
+            {"v0.2.95", "v0.2.94", "v0.2.93", "manual"},
+            {item["tag_name"] for item in client.releases},
+        )
+
+    def test_rejects_manifest_that_does_not_match_apk(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            apk, manifest = write_release_files(Path(directory))
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["sha256"] = "0" * 64
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+
+            with self.assertRaisesRegex(
+                GiteeReleaseError,
+                "SHA-256 does not match",
+            ):
+                publish_release(
+                    client=FakeGiteeClient(),
+                    tag="v0.2.95",
+                    target_commitish="master",
+                    source_commit="a" * 40,
+                    apk_path=apk,
+                    manifest_path=manifest,
+                )
+
+    def test_multipart_body_contains_token_and_file(self) -> None:
+        body = _multipart_body(
+            boundary="boundary",
+            access_token="secret-token",
+            file_name="latest.json",
+            content_type="application/json",
+            content=b"{}",
+        )
+
+        self.assertIn(b'name="access_token"', body)
+        self.assertIn(b"secret-token", body)
+        self.assertIn(b'filename="latest.json"', body)
+        self.assertTrue(body.endswith(b"--boundary--\r\n"))
+
+
+class FakeGiteeClient:
+    owner = "cuckoohello"
+    repo = "geekplay-releases"
+
+    def __init__(self) -> None:
+        self.releases: list[dict] = []
+        self.files: dict[str, bytes] = {}
+        self.uploads: list[str] = []
+        self.deleted_release_ids: list[int] = []
+        self.latest_reads = 0
+
+    def release_by_tag(self, tag: str) -> dict | None:
+        return next(
+            (item for item in self.releases if item["tag_name"] == tag),
+            None,
+        )
+
+    def latest_release(self, authenticated: bool) -> dict:
+        self.latest_reads += 1
+        if not self.releases:
+            raise GiteeReleaseError("no releases")
+        return sorted(
+            self.releases,
+            key=lambda item: (item["created_at"], item["id"]),
+            reverse=True,
+        )[0]
+
+    def create_release(
+        self,
+        tag: str,
+        name: str,
+        body: str,
+        target_commitish: str,
+    ) -> dict:
+        created = release(95, tag, "2026-10-09T05:00:00+08:00")
+        self.releases.append(created)
+        return created
+
+    def upload_asset(self, release_id: int, path: Path) -> dict:
+        self.uploads.append(path.name)
+        return self.add_asset(path.name, path.read_bytes())
+
+    def add_asset(self, name: str, content: bytes) -> dict:
+        asset = {
+            "name": name,
+            "browser_download_url": (
+                "https://gitee.com/cuckoohello/geekplay-releases/"
+                f"releases/download/v0.2.95/{name}"
+            ),
+        }
+        target = next(item for item in self.releases if item["id"] == 95)
+        target["assets"].append(asset)
+        self.files[name] = content
+        return asset
+
+    def download_public(self, url: str) -> bytes:
+        name = url.rsplit("/", 1)[-1]
+        return self.files[name]
+
+    def list_releases(self) -> list[dict]:
+        return list(self.releases)
+
+    def delete_release(self, release_id: int) -> None:
+        self.deleted_release_ids.append(release_id)
+        self.releases = [
+            item for item in self.releases if item["id"] != release_id
+        ]
+
+
+APK_BYTES = b"signed-apk"
+
+
+def write_release_files(directory: Path) -> tuple[Path, Path]:
+    apk = directory / "geekplay-0.2.95.apk"
+    apk.write_bytes(APK_BYTES)
+    manifest = directory / "latest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "packageName": "com.shihab.geekplay",
+                "versionCode": 105,
+                "versionName": "0.2.95",
+                "minSdk": 21,
+                "apkFile": apk.name,
+                "sha256": hashlib.sha256(APK_BYTES).hexdigest(),
+                "sizeBytes": len(APK_BYTES),
+                "publishedAt": "2026-10-09T08:00:00Z",
+                "releaseNotes": {
+                    "en": "Dual-source updates.",
+                    "zh-CN": "双源更新。",
+                },
+            },
+        ),
+        encoding="utf-8",
+    )
+    return apk, manifest
+
+
+def release(
+    release_id: int,
+    tag: str,
+    created_at: str,
+) -> dict:
+    return {
+        "id": release_id,
+        "tag_name": tag,
+        "created_at": created_at,
+        "prerelease": False,
+        "assets": [],
+    }
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,10 @@
 # GitHub Actions、Cloudflare R2 与应用更新实施手册
 
+> 从 `0.2.97` 起，正式发布和客户端更新源改为 Gitee 主源、R2 备用。当前操作、
+> 人工配置、回滚与验收以
+> [`GITEE-R2-DUAL-RELEASE-20261009.zh-CN.md`](GITEE-R2-DUAL-RELEASE-20261009.zh-CN.md)
+> 为准；本文件保留 R2 初版和迁移阶段的历史证据。
+
 ## 1. 当前边界
 
 | 字段 | 已核对值 |
@@ -379,8 +384,9 @@ Robolectric 单测覆盖。
 - 不得在 PR 描述、源代码或发布前文档中预填正式 APK SHA-256 或大小。
 - 本地 `assembleDebug`/`assembleRelease` 的输出可用于开发诊断，但不是 R2 发布产物，
   也不得复制到仓库根目录作为交付物。
-- 不删除 `GEEKPLAY_AUTH_ASSETS_DIR`、`ANDROID_KEYSTORE_*` 或
-  `GEEKPLAY_UPDATE_MANIFEST_URL`；这些是 workflow 的显式输入接口，不是本地发布机制。
+- 不删除 `GEEKPLAY_AUTH_ASSETS_DIR`、`ANDROID_KEYSTORE_*`、
+  `GEEKPLAY_GITEE_RELEASE_API_URL` 或 `GEEKPLAY_R2_UPDATE_MANIFEST_URL`；
+  这些是 workflow 的显式输入接口，不是本地发布机制。
 - 不删除 workflow 内的 SHA、签名、MFi、包名、版本、文件名和公网回读校验。
 - 已发布版本文档中的历史 APK SHA-256 继续保留，作为当时远端对象的可追溯证据。
 
