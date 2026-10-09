@@ -48,6 +48,8 @@ internal class WifiHotspotCarLifeSession(
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
     gpsPublisherFactory: CarLifeGpsPublisherFactory = AndroidCarLifeGpsPublisherFactory,
+    themePublisherFactory: CarLifeThemePublisherFactory =
+        AndroidCarLifeThemePublisherFactory,
     private val protocolTiming: WifiCarLifeProtocolTiming = WifiCarLifeProtocolTiming(),
 ) : CarLifeSession {
     private val appContext = activity.applicationContext
@@ -72,6 +74,7 @@ internal class WifiHotspotCarLifeSession(
     private val attachedPhone = CountDownLatch(1)
     private val handshakeLock = Any()
     private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
+    private val themePublisher = themePublisherFactory.create(appContext, frameSender)
     private val projection = projectionFactory.create(
         appContext,
         handshake.videoEncoderInfo,
@@ -107,6 +110,8 @@ internal class WifiHotspotCarLifeSession(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         protocolScheduler.shutdownNow()
+        runCatching { themePublisher.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife theme publisher", error) }
         runCatching { gpsPublisher.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
@@ -444,6 +449,7 @@ internal class WifiHotspotCarLifeSession(
                     )
                 }
                 CarLifeHandshakeEvent.Established -> {
+                    themePublisher.onEstablished()
                     listener.onEstablished()
                     hud.onEstablished()
                     runCatching { gpsPublisher.start() }

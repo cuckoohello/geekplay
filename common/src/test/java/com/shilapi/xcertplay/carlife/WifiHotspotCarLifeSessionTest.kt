@@ -1,6 +1,8 @@
 package com.shilapi.xcertplay.carlife
 
 import android.app.Activity
+import com.shilapi.xcertplay.AirPlayPersistence
+import com.shilapi.xcertplay.CarPlayThemeMode
 import com.shilapi.xcertplay.transport.BlockingDuplexByteStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -15,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -45,6 +48,11 @@ class WifiHotspotCarLifeSessionTest {
             9440 to dataStream,
         ),
     )
+
+    @Before
+    fun setUp() {
+        AirPlayPersistence.saveCarPlayThemeMode(activity, CarPlayThemeMode.LIGHT)
+    }
 
     @After
     fun tearDown() {
@@ -102,6 +110,9 @@ class WifiHotspotCarLifeSessionTest {
         )
         awaitRequest(commandStream, CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
         awaitRequest(commandStream, CarLifeService.VIDEO_ENCODER_INIT)
+        val themeFrame = CarLifeHotspotFrameCodec.decode(commandStream.awaitSent())
+        assertEquals(CarLifeService.HU_THEME_CHANGE, themeFrame.serviceType)
+        assertArrayEquals(byteArrayOf(0x08, 0x00), themeFrame.payload)
         listener.awaitEstablished()
         awaitRequest(commandStream, CarLifeService.CARLIFE_DATA_SUBSCRIBE)
         commandStream.enqueue(

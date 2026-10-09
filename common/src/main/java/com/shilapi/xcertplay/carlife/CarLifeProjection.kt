@@ -7,9 +7,11 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import com.shilapi.xcertplay.AirPlayPersistence
+import com.shilapi.xcertplay.NavigationAudioDuckingSettings
 import com.shilapi.xcertplay.airplay.VideoCodec
 import com.shilapi.xcertplay.media.AndroidMediaSink
 import com.shilapi.xcertplay.media.MediaCodecSupport
+import com.shilapi.xcertplay.system.HeadUnitCapabilityResolver
 import java.io.Closeable
 
 internal fun interface CarLifeFrameSender {
@@ -224,6 +226,7 @@ private class AndroidCarLifeProjection(
     private val sender: CarLifeFrameSender,
 ) : CarLifeProjection {
     private val appContext = context.applicationContext
+    private val isGkui = HeadUnitCapabilityResolver.read(appContext).isGkui
     private val videoLifecycle = CarLifeVideoLifecycle()
     private val mediaSink = AndroidMediaSink(
         videoWidth = videoInfo.width,
@@ -250,6 +253,11 @@ private class AndroidCarLifeProjection(
         mediaStreamType = AirPlayPersistence.loadMediaAudioStreamType(appContext),
         navigationStreamType = AirPlayPersistence.loadNavigationAudioStreamType(appContext),
         assistantStreamType = AirPlayPersistence.loadAssistantAudioStreamType(appContext),
+        isGkui = isGkui,
+        navigationDuckingEnabled = NavigationAudioDuckingSettings.load(
+            appContext,
+            isGkui,
+        ),
     )
     private val microphone = AndroidCarLifeMicrophone(appContext, sender)
     private val protocol = CarLifeProjectionProtocol(

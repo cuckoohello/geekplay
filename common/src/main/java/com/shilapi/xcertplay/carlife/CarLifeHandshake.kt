@@ -301,6 +301,7 @@ internal object CarLifeService {
     const val HU_FEATURE_CONFIG_RESPONSE = 0x00018052
     const val MIC_RECORD_PREPARE_START = 0x00010071
     const val MIC_RECORD_PREPARE_DONE = 0x00018072
+    const val HU_THEME_CHANGE = 0x00018078
     const val VIDEO_DATA = 0x00020001
     const val VIDEO_HEARTBEAT = 0x00020002
     const val MEDIA_INIT = 0x00030001

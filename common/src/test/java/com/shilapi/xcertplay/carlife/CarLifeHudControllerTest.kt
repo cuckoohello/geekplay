@@ -182,6 +182,33 @@ class CarLifeHudControllerTest {
     }
 
     @Test
+    fun staleTaskExistsOnlyWhileGuidanceIsVisible() {
+        val controller = controller()
+        activate(controller)
+        assertFalse(controller.hasScheduledStaleCheck())
+
+        controller.accept(command(CarLifeService.NAVI_NEXT_TURN_INFO, navigationPayload()))
+        assertTrue(controller.hasScheduledStaleCheck())
+
+        controller.accept(
+            command(
+                CarLifeService.NAVI_NEXT_TURN_INFO,
+                navigationPayload(action = 2, remainDistance = 80),
+            ),
+        )
+        assertTrue(controller.hasScheduledStaleCheck())
+
+        controller.accept(
+            command(
+                CarLifeService.NAVI_NEXT_TURN_INFO,
+                navigationPayload(action = 3),
+            ),
+        )
+        assertFalse(controller.hasScheduledStaleCheck())
+        controller.close()
+    }
+
+    @Test
     fun malformedNavigationIsIgnoredWithoutBreakingSubscription() {
         val output = RecordingHudOutput()
         val logs = mutableListOf<String>()

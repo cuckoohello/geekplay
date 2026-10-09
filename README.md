@@ -42,6 +42,12 @@ Based on [xcertplay](https://github.com/shilapi/xcertplay), GPL-3.0. The home/se
 
 This repository starts with a clean public source snapshot. Local research, tester reports and release-signing secrets are excluded. The complete source corresponding to the APK is provided with every release; experimental runtime identity assets are described separately in the build instructions and notices.
 
-## Local release packaging
+## Release packaging
 
-The release APK intentionally contains the experimental accessory identity. The Git repository and source archive exclude all accessory and Android signing keys; tests generate synthetic identities at runtime. Source/CI builds omit runtime identity assets by default. Local release builds explicitly select an external asset directory. Publishing the APK makes its bundled identity extractable; building locally does not preserve that identity's confidentiality.
+Official APKs are built and published only by the protected GitHub Actions release workflow. It
+injects the accessory identity and Android signing key from temporary runner inputs, verifies the
+signed APK, and computes its SHA-256 and size after the build. The Git repository and source archive
+exclude all accessory and Android signing keys; tests generate synthetic identities at runtime.
+Local debug APKs may explicitly select an external accessory-asset directory for vehicle testing,
+but they are not release artifacts. Publishing any APK with the bundled identity makes that
+identity extractable.

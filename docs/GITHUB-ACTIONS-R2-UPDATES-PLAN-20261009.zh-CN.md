@@ -56,9 +56,9 @@ Bucket 中 GeekPlay 只长期保留在专用前缀：
 ```text
 geekplay/
 ├── latest.json
-├── geekplay-<versionName>-<releaseTag>.apk
-├── geekplay-<versionName>-<releaseTag>.apk
-└── geekplay-<versionName>-<releaseTag>.apk
+├── geekplay-<versionName>.apk
+├── geekplay-<versionName>.apk
+└── geekplay-<versionName>.apk
 ```
 
 `latest.json` schema：
@@ -67,10 +67,10 @@ geekplay/
 {
   "schemaVersion": 1,
   "packageName": "com.shihab.geekplay",
-  "versionCode": 103,
-  "versionName": "0.2.93",
+  "versionCode": 104,
+  "versionName": "0.2.94",
   "minSdk": 21,
-  "apkFile": "geekplay-0.2.93-r2-updates.apk",
+  "apkFile": "geekplay-0.2.94.apk",
   "sha256": "<64 lowercase hex>",
   "sizeBytes": 0,
   "publishedAt": "<UTC ISO-8601>",
@@ -331,6 +331,17 @@ Robolectric 单测覆盖。
 - 删除后的只读复验运行 `37865752447` 在 `main@cc341fde` 成功，验证
   `geekplay/` 内 APK 数量不超过 3、manifest 指向对象存在，且根目录遗留计数为 0。
 
+## 12. 版本名对象与 APK 内置发布说明（0.2.94 起）
+
+- 新版本对象统一命名为 `geekplay-<versionName>.apk`，不再添加功能后缀。
+- 已发布的 `0.2.92`、`0.2.93` 旧对象名属于历史证据，不重命名、不覆盖。
+- `common/src/main/assets/geekplay-release-notes.json` 是发布说明唯一来源，并随 APK
+  打包。每次递增 `versionName` 必须新增唯一的中英文条目。
+- `release-r2.yml` 不再接收手工发布说明。它从已签名 APK 解出该 JSON，按 APK
+  `versionName` 精确取值后生成 `latest.json`。
+- 当前版本条目缺失、重复、中英文为空、APK 文件名不等于
+  `geekplay-<versionName>.apk` 时，发布任务必须失败且不得替换 `latest.json`。
+
 ### 本轮复盘
 
 1. zsh 中 `path` 是与 `PATH` 绑定的特殊数组变量；工具探测脚本不得将局部变量命名为
@@ -339,3 +350,53 @@ Robolectric 单测覆盖。
    `gh run view --json` 做有界状态检查，只在终态读取完整步骤结果。
 3. Cloudflare R2 bucket 列表页是 `/buckets/release`，目录通过 `?prefix=...`
    进入；`/buckets/release/objects` 会被解释为名为 `objects` 的对象详情路径。
+
+## 13. GitHub Actions 唯一发布源（0.2.94 起）
+
+### 边界与变更矩阵
+
+| 节点 | 修改前 | 修改后 | 原因 | 影响 |
+| --- | --- | --- | --- | --- |
+| 正式 APK 构建 | 文档仍允许把本地 `assembleRelease` 视为发布构建 | 仅 `release-r2.yml` 在 GitHub runner 构建正式 APK | 本地环境不能代表受保护的 release environment | 本地 APK 只能用于开发验证 |
+| APK SHA-256/大小 | 本地构建后预填“最终”值 | workflow 构建签名 APK 后动态计算并写入 `latest.json` | APK 包含构建提交信息，发布前无法预知最终字节 | PR 不记录尚未产生的正式 SHA/大小 |
+| 本地发布入口 | `scripts/build-beta.py` 指向本地 release 命令 | 删除该 legacy helper | 避免产生第二套发布入口 | 正式发布只有 tag/手工 dispatch 两种触发方式 |
+| 仓库根目录 APK | 旧文档要求复制或比较根目录 APK | 不创建、不比较、不跟踪根目录 APK | 根目录镜像来自旧手工交付流程 | Gradle 本地产物仅位于 `mobile/build/outputs/apk/` |
+| 完整性校验 | 本地记录可能被误当成正式发布证据 | runner 本地、R2 私有端和公网下载三方字节比较 | 发布哈希只能基于 workflow 实际产物 | `create_update_manifest.py` 的动态 SHA 逻辑保留 |
+
+### 操作步骤
+
+1. 开发分支只运行源码测试、lint 和按需的 debug APK 验证。
+2. 删除本地发布 helper；保留 Gradle 的私有资产、签名和更新地址环境变量接口，
+   供 `release-r2.yml` 在 runner 临时目录中注入。
+3. 合并经审核的源代码后，仅在收到明确发布指令时创建版本 tag 或手工运行
+   `release-r2.yml`。
+4. workflow 在 runner 构建并验证签名 APK，再动态计算 SHA-256 和大小，生成
+   `latest.json`。
+5. workflow 上传 APK、从公网回读并比较字节、清理旧版本，最后替换 manifest。
+
+### 注意事项
+
+- 不得在 PR 描述、源代码或发布前文档中预填正式 APK SHA-256 或大小。
+- 本地 `assembleDebug`/`assembleRelease` 的输出可用于开发诊断，但不是 R2 发布产物，
+  也不得复制到仓库根目录作为交付物。
+- 不删除 `GEEKPLAY_AUTH_ASSETS_DIR`、`ANDROID_KEYSTORE_*` 或
+  `GEEKPLAY_UPDATE_MANIFEST_URL`；这些是 workflow 的显式输入接口，不是本地发布机制。
+- 不删除 workflow 内的 SHA、签名、MFi、包名、版本、文件名和公网回读校验。
+- 已发布版本文档中的历史 APK SHA-256 继续保留，作为当时远端对象的可追溯证据。
+
+### 回滚
+
+1. 文档或脚本清理有误时，以新提交 revert 本节对应提交，不改写分支历史。
+2. 不恢复根目录 APK 镜像或本地发布 helper；若 workflow 不可用，应先修复 workflow，
+   不得改走未审计的本地上传。
+3. 本轮不创建 tag、不运行 release workflow、不修改 R2，因此无需远端对象回滚。
+
+### 验收标准
+
+- [x] `scripts/build-beta.py` 不再存在，且没有其他本地发布 wrapper。
+- [x] 现行构建文档明确区分本地开发产物与 GitHub Actions 正式产物。
+- [x] 现行流程不要求复制、比较或提交仓库根目录 APK。
+- [x] PR 验收不要求预先提供正式 APK SHA-256 或大小。
+- [x] `release-r2.yml` 仍在 APK 构建后动态计算 SHA-256/大小，并执行公网回读校验。
+- [x] `scripts/check_public_tree.py` 和 manifest 单测通过。
+- [x] Draft PR #7 保持 Draft，未创建 tag、未合并、未触发 R2 发布。

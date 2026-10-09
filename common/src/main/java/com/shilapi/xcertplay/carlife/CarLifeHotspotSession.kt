@@ -151,24 +151,37 @@ internal object GocCarLifeSppStreamFactory : CarLifeSppStreamFactory {
                 GocRfcommService.SERIAL_PORT,
             )
         }
-        val devices = EcarxConnectedIphoneLookup(context.applicationContext).use { lookup ->
-            lookup.connectedDevices(CONNECTED_PHONE_TIMEOUT_MILLIS)
+        val profiles = EcarxConnectedIphoneLookup(context.applicationContext).use { lookup ->
+            lookup.connectedAudioProfiles(CONNECTED_PHONE_TIMEOUT_MILLIS)
         }
         val configuredAddress = AirPlayPersistence.loadWirelessCarLifeBluetoothAddress(context)
-            .trim()
-            .uppercase(Locale.US)
-        val target = devices.firstOrNull { it.address == configuredAddress }
+        val targetAddress = selectConnectedGocCarLifeAddress(
+            configuredAddress = configuredAddress,
+            mediaProfileAddresses = profiles.mediaAddresses,
+            phoneProfileAddresses = profiles.phoneAddresses,
+        )
             ?: throw CarLifeSppPreconditionException(
-                if (devices.isEmpty()) {
-                    "No phone is connected to both vehicle Bluetooth audio profiles"
+                if (profiles.mediaAddresses.isEmpty() && profiles.phoneAddresses.isEmpty()) {
+                    "Vehicle Bluetooth did not report a connected audio profile"
                 } else {
-                    "The selected CarLife phone is not connected to both Bluetooth audio profiles"
+                    "The selected CarLife phone does not match the connected Bluetooth profiles"
                 },
             )
-        return GocSppTransport.connect(target.address, GocRfcommService.SERIAL_PORT)
+        return GocSppTransport.connect(targetAddress, GocRfcommService.SERIAL_PORT)
     }
 
     private const val CONNECTED_PHONE_TIMEOUT_MILLIS = 5_000L
+}
+
+internal fun selectConnectedGocCarLifeAddress(
+    configuredAddress: String?,
+    mediaProfileAddresses: Set<String>,
+    phoneProfileAddresses: Set<String>,
+): String? {
+    val configured = configuredAddress?.let(::normalizeWirelessBluetoothAddress) ?: return null
+    val connectedProfiles = (mediaProfileAddresses + phoneProfileAddresses)
+        .mapNotNullTo(linkedSetOf(), ::normalizeWirelessBluetoothAddress)
+    return configured.takeIf(connectedProfiles::contains)
 }
 
 internal class PlatformCarLifeSppStreamFactory(

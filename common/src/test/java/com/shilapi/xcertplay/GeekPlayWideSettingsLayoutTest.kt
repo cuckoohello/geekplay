@@ -54,6 +54,7 @@ class GeekPlayWideSettingsLayoutTest {
         ShadowAlertDialog.reset()
         val application = RuntimeEnvironment.getApplication()
         installGkuiSystemApp(application)
+        AirPlayPersistence.saveAppLanguage(application, AppLanguage.SIMPLIFIED_CHINESE)
         AirPlayPersistence.saveProjectionProtocolMode(
             application,
             ProjectionProtocolMode.BOTH,
@@ -144,6 +145,7 @@ class GeekPlayWideSettingsLayoutTest {
         val navigation = body.getChildAt(0) as ViewGroup
         val workspace = body.getChildAt(1) as ViewGroup
         val workspaceContent = workspace.getChildAt(0) as ViewGroup
+        assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 1920)
         assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
         assertEquals(1, workspaceContent.childCount)
@@ -793,7 +795,11 @@ class GeekPlayWideSettingsLayoutTest {
 
         openCategory(activity, R.string.settings_category_audio)
         val audioText = openSubpage(activity, R.string.audio_advanced)
-        assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
+        assertTrue(
+            audioText.contains(activity.getString(R.string.projection_audio_output_channels)),
+        )
+        assertTrue(audioText.contains(activity.getString(R.string.carplay_phone_audio)))
+        assertTrue(audioText.contains(activity.getString(R.string.carplay_media_tuning)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
@@ -941,7 +947,11 @@ class GeekPlayWideSettingsLayoutTest {
 
         openCategory(activity, R.string.settings_category_audio)
         val audioText = openSubpage(activity, R.string.audio_advanced)
-        assertTrue(audioText.contains(activity.getString(R.string.audio_output_channels)))
+        assertTrue(
+            audioText.contains(activity.getString(R.string.projection_audio_output_channels)),
+        )
+        assertTrue(audioText.contains(activity.getString(R.string.carplay_phone_audio)))
+        assertTrue(audioText.contains(activity.getString(R.string.carplay_media_tuning)))
         assertTrue(audioText.contains(activity.getString(R.string.media_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.phone_output_channel)))
         assertTrue(audioText.contains(activity.getString(R.string.assistant_output_channel)))
@@ -965,7 +975,7 @@ class GeekPlayWideSettingsLayoutTest {
         val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
         val audioText = openCategory(activity, R.string.settings_category_audio)
 
-        assertTrue(audioText.contains(activity.getString(R.string.audio_transport)))
+        assertTrue(audioText.contains(activity.getString(R.string.carplay_audio_transport)))
         assertTrue(
             audioText.any {
                 it.contains(activity.getString(R.string.media_audio_transport))
@@ -1302,6 +1312,8 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             displayText,
+            R.string.projection_window,
+            R.string.carplay_display,
             R.string.carplay_theme_mode,
             R.string.carplay_theme_auto,
             R.string.resolution,
@@ -1333,10 +1345,10 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             audioText,
-            R.string.audio_transport,
+            R.string.projection_navigation_audio,
+            R.string.carplay_audio_transport,
             R.string.media_audio_transport,
             R.string.phone_audio_transport,
-            R.string.navigation_audio,
             R.string.navigation_ducking,
             R.string.audio_advanced,
         )
@@ -1349,7 +1361,9 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             advancedAudioText,
-            R.string.audio_output_channels,
+            R.string.projection_audio_output_channels,
+            R.string.carplay_phone_audio,
+            R.string.carplay_media_tuning,
             R.string.media_output_channel,
             R.string.phone_output_channel,
             R.string.assistant_output_channel,
@@ -1363,11 +1377,14 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             drivingText,
+            R.string.carplay_controls,
+            R.string.projection_integration,
             R.string.steering_wheel_siri,
             R.string.right_hand_drive,
             R.string.hud_navigation,
             R.string.report_location_to_iphone,
             R.string.steering_wheel_controls,
+            R.string.steering_wheel_siri_command,
             R.string.steering_wheel_reset,
         )
         assertFalse(drivingText.contains(activity.getString(R.string.gps_status_description)))
@@ -1422,6 +1439,8 @@ class GeekPlayWideSettingsLayoutTest {
         assertContains(
             activity,
             diagnosticsText,
+            R.string.carplay_diagnostics,
+            R.string.head_unit_diagnostics,
             R.string.media_metrics,
             R.string.audio_diagnostics,
             R.string.root_probe_run,
@@ -1431,6 +1450,108 @@ class GeekPlayWideSettingsLayoutTest {
         saveScreenshot(layoutRoot(activity), "settings-diagnostics-maintenance")
         captureSetting(activity, R.string.media_metrics, "migration-diagnostics")
         activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w800dp-h480dp-land")
+    fun compactSettingsOwnershipPagesRemainReadable() {
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(activity, emptyList())
+
+        listOf(
+            R.string.settings_category_advanced to "settings-compact-driving",
+            R.string.settings_category_display to "settings-compact-display",
+            R.string.settings_category_audio to "settings-compact-audio",
+            R.string.settings_category_diagnostics to "settings-compact-system",
+        ).forEach { (category, screenshotName) ->
+            openCategory(activity, category)
+            val root = layoutRoot(activity, width = 800, height = 480)
+            assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 800)
+            assertNoTruncatedText(root)
+            saveScreenshot(root, screenshotName, width = 800, height = 480)
+        }
+
+        openCategory(activity, R.string.settings_category_display)
+        openSubpage(activity, R.string.display_calibration)
+        layoutRoot(activity, width = 800, height = 480).also { root ->
+            assertNoTruncatedText(root)
+            saveScreenshot(
+                root,
+                "settings-compact-display-calibration",
+                width = 800,
+                height = 480,
+            )
+        }
+
+        openCategory(activity, R.string.settings_category_audio)
+        openSubpage(activity, R.string.audio_advanced)
+        layoutRoot(activity, width = 800, height = 480).also { root ->
+            assertNoTruncatedText(root)
+            saveScreenshot(
+                root,
+                "settings-compact-advanced-audio",
+                width = 800,
+                height = 480,
+            )
+        }
+        activity.finish()
+    }
+
+    @Test
+    @Config(sdk = [28], qualifiers = "w800dp-h480dp-land")
+    fun compactEnglishSettingsOwnershipPagesRemainReadable() {
+        AirPlayPersistence.saveAppLanguage(
+            RuntimeEnvironment.getApplication(),
+            AppLanguage.ENGLISH,
+        )
+        val activity = Robolectric.buildActivity(GeekPlayActivity::class.java).setup().get()
+        setWirelessCandidates(activity, emptyList())
+
+        listOf(
+            R.string.settings_category_advanced to "settings-compact-driving-en",
+            R.string.settings_category_display to "settings-compact-display-en",
+            R.string.settings_category_audio to "settings-compact-audio-en",
+            R.string.settings_category_diagnostics to "settings-compact-system-en",
+        ).forEach { (category, screenshotName) ->
+            openCategory(activity, category)
+            layoutRoot(activity, width = 800, height = 480).also { root ->
+                assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 800)
+                assertNoTruncatedText(root)
+                saveScreenshot(root, screenshotName, width = 800, height = 480)
+            }
+        }
+
+        openCategory(activity, R.string.settings_category_display)
+        openSubpage(activity, R.string.display_calibration)
+        layoutRoot(activity, width = 800, height = 480).also { root ->
+            assertNoTruncatedText(root)
+            saveScreenshot(
+                root,
+                "settings-compact-display-calibration-en",
+                width = 800,
+                height = 480,
+            )
+        }
+
+        openCategory(activity, R.string.settings_category_audio)
+        openSubpage(activity, R.string.audio_advanced)
+        layoutRoot(activity, width = 800, height = 480).also { root ->
+            assertNoTruncatedText(root)
+            saveScreenshot(
+                root,
+                "settings-compact-advanced-audio-en",
+                width = 800,
+                height = 480,
+            )
+        }
+        activity.finish()
+    }
+
+    @Test
+    fun settingsNavigationWidthUsesStableResponsiveBounds() {
+        assertEquals(176, settingsNavigationWidthDp(800))
+        assertEquals(192, settingsNavigationWidthDp(1_200))
+        assertEquals(288, settingsNavigationWidthDp(1_920))
     }
 
     @Test
@@ -1675,6 +1796,44 @@ class GeekPlayWideSettingsLayoutTest {
                     assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
                 }
             }
+        }
+    }
+
+    private fun assertSettingsNavigationGeometry(
+        activity: GeekPlayActivity,
+        root: View,
+        expectedScreenWidthDp: Int,
+    ) {
+        val body = (root as ViewGroup).getChildAt(0) as ViewGroup
+        val navigation = body.getChildAt(0) as ViewGroup
+        assertEquals(
+            (settingsNavigationWidthDp(expectedScreenWidthDp) *
+                activity.resources.displayMetrics.density).toInt(),
+            navigation.width,
+        )
+        val categories = navigation.getChildAt(0) as ViewGroup
+        assertEquals(5, categories.childCount)
+        repeat(categories.childCount) { index ->
+            val item = categories.getChildAt(index) as TextView
+            assertEquals(
+                (56 * activity.resources.displayMetrics.density).toInt(),
+                item.height,
+            )
+            assertEquals(
+                17f * activity.resources.displayMetrics.density *
+                    activity.resources.configuration.fontScale,
+                item.textSize,
+                0.01f,
+            )
+            val marker = requireNotNull(item.compoundDrawables[0])
+            assertEquals(
+                (4 * activity.resources.displayMetrics.density).toInt(),
+                marker.bounds.width(),
+            )
+            assertEquals(
+                (28 * activity.resources.displayMetrics.density).toInt(),
+                marker.bounds.height(),
+            )
         }
     }
 

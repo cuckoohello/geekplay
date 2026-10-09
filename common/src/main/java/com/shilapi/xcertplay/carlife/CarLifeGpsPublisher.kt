@@ -2,6 +2,8 @@ package com.shilapi.xcertplay.carlife
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
+import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.location.GpsLocationFix
 import com.shilapi.xcertplay.location.GpsStatusMonitor
 import com.shilapi.xcertplay.location.GpsStatusSnapshot
@@ -25,12 +27,21 @@ internal fun interface CarLifeGpsPublisherFactory {
     fun create(context: Context, sender: CarLifeFrameSender): CarLifeGpsPublisher
 }
 
+internal object NoOpCarLifeGpsPublisher : CarLifeGpsPublisher {
+    override fun start() = Unit
+    override fun setReportingEnabled(enabled: Boolean) = Unit
+    override fun close() = Unit
+}
+
 internal object AndroidCarLifeGpsPublisherFactory : CarLifeGpsPublisherFactory {
     override fun create(
         context: Context,
         sender: CarLifeFrameSender,
     ): CarLifeGpsPublisher {
         val appContext = context.applicationContext
+        if (!AirPlayPersistence.loadLocationReportingEnabled(appContext)) {
+            return NoOpCarLifeGpsPublisher
+        }
         return DefaultCarLifeGpsPublisher(
             source = CarLifeGpsSource { observer ->
                 GpsStatusMonitor.observe(appContext, observer)
@@ -54,24 +65,23 @@ internal class DefaultCarLifeGpsPublisher(
     private var lastSentElapsedRealtimeMillis: Long? = null
 
     override fun start() {
-        synchronized(lock) {
+        val subscriptionToClose = synchronized(lock) {
             if (started) return
             started = true
-            try {
-                subscription = source.observe(::onSnapshot)
-            } catch (error: Throwable) {
-                started = false
-                throw error
-            }
+            reconcileSubscriptionLocked()
         }
+        subscriptionToClose?.closeBestEffort()
     }
 
     override fun setReportingEnabled(enabled: Boolean) {
-        synchronized(lock) {
-            if (reportingEnabled == enabled) return
-            reportingEnabled = enabled
-            lastSentElapsedRealtimeMillis = null
+        val subscriptionToClose = synchronized(lock) {
+            if (reportingEnabled != enabled) {
+                reportingEnabled = enabled
+                lastSentElapsedRealtimeMillis = null
+            }
+            reconcileSubscriptionLocked()
         }
+        subscriptionToClose?.closeBestEffort()
     }
 
     override fun close() {
@@ -83,7 +93,7 @@ internal class DefaultCarLifeGpsPublisher(
             lastSentElapsedRealtimeMillis = null
             current
         }
-        owned?.close()
+        owned?.closeBestEffort()
     }
 
     private fun onSnapshot(snapshot: GpsStatusSnapshot) {
@@ -120,7 +130,29 @@ internal class DefaultCarLifeGpsPublisher(
             0..maximumFixAgeMillis
     }
 
+    private fun reconcileSubscriptionLocked(): AutoCloseable? {
+        if (!started || !reportingEnabled) {
+            val current = subscription
+            subscription = null
+            return current
+        }
+        if (subscription == null) {
+            subscription = runCatching {
+                source.observe(::onSnapshot)
+            }.onFailure { error ->
+                Log.w(TAG, "Could not subscribe to CarLife GPS source", error)
+            }.getOrNull()
+        }
+        return null
+    }
+
+    private fun AutoCloseable.closeBestEffort() {
+        runCatching { close() }
+            .onFailure { error -> Log.w(TAG, "Could not unsubscribe CarLife GPS source", error) }
+    }
+
     internal companion object {
+        private const val TAG = "CarLifeGps"
         const val MAXIMUM_FIX_AGE_MILLIS = 30_000L
         const val MINIMUM_SEND_INTERVAL_MILLIS = 1_000L
     }

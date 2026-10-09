@@ -1,25 +1,8 @@
+import groovy.json.JsonSlurper
 import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
-}
-
-abstract class MirrorApk : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val sourceApk: RegularFileProperty
-
-    @get:OutputFile
-    abstract val destinationApk: RegularFileProperty
-
-    @TaskAction
-    fun mirror() {
-        val destination = destinationApk.get().asFile
-        check(!destination.exists()) {
-            "Repository APK already exists: ${destination.name}. Increment versionName/versionCode."
-        }
-        sourceApk.get().asFile.copyTo(destination, overwrite = false)
-    }
 }
 
 abstract class VerifyGocPayload : DefaultTask() {
@@ -52,6 +35,49 @@ abstract class VerifyGocPayload : DefaultTask() {
     }
 }
 
+abstract class VerifyReleaseNotes : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val releaseNotes: RegularFileProperty
+
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val root = JsonSlurper().parse(releaseNotes.get().asFile) as? Map<*, *>
+            ?: error("Release notes root must be a JSON object")
+        check(root["schemaVersion"] == 1) { "Release notes schemaVersion must be 1" }
+        val releases = root["releases"] as? List<*>
+            ?: error("Release notes must contain a releases array")
+        check(releases.isNotEmpty()) { "Release notes must contain at least one release" }
+        val parsedReleases = releases.map { release ->
+            release as? Map<*, *> ?: error("Each release-notes entry must be an object")
+        }
+        val versionNames = parsedReleases.map { release ->
+            (release["versionName"] as? String)?.takeIf(String::isNotBlank)
+                ?: error("Each release-notes entry must have a versionName")
+        }
+        check(versionNames.distinct().size == versionNames.size) {
+            "Release notes must not contain duplicate versions"
+        }
+        parsedReleases.forEach { release ->
+            val releaseVersion = release["versionName"]
+            val notes = release["releaseNotes"] as? Map<*, *>
+                ?: error("Release $releaseVersion must contain releaseNotes")
+            listOf("en", "zh-CN").forEach { language ->
+                check((notes[language] as? String)?.isNotBlank() == true) {
+                    "Release notes for $releaseVersion are missing $language"
+                }
+            }
+        }
+        val current = parsedReleases.filter { it["versionName"] == versionName.get() }
+        check(current.size == 1) {
+            "Expected exactly one release-notes entry for ${versionName.get()}"
+        }
+    }
+}
+
 // Explicit input takes precedence; this workspace's ignored local directory is the default.
 val defaultLocalAuthenticationAssets =
     rootProject.file(".private/auth-assets").canonicalFile
@@ -71,8 +97,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 103
-        versionName = "0.2.93"
+        versionCode = 104
+        versionName = "0.2.94"
         manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
     }
 
@@ -105,32 +131,12 @@ android {
     }
 }
 
-// Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "r2-updates"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             output.outputFileName.set(
-                "geekplay-${output.versionName.orNull ?: "0.0.0"}-$releaseTag.apk"
+                "geekplay-${output.versionName.orNull ?: "0.0.0"}.apk",
             )
-        }
-        if (variant.name == "debug") {
-            val apkName = variant.outputs.single().versionName.map {
-                "geekplay-$it-$releaseTag.apk"
-            }
-            val mirrorApk = tasks.register<MirrorApk>("mirrorApkToRepositoryRoot") {
-                group = "build"
-                description = "Copy the assembled debug APK to the repository root."
-                dependsOn("packageDebug")
-                sourceApk.set(
-                    variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.APK)
-                        .flatMap { directory -> apkName.map { directory.file(it) } },
-                )
-                destinationApk.set(rootProject.layout.projectDirectory.file(apkName))
-            }
-            tasks.matching { it.name == "assembleDebug" }.configureEach {
-                dependsOn(mirrorApk)
-            }
         }
     }
 }
@@ -171,7 +177,16 @@ val verifyGocPayload by tasks.registering(VerifyGocPayload::class) {
     payload.set(layout.projectDirectory.file("src/main/assets/e01-goc/gocsdk-spp-unified-v3"))
     expectedSha256.set("ae95232d38356f335d86250b77a4f7728f4d73164ec3565226cf1b3a3e2a1bd9")
 }
+val releaseNotesAsset =
+    rootProject.layout.projectDirectory.file("common/src/main/assets/geekplay-release-notes.json")
+val verifyReleaseNotes by tasks.registering(VerifyReleaseNotes::class) {
+    group = "verification"
+    description = "Verify that the APK version has one complete embedded release-notes entry."
+    releaseNotes.set(releaseNotesAsset)
+    versionName.set(android.defaultConfig.versionName.orEmpty())
+}
 tasks.named("preBuild") {
     dependsOn(rejectBundledCredentials)
     dependsOn(verifyGocPayload)
+    dependsOn(verifyReleaseNotes)
 }

@@ -12,7 +12,8 @@ Baseline: `0f38491`, branch `feat/e01-wireless-on-7b3667c`.
    same read-only snapshot in diagnostic exports. Commit this feature separately.
 4. Run shared/common tests, mobile lint and a local MFi build:
    `GEEKPLAY_AUTH_ASSETS_DIR="$PWD/.private/auth-assets" ./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest :mobile:lintDebug :mobile:assembleDebug`
-5. Compare the output APK with the copy in the repository root.
+5. Inspect the development APK only at `mobile/build/outputs/apk/debug/`; official release
+   packaging and integrity metadata are produced later by GitHub Actions.
 
 ## Recognition evidence and boundaries
 
@@ -56,7 +57,7 @@ Baseline: `0f38491`, branch `feat/e01-wireless-on-7b3667c`.
 - [x] Missing permission/service/API produces an explicit unavailable/unknown result.
 - [x] Export includes the diagnostic snapshot without credentials or phone identifiers.
 - [x] Both language resources and 1920×720 rendering are checked.
-- [x] Tests, lint, local MFi APK and root-directory copy are verified.
+- [x] Tests, lint and the Gradle-output local MFi APK are verified.
 
 ## Rollback
 
@@ -71,10 +72,10 @@ The seven added tests cover platform token boundaries, documented E01 recognitio
 system-package trust, old preferences, UI restrictions, the Bluetooth broadcast path,
 and direct controller rejection before MFi/transport work.
 
-The combined lint/assemble command exposed the previous mirror task declaring the entire
-repository as its output. Separate fix `8f455fc` declares one APK output and a dependency on
-its package task. Root and Gradle output APKs match; packaged MFi bytes match the two
-explicitly selected local files. Credentials remain ignored by Git.
+A historical lint/assemble run exposed a repository-root APK mirror task with an invalid output
+declaration. That legacy mirror has since been removed; current builds keep APKs only in Gradle's
+output directory. Packaged MFi bytes matched the two explicitly selected local files, and
+credentials remained ignored by Git.
 
 ## Information-page fields and sources
 
@@ -114,8 +115,7 @@ phone names. It cannot verify HFP/A2DP, SPP, iAP2, NCM or CarPlay end to end.
 - Native Robolectric rendering at **1920×720** was visually inspected for both languages:
   `common/build/reports/head-unit-info-{zh,en}-{top,bluetooth,wifi,build}.png`.
   These are simulated head-unit observations, not vehicle screenshots.
-- Final APK: `geekplay-0.1.0-wireless-devices.apk`, **7,580,286 bytes**. Root and
-  `mobile/build/outputs/apk/debug/` copies match byte for byte.
+- Historical development APK: `geekplay-0.1.0-wireless-devices.apk`, **7,580,286 bytes**.
   SHA-256: `5ccbd347f1bed5c0de13dfc2b37da9448467dc6357509a78390e1911991ae635`.
 - Both packaged local MFi files were compared byte for byte with the explicitly selected
   local assets; no credential content was printed or added to Git.
@@ -128,4 +128,5 @@ phone names. It cannot verify HFP/A2DP, SPP, iAP2, NCM or CarPlay end to end.
 Use the application-context Wi-Fi manager in Robolectric fixtures, matching production:
 locale-wrapped contexts can own a different shadow service. Preserve false and unknown as
 distinct results, and describe negative vendor API reports without asserting absent hardware.
-Gradle's APK mirror must own only its output file, never the repository directory.
+Keep generated APKs in Gradle output directories; repository-root APK mirrors are not part of the
+current build or publication flow.

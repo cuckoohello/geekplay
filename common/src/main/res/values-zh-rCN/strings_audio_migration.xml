@@ -8,11 +8,11 @@
     <string name="audio_output_channels">输出声道</string>
     <string name="media_output_channel">媒体声道</string>
     <string name="phone_output_channel">电话声道</string>
-    <string name="assistant_output_channel">Siri 声道</string>
+    <string name="assistant_output_channel">语音助手声道</string>
     <string name="audio_output_preview">测试所选声道</string>
     <string name="audio_output_restore_default">恢复默认</string>
     <string name="audio_test_disconnect">测试输出声道前请先断开 CarPlay。</string>
     <string name="audio_output_unavailable">输出 %1$d 不可用，或音频焦点被拒绝</string>
     <string name="main_media_audio_buffer">主媒体缓冲</string>
-    <string name="main_media_audio_buffer_description">增大缓冲可容忍更长的音频传输间隔，也会增加音乐播放延迟。电话、Siri 和导航沿用原有缓冲；下次连接生效。</string>
+    <string name="main_media_audio_buffer_description">增大 CarPlay 媒体缓冲可容忍更长的音频传输间隔，也会增加音乐播放延迟。电话、语音助手和导航不受影响；下次 CarPlay 连接生效。</string>
 </resources>

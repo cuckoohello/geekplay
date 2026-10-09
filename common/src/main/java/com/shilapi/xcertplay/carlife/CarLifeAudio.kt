@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Process
 import android.util.Log
+import com.shilapi.xcertplay.navigationMixingStyle
 import java.io.Closeable
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
@@ -67,11 +68,24 @@ internal object NoOpCarLifeAudioRenderer : CarLifeAudioRenderer {
     override fun close() = Unit
 }
 
+internal fun carLifeAudioFocusGain(
+    stream: CarLifeAudioStream,
+    isGkui: Boolean,
+    navigationDuckingEnabled: Boolean,
+): Int? = when (stream) {
+    CarLifeAudioStream.MEDIA -> null
+    CarLifeAudioStream.TTS ->
+        navigationMixingStyle(isGkui, navigationDuckingEnabled).focusGain?.platformValue
+    CarLifeAudioStream.VOICE_RECOGNITION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+}
+
 internal class AndroidCarLifeAudioRenderer(
     private val context: Context,
     private val mediaStreamType: Int,
     private val navigationStreamType: Int,
     private val assistantStreamType: Int,
+    private val isGkui: Boolean,
+    private val navigationDuckingEnabled: Boolean,
 ) : CarLifeAudioRenderer {
     private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
 
@@ -87,11 +101,7 @@ internal class AndroidCarLifeAudioRenderer(
                 CarLifeAudioStream.TTS -> navigationStreamType
                 CarLifeAudioStream.VOICE_RECOGNITION -> assistantStreamType
             },
-            focusGain = when (stream) {
-                CarLifeAudioStream.MEDIA -> null
-                CarLifeAudioStream.TTS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-                CarLifeAudioStream.VOICE_RECOGNITION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            },
+            focusGain = carLifeAudioFocusGain(stream, isGkui, navigationDuckingEnabled),
             config = config,
         )
         outputs.put(stream, output)?.close()
