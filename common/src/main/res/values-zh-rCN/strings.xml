@@ -147,6 +147,14 @@
     <string name="bluetooth_connection_required">连接后会自动识别 iPhone</string>
     <string name="choose_iphone">选择 iPhone</string>
     <string name="wireless_settings">无线设置</string>
+    <string name="wifi_softap_prefer_5ghz">车机热点优先 5 GHz</string>
+    <string name="wifi_softap_prefer_5ghz_description">把车机热点锁定在 5 GHz，提升投屏速度。</string>
+    <string name="wifi_direct_prefer_5ghz">Wi-Fi Direct 优先 5 GHz</string>
+    <string name="wifi_direct_prefer_5ghz_description">把 Wi-Fi Direct 组所有者锁定在 5 GHz，提升投屏速度。</string>
+    <string name="wifi_5ghz_verifying">正在检测车机支持情况…</string>
+    <string name="wifi_5ghz_enabled_toast">已开启 5 GHz 加速。</string>
+    <string name="wifi_5ghz_disabled_toast">已关闭 5 GHz 加速。</string>
+    <string name="wifi_5ghz_unsupported_toast">当前车机不支持 5 GHz 加速：%1$s</string>
     <string name="applies_next_connection">将在下次连接时生效。</string>
     <string name="carplay_controls">CarPlay 控制</string>
     <string name="steering_wheel_siri">方控 Siri</string>

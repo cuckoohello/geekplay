@@ -116,6 +116,8 @@ object AirPlayPersistence {
     private const val KEY_MANUAL_HOTSPOT_BAND = "manual_hotspot_band"
     private const val KEY_MANUAL_HOTSPOT_CHANNEL = "manual_hotspot_channel"
     private const val KEY_MANUAL_HOTSPOT_SECURITY = "manual_hotspot_security"
+    private const val KEY_WIFI_SOFTAP_PREFER_5GHZ = "wifi_softap_prefer_5ghz"
+    private const val KEY_WIFI_DIRECT_PREFER_5GHZ = "wifi_direct_prefer_5ghz"
     private const val SAFE_AREA_KEY_PREFIX = "safe_area_"
     private const val CUSTOM_ICON_FILE = "airplay-icon.png"
 
@@ -782,6 +784,26 @@ object AirPlayPersistence {
     fun saveManualHotspotSecurity(context: Context, security: ManualHotspotSecurity) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_MANUAL_HOTSPOT_SECURITY, security.name)
+            .apply()
+    }
+
+    fun loadWifiSoftApPreferFiveGhz(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIFI_SOFTAP_PREFER_5GHZ, false)
+
+    fun saveWifiSoftApPreferFiveGhz(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_WIFI_SOFTAP_PREFER_5GHZ, enabled)
+            .apply()
+    }
+
+    fun loadWifiDirectPreferFiveGhz(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WIFI_DIRECT_PREFER_5GHZ, false)
+
+    fun saveWifiDirectPreferFiveGhz(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_WIFI_DIRECT_PREFER_5GHZ, enabled)
             .apply()
     }
 

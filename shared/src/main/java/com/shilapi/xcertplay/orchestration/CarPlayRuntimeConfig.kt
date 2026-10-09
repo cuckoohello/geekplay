@@ -64,6 +64,8 @@ class CarPlayRuntimeConfig(
     val wirelessBluetoothDeviceAddress: String? = null,
     val locationReportingEnabled: Boolean = false,
     val hudEnabled: Boolean = true,
+    val softApPreferFiveGhz: Boolean = false,
+    val p2pPreferFiveGhz: Boolean = false,
 ) {
     init {
         require(iphoneDevices.all { it.vendorId == APPLE_VENDOR_ID }) {
