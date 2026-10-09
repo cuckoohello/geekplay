@@ -9,6 +9,8 @@ import com.shilapi.xcertplay.hud.AmapNavigationInfo
 import java.io.Closeable
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 internal interface CarLifeHud : Closeable {
@@ -78,19 +80,16 @@ internal class CarLifeHudController(
     }
 
     private val lock = Any()
-    private val staleWorker = Executors.newSingleThreadScheduledExecutor { task ->
-        Thread(task, "carlife-hud-stale").apply { isDaemon = true }
-    }
     private var state = SubscriptionState.NEW
-    private var staleCheckStarted = false
     private var lastGuidanceNs: Long? = null
+    private var staleWorker: ScheduledExecutorService? = null
+    private var staleFuture: ScheduledFuture<*>? = null
 
     override fun onEstablished() {
         synchronized(lock) {
             if (state != SubscriptionState.NEW) return
             if (sendSubscription(CarLifeService.CARLIFE_DATA_SUBSCRIBE)) {
                 state = SubscriptionState.WAITING_FOR_SUPPORT
-                startStaleCheck()
                 log("CarLife HUD module support requested")
             } else {
                 state = SubscriptionState.UNAVAILABLE
@@ -134,10 +133,14 @@ internal class CarLifeHudController(
             val updated = lastGuidanceNs ?: return
             if (nanoTime() - updated < STALE_GUIDANCE_NS) return
             lastGuidanceNs = null
+            cancelStaleCheckLocked(releaseWorker = true)
             output.clear()
             log("CarLife HUD guidance cleared after timeout")
         }
     }
+
+    internal fun hasScheduledStaleCheck(): Boolean =
+        synchronized(lock) { staleFuture != null }
 
     override fun close() {
         synchronized(lock) {
@@ -149,12 +152,12 @@ internal class CarLifeHudController(
             }
             state = SubscriptionState.CLOSED
             lastGuidanceNs = null
+            cancelStaleCheckLocked(releaseWorker = true)
             runCatching { output.clear() }
                 .onFailure { error ->
                     log("CarLife HUD clear failed=${error.javaClass.simpleName}")
                 }
         }
-        staleWorker.shutdownNow()
     }
 
     private fun acceptSubscription(payload: ByteArray) {
@@ -188,6 +191,7 @@ internal class CarLifeHudController(
             NAVIGATION_STATUS_IDLE,
             NAVIGATION_STATUS_STOP -> {
                 lastGuidanceNs = null
+                cancelStaleCheckLocked(releaseWorker = true)
                 output.clear()
                 log("CarLife HUD navigation module stopped status=${status.statusId}")
             }
@@ -209,7 +213,9 @@ internal class CarLifeHudController(
                     etaSeconds = navigation.remainingTimeSeconds.toLong(),
                 )
                 output.showGuidance(info)
-                lastGuidanceNs = nanoTime()
+                val updatedNs = nanoTime()
+                lastGuidanceNs = updatedNs
+                scheduleStaleCheckLocked(updatedNs)
                 log(
                     "CarLife HUD guidance action=${navigation.action} " +
                         "icon=${info.icon} nextMeters=${info.nextDistanceMeters}",
@@ -217,6 +223,7 @@ internal class CarLifeHudController(
             }
             ACTION_HIDE -> {
                 lastGuidanceNs = null
+                cancelStaleCheckLocked(releaseWorker = true)
                 output.clear()
                 log("CarLife HUD guidance hidden")
             }
@@ -239,23 +246,45 @@ internal class CarLifeHudController(
             )
         }.getOrDefault(false)
 
-    private fun startStaleCheck() {
-        if (staleCheckStarted) return
-        staleCheckStarted = true
+    private fun scheduleStaleCheckLocked(updatedNs: Long) {
+        cancelStaleCheckLocked()
+        val worker = staleWorker ?: Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "carlife-hud-stale").apply { isDaemon = true }
+        }.also { staleWorker = it }
         try {
-            staleWorker.scheduleWithFixedDelay(
+            staleFuture = worker.schedule(
                 {
-                    runCatching(::checkStale)
+                    runCatching { expireGuidance(updatedNs) }
                         .onFailure { error ->
                             log("CarLife HUD stale check failed=${error.javaClass.simpleName}")
                         }
                 },
-                STALE_CHECK_MILLIS,
-                STALE_CHECK_MILLIS,
+                STALE_GUIDANCE_MILLIS,
                 TimeUnit.MILLISECONDS,
             )
         } catch (_: RejectedExecutionException) {
             // Teardown won the race.
+        }
+    }
+
+    private fun expireGuidance(updatedNs: Long) {
+        synchronized(lock) {
+            if (state != SubscriptionState.ACTIVE || lastGuidanceNs != updatedNs) return
+            staleFuture = null
+            lastGuidanceNs = null
+            staleWorker?.shutdown()
+            staleWorker = null
+            output.clear()
+            log("CarLife HUD guidance cleared after timeout")
+        }
+    }
+
+    private fun cancelStaleCheckLocked(releaseWorker: Boolean = false) {
+        staleFuture?.cancel(false)
+        staleFuture = null
+        if (releaseWorker) {
+            staleWorker?.shutdownNow()
+            staleWorker = null
         }
     }
 
@@ -268,8 +297,8 @@ internal class CarLifeHudController(
         const val ACTION_SHOW = 1
         const val ACTION_UPDATE = 2
         const val ACTION_HIDE = 3
-        const val STALE_CHECK_MILLIS = 1_000L
-        const val STALE_GUIDANCE_NS = 30_000_000_000L
+        const val STALE_GUIDANCE_MILLIS = 30_000L
+        const val STALE_GUIDANCE_NS = STALE_GUIDANCE_MILLIS * 1_000_000L
         val SUBSCRIPTION_PAYLOAD = CarLifeProtoCodec.encode(
             CarLifeSubscriptionList(
                 modules = listOf(

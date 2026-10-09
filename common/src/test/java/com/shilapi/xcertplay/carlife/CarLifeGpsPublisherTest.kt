@@ -4,7 +4,6 @@ import com.shilapi.xcertplay.location.GpsLocationFix
 import com.shilapi.xcertplay.location.GpsStatusSnapshot
 import com.shilapi.xcertplay.location.GpsStatusState
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,7 +110,7 @@ class CarLifeGpsPublisherTest {
     }
 
     @Test
-    fun observesContinuouslyButReportsOnlyWhileEnabled() {
+    fun subscribesOnlyWhilePhoneRequestsGps() {
         val source = RecordingSource()
         val sent = mutableListOf<CarLifeFrame>()
         var now = 10_000L
@@ -125,24 +124,47 @@ class CarLifeGpsPublisherTest {
         publisher.start()
         source.emit(snapshot)
         assertTrue(sent.isEmpty())
-        assertFalse(source.closed)
+        assertEquals(0, source.observeCount)
 
         publisher.setReportingEnabled(true)
+        assertEquals(1, source.observeCount)
         source.emit(snapshot)
         assertEquals(1, sent.size)
 
         publisher.setReportingEnabled(false)
+        assertEquals(1, source.closeCount)
         now += 1_000L
         source.emit(snapshot)
         assertEquals(1, sent.size)
-        assertFalse(source.closed)
 
         publisher.setReportingEnabled(true)
+        assertEquals(2, source.observeCount)
         source.emit(snapshot)
         assertEquals(2, sent.size)
 
         publisher.close()
-        assertTrue(source.closed)
+        assertEquals(2, source.closeCount)
+    }
+
+    @Test
+    fun requestBeforeEstablishedWaitsUntilSessionStarts() {
+        val source = RecordingSource()
+        val publisher = DefaultCarLifeGpsPublisher(
+            source = source,
+            sender = CarLifeFrameSender { true },
+        )
+
+        publisher.setReportingEnabled(true)
+        assertEquals(0, source.observeCount)
+
+        publisher.start()
+        assertEquals(1, source.observeCount)
+        publisher.start()
+        publisher.setReportingEnabled(true)
+        assertEquals(1, source.observeCount)
+
+        publisher.close()
+        assertEquals(1, source.closeCount)
     }
 
     private fun snapshot(
@@ -168,11 +190,16 @@ class CarLifeGpsPublisherTest {
     private class RecordingSource : CarLifeGpsSource {
         private var observer: ((GpsStatusSnapshot) -> Unit)? = null
         var closed = false
+        var observeCount = 0
+        var closeCount = 0
 
         override fun observe(observer: (GpsStatusSnapshot) -> Unit): AutoCloseable {
+            observeCount++
+            closed = false
             this.observer = observer
             return AutoCloseable {
                 closed = true
+                closeCount++
                 this.observer = null
             }
         }

@@ -925,29 +925,12 @@ class CarPlayController(
                 mfiSession = MfiSession(client, null)
                 debugLog("mfi local offline ready protocolMajor=${client.protocolMajor()} certificateBytes=${client.readCertificate().size}")
                 onStatus(CarPlayStatus.MfiReady)
-                startPhone()
+                startIphone()
             } catch (error: Throwable) {
                 // A broken local identity must fail closed rather than silently use the helper.
                 fail(error)
             }
         }
-    }
-
-    private fun startPhone() {
-        if (config.locationReportingEnabled) {
-            val started = try {
-                locationProvider?.start() == true
-            } catch (error: Throwable) {
-                Log.w(
-                    IphoneCarPlayConfiguration.TAG,
-                    "Could not prewarm the Android location provider",
-                    error,
-                )
-                false
-            }
-            debugLog("location provider prewarmed=$started")
-        }
-        startIphone()
     }
 
     private fun startIphone() {

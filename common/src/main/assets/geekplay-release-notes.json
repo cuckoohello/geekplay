@@ -4,8 +4,8 @@
     {
       "versionName": "0.2.94",
       "releaseNotes": {
-        "en": "Wireless CarLife now accepts either connected phone-audio profile before starting the real GOC SPP link, while unmatched devices still fail with CL-207.\nProjection day/night mode now also synchronizes to CarLife using only the compatible 0/1 states.\nSettings now distinguish shared projection behavior from CarPlay-only controls, and CarLife navigation audio follows the selected mixing policy.\nAPK names now use only the version, and every APK carries its own versioned release notes.",
-        "zh-CN": "无线 CarLife 在启动真实 GOC SPP 前，已连接任一手机音频 Profile 即可继续；不匹配的设备仍返回 CL-207。\n投屏昼夜模式现已同步到 CarLife，并且只发送兼容的 0/1 状态。\n设置页已明确区分双协议共用行为与 CarPlay 独享控制，CarLife 导航音频也会遵循所选混音策略。\nAPK 文件名现仅包含版本号，并在 APK 内保存逐版本变更说明。"
+        "en": "Wireless CarLife now accepts either connected phone-audio profile before starting the real GOC SPP link, while unmatched devices still fail with CL-207.\nProjection day/night mode now also synchronizes to CarLife using only the compatible 0/1 states.\nSettings now distinguish shared projection behavior from CarPlay-only controls, with a compact, balanced category sidebar.\nGPS collection, CarLife theme listeners and HUD expiry work now run only while the phone or active feature needs them; CarLife navigation audio also follows the selected mixing policy.\nAPK names now use only the version, and every APK carries its own versioned release notes.",
+        "zh-CN": "无线 CarLife 在启动真实 GOC SPP 前，已连接任一手机音频 Profile 即可继续；不匹配的设备仍返回 CL-207。\n投屏昼夜模式现已同步到 CarLife，并且只发送兼容的 0/1 状态。\n设置页已明确区分双协议共用行为与 CarPlay 独享控制，左侧分类导航也改为更紧凑协调的布局。\nGPS 采集、CarLife 主题监听和 HUD 过期任务现仅在手机或实际功能需要时运行；CarLife 导航音频也会遵循所选混音策略。\nAPK 文件名现仅包含版本号，并在 APK 内保存逐版本变更说明。"
       }
     },
     {

@@ -2,6 +2,7 @@ package com.shilapi.xcertplay.carlife
 
 import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.util.Log
 import com.shilapi.xcertplay.AirPlayPersistence
@@ -11,7 +12,6 @@ import java.io.Closeable
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class CarLifeThemeState(
     val protocolValue: Int,
@@ -91,26 +91,31 @@ internal class AndroidCarLifeThemePublisher(
 ) : CarLifeThemePublisher, ComponentCallbacks {
     private val appContext = context.applicationContext
     private val synchronizer = CarLifeThemeSynchronizer(sender)
-    private val established = AtomicBoolean(false)
-    private val closed = AtomicBoolean(false)
-    private val preferenceListener = AirPlayPersistence.observeCarPlayThemeMode(appContext) { mode ->
-        enqueue(mode, appContext.resources.configuration.uiMode)
-    }
-
-    init {
-        appContext.registerComponentCallbacks(this)
-    }
+    private val lifecycleLock = Any()
+    private var established = false
+    private var closed = false
+    private var callbacksRegistered = false
+    private var preferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     override fun onEstablished() {
-        if (closed.get() || !established.compareAndSet(false, true)) return
+        synchronized(lifecycleLock) {
+            if (closed || established) return
+            established = true
+            appContext.registerComponentCallbacks(this)
+            callbacksRegistered = true
+            preferenceListener = AirPlayPersistence.observeCarPlayThemeMode(appContext) { mode ->
+                enqueue(mode, appContext.resources.configuration.uiMode)
+            }
+        }
         val state = resolveCarLifeThemeState(
             AirPlayPersistence.loadCarPlayThemeMode(appContext),
             appContext.resources.configuration.uiMode,
         )
-        logIfSent(state, synchronizer.onEstablished(state))
+        if (isActive()) logIfSent(state, synchronizer.onEstablished(state))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
+        if (!isActive()) return
         enqueue(
             AirPlayPersistence.loadCarPlayThemeMode(appContext),
             newConfig.uiMode,
@@ -121,9 +126,18 @@ internal class AndroidCarLifeThemePublisher(
     override fun onLowMemory() = Unit
 
     override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        appContext.unregisterComponentCallbacks(this)
-        AirPlayPersistence.stopObservingCarPlayThemeMode(appContext, preferenceListener)
+        val registration = synchronized(lifecycleLock) {
+            if (closed) return
+            closed = true
+            val current = callbacksRegistered to preferenceListener
+            callbacksRegistered = false
+            preferenceListener = null
+            current
+        }
+        if (registration.first) appContext.unregisterComponentCallbacks(this)
+        registration.second?.let { listener ->
+            AirPlayPersistence.stopObservingCarPlayThemeMode(appContext, listener)
+        }
         (executor as? ExecutorService)?.shutdownNow()
     }
 
@@ -131,13 +145,16 @@ internal class AndroidCarLifeThemePublisher(
         themeMode: CarPlayThemeMode,
         systemUiMode: Int,
     ) {
-        if (closed.get()) return
+        if (!isActive()) return
         val state = resolveCarLifeThemeState(themeMode, systemUiMode)
         executor.execute {
-            if (closed.get()) return@execute
+            if (!isActive()) return@execute
             logIfSent(state, synchronizer.onStateChanged(state))
         }
     }
+
+    private fun isActive(): Boolean =
+        synchronized(lifecycleLock) { established && !closed }
 
     private fun logIfSent(state: CarLifeThemeState, sent: Boolean) {
         if (sent) Log.i(TAG, "Sent CarLife theme ${state.name} (${state.protocolValue})")

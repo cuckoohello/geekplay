@@ -190,16 +190,19 @@ common/src/main/assets/geekplay-release-notes.json
 - [x] 未创建 tag、未合并、未运行 `release-r2.yml`。
 - [ ] E01 实车完成连续三次无线 CarLife 重连且无 `CL-207/CL-208` 后，才可另行请求发布。
 
-## 9. 本地验收结果
+## 9. 阶段性本地验收结果
+
+以下记录对应设置归属与发布链路阶段；后续设置侧栏和性能提交会改变 APK 内容与内嵌
+Git revision，最终分支产物以 Draft PR #7 的最新验证记录为准。
 
 - Python 发布清单测试：6 项通过。
-- Android 单元测试：`common` 451 项、`shared` 352 项，0 failure、0 error。
+- Android 单元测试：`common` 457 项、`shared` 352 项，0 failure、0 error。
 - Debug 与 release lint：0 error。
 - Debug APK：`mobile/build/outputs/apk/debug/geekplay-0.2.94.apk`，
-  SHA-256 `004cafc82f052bdc381c1d05ef714c0b161b6900b340eba1ef38398eb949c96f`。
+  SHA-256 `e22963fe3d885fc6e4be0fdf0ced5ab78a6a2d136ecb4d30b73c1508d8a984a2`。
 - Release APK：`mobile/build/outputs/apk/release/geekplay-0.2.94.apk`，
-  `7,934,337` bytes，SHA-256
-  `7cb4b000a0c82b757597434a23e6f7bbc5349090932cfa678d1e4bcf18a200a3`。
+  `7,936,202` bytes，SHA-256
+  `153e995b23ba28b3879b68acaba310c3e3ea114e4ea8a50b81e53b45db1c537f`。
 - 两个 APK 均为 `com.shihab.geekplay`、`104 / 0.2.94`、`minSdk 21`，
   v1/v2 签名通过，证书 SHA-256 为
   `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`。

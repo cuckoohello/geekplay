@@ -144,4 +144,39 @@ class CarLifeThemePublisherTest {
             sent.map { it.payload.toList() },
         )
     }
+
+    @Test
+    fun publisherDoesNotObserveChangesBeforeSessionIsEstablished() {
+        val sent = mutableListOf<CarLifeFrame>()
+        var executedTasks = 0
+        val publisher = AndroidCarLifeThemePublisher(
+            context = activity,
+            sender = CarLifeFrameSender { frame ->
+                sent += frame
+                true
+            },
+            executor = Executor { task ->
+                executedTasks++
+                task.run()
+            },
+        )
+
+        AirPlayPersistence.saveCarPlayThemeMode(activity, CarPlayThemeMode.DARK)
+        publisher.onConfigurationChanged(
+            Configuration(activity.resources.configuration).apply {
+                uiMode = Configuration.UI_MODE_NIGHT_YES
+            },
+        )
+
+        assertEquals(0, executedTasks)
+        assertTrue(sent.isEmpty())
+
+        publisher.onEstablished()
+        assertEquals(listOf(byteArrayOf(0x08, 0x01).toList()), sent.map { it.payload.toList() })
+
+        AirPlayPersistence.saveCarPlayThemeMode(activity, CarPlayThemeMode.LIGHT)
+        assertEquals(1, executedTasks)
+        assertEquals(byteArrayOf(0x08, 0x00).toList(), sent.last().payload.toList())
+        publisher.close()
+    }
 }
