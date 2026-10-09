@@ -79,6 +79,12 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.sin
 
+internal fun settingsNavigationWidthDp(screenWidthDp: Int): Int =
+    (screenWidthDp * 16 / 100).coerceIn(
+        minimumValue = 176,
+        maximumValue = 288,
+    )
+
 /** DiAuto's visual language, with a connection flow for an independent CarPlay receiver. */
 class GeekPlayActivity : ComponentActivity() {
     private enum class SettingsCategory {
@@ -512,7 +518,7 @@ class GeekPlayActivity : ComponentActivity() {
 
         val body = row()
         val navigation = column().apply {
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(dp(12), dp(16), dp(12), dp(16))
             setBackgroundColor(SURFACE)
         }
         val categoryNavigation = column()
@@ -527,9 +533,8 @@ class GeekPlayActivity : ComponentActivity() {
                 settingsNavigationItem(getString(title), category),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                ).apply { bottomMargin = dp(4) },
+                    dp(SETTINGS_NAVIGATION_ITEM_HEIGHT_DP),
+                ).apply { bottomMargin = dp(6) },
             )
         }
         navigation.addView(
@@ -592,11 +597,14 @@ class GeekPlayActivity : ComponentActivity() {
 
         body.addView(
             navigation,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.20f),
+            LinearLayout.LayoutParams(
+                dp(settingsNavigationWidthDp(resources.configuration.screenWidthDp)),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
         body.addView(
             workspace,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.80f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f),
         )
         root.addView(
             body,
@@ -609,20 +617,28 @@ class GeekPlayActivity : ComponentActivity() {
         title: String,
         category: SettingsCategory,
     ): View = TextView(this).apply {
+        val selected = settingsCategory == category
         text = title
-        textSize = 18f
+        textSize = 17f
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(18), 0, dp(14), 0)
-        setTextColor(if (settingsCategory == category) ACCENT else MUTED)
+        setPadding(dp(10), 0, dp(12), 0)
+        setTextColor(if (selected) ACCENT else MUTED)
         typeface = Typeface.create(
-            "sans-serif-medium",
-            if (settingsCategory == category) Typeface.BOLD else Typeface.NORMAL,
+            if (selected) "sans-serif-medium" else "sans-serif",
+            Typeface.NORMAL,
         )
-        background = rounded(
-            if (settingsCategory == category) BG else SURFACE,
-            if (settingsCategory == category) ACCENT else SURFACE,
-            radiusDp = 8,
-        )
+        val marker = GradientDrawable().apply {
+            setColor(if (selected) ACCENT else Color.TRANSPARENT)
+            cornerRadius = dp(2).toFloat()
+            setBounds(0, 0, dp(4), dp(28))
+        }
+        setCompoundDrawables(marker, null, null, null)
+        compoundDrawablePadding = dp(10)
+        background = GradientDrawable().apply {
+            setColor(if (selected) BG else Color.TRANSPARENT)
+            cornerRadius = dp(6).toFloat()
+        }
+        contentDescription = title
         isEnabled = !gocFirmwareOperationBlocksNavigation()
         alpha = if (isEnabled) 1f else 0.52f
         isClickable = isEnabled
@@ -4938,6 +4954,7 @@ class GeekPlayActivity : ComponentActivity() {
         private const val NAVIGATION_TEST_SECOND_NOTE_START_MILLIS = 420
         private const val NAVIGATION_TEST_FIRST_NOTE_HZ = 523
         private const val NAVIGATION_TEST_SECOND_NOTE_HZ = 659
+        private const val SETTINGS_NAVIGATION_ITEM_HEIGHT_DP = 56
         private const val COMPACT_CONNECTION_BREAKPOINT_DP = 1_000
         private const val COMPACT_CONNECTION_PANEL_HEIGHT_DP = 360
         private const val NAVIGATION_TEST_AMPLITUDE = Short.MAX_VALUE * 0.22

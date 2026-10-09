@@ -145,6 +145,7 @@ class GeekPlayWideSettingsLayoutTest {
         val navigation = body.getChildAt(0) as ViewGroup
         val workspace = body.getChildAt(1) as ViewGroup
         val workspaceContent = workspace.getChildAt(0) as ViewGroup
+        assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 1920)
         assertEquals(1, navigation.childCount)
         assertFalse(body.getChildAt(1) is ScrollView)
         assertEquals(1, workspaceContent.childCount)
@@ -1465,6 +1466,7 @@ class GeekPlayWideSettingsLayoutTest {
         ).forEach { (category, screenshotName) ->
             openCategory(activity, category)
             val root = layoutRoot(activity, width = 800, height = 480)
+            assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 800)
             assertNoTruncatedText(root)
             saveScreenshot(root, screenshotName, width = 800, height = 480)
         }
@@ -1513,6 +1515,7 @@ class GeekPlayWideSettingsLayoutTest {
         ).forEach { (category, screenshotName) ->
             openCategory(activity, category)
             layoutRoot(activity, width = 800, height = 480).also { root ->
+                assertSettingsNavigationGeometry(activity, root, expectedScreenWidthDp = 800)
                 assertNoTruncatedText(root)
                 saveScreenshot(root, screenshotName, width = 800, height = 480)
             }
@@ -1542,6 +1545,13 @@ class GeekPlayWideSettingsLayoutTest {
             )
         }
         activity.finish()
+    }
+
+    @Test
+    fun settingsNavigationWidthUsesStableResponsiveBounds() {
+        assertEquals(176, settingsNavigationWidthDp(800))
+        assertEquals(192, settingsNavigationWidthDp(1_200))
+        assertEquals(288, settingsNavigationWidthDp(1_920))
     }
 
     @Test
@@ -1786,6 +1796,44 @@ class GeekPlayWideSettingsLayoutTest {
                     assertEquals("Truncated: ${view.text}", 0, textLayout.getEllipsisCount(line))
                 }
             }
+        }
+    }
+
+    private fun assertSettingsNavigationGeometry(
+        activity: GeekPlayActivity,
+        root: View,
+        expectedScreenWidthDp: Int,
+    ) {
+        val body = (root as ViewGroup).getChildAt(0) as ViewGroup
+        val navigation = body.getChildAt(0) as ViewGroup
+        assertEquals(
+            (settingsNavigationWidthDp(expectedScreenWidthDp) *
+                activity.resources.displayMetrics.density).toInt(),
+            navigation.width,
+        )
+        val categories = navigation.getChildAt(0) as ViewGroup
+        assertEquals(5, categories.childCount)
+        repeat(categories.childCount) { index ->
+            val item = categories.getChildAt(index) as TextView
+            assertEquals(
+                (56 * activity.resources.displayMetrics.density).toInt(),
+                item.height,
+            )
+            assertEquals(
+                17f * activity.resources.displayMetrics.density *
+                    activity.resources.configuration.fontScale,
+                item.textSize,
+                0.01f,
+            )
+            val marker = requireNotNull(item.compoundDrawables[0])
+            assertEquals(
+                (4 * activity.resources.displayMetrics.density).toInt(),
+                marker.bounds.width(),
+            )
+            assertEquals(
+                (28 * activity.resources.displayMetrics.density).toInt(),
+                marker.bounds.height(),
+            )
         }
     }
 
