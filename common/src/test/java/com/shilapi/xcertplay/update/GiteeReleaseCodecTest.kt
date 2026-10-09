@@ -24,7 +24,7 @@ class GiteeReleaseCodecTest {
         assertEquals("v0.2.95", release.tag)
         assertEquals(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
-                "releases/download/v0.2.95/latest.json",
+                "releases/download/v0.2.95/geekplay-0.2.95.json",
             release.url.toExternalForm(),
         )
     }
@@ -37,14 +37,14 @@ class GiteeReleaseCodecTest {
                     assets = """
                     [
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
                       },
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
                       }
                     ]
                     """.trimIndent(),
@@ -54,7 +54,7 @@ class GiteeReleaseCodecTest {
         }
 
         assertEquals(
-            "Gitee release must contain exactly one latest.json asset",
+            "Gitee release must contain exactly one geekplay-0.2.95.json asset",
             error.message,
         )
     }
@@ -67,9 +67,9 @@ class GiteeReleaseCodecTest {
                     assets = """
                     [
                       {
-                        "name": "latest.json",
+                        "name": "geekplay-0.2.95.json",
                         "browser_download_url":
-                          "https://gitee.com/attacker/repo/releases/download/v0.2.95/latest.json"
+                          "https://gitee.com/attacker/repo/releases/download/v0.2.95/geekplay-0.2.95.json"
                       }
                     ]
                     """.trimIndent(),
@@ -111,9 +111,9 @@ class GiteeReleaseCodecTest {
         assets: String = """
             [
               {
-                "name": "latest.json",
+                "name": "geekplay-0.2.95.json",
                 "browser_download_url":
-                  "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/latest.json"
+                  "https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.95/geekplay-0.2.95.json"
               }
             ]
         """.trimIndent(),

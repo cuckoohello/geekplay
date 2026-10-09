@@ -120,16 +120,17 @@ jobs:
             "$gitee_api"
           gitee_tag="$(jq -er '.tag_name | select(test("^v[0-9]+(\\.[0-9]+){2}$"))' "$gitee_release")"
           test "$gitee_tag" = "v$(jq -er '.versionName' "$private_manifest")"
+          gitee_manifest_file="${apk_file%.apk}.json"
           gitee_manifest_url="$(
-            jq -er '
+            jq -er --arg manifest "$gitee_manifest_file" '
               [.assets[]? |
-                select(.name == "latest.json") |
+                select(.name == $manifest) |
                 .browser_download_url
               ] |
-              if length == 1 then .[0] else error("expected exactly one latest.json asset") end
+              if length == 1 then .[0] else error("expected exactly one version manifest asset") end
             ' "$gitee_release"
           )"
-          expected_gitee_manifest_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${gitee_tag}/latest.json"
+          expected_gitee_manifest_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}/releases/download/${gitee_tag}/${gitee_manifest_file}"
           test "$gitee_manifest_url" = "$expected_gitee_manifest_url"
           curl \
             --fail \

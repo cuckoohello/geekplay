@@ -65,8 +65,9 @@ already exists, a recovery run downloads and re-verifies that exact APK instead 
 
 Each version also has an immutable checkpoint manifest at
 `geekplay/manifests/geekplay-<version>.json`. The workflow creates it from the canonical APK only
-once, then publishes that same APK and manifest bytes to the Gitee Release. Gitee is the
-application's primary update source; R2 is the automatic fallback. The mutable
+once, then publishes that same APK and version-named manifest
+`geekplay-<version>.json` to the matching Gitee Release. Gitee is the application's primary
+update source; R2 is the automatic fallback. The mutable
 `geekplay/latest.json` pointer is replaced only after Gitee publicly serves both attachments.
 The workflow extracts the current version's release notes from the canonical signed APK; manual
 inputs cannot override them.
@@ -78,8 +79,9 @@ private inputs even after failure.
 
 `R2_PREFIX` must be the repository variable `geekplay`. `GITEE_OWNER`, `GITEE_REPO`, and
 `GITEE_TARGET_COMMITISH` identify the public release-only mirror. Publication stages and verifies
-the immutable R2 APK plus version manifest first, uploads the Gitee APK then `latest.json`, and
-only then replaces `geekplay/latest.json`. Gitee multipart uploads allow 15 minutes per request;
+the immutable R2 APK plus version manifest first, uploads the Gitee APK then its
+version-named manifest, and only then replaces `geekplay/latest.json`. Gitee multipart uploads
+allow 15 minutes per request;
 an ambiguous upload is reconciled by reading the Release before a retry. A failed Gitee
 publication is resumed by dispatching the workflow with the same `release_tag`, which reads the
 immutable R2 checkpoint rather than producing new bytes. Both services retain at most three

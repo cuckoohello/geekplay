@@ -32,7 +32,7 @@ tag vX.Y.Z / 手工发布
   -> 创建或复用 R2 不可变版本 manifest：geekplay/manifests/geekplay-X.Y.Z.json
   -> R2 公网回读 APK 与版本 manifest
   -> Gitee 创建或复用同 tag Release
-  -> Gitee 上传同一 APK，再上传 latest.json
+  -> Gitee 上传同一 APK，再上传 geekplay-X.Y.Z.json
   -> 从 Gitee latest API 解析附件并回读比较
   -> 清理 Gitee/R2 的第四旧版本
   -> 最后更新 R2 latest.json
@@ -47,8 +47,8 @@ tag vX.Y.Z / 手工发布
 ```text
 用户点击“检查更新”
   -> GET Gitee /api/v5/repos/cuckoohello/geekplay-releases/releases/latest
-  -> 从 assets 精确选择唯一 latest.json
-  -> GET Gitee latest.json
+  -> 从 assets 精确选择与 tag 对应的唯一 geekplay-X.Y.Z.json
+  -> GET Gitee 版本 manifest
   -> 解析 schema 1 manifest
   -> 校验 tag 等于 v + manifest.versionName
   -> 成功：不访问 R2
@@ -77,8 +77,8 @@ Gitee 成功返回合法 manifest 但版本不高于本机时，结果为“已�
   `https://gitee.com/{owner}/{repo}/releases/download/{tag}/{file}`。
 - Gitee 普通项目单个 Release 附件上限为 100 MB；当前 GeekPlay APK 约 8 MB。
 
-App 只接受 `https://gitee.com` 下与配置仓库、最新 Release tag 和附件名完全匹配的
-`latest.json` URL，不接受 API 返回的任意第三方 URL。
+App 只接受 `https://gitee.com` 下与配置仓库、最新 Release tag 和附件名
+`geekplay-X.Y.Z.json` 完全匹配的 URL，不接受 API 返回的任意第三方 URL。
 
 ## 4. 变更矩阵
 
@@ -153,13 +153,15 @@ gh variable get GITEE_TARGET_COMMITISH --repo cuckoohello/geekplay
   一律视为主源失败并回退 R2。
 - Gitee tag 只定位 Release；客户端还要求 `tag == "v" + manifest.versionName`，
   更新可用性始终根据 Android `versionCode` 判断。
+- 已构建但尚未采用 tag 绑定 codec 的旧 APK 会把缺失的 Gitee `latest.json` 视为主源
+  失败并回退 R2；不为旧客户端保留 Gitee `latest.json` 兼容附件。
 - App 仅接受受控 HTTPS 重定向：同 host，或 Gitee 的
   `gitee.com -> foruda.gitee.com` 附件跳转；其他跨域、降级 HTTP 或含 user-info
   的跳转一律拒绝。
 - Gitee manifest 与 R2 manifest 使用同一文件，不能分别生成发布时间或哈希不同的
   两份 JSON。
 - workflow 日志不得打印 Token；Token 只通过环境变量和请求体使用。
-- Gitee Release 在附件上传期间可能短暂可见，但 `latest.json` 最后上传；此时 App
+- Gitee Release 在附件上传期间可能短暂可见，但版本 manifest 最后上传；此时 App
   会把附件缺失视为失败并回退仍指向上一版本的 R2。
 - APK 附件上传使用 15 分钟请求超时且不在 HTTP 层自动重放。若连接在写入或响应阶段
   超时，脚本会先最多三次回读同 tag Release；确认附件已存在则直接校验字节，不重复
@@ -193,7 +195,7 @@ gh variable get GITEE_TARGET_COMMITISH --repo cuckoohello/geekplay
 ### 静态与单测
 
 - [x] 正式 APK 注入路径已验证：同时存在两个 HTTPS 更新源，且 Gitee 在前、R2 在后。
-- [x] Gitee latest API 只接受目标 owner/repo、唯一 `latest.json` 与合法 tag。
+- [x] Gitee latest API 只接受目标 owner/repo、与合法 tag 对应的唯一版本 manifest。
 - [x] Gitee tag 必须与 manifest versionName 一致，否则回退 R2。
 - [x] Gitee manifest 成功时不读取 R2。
 - [x] Gitee API、附件、manifest 任一失败时读取 R2。

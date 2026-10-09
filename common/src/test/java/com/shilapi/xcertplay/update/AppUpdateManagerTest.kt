@@ -87,7 +87,7 @@ class AppUpdateManagerTest {
             URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
         val giteeManifest = URL(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
-                "releases/download/v0.2.92/latest.json",
+                "releases/download/v0.2.92/geekplay-0.2.92.json",
         )
         val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
         val transport = FakeTransport(
@@ -168,7 +168,7 @@ class AppUpdateManagerTest {
             URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
         val giteeManifest = URL(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
-                "releases/download/v0.2.92/latest.json",
+                "releases/download/v0.2.92/geekplay-0.2.92.json",
         )
         val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
         val transport = FakeTransport(
@@ -208,7 +208,7 @@ class AppUpdateManagerTest {
             URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
         val giteeManifest = URL(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
-                "releases/download/v0.2.91/latest.json",
+                "releases/download/v0.2.91/geekplay-0.2.91.json",
         )
         val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
         val transport = FakeTransport(
@@ -442,11 +442,11 @@ class AppUpdateManagerTest {
             isAllowedUpdateRedirect(
                 URL(
                     "https://gitee.com/cuckoohello/geekplay-releases/" +
-                        "releases/download/v0.2.95/latest.json",
+                        "releases/download/v0.2.95/geekplay-0.2.95.json",
                 ),
                 URL(
                     "https://gitee.com/cuckoohello/geekplay-releases/" +
-                        "attach_files/95/download/latest.json",
+                        "attach_files/95/download/geekplay-0.2.95.json",
                 ),
             ),
         )
@@ -454,9 +454,12 @@ class AppUpdateManagerTest {
             isAllowedUpdateRedirect(
                 URL(
                     "https://gitee.com/cuckoohello/geekplay-releases/" +
-                        "attach_files/95/download/latest.json",
+                        "attach_files/95/download/geekplay-0.2.95.json",
                 ),
-                URL("https://foruda.gitee.com/attach_file/95/latest.json?token=short-lived"),
+                URL(
+                    "https://foruda.gitee.com/attach_file/95/" +
+                        "geekplay-0.2.95.json?token=short-lived",
+                ),
             ),
         )
         assertFalse(
@@ -578,7 +581,7 @@ class AppUpdateManagerTest {
           "prerelease": false,
           "assets": [
             {
-              "name": "latest.json",
+              "name": "geekplay-${tag.removePrefix("v")}.json",
               "browser_download_url": "${manifestUrl.toExternalForm()}"
             }
           ]

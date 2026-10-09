@@ -20,21 +20,22 @@ internal object GiteeReleaseCodec {
         }
         val tag = root.getString("tag_name")
         require(RELEASE_TAG.matches(tag)) { "Invalid Gitee release tag" }
+        val manifestFileName = "geekplay-${tag.removePrefix("v")}.json"
         val assets = root.getJSONArray("assets")
         val manifestUrls = buildList {
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
-                if (asset.optString("name") == MANIFEST_FILE_NAME) {
+                if (asset.optString("name") == manifestFileName) {
                     add(asset.getString("browser_download_url"))
                 }
             }
         }
         require(manifestUrls.size == 1) {
-            "Gitee release must contain exactly one $MANIFEST_FILE_NAME asset"
+            "Gitee release must contain exactly one $manifestFileName asset"
         }
         val manifestUrl = URL(manifestUrls.single())
         val expectedPath =
-            "/${repository.owner}/${repository.name}/releases/download/$tag/$MANIFEST_FILE_NAME"
+            "/${repository.owner}/${repository.name}/releases/download/$tag/$manifestFileName"
         require(
             manifestUrl.protocol.equals("https", ignoreCase = true) &&
                 manifestUrl.host.equals(GITEE_HOST, ignoreCase = true) &&
@@ -82,6 +83,5 @@ internal object GiteeReleaseCodec {
     )
 
     private const val GITEE_HOST = "gitee.com"
-    private const val MANIFEST_FILE_NAME = "latest.json"
     private val RELEASE_TAG = Regex("""v[0-9]+(?:\.[0-9]+){2}""")
 }

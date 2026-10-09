@@ -491,36 +491,13 @@ jobs:
             echo "manifest=$release_manifest"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Remove stale version-manifest attachment from Gitee
-        env:
-          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          APK_NAME: ${{ steps.package.outputs.apk_name }}
-        run: |
-          set -euo pipefail
-          stale_attachment="${APK_NAME%.apk}.json"
-          python3 scripts/publish_gitee_release.py \
-            --owner "$GITEE_OWNER" \
-            --repo "$GITEE_REPO" \
-            remove-asset \
-            --tag "$RELEASE_TAG" \
-            --name "$stale_attachment" \
-            > "$RUNNER_TEMP/gitee-remove-stale-asset.json"
-          jq -e \
-            --arg name "$stale_attachment" \
-            '.assetName == $name and (.removed | type == "boolean")' \
-            "$RUNNER_TEMP/gitee-remove-stale-asset.json" > /dev/null
-
-      - name: Publish APK and latest.json to Gitee
+      - name: Publish APK and version manifest to Gitee
         env:
           GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
           APK: ${{ steps.package.outputs.apk }}
-          CANONICAL_MANIFEST: ${{ steps.bundle.outputs.manifest }}
+          MANIFEST: ${{ steps.bundle.outputs.manifest }}
         run: |
           set -euo pipefail
-          gitee_manifest="$RUNNER_TEMP/latest.json"
-          cp "$CANONICAL_MANIFEST" "$gitee_manifest"
-          cmp -s "$CANONICAL_MANIFEST" "$gitee_manifest"
           python3 scripts/publish_gitee_release.py \
             --owner "$GITEE_OWNER" \
             --repo "$GITEE_REPO" \
@@ -529,7 +506,7 @@ jobs:
             --target-commitish "$GITEE_TARGET_COMMITISH" \
             --source-commit "${{ steps.release.outputs.source_commit }}" \
             --apk "$APK" \
-            --manifest "$gitee_manifest" \
+            --manifest "$MANIFEST" \
             > "$RUNNER_TEMP/gitee-publish-result.json"
           jq -e \
             --arg tag "${{ steps.release.outputs.tag }}" \

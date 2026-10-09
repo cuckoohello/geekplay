@@ -139,17 +139,6 @@ class GiteeClient:
             expect_json=False,
         )
 
-    def delete_asset(self, release_id: int, asset_id: int) -> None:
-        self._request_json(
-            "DELETE",
-            (
-                f"repos/{self.repository_path}/releases/"
-                f"{release_id}/attach_files/{asset_id}"
-            ),
-            authenticated=True,
-            expect_json=False,
-        )
-
     def download_public(self, url: str) -> bytes:
         parsed = urlparse(url)
         if parsed.scheme != "https" or parsed.hostname not in {
@@ -265,7 +254,7 @@ def publish_release(
     release_id = _release_id(release)
     expected_assets = (
         (apk_path.name, apk_path),
-        ("latest.json", manifest_path),
+        (f"geekplay-{manifest['versionName']}.json", manifest_path),
     )
     for asset_name, local_path in expected_assets:
         asset = _find_asset(release, asset_name)
@@ -375,31 +364,6 @@ def prune_releases(
     return stale_ids
 
 
-def remove_release_asset(
-    client: GiteeClient,
-    tag: str,
-    asset_name: str,
-) -> bool:
-    if not RELEASE_TAG.fullmatch(tag):
-        raise GiteeReleaseError("Invalid release tag")
-    release = client.release_by_tag(tag)
-    if release is None:
-        return False
-    asset = _find_asset(release, asset_name)
-    if asset is None:
-        return False
-    asset_id = asset.get("id")
-    if not isinstance(asset_id, int) or asset_id <= 0:
-        raise GiteeReleaseError(f"Gitee asset {asset_name} has no valid ID")
-    client.delete_asset(_release_id(release), asset_id)
-    refreshed = client.release_by_tag(tag)
-    if refreshed is None:
-        raise GiteeReleaseError("Gitee release disappeared after asset deletion")
-    if _find_asset(refreshed, asset_name) is not None:
-        raise GiteeReleaseError(f"Gitee asset {asset_name} remains after deletion")
-    return True
-
-
 def _validate_local_release(
     tag: str,
     apk_path: Path,
@@ -412,6 +376,8 @@ def _validate_local_release(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if tag != f"v{manifest.get('versionName')}":
         raise GiteeReleaseError("Release tag does not match manifest version")
+    if manifest_path.name != f"geekplay-{manifest['versionName']}.json":
+        raise GiteeReleaseError("Release manifest name does not match manifest version")
     if manifest.get("apkFile") != apk_path.name:
         raise GiteeReleaseError("Release APK name does not match manifest")
     if manifest.get("sizeBytes") != apk_path.stat().st_size:
@@ -522,10 +488,6 @@ def main() -> None:
     prune = subparsers.add_parser("prune")
     prune.add_argument("--keep", required=True, type=int)
 
-    remove_asset = subparsers.add_parser("remove-asset")
-    remove_asset.add_argument("--tag", required=True)
-    remove_asset.add_argument("--name", required=True)
-
     args = parser.parse_args()
     token = os.environ.get(args.token_env, "")
     if not token:
@@ -541,16 +503,9 @@ def main() -> None:
             manifest_path=args.manifest,
         )
         print(json.dumps(result, sort_keys=True))
-    elif args.command == "prune":
+    else:
         deleted = prune_releases(client, args.keep)
         print(json.dumps({"deletedReleaseIds": deleted}, sort_keys=True))
-    else:
-        removed = remove_release_asset(
-            client=client,
-            tag=args.tag,
-            asset_name=args.name,
-        )
-        print(json.dumps({"assetName": args.name, "removed": removed}, sort_keys=True))
 
 
 if __name__ == "__main__":
