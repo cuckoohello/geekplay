@@ -1,3 +1,12 @@
+# 0.2.97 Gitee 国内更新源与 R2 容灾 — 2026-10-09
+
+- GitHub Actions 对同一份已签名 APK 和 `latest.json` 同时发布到 Gitee Release 与
+  Cloudflare R2，不在两个渠道分别构建。
+- App 检查更新时优先访问 Gitee 最新 Release；Gitee API、manifest 或 APK 获取失败
+  时自动回退 R2。
+- 两个下载源继续执行相同的 SHA-256、大小、包名、版本递增和签名证书校验。
+- Gitee 与 R2 各自保留最近 3 个版本；任一渠道出现同版本不同字节时发布失败。
+
 # 0.2.94 无线 CarLife 蓝牙前置兼容 — 2026-10-09
 
 - E01 Wi-Fi Direct CarLife 不再要求已选手机同时出现在 HFP 与 A2DP；

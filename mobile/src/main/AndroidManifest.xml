@@ -9,8 +9,12 @@
         android:theme="@style/Theme.Xcertplay">
 
         <meta-data
-            android:name="com.shilapi.xcertplay.UPDATE_MANIFEST_URL"
-            android:value="${geekplayUpdateManifestUrl}" />
+            android:name="com.shilapi.xcertplay.UPDATE_GITEE_RELEASE_API_URL"
+            android:value="${geekplayGiteeReleaseApiUrl}" />
+
+        <meta-data
+            android:name="com.shilapi.xcertplay.UPDATE_R2_MANIFEST_URL"
+            android:value="${geekplayR2UpdateManifestUrl}" />
 
         <receiver
             android:name="com.shilapi.xcertplay.BootReceiver"

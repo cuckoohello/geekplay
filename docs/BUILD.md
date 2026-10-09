@@ -35,9 +35,10 @@ official R2 release artifact.
 Official APKs are built only by `.github/workflows/release-r2.yml` in the protected GitHub
 `release` environment. The workflow supplies `GEEKPLAY_AUTH_ASSETS_DIR`,
 `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD`, and `GEEKPLAY_UPDATE_MANIFEST_URL` from runner-temporary files and
-protected configuration. Never commit these values or the keystore. Different signing keys cannot
-update an existing project-signed installation.
+`ANDROID_KEY_PASSWORD`, `GEEKPLAY_GITEE_RELEASE_API_URL`, and
+`GEEKPLAY_R2_UPDATE_MANIFEST_URL` from runner-temporary files and protected configuration.
+Never commit these values or the keystore. Different signing keys cannot update an existing
+project-signed installation.
 
 The current GeekPlay update lineage is pinned to certificate SHA-256
 `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`.
@@ -58,7 +59,8 @@ rejects a missing or duplicate current-version entry.
 the private `cuckoohello/geekplay` repository. The job uses the protected `release` environment,
 reconstructs the same two MFi files and Android signing keystore under the runner's temporary
 directory, runs tests and release lint, verifies the packaged assets and pinned signing
-certificate, then publishes the APK and `latest.json` to Cloudflare R2.
+certificate, then publishes the same APK and `latest.json` bytes to Gitee Releases and Cloudflare
+R2. Gitee is the application's primary update source; R2 is the automatic fallback.
 The workflow extracts the current version's release notes from the signed APK and uses those exact
 values in `latest.json`; manual workflow inputs cannot override them. It computes the official APK
 SHA-256 and size only after the runner build, so neither value is known or recorded in advance.
@@ -68,15 +70,15 @@ The required environment secrets and repository variables are listed exactly in
 Base64 secrets. The workflow never uploads the keystore as an artifact and removes materialized
 private inputs even after failure.
 
-`R2_PREFIX` must be the repository variable `geekplay`. R2 publication is transactional from the
-application's perspective: the signed APK is uploaded under `geekplay/` and downloaded through
-the public endpoint for byte comparison, older APKs in that prefix are pruned to three, and only
-then is `geekplay/latest.json` replaced. Versioned APKs are immutable; rerunning a release with
-different bytes under the same file name fails.
+`R2_PREFIX` must be the repository variable `geekplay`. `GITEE_OWNER`, `GITEE_REPO`, and
+`GITEE_TARGET_COMMITISH` identify the public release-only mirror. Publication uploads and verifies
+the immutable R2 APK first, completes and verifies the Gitee Release, then replaces
+`geekplay/latest.json`. Both services retain at most three versions. Rerunning a release with
+different bytes under the same version fails.
 
-After rotating R2 credentials, run `.github/workflows/verify-r2.yml` manually before revoking the
-previous token. This read-only workflow compares the private and public manifests, checks the
-referenced APK through both endpoints, asserts that no more than three GeekPlay APKs remain under
-`geekplay/`, and rejects legacy GeekPlay release objects in the bucket root.
+After rotating R2 or Gitee credentials, run `.github/workflows/verify-r2.yml` manually before
+revoking the previous token. This read-only workflow compares Gitee and R2 manifests/APKs,
+asserts that no more than three GeekPlay APKs remain under `geekplay/`, and rejects legacy
+GeekPlay release objects in the bucket root.
 
 The public release source archive corresponds to the tagged source and excludes runtime identities, signing keys, local configuration and build output.

@@ -62,38 +62,91 @@ internal interface AppPackageInspector {
     fun archive(apk: File): AppPackageIdentity
 }
 
+internal sealed interface AppUpdateSource {
+    val url: URL
+
+    data class GiteeLatestRelease(
+        override val url: URL,
+    ) : AppUpdateSource
+
+    data class DirectManifest(
+        override val url: URL,
+    ) : AppUpdateSource
+}
+
 internal class AppUpdateManager(
     private val context: Context,
-    private val manifestUrl: URL? = configuredManifestUrl(context),
+    private val sources: List<AppUpdateSource> = configuredSources(context),
     private val transport: AppUpdateTransport = HttpsAppUpdateTransport(),
     private val packageInspector: AppPackageInspector = AndroidAppPackageInspector(context),
 ) {
     val isEnabled: Boolean
-        get() = manifestUrl != null
+        get() = sources.isNotEmpty()
 
     fun check(preferredLanguage: String): AppUpdateCheckResult {
-        val url = manifestUrl ?: return AppUpdateCheckResult.Disabled
-        return try {
-            val json = transport.readText(url, MAX_MANIFEST_BYTES)
-            val release = AppUpdateManifestCodec.decode(json, url, preferredLanguage)
-            val installed = packageInspector.installed()
-            AppUpdateCheckResult.Success(
-                AppUpdateManifestCodec.decide(
-                    release = release,
-                    installedPackageName = installed.packageName,
-                    installedVersionCode = installed.versionCode,
-                    deviceSdk = Build.VERSION.SDK_INT,
-                ),
-            )
-        } catch (error: IOException) {
-            AppUpdateCheckResult.Failure(
-                AppUpdateFailureKind.NETWORK,
-                error.message ?: error.javaClass.simpleName,
-            )
+        if (sources.isEmpty()) return AppUpdateCheckResult.Disabled
+        val installed = try {
+            packageInspector.installed()
         } catch (error: Throwable) {
-            AppUpdateCheckResult.Failure(
+            return AppUpdateCheckResult.Failure(
                 AppUpdateFailureKind.INVALID_RESPONSE,
                 error.message ?: error.javaClass.simpleName,
+            )
+        }
+        var invalidResponseDetail: String? = null
+        var networkDetail: String? = null
+        sources.forEachIndexed { index, source ->
+            try {
+                val manifestUrl = when (source) {
+                    is AppUpdateSource.DirectManifest -> source.url
+                    is AppUpdateSource.GiteeLatestRelease -> {
+                        val releaseJson =
+                            transport.readText(source.url, MAX_GITEE_RELEASE_BYTES)
+                        GiteeReleaseCodec.latestManifestUrl(releaseJson, source.url)
+                    }
+                }
+                val json = transport.readText(manifestUrl, MAX_MANIFEST_BYTES)
+                val decodedRelease = AppUpdateManifestCodec.decode(
+                    json,
+                    manifestUrl,
+                    preferredLanguage,
+                )
+                val release = decodedRelease.copy(
+                    fallbackApkUrls = sources
+                        .drop(index + 1)
+                        .mapNotNull { fallback ->
+                            (fallback as? AppUpdateSource.DirectManifest)?.url
+                        }
+                        .map { fallbackManifestUrl ->
+                            AppUpdateManifestCodec.resolveApkUrl(
+                                fallbackManifestUrl,
+                                decodedRelease.apkFile,
+                            )
+                        },
+                )
+                return AppUpdateCheckResult.Success(
+                    AppUpdateManifestCodec.decide(
+                        release = release,
+                        installedPackageName = installed.packageName,
+                        installedVersionCode = installed.versionCode,
+                        deviceSdk = Build.VERSION.SDK_INT,
+                    ),
+                )
+            } catch (error: IOException) {
+                networkDetail = source.failureDetail(error)
+            } catch (error: Throwable) {
+                invalidResponseDetail = source.failureDetail(error)
+            }
+        }
+        return if (invalidResponseDetail != null) {
+            AppUpdateCheckResult.Failure(
+                AppUpdateFailureKind.INVALID_RESPONSE,
+                requireNotNull(invalidResponseDetail),
+            )
+        } else {
+            AppUpdateCheckResult.Failure(
+                AppUpdateFailureKind.NETWORK,
+                networkDetail ?: "All update sources failed",
             )
         }
     }
@@ -112,41 +165,53 @@ internal class AppUpdateManager(
         updateDirectory.listFiles()?.forEach { it.delete() }
         val partial = File(updateDirectory, ".partial-${release.apkFile}")
         val complete = File(updateDirectory, release.apkFile)
-        return try {
-            transport.download(
-                url = release.apkUrl,
-                destination = partial,
-                expectedBytes = release.sizeBytes,
-                onProgress = onProgress,
-            )
-            val actualSize = partial.length()
-            val actualSha256 = sha256(partial)
-            val installed = packageInspector.installed()
-            val downloaded = packageInspector.archive(partial)
-            AppUpdateManifestCodec.validateDownloadedApk(
-                release = release,
-                installed = installed,
-                downloaded = downloaded,
-                actualSha256 = actualSha256,
-                actualSizeBytes = actualSize,
-            )
-            check(partial.renameTo(complete)) {
-                "Could not finalize the downloaded APK"
+        var invalidApkDetail: String? = null
+        var networkDetail: String? = null
+        (listOf(release.apkUrl) + release.fallbackApkUrls)
+            .distinctBy { it.toExternalForm() }
+            .forEach { downloadUrl ->
+                partial.delete()
+                complete.delete()
+                try {
+                    transport.download(
+                        url = downloadUrl,
+                        destination = partial,
+                        expectedBytes = release.sizeBytes,
+                        onProgress = onProgress,
+                    )
+                    val actualSize = partial.length()
+                    val actualSha256 = sha256(partial)
+                    val installed = packageInspector.installed()
+                    val downloaded = packageInspector.archive(partial)
+                    AppUpdateManifestCodec.validateDownloadedApk(
+                        release = release,
+                        installed = installed,
+                        downloaded = downloaded,
+                        actualSha256 = actualSha256,
+                        actualSizeBytes = actualSize,
+                    )
+                    check(partial.renameTo(complete)) {
+                        "Could not finalize the downloaded APK"
+                    }
+                    return AppUpdateDownloadResult.Success(complete)
+                } catch (error: IOException) {
+                    networkDetail = downloadUrl.failureDetail(error)
+                } catch (error: Throwable) {
+                    invalidApkDetail = downloadUrl.failureDetail(error)
+                } finally {
+                    partial.delete()
+                }
             }
-            AppUpdateDownloadResult.Success(complete)
-        } catch (error: IOException) {
-            partial.delete()
-            complete.delete()
-            AppUpdateDownloadResult.Failure(
-                AppUpdateFailureKind.NETWORK,
-                error.message ?: error.javaClass.simpleName,
-            )
-        } catch (error: Throwable) {
-            partial.delete()
-            complete.delete()
+        complete.delete()
+        return if (invalidApkDetail != null) {
             AppUpdateDownloadResult.Failure(
                 AppUpdateFailureKind.INVALID_APK,
-                error.message ?: error.javaClass.simpleName,
+                requireNotNull(invalidApkDetail),
+            )
+        } else {
+            AppUpdateDownloadResult.Failure(
+                AppUpdateFailureKind.NETWORK,
+                networkDetail ?: "All update downloads failed",
             )
         }
     }
@@ -196,18 +261,32 @@ internal class AppUpdateManager(
 
     companion object {
         private const val CONFIGURATION_METADATA =
-            "com.shilapi.xcertplay.UPDATE_MANIFEST_URL"
+            "com.shilapi.xcertplay.UPDATE_R2_MANIFEST_URL"
+        private const val GITEE_CONFIGURATION_METADATA =
+            "com.shilapi.xcertplay.UPDATE_GITEE_RELEASE_API_URL"
         private const val UPDATE_CACHE_DIRECTORY = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val MAX_MANIFEST_BYTES = 64 * 1024
+        private const val MAX_GITEE_RELEASE_BYTES = 256 * 1024
 
-        private fun configuredManifestUrl(context: Context): URL? {
-            val value = runCatching {
+        private fun configuredSources(context: Context): List<AppUpdateSource> {
+            val metadata = runCatching {
                 context.packageManager
                     .getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
                     .metaData
-                    ?.getString(CONFIGURATION_METADATA)
-            }.getOrNull()?.trim().orEmpty()
+            }.getOrNull()
+            return listOfNotNull(
+                configuredUrl(metadata?.getString(GITEE_CONFIGURATION_METADATA))?.let {
+                    AppUpdateSource.GiteeLatestRelease(it)
+                },
+                configuredUrl(metadata?.getString(CONFIGURATION_METADATA))?.let {
+                    AppUpdateSource.DirectManifest(it)
+                },
+            )
+        }
+
+        private fun configuredUrl(rawValue: String?): URL? {
+            val value = rawValue?.trim().orEmpty()
             if (value.isEmpty()) return null
             return runCatching {
                 URL(value).also { url ->
@@ -225,6 +304,12 @@ internal class AppUpdateManager(
         }
     }
 }
+
+private fun AppUpdateSource.failureDetail(error: Throwable): String =
+    url.host + ": " + (error.message ?: error.javaClass.simpleName)
+
+private fun URL.failureDetail(error: Throwable): String =
+    host + ": " + (error.message ?: error.javaClass.simpleName)
 
 private class HttpsAppUpdateTransport : AppUpdateTransport {
     override fun readText(url: URL, maxBytes: Int): String =
@@ -285,29 +370,42 @@ private class HttpsAppUpdateTransport : AppUpdateTransport {
     }
 
     private fun open(url: URL, accept: String): HttpsURLConnection {
-        if (!url.protocol.equals("https", ignoreCase = true)) {
-            throw IOException("Update URL must use HTTPS")
+        var currentUrl = url
+        repeat(MAX_REDIRECTS + 1) { redirectCount ->
+            if (!currentUrl.protocol.equals("https", ignoreCase = true)) {
+                throw IOException("Update URL must use HTTPS")
+            }
+            val connection = currentUrl.openConnection() as? HttpsURLConnection
+                ?: throw IOException("Update URL did not create an HTTPS connection")
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
+            connection.readTimeout = READ_TIMEOUT_MILLIS
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("Accept", accept)
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("User-Agent", "GeekPlay-Updater/1")
+            val status = connection.responseCode
+            if (status == HttpsURLConnection.HTTP_OK) return connection
+            if (status !in REDIRECT_STATUSES || redirectCount == MAX_REDIRECTS) {
+                connection.disconnect()
+                throw IOException("Update server returned HTTP $status")
+            }
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            val redirectUrl = location?.let { URL(currentUrl, it) }
+                ?: throw IOException("Update redirect omitted its destination")
+            if (!isAllowedUpdateRedirect(currentUrl, redirectUrl)) {
+                throw IOException("Update redirect target is not allowed")
+            }
+            currentUrl = redirectUrl
         }
-        val connection = url.openConnection() as? HttpsURLConnection
-            ?: throw IOException("Update URL did not create an HTTPS connection")
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
-        connection.readTimeout = READ_TIMEOUT_MILLIS
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("Accept", accept)
-        connection.setRequestProperty("Accept-Encoding", "identity")
-        connection.setRequestProperty("User-Agent", "GeekPlay-Updater/1")
-        return connection
+        throw IOException("Update server exceeded redirect limit")
     }
 
     private inline fun <T> HttpsURLConnection.useConnection(
         block: (HttpsURLConnection) -> T,
     ): T {
         try {
-            val status = responseCode
-            if (status != HttpsURLConnection.HTTP_OK) {
-                throw IOException("Update server returned HTTP $status")
-            }
             return block(this)
         } finally {
             disconnect()
@@ -319,6 +417,14 @@ private class HttpsAppUpdateTransport : AppUpdateTransport {
         const val BUFFER_BYTES = 32 * 1024
         const val CONNECT_TIMEOUT_MILLIS = 10_000
         const val READ_TIMEOUT_MILLIS = 30_000
+        const val MAX_REDIRECTS = 3
+        val REDIRECT_STATUSES = setOf(
+            HttpsURLConnection.HTTP_MOVED_PERM,
+            HttpsURLConnection.HTTP_MOVED_TEMP,
+            HttpsURLConnection.HTTP_SEE_OTHER,
+            307,
+            308,
+        )
     }
 }
 
@@ -392,3 +498,23 @@ internal fun requiresUnknownSourcesPermission(
     canRequestPackageInstalls: Boolean,
 ): Boolean =
     sdkInt >= Build.VERSION_CODES.O && !canRequestPackageInstalls
+
+internal fun isAllowedUpdateRedirect(
+    from: URL,
+    to: URL,
+): Boolean {
+    if (
+        !from.protocol.equals("https", ignoreCase = true) ||
+        !to.protocol.equals("https", ignoreCase = true) ||
+        to.userInfo != null
+    ) {
+        return false
+    }
+    val fromHost = from.host.lowercase()
+    val toHost = to.host.lowercase()
+    return if (fromHost == "gitee.com") {
+        toHost == "gitee.com" || toHost == "foruda.gitee.com"
+    } else {
+        fromHost == toHost && from.port == to.port
+    }
+}

@@ -1,4 +1,4 @@
-name: Publish signed APK to R2
+name: Publish signed APK to Gitee and R2
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: geekplay-r2-release
+  group: geekplay-release
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +24,9 @@ jobs:
       R2_BUCKET: ${{ vars.R2_BUCKET }}
       R2_PREFIX: ${{ vars.R2_PREFIX }}
       R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
+      GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
+      GITEE_TARGET_COMMITISH: ${{ vars.GITEE_TARGET_COMMITISH }}
       ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
 
     steps:
@@ -39,6 +42,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           required_secrets=(
@@ -50,12 +54,16 @@ jobs:
             ANDROID_KEY_PASSWORD
             R2_ACCESS_KEY_ID
             R2_SECRET_ACCESS_KEY
+            GITEE_ACCESS_TOKEN
           )
           required_variables=(
             R2_ACCOUNT_ID
             R2_BUCKET
             R2_PREFIX
             R2_PUBLIC_BASE_URL
+            GITEE_OWNER
+            GITEE_REPO
+            GITEE_TARGET_COMMITISH
             ANDROID_SIGNING_CERT_SHA256
           )
           for name in "${required_secrets[@]}"; do
@@ -76,6 +84,18 @@ jobs:
           }
           test "$R2_PREFIX" = "geekplay" || {
             echo "::error::R2_PREFIX must be geekplay"
+            exit 1
+          }
+          test "$GITEE_OWNER" = "cuckoohello" || {
+            echo "::error::GITEE_OWNER must be cuckoohello"
+            exit 1
+          }
+          test "$GITEE_REPO" = "geekplay-releases" || {
+            echo "::error::GITEE_REPO must be geekplay-releases"
+            exit 1
+          }
+          test "$GITEE_TARGET_COMMITISH" = "main" || {
+            echo "::error::GITEE_TARGET_COMMITISH must be main"
             exit 1
           }
           case "$R2_PUBLIC_BASE_URL" in
@@ -99,7 +119,10 @@ jobs:
         run: python3 scripts/check_public_tree.py
 
       - name: Test update manifest generator
-        run: python3 -m unittest scripts/test_create_update_manifest.py
+        run: |
+          python3 -m unittest \
+            scripts/test_create_update_manifest.py \
+            scripts/test_publish_gitee_release.py
 
       - uses: actions/setup-java@v4
         with:
@@ -144,7 +167,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          export GEEKPLAY_UPDATE_MANIFEST_URL="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
+          export GEEKPLAY_GITEE_RELEASE_API_URL="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/latest"
+          export GEEKPLAY_R2_UPDATE_MANIFEST_URL="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
           ./gradlew \
             :shared:testDebugUnitTest \
             :common:testDebugUnitTest \
@@ -232,19 +256,34 @@ jobs:
             echo "::error::APK name must contain only the GeekPlay version: geekplay-$version_name.apk"
             exit 1
           }
-          expected_update_url="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
-          embedded_update_url="$(
+          expected_gitee_update_url="https://gitee.com/api/v5/repos/${GITEE_OWNER}/${GITEE_REPO}/releases/latest"
+          embedded_gitee_update_url="$(
             "$aapt" dump xmltree "$apk" AndroidManifest.xml |
               sed -n '
-                /com\.shilapi\.xcertplay\.UPDATE_MANIFEST_URL/ {
+                /com\.shilapi\.xcertplay\.UPDATE_GITEE_RELEASE_API_URL/ {
                   n
                   s/.*="\([^"]*\)".*/\1/p
                   q
                 }
               '
           )"
-          test "$embedded_update_url" = "$expected_update_url" || {
-            echo "::error::Release APK update manifest URL does not match the R2 prefix"
+          test "$embedded_gitee_update_url" = "$expected_gitee_update_url" || {
+            echo "::error::Release APK Gitee update source does not match the configured repository"
+            exit 1
+          }
+          expected_r2_update_url="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
+          embedded_r2_update_url="$(
+            "$aapt" dump xmltree "$apk" AndroidManifest.xml |
+              sed -n '
+                /com\.shilapi\.xcertplay\.UPDATE_R2_MANIFEST_URL/ {
+                  n
+                  s/.*="\([^"]*\)".*/\1/p
+                  q
+                }
+              '
+          )"
+          test "$embedded_r2_update_url" = "$expected_r2_update_url" || {
+            echo "::error::Release APK R2 update source does not match the configured prefix"
             exit 1
           }
           if [[ "$GITHUB_REF_TYPE" = "tag" ]]; then
@@ -285,7 +324,7 @@ jobs:
             echo "version_code=$version_code"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Publish APK and latest.json to R2
+      - name: Stage immutable APK in R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -298,7 +337,6 @@ jobs:
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           public_base="${R2_PUBLIC_BASE_URL%/}"
           object_key="${R2_PREFIX}/${APK_NAME}"
-          manifest_key="${R2_PREFIX}/latest.json"
           object_uri="s3://${R2_BUCKET}/${object_key}"
 
           if aws s3api head-object \
@@ -338,6 +376,42 @@ jobs:
             exit 1
           }
 
+      - name: Publish APK and latest.json to Gitee
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+          APK: ${{ steps.package.outputs.apk }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_gitee_release.py \
+            --owner "$GITEE_OWNER" \
+            --repo "$GITEE_REPO" \
+            publish \
+            --tag "v${{ steps.package.outputs.version_name }}" \
+            --target-commitish "$GITEE_TARGET_COMMITISH" \
+            --source-commit "$GITHUB_SHA" \
+            --apk "$APK" \
+            --manifest "$RUNNER_TEMP/latest.json" \
+            > "$RUNNER_TEMP/gitee-publish-result.json"
+          jq -e \
+            --arg tag "v${{ steps.package.outputs.version_name }}" \
+            --arg apk "${{ steps.package.outputs.apk_name }}" \
+            '.tag == $tag and .apkFile == $apk' \
+            "$RUNNER_TEMP/gitee-publish-result.json" > /dev/null
+
+      - name: Publish latest.json to R2
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          APK_NAME: ${{ steps.package.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          public_base="${R2_PUBLIC_BASE_URL%/}"
+          object_key="${R2_PREFIX}/${APK_NAME}"
+          manifest_key="${R2_PREFIX}/latest.json"
+
           aws s3api list-objects-v2 \
             --endpoint-url "$endpoint" \
             --bucket "$R2_BUCKET" \
@@ -364,7 +438,6 @@ jobs:
               --bucket "$R2_BUCKET" \
               --key "$key" > /dev/null
           done
-
           aws s3api list-objects-v2 \
             --endpoint-url "$endpoint" \
             --bucket "$R2_BUCKET" \
@@ -387,6 +460,12 @@ jobs:
           jq -e --arg key "$object_key" \
             'any(.Contents[]?; .Key == $key)' \
             "$RUNNER_TEMP/r2-retained.json" > /dev/null
+          python3 scripts/publish_gitee_release.py \
+            --owner "$GITEE_OWNER" \
+            --repo "$GITEE_REPO" \
+            prune \
+            --keep 3 \
+            > "$RUNNER_TEMP/gitee-prune-result.json"
 
           aws s3 cp \
             --endpoint-url "$endpoint" \
@@ -405,17 +484,18 @@ jobs:
             --output "$RUNNER_TEMP/public-latest.json" \
             "$public_base/$manifest_key?verify=$GITHUB_RUN_ID"
           cmp -s "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/public-latest.json" || {
-            echo "::error::Public latest.json does not match the published manifest"
+            echo "::error::Public R2 latest.json does not match the published manifest"
             exit 1
           }
 
           {
-            echo "### R2 release published"
+            echo "### Gitee and R2 release published"
             echo
             echo "- Version: ${{ steps.package.outputs.version_name }} (${{ steps.package.outputs.version_code }})"
-            echo "- Manifest: \`$manifest_key\`"
-            echo "- APK: \`$object_key\`"
-            echo "- Retained APK versions: $retained_count"
+            echo "- Gitee tag: \`v${{ steps.package.outputs.version_name }}\`"
+            echo "- R2 manifest: \`${R2_PREFIX}/latest.json\`"
+            echo "- APK: \`${{ steps.package.outputs.apk_name }}\`"
+            echo "- Retained R2 APK versions: $retained_count"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove materialized private inputs

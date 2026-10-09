@@ -39,7 +39,11 @@ class AppUpdateManagerTest {
         val inspector = FakeInspector()
         val manager = AppUpdateManager(
             context = activity,
-            manifestUrl = URL("https://updates.example.test/latest.json"),
+            sources = listOf(
+                AppUpdateSource.DirectManifest(
+                    URL("https://updates.example.test/latest.json"),
+                ),
+            ),
             transport = transport,
             packageInspector = inspector,
         )
@@ -60,7 +64,11 @@ class AppUpdateManagerTest {
     fun reportsNetworkFailureWithoutCrashing() {
         val manager = AppUpdateManager(
             context = activity,
-            manifestUrl = URL("https://updates.example.test/latest.json"),
+            sources = listOf(
+                AppUpdateSource.DirectManifest(
+                    URL("https://updates.example.test/latest.json"),
+                ),
+            ),
             transport = FakeTransport(manifestJson(), readFailure = IOException("offline")),
             packageInspector = FakeInspector(),
         )
@@ -70,7 +78,128 @@ class AppUpdateManagerTest {
         assertTrue(result is AppUpdateCheckResult.Failure)
         result as AppUpdateCheckResult.Failure
         assertEquals(AppUpdateFailureKind.NETWORK, result.kind)
-        assertEquals("offline", result.detail)
+        assertEquals("updates.example.test: offline", result.detail)
+    }
+
+    @Test
+    fun prefersGiteeAndAddsR2AsApkFallback() {
+        val giteeApi =
+            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val giteeManifest = URL(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.92/latest.json",
+        )
+        val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            textResponses = mapOf(
+                giteeApi.toExternalForm() to giteeReleaseJson(giteeManifest),
+                giteeManifest.toExternalForm() to manifestJson(),
+            ),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = listOf(
+                AppUpdateSource.GiteeLatestRelease(giteeApi),
+                AppUpdateSource.DirectManifest(r2Manifest),
+            ),
+            transport = transport,
+            packageInspector = FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        val release = ((result as AppUpdateCheckResult.Success).decision as
+            AppUpdateDecision.Available).release
+        assertEquals(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.92/geekplay-0.2.92.apk",
+            release.apkUrl.toExternalForm(),
+        )
+        assertEquals(
+            listOf("https://updates.example.test/geekplay/geekplay-0.2.92.apk"),
+            release.fallbackApkUrls.map(URL::toExternalForm),
+        )
+        assertEquals(
+            listOf(giteeApi.toExternalForm(), giteeManifest.toExternalForm()),
+            transport.textUrls,
+        )
+    }
+
+    @Test
+    fun fallsBackToR2WhenGiteeReleaseApiFails() {
+        val giteeApi =
+            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            readFailures = mapOf(giteeApi.toExternalForm() to IOException("gitee offline")),
+            textResponses = mapOf(r2Manifest.toExternalForm() to manifestJson()),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = listOf(
+                AppUpdateSource.GiteeLatestRelease(giteeApi),
+                AppUpdateSource.DirectManifest(r2Manifest),
+            ),
+            transport = transport,
+            packageInspector = FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        val release = ((result as AppUpdateCheckResult.Success).decision as
+            AppUpdateDecision.Available).release
+        assertEquals(
+            "https://updates.example.test/geekplay/geekplay-0.2.92.apk",
+            release.apkUrl.toExternalForm(),
+        )
+        assertEquals(
+            listOf(giteeApi.toExternalForm(), r2Manifest.toExternalForm()),
+            transport.textUrls,
+        )
+    }
+
+    @Test
+    fun fallsBackToR2WhenGiteeManifestIsInvalid() {
+        val giteeApi =
+            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val giteeManifest = URL(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.92/latest.json",
+        )
+        val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            textResponses = mapOf(
+                giteeApi.toExternalForm() to giteeReleaseJson(giteeManifest),
+                giteeManifest.toExternalForm() to "{not-json",
+                r2Manifest.toExternalForm() to manifestJson(),
+            ),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = listOf(
+                AppUpdateSource.GiteeLatestRelease(giteeApi),
+                AppUpdateSource.DirectManifest(r2Manifest),
+            ),
+            transport = transport,
+            packageInspector = FakeInspector(),
+        )
+
+        val result = manager.check("zh-CN")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        assertEquals(
+            listOf(
+                giteeApi.toExternalForm(),
+                giteeManifest.toExternalForm(),
+                r2Manifest.toExternalForm(),
+            ),
+            transport.textUrls,
+        )
     }
 
     @Test
@@ -86,7 +215,11 @@ class AppUpdateManagerTest {
         )
         val manager = AppUpdateManager(
             context = activity,
-            manifestUrl = URL("https://updates.example.test/latest.json"),
+            sources = listOf(
+                AppUpdateSource.DirectManifest(
+                    URL("https://updates.example.test/latest.json"),
+                ),
+            ),
             transport = FakeTransport(manifestJson(), downloadBytes = bytes),
             packageInspector = inspector,
         )
@@ -104,6 +237,51 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun fallsBackToR2WhenGiteeApkFailsValidation() {
+        val bytes = "signed-update".toByteArray()
+        val giteeApk = URL(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.92/geekplay-0.2.92.apk",
+        )
+        val r2Apk = URL("https://updates.example.test/geekplay/geekplay-0.2.92.apk")
+        val release = release(bytes).copy(
+            apkUrl = giteeApk,
+            fallbackApkUrls = listOf(r2Apk),
+        )
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            downloadResponses = mapOf(
+                giteeApk.toExternalForm() to "invalid".toByteArray(),
+                r2Apk.toExternalForm() to bytes,
+            ),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = emptyList(),
+            transport = transport,
+            packageInspector = FakeInspector(
+                downloadedIdentity = AppPackageIdentity(
+                    "com.shihab.geekplay",
+                    102,
+                    setOf("release-signer"),
+                ),
+            ),
+        )
+
+        val result = manager.download(release) { _, _ -> }
+
+        assertTrue(result is AppUpdateDownloadResult.Success)
+        assertEquals(
+            listOf(giteeApk.toExternalForm(), r2Apk.toExternalForm()),
+            transport.downloadUrls,
+        )
+        assertEquals(
+            bytes.toList(),
+            (result as AppUpdateDownloadResult.Success).apk.readBytes().toList(),
+        )
+    }
+
+    @Test
     fun rejectsWrongSignerAndDeletesPartialApk() {
         val bytes = "signed-update".toByteArray()
         val inspector = FakeInspector(
@@ -115,7 +293,11 @@ class AppUpdateManagerTest {
         )
         val manager = AppUpdateManager(
             context = activity,
-            manifestUrl = URL("https://updates.example.test/latest.json"),
+            sources = listOf(
+                AppUpdateSource.DirectManifest(
+                    URL("https://updates.example.test/latest.json"),
+                ),
+            ),
             transport = FakeTransport(manifestJson(), downloadBytes = bytes),
             packageInspector = inspector,
         )
@@ -129,11 +311,45 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun reportsNetworkFailureAfterBothApkSourcesFail() {
+        val giteeApk = URL(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.92/geekplay-0.2.92.apk",
+        )
+        val r2Apk = URL("https://updates.example.test/geekplay/geekplay-0.2.92.apk")
+        val release = release().copy(
+            apkUrl = giteeApk,
+            fallbackApkUrls = listOf(r2Apk),
+        )
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            downloadFailures = mapOf(
+                giteeApk.toExternalForm() to IOException("gitee offline"),
+                r2Apk.toExternalForm() to IOException("r2 offline"),
+            ),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = emptyList(),
+            transport = transport,
+            packageInspector = FakeInspector(),
+        )
+
+        val result = manager.download(release) { _, _ -> }
+
+        assertTrue(result is AppUpdateDownloadResult.Failure)
+        result as AppUpdateDownloadResult.Failure
+        assertEquals(AppUpdateFailureKind.NETWORK, result.kind)
+        assertEquals("updates.example.test: r2 offline", result.detail)
+        assertFalse(File(activity.cacheDir, "updates").listFiles().orEmpty().any())
+    }
+
+    @Test
     fun authorizedInstallerCreatesUserConfirmedPackageInstallerIntent() {
         shadowOf(activity.packageManager).setCanRequestPackageInstalls(true)
         val manager = AppUpdateManager(
             context = activity,
-            manifestUrl = null,
+            sources = emptyList(),
             transport = FakeTransport(manifestJson()),
             packageInspector = FakeInspector(),
         )
@@ -177,17 +393,62 @@ class AppUpdateManagerTest {
         )
     }
 
+    @Test
+    fun allowsOnlyControlledHttpsRedirects() {
+        assertTrue(
+            isAllowedUpdateRedirect(
+                URL(
+                    "https://gitee.com/cuckoohello/geekplay-releases/" +
+                        "releases/download/v0.2.95/latest.json",
+                ),
+                URL(
+                    "https://gitee.com/cuckoohello/geekplay-releases/" +
+                        "attach_files/95/download/latest.json",
+                ),
+            ),
+        )
+        assertTrue(
+            isAllowedUpdateRedirect(
+                URL(
+                    "https://gitee.com/cuckoohello/geekplay-releases/" +
+                        "attach_files/95/download/latest.json",
+                ),
+                URL("https://foruda.gitee.com/attach_file/95/latest.json?token=short-lived"),
+            ),
+        )
+        assertFalse(
+            isAllowedUpdateRedirect(
+                URL("https://gitee.com/source"),
+                URL("https://downloads.example.test/latest.json"),
+            ),
+        )
+        assertFalse(
+            isAllowedUpdateRedirect(
+                URL("https://updates.example.test/latest.json"),
+                URL("http://updates.example.test/latest.json"),
+            ),
+        )
+    }
+
     private class FakeTransport(
         private val manifest: String,
         private val downloadBytes: ByteArray = ByteArray(0),
         private val readFailure: IOException? = null,
+        private val textResponses: Map<String, String> = emptyMap(),
+        private val readFailures: Map<String, IOException> = emptyMap(),
+        private val downloadResponses: Map<String, ByteArray> = emptyMap(),
+        private val downloadFailures: Map<String, IOException> = emptyMap(),
     ) : AppUpdateTransport {
         var manifestReads = 0
+        val textUrls = mutableListOf<String>()
+        val downloadUrls = mutableListOf<String>()
 
         override fun readText(url: URL, maxBytes: Int): String {
             manifestReads += 1
+            textUrls += url.toExternalForm()
+            readFailures[url.toExternalForm()]?.let { throw it }
             readFailure?.let { throw it }
-            return manifest
+            return textResponses[url.toExternalForm()] ?: manifest
         }
 
         override fun download(
@@ -196,9 +457,13 @@ class AppUpdateManagerTest {
             expectedBytes: Long,
             onProgress: (downloadedBytes: Long, expectedBytes: Long) -> Unit,
         ) {
+            val urlValue = url.toExternalForm()
+            downloadUrls += urlValue
+            downloadFailures[urlValue]?.let { throw it }
+            val responseBytes = downloadResponses[urlValue] ?: downloadBytes
             onProgress(0, expectedBytes)
-            destination.writeBytes(downloadBytes)
-            onProgress(downloadBytes.size.toLong(), expectedBytes)
+            destination.writeBytes(responseBytes)
+            onProgress(responseBytes.size.toLong(), expectedBytes)
         }
     }
 
@@ -256,6 +521,21 @@ class AppUpdateManagerTest {
             "en": "Security update.",
             "zh-CN": "安全更新。"
           }
+        }
+        """.trimIndent()
+
+    private fun giteeReleaseJson(manifestUrl: URL): String =
+        """
+        {
+          "id": 92,
+          "tag_name": "v0.2.92",
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "latest.json",
+              "browser_download_url": "${manifestUrl.toExternalForm()}"
+            }
+          ]
         }
         """.trimIndent()
 
