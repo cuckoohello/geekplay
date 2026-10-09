@@ -4,10 +4,15 @@ import java.net.URL
 import org.json.JSONObject
 
 internal object GiteeReleaseCodec {
-    fun latestManifestUrl(
+    data class LatestManifest(
+        val tag: String,
+        val url: URL,
+    )
+
+    fun latestManifest(
         json: String,
         releaseApiUrl: URL,
-    ): URL {
+    ): LatestManifest {
         val repository = repositoryFromApiUrl(releaseApiUrl)
         val root = JSONObject(json)
         require(!root.optBoolean("prerelease", false)) {
@@ -41,7 +46,10 @@ internal object GiteeReleaseCodec {
         ) {
             "Invalid Gitee release manifest URL"
         }
-        return manifestUrl
+        return LatestManifest(
+            tag = tag,
+            url = manifestUrl,
+        )
     }
 
     private fun repositoryFromApiUrl(apiUrl: URL): Repository {

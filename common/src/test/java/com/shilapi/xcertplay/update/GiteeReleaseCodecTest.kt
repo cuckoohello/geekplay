@@ -16,22 +16,23 @@ class GiteeReleaseCodecTest {
 
     @Test
     fun resolvesLatestManifestFromConfiguredRepositoryAndTag() {
-        val manifestUrl = GiteeReleaseCodec.latestManifestUrl(
+        val release = GiteeReleaseCodec.latestManifest(
             releaseJson(),
             apiUrl,
         )
 
+        assertEquals("v0.2.95", release.tag)
         assertEquals(
             "https://gitee.com/cuckoohello/geekplay-releases/" +
                 "releases/download/v0.2.95/latest.json",
-            manifestUrl.toExternalForm(),
+            release.url.toExternalForm(),
         )
     }
 
     @Test
     fun rejectsDuplicateLatestManifestAssets() {
         val error = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(
                     assets = """
                     [
@@ -61,7 +62,7 @@ class GiteeReleaseCodecTest {
     @Test
     fun rejectsManifestFromAnotherRepository() {
         val error = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(
                     assets = """
                     [
@@ -83,7 +84,7 @@ class GiteeReleaseCodecTest {
     @Test
     fun rejectsPrereleaseAndUnexpectedApiHost() {
         val prereleaseError = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(prerelease = true),
                 apiUrl,
             )
@@ -94,7 +95,7 @@ class GiteeReleaseCodecTest {
         )
 
         val hostError = assertThrows(IllegalArgumentException::class.java) {
-            GiteeReleaseCodec.latestManifestUrl(
+            GiteeReleaseCodec.latestManifest(
                 releaseJson(),
                 URL(
                     "https://example.test/api/v5/repos/" +

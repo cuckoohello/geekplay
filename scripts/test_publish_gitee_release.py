@@ -157,6 +157,7 @@ class PublishGiteeReleaseTest(unittest.TestCase):
             client.upload_asset(95, asset)
 
         self.assertEqual(UPLOAD_TIMEOUT_SECONDS, client.request_timeout_seconds)
+        self.assertEqual(15 * 60, UPLOAD_TIMEOUT_SECONDS)
         self.assertEqual(1, client.max_attempts)
 
     def test_prunes_only_stable_release_versions_after_newest_three(self) -> None:

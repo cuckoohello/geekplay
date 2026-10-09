@@ -203,6 +203,49 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun fallsBackToR2WhenGiteeTagDisagreesWithManifestVersion() {
+        val giteeApi =
+            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val giteeManifest = URL(
+            "https://gitee.com/cuckoohello/geekplay-releases/" +
+                "releases/download/v0.2.91/latest.json",
+        )
+        val r2Manifest = URL("https://updates.example.test/geekplay/latest.json")
+        val transport = FakeTransport(
+            manifest = manifestJson(),
+            textResponses = mapOf(
+                giteeApi.toExternalForm() to giteeReleaseJson(
+                    manifestUrl = giteeManifest,
+                    tag = "v0.2.91",
+                ),
+                giteeManifest.toExternalForm() to manifestJson(),
+                r2Manifest.toExternalForm() to manifestJson(),
+            ),
+        )
+        val manager = AppUpdateManager(
+            context = activity,
+            sources = listOf(
+                AppUpdateSource.GiteeLatestRelease(giteeApi),
+                AppUpdateSource.DirectManifest(r2Manifest),
+            ),
+            transport = transport,
+            packageInspector = FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        assertEquals(
+            listOf(
+                giteeApi.toExternalForm(),
+                giteeManifest.toExternalForm(),
+                r2Manifest.toExternalForm(),
+            ),
+            transport.textUrls,
+        )
+    }
+
+    @Test
     fun downloadsAndValidatesApkBeforeMakingItInstallable() {
         val bytes = "signed-update".toByteArray()
         val release = release(bytes)
@@ -524,11 +567,14 @@ class AppUpdateManagerTest {
         }
         """.trimIndent()
 
-    private fun giteeReleaseJson(manifestUrl: URL): String =
+    private fun giteeReleaseJson(
+        manifestUrl: URL,
+        tag: String = "v0.2.92",
+    ): String =
         """
         {
           "id": 92,
-          "tag_name": "v0.2.92",
+          "tag_name": "$tag",
           "prerelease": false,
           "assets": [
             {
