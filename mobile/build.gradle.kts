@@ -71,8 +71,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 103
-        versionName = "0.2.93"
+        versionCode = 104
+        versionName = "0.2.94"
         manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
     }
 
@@ -106,7 +106,7 @@ android {
 }
 
 // Update this tag for every published build so APK names identify the delivered change.
-val releaseTag = "r2-updates"
+val releaseTag = "carlife-cl207"
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->

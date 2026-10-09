@@ -30,6 +30,37 @@ class CarLifeSppStreamFactoryTest {
     }
 
     @Test
+    fun gocAddressAcceptsSelectedPhoneFromEitherAudioProfile() {
+        assertEquals(
+            "AA:BB:CC:DD:EE:01",
+            selectConnectedGocCarLifeAddress(
+                configuredAddress = "aa-bb-cc-dd-ee-01",
+                mediaProfileAddresses = setOf("AA:BB:CC:DD:EE:01"),
+                phoneProfileAddresses = emptySet(),
+            ),
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:02",
+            selectConnectedGocCarLifeAddress(
+                configuredAddress = "AA:BB:CC:DD:EE:02",
+                mediaProfileAddresses = emptySet(),
+                phoneProfileAddresses = setOf("aa:bb:cc:dd:ee:02"),
+            ),
+        )
+    }
+
+    @Test
+    fun gocAddressRejectsStaleSelectionWhenAnotherPhoneIsConnected() {
+        assertNull(
+            selectConnectedGocCarLifeAddress(
+                configuredAddress = "AA:BB:CC:DD:EE:01",
+                mediaProfileAddresses = setOf("AA:BB:CC:DD:EE:02"),
+                phoneProfileAddresses = setOf("AA:BB:CC:DD:EE:02"),
+            ),
+        )
+    }
+
+    @Test
     fun connectedAddressPrefersBothAudioProfiles() {
         assertEquals(
             "AA:BB:CC:DD:EE:01",

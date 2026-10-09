@@ -1,3 +1,11 @@
+# 0.2.94 无线 CarLife 蓝牙前置兼容 — 2026-10-09
+
+- E01 Wi-Fi Direct CarLife 不再要求已选手机同时出现在 HFP 与 A2DP；
+  任一车机蓝牙音频 profile 已确认该 MAC 后即继续真实 GOC SPP 连接。
+- 保存的手机 MAC 与所有已连接 profile 都不匹配时仍返回 `CL-207`；
+  后续真实 GOC SPP 建链失败继续返回 `CL-208`，不掩盖固件或 SPP 故障。
+- 标准 Android RFCOMM、无线 CarPlay、热点模式和有线 CarLife 行为保持不变。
+
 # 0.2.93 R2 发布目录隔离 — 2026-10-09
 
 - GeekPlay 的更新清单和版本 APK 迁移到 `release/geekplay/`，不再与 bucket
