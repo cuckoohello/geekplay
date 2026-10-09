@@ -85,8 +85,9 @@ CarLife HUD
 6. CarLife 主题回调推迟到 Established；close 仅注销已注册回调。
 7. CarLife HUD 改为导航事件驱动的单次过期任务。
 8. 更新单测，生成中英文 1920×720 与 800×480 截图并逐张检查。
-9. 运行 Python、全量 Android 单测、debug/release lint 与本地签名构建。
-10. 更新 APK 内置 0.2.94 变更说明，提交并推送 Draft PR #7。
+9. 运行 Python、全量 Android 单测、debug lint 与本地开发 APK 构建。
+10. 更新 APK 内置 0.2.94 变更说明，提交并推送 Draft PR #7；正式 APK 仍仅由
+    GitHub Actions 在收到发布指令后构建。
 
 ## 6. 注意事项
 
@@ -131,24 +132,22 @@ CarLife HUD
 
 - [x] Python update manifest 测试通过。
 - [x] `common`、`shared` 全量单测 0 failure。
-- [x] debug/release lint 0 error，两个 APK 均成功生成。
-- [x] APK 仍为 `104 / 0.2.94`、minSdk 21、固定签名线和两项 MFi 资产。
+- [x] debug lint 0 error，本地开发 APK 成功生成。
+- [x] 本地开发 APK 仍为 `104 / 0.2.94`、minSdk 21，并包含两项预期 MFi 资产。
+- [x] 正式 APK 的固定签名线、SHA-256 和大小由 release workflow 构建后验证。
 - [ ] Draft PR CI 成功；未触发 merge、tag 或 R2。
 
 ## 9. 本地验收结果
 
 - Python 发布清单测试：6 项通过。
 - Android 单元测试：`common` 457 项、`shared` 352 项，0 failure、0 error。
-- Debug/release lint：0 error。
-- Debug/release APK 分别输出到
-  `mobile/build/outputs/apk/debug/geekplay-0.2.94.apk` 与
-  `mobile/build/outputs/apk/release/geekplay-0.2.94.apk`。
-- 两个 APK 均为 `com.shihab.geekplay`、`104 / 0.2.94`、`minSdk 21`，
-  v1/v2 签名证书 SHA-256 为
-  `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`。
-- Release APK 内两项 MFi 资产与本地输入逐字节一致，未包含 JKS、PKCS#12、
-  PEM 或额外密钥容器；内置 0.2.94 中英文变更均非空。
+- Debug lint：0 error。
+- 本地开发 APK 输出到 `mobile/build/outputs/apk/debug/geekplay-0.2.94.apk`，包信息为
+  `com.shihab.geekplay`、`104 / 0.2.94`、`minSdk 21`。
+- 本地开发 APK 内两项 MFi 资产与显式输入逐字节一致，未包含 JKS、PKCS#12、PEM
+  或额外密钥容器；内置 0.2.94 中英文变更均非空。
 - 中英文 1920×720 与 800×480 截图位于
   `common/build/reports/settings-*.png`，已逐张检查。
-- APK 内含 Git revision，任何验收文档提交都会改变最终 APK 哈希；最终 HEAD
-  重建后的大小、SHA-256 和嵌入 revision 记录在 Draft PR #7 验证区。
+- APK 内含 Git revision，因此发布前无法预知正式产物哈希。Draft PR 只记录源码与
+  本地开发验证；正式 APK 的大小、SHA-256 和嵌入 revision 由 release workflow
+  构建后记录。

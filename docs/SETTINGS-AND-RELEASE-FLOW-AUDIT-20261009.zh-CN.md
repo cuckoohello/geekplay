@@ -8,7 +8,7 @@
 - 开发分支：`fix/carlife-cl207-profile-fallback`
 - 目标基线：`9dfed08e7382609822bcf0d83d65667b27fb24aa`
 - 当前版本：`versionName=0.2.94`、`versionCode=104`
-- 本轮允许：修改代码、测试、文档，生成本地 APK，提交并推送到 Draft PR #7。
+- 本轮允许：修改代码、测试、文档，生成本地开发测试 APK，提交并推送到 Draft PR #7。
 - 本轮禁止：合并 PR、创建或移动 tag、运行 R2 发布 workflow、覆盖
   `geekplay/latest.json`。
 - R2 对象名目标：`release/geekplay/geekplay-<versionName>.apk`。文件名只包含产品名和
@@ -117,7 +117,8 @@ common/src/main/assets/geekplay-release-notes.json
 5. 将 CarLife TTS 的音频焦点改为同一导航策略，保留 GKUI 固定 duck 规则。
 6. 更新 Robolectric 设置测试、Python 发布清单测试和构建文档。
 7. 生成 1920×720 与 800×480 设置截图，逐页检查截断、重叠、滚动与分组。
-8. 执行全量单测、lint、debug/release 构建及 APK 内容、签名和 SHA-256 验证。
+8. 执行全量单测、debug lint/build 及本地测试 APK 内容验证；正式 APK 的签名、大小
+   和 SHA-256 仅由 release workflow 在 runner 构建后验证。
 9. 只提交并推送当前开发分支，更新 Draft PR #7；不执行发布动作。
 
 ## 6. 注意事项
@@ -178,11 +179,10 @@ common/src/main/assets/geekplay-release-notes.json
 - [x] `python3 -m unittest scripts/test_create_update_manifest.py`
 - [x] `./gradlew :shared:testDebugUnitTest :common:testDebugUnitTest`
 - [x] `./gradlew :mobile:lintDebug :mobile:assembleDebug`
-- [x] 使用本地 release 签名输入执行 `:mobile:lintRelease :mobile:assembleRelease`
-- [x] `apksigner verify --verbose --print-certs` 指纹为固定发布签名线。
-- [x] APK 内 `offline-mfi/identity.pk8`、`certificate.p7b` 与本地输入逐字节一致。
-- [x] APK 不包含 JKS、PKCS#12、PEM 或额外私钥容器。
-- [x] 记录最终 APK SHA-256、大小、版本号和文件路径。
+- [x] 本地开发 APK 内 `offline-mfi/identity.pk8`、`certificate.p7b` 与显式输入逐字节一致。
+- [x] 本地开发 APK 不包含 JKS、PKCS#12、PEM 或额外私钥容器。
+- [x] `release-r2.yml` 在 runner 构建后动态计算 APK SHA-256 和大小，并校验固定签名线。
+- [x] 不复制仓库根目录 APK，不在发布前记录“最终”APK SHA-256 或大小。
 
 ### 8.4 发布门禁
 
@@ -192,22 +192,17 @@ common/src/main/assets/geekplay-release-notes.json
 
 ## 9. 阶段性本地验收结果
 
-以下记录对应设置归属与发布链路阶段；后续设置侧栏和性能提交会改变 APK 内容与内嵌
-Git revision，最终分支产物以 Draft PR #7 的最新验证记录为准。
+以下记录对应设置归属与发布链路阶段，仅证明本地源码和开发构建可用。正式发布 APK
+必须由 `release-r2.yml` 在目标提交上重新构建，其 SHA-256 和大小只能在 workflow
+运行后确定。
 
 - Python 发布清单测试：6 项通过。
 - Android 单元测试：`common` 457 项、`shared` 352 项，0 failure、0 error。
-- Debug 与 release lint：0 error。
-- Debug APK：`mobile/build/outputs/apk/debug/geekplay-0.2.94.apk`，
-  SHA-256 `e22963fe3d885fc6e4be0fdf0ced5ab78a6a2d136ecb4d30b73c1508d8a984a2`。
-- Release APK：`mobile/build/outputs/apk/release/geekplay-0.2.94.apk`，
-  `7,936,202` bytes，SHA-256
-  `153e995b23ba28b3879b68acaba310c3e3ea114e4ea8a50b81e53b45db1c537f`。
-- 两个 APK 均为 `com.shihab.geekplay`、`104 / 0.2.94`、`minSdk 21`，
-  v1/v2 签名通过，证书 SHA-256 为
-  `1e604dc09dfc25eb9161c23462b1040972e509e9169f64ba10eafb2e4cef1871`。
-- Release APK 内更新地址为
-  `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev/geekplay/latest.json`。
+- Debug lint：0 error。
+- 本地开发 APK 位于 `mobile/build/outputs/apk/debug/geekplay-0.2.94.apk`，包信息为
+  `com.shihab.geekplay`、`104 / 0.2.94`、`minSdk 21`。
+- 本地开发 APK 的签名和哈希不作为正式发布证据；release workflow 会验证正式 APK
+  的固定证书指纹、MFi 资产、更新地址、SHA-256 和大小。
 - 截图输出位于 `common/build/reports/settings-*.png`；已人工查看中英文
   1920×720 与 800×480 关键页面。
 - GitHub Android checks 运行 `37880644100` 成功；PR #7 继续保持 Draft。

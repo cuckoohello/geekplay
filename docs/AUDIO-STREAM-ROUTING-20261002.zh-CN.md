@@ -36,8 +36,10 @@
 2. 将版本顺延为 `0.2.22`，发布标签设为 `audio-stream-routing`。
 3. 运行音频路由、持久化、设置页定向测试。
 4. 运行 `./gradlew test lint`。
-5. 运行 `./gradlew :mobile:assembleDebug`，由构建任务复制唯一 APK 到仓库根目录。
-6. 核对 Manifest、v1/v2 签名、MFi 文件、GOC payload、APK SHA-256 和 Android 5.1 兼容调用。
+5. 运行 `./gradlew :mobile:assembleDebug`，仅检查
+   `mobile/build/outputs/apk/debug/` 中的本地测试 APK。
+6. 核对 Manifest、本地测试签名、MFi 文件、GOC payload 和 Android 5.1 兼容调用；
+   正式发布 APK 及其 SHA-256 由 GitHub Actions 构建后生成。
 7. 审查仅包含版本与发布记录的 release diff 后提交。
 
 ## 注意事项
