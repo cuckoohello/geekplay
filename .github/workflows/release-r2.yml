@@ -5,15 +5,6 @@ on:
     tags:
       - 'v[0-9]*.[0-9]*.[0-9]*'
   workflow_dispatch:
-    inputs:
-      release_notes_en:
-        description: English release notes shown in GeekPlay
-        required: false
-        type: string
-      release_notes_zh_cn:
-        description: Simplified Chinese release notes shown in GeekPlay
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -163,9 +154,6 @@ jobs:
 
       - name: Verify release APK and create latest.json
         id: package
-        env:
-          RELEASE_NOTES_EN: ${{ inputs.release_notes_en }}
-          RELEASE_NOTES_ZH_CN: ${{ inputs.release_notes_zh_cn }}
         run: |
           set -euo pipefail
           mapfile -t apks < <(
@@ -240,6 +228,10 @@ jobs:
               head -n 1
           )"
           test "$package_name" = "com.shihab.geekplay"
+          test "$apk_name" = "geekplay-$version_name.apk" || {
+            echo "::error::APK name must contain only the GeekPlay version: geekplay-$version_name.apk"
+            exit 1
+          }
           expected_update_url="${R2_PUBLIC_BASE_URL%/}/${R2_PREFIX}/latest.json"
           embedded_update_url="$(
             "$aapt" dump xmltree "$apk" AndroidManifest.xml |
@@ -262,14 +254,21 @@ jobs:
             }
           fi
 
-          notes_en="${RELEASE_NOTES_EN:-GeekPlay $version_name is available.}"
-          notes_zh_cn="${RELEASE_NOTES_ZH_CN:-GeekPlay $version_name 已发布。}"
+          release_notes_entry_count="$(
+            zipinfo -1 "$apk" |
+              grep -cx 'assets/geekplay-release-notes.json' || true
+          )"
+          test "$release_notes_entry_count" -eq 1 || {
+            echo "::error::Release APK must contain exactly one embedded release-notes asset"
+            exit 1
+          }
+          unzip -p "$apk" assets/geekplay-release-notes.json \
+            > "$RUNNER_TEMP/geekplay-release-notes.json"
           python3 scripts/create_update_manifest.py \
             --apk "$apk" \
             --aapt "$aapt" \
             --output "$RUNNER_TEMP/latest.json" \
-            --notes-en "$notes_en" \
-            --notes-zh-cn "$notes_zh_cn"
+            --release-notes "$RUNNER_TEMP/geekplay-release-notes.json"
           jq -e \
             --arg package "$package_name" \
             --arg version_name "$version_name" \

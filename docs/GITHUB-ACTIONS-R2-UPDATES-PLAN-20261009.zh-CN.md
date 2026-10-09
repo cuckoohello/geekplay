@@ -56,9 +56,9 @@ Bucket 中 GeekPlay 只长期保留在专用前缀：
 ```text
 geekplay/
 ├── latest.json
-├── geekplay-<versionName>-<releaseTag>.apk
-├── geekplay-<versionName>-<releaseTag>.apk
-└── geekplay-<versionName>-<releaseTag>.apk
+├── geekplay-<versionName>.apk
+├── geekplay-<versionName>.apk
+└── geekplay-<versionName>.apk
 ```
 
 `latest.json` schema：
@@ -67,10 +67,10 @@ geekplay/
 {
   "schemaVersion": 1,
   "packageName": "com.shihab.geekplay",
-  "versionCode": 103,
-  "versionName": "0.2.93",
+  "versionCode": 104,
+  "versionName": "0.2.94",
   "minSdk": 21,
-  "apkFile": "geekplay-0.2.93-r2-updates.apk",
+  "apkFile": "geekplay-0.2.94.apk",
   "sha256": "<64 lowercase hex>",
   "sizeBytes": 0,
   "publishedAt": "<UTC ISO-8601>",
@@ -330,6 +330,17 @@ Robolectric 单测覆盖。
   本轮没有选择或修改该前缀。
 - 删除后的只读复验运行 `37865752447` 在 `main@cc341fde` 成功，验证
   `geekplay/` 内 APK 数量不超过 3、manifest 指向对象存在，且根目录遗留计数为 0。
+
+## 12. 版本名对象与 APK 内置发布说明（0.2.94 起）
+
+- 新版本对象统一命名为 `geekplay-<versionName>.apk`，不再添加功能后缀。
+- 已发布的 `0.2.92`、`0.2.93` 旧对象名属于历史证据，不重命名、不覆盖。
+- `common/src/main/assets/geekplay-release-notes.json` 是发布说明唯一来源，并随 APK
+  打包。每次递增 `versionName` 必须新增唯一的中英文条目。
+- `release-r2.yml` 不再接收手工发布说明。它从已签名 APK 解出该 JSON，按 APK
+  `versionName` 精确取值后生成 `latest.json`。
+- 当前版本条目缺失、重复、中英文为空、APK 文件名不等于
+  `geekplay-<versionName>.apk` 时，发布任务必须失败且不得替换 `latest.json`。
 
 ### 本轮复盘
 

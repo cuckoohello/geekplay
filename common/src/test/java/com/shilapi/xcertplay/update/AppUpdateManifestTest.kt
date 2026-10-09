@@ -23,9 +23,9 @@ class AppUpdateManifestTest {
         assertEquals(102, release.versionCode)
         assertEquals("0.2.92", release.versionName)
         assertEquals(21, release.minSdk)
-        assertEquals("geekplay-0.2.92-r2-updates.apk", release.apkFile)
+        assertEquals("geekplay-0.2.92.apk", release.apkFile)
         assertEquals(
-            "https://updates.example.test/geekplay-0.2.92-r2-updates.apk",
+            "https://updates.example.test/geekplay-0.2.92.apk",
             release.apkUrl.toString(),
         )
         assertEquals("安全更新。", release.releaseNotes)
@@ -40,7 +40,7 @@ class AppUpdateManifestTest {
         )
 
         assertEquals(
-            "https://updates.example.test/geekplay/geekplay-0.2.92-r2-updates.apk",
+            "https://updates.example.test/geekplay/geekplay-0.2.92.apk",
             release.apkUrl.toString(),
         )
     }
@@ -140,7 +140,7 @@ class AppUpdateManifestTest {
     }
 
     private fun manifestJson(
-        apkFile: String = "geekplay-0.2.92-r2-updates.apk",
+        apkFile: String = "geekplay-0.2.92.apk",
     ): String =
         """
         {

@@ -33,6 +33,10 @@ class NativeCarLifeSessionTest {
     fun setUp() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         AirPlayPersistence.saveLocationReportingEnabled(activity, false)
+        AirPlayPersistence.saveCarPlayThemeMode(
+            activity,
+            com.shilapi.xcertplay.CarPlayThemeMode.LIGHT,
+        )
     }
 
     @After
@@ -223,6 +227,7 @@ class NativeCarLifeSessionTest {
                 CarLifeService.HU_CAR_DATA_SUBSCRIBE_RESPONSE,
                 CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.VIDEO_ENCODER_INIT,
+                CarLifeService.HU_THEME_CHANGE,
                 CarLifeService.CARLIFE_DATA_SUBSCRIBE,
                 CarLifeService.CAR_GPS,
                 CarLifeService.VIDEO_ENCODER_START,
@@ -230,6 +235,12 @@ class NativeCarLifeSessionTest {
             ),
             sentServices,
         )
+        val themeFrame = synchronized(stream.sent) {
+            stream.sent
+                .map(CarLifeFrameCodec::decode)
+                .single { it.serviceType == CarLifeService.HU_THEME_CHANGE }
+        }
+        assertArrayEquals(byteArrayOf(0x08, 0x00), themeFrame.payload)
         assertEquals(1, listener.attachedCount)
         assertEquals(1, listener.establishedCount)
         assertEquals(listOf(0, 30, 70), listener.progress)

@@ -173,6 +173,8 @@ internal class NativeCarLifeSession(
     projectionFactory: CarLifeProjectionFactory = AndroidCarLifeProjectionFactory,
     hudFactory: CarLifeHudFactory = AndroidCarLifeHudFactory,
     gpsPublisherFactory: CarLifeGpsPublisherFactory = AndroidCarLifeGpsPublisherFactory,
+    themePublisherFactory: CarLifeThemePublisherFactory =
+        AndroidCarLifeThemePublisherFactory,
 ) : CarLifeSession {
     private val appContext = activity.applicationContext
     private val usbManager =
@@ -188,6 +190,7 @@ internal class NativeCarLifeSession(
     private val heartbeatStarted = AtomicBoolean(false)
     private val sendLock = Any()
     private val frameSender = CarLifeFrameSender(::sendProjectionFrame)
+    private val themePublisher = themePublisherFactory.create(appContext, frameSender)
     private val projection = projectionFactory.create(
         appContext,
         handshake.videoEncoderInfo,
@@ -213,6 +216,8 @@ internal class NativeCarLifeSession(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         heartbeatWorker.shutdownNow()
+        runCatching { themePublisher.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife theme publisher", error) }
         runCatching { gpsPublisher.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife GPS publisher", error) }
         runCatching { hud.close() }
@@ -321,6 +326,7 @@ internal class NativeCarLifeSession(
                     )
                 }
                 CarLifeHandshakeEvent.Established -> {
+                    themePublisher.onEstablished()
                     listener.onEstablished()
                     hud.onEstablished()
                     runCatching { gpsPublisher.start() }

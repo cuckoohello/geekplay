@@ -8,11 +8,11 @@
     <string name="audio_output_channels">Output channels</string>
     <string name="media_output_channel">Media channel</string>
     <string name="phone_output_channel">Call channel</string>
-    <string name="assistant_output_channel">Siri channel</string>
+    <string name="assistant_output_channel">Voice assistant channel</string>
     <string name="audio_output_preview">Test selected channel</string>
     <string name="audio_output_restore_default">Restore default</string>
     <string name="audio_test_disconnect">Disconnect CarPlay before testing an output channel.</string>
     <string name="audio_output_unavailable">Output %1$d is unavailable or audio focus was denied</string>
     <string name="main_media_audio_buffer">Main media buffer</string>
-    <string name="main_media_audio_buffer_description">A larger buffer tolerates longer audio gaps but delays music playback. Calls, Siri and navigation are unchanged. Applies on the next connection.</string>
+    <string name="main_media_audio_buffer_description">A larger CarPlay media buffer tolerates longer audio gaps but delays music playback. Calls, voice assistants and navigation are unchanged. Applies on the next CarPlay connection.</string>
 </resources>

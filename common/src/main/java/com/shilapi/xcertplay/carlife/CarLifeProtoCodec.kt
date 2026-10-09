@@ -240,6 +240,11 @@ internal object CarLifeProtoCodec {
             .int32(3, message.frameRate)
             .toByteArray()
 
+    fun encode(message: CarLifeThemeChange): ByteArray =
+        ProtoWriter()
+            .int32(1, message.state.protocolValue)
+            .toByteArray()
+
     fun decodeVideoEncoderInfo(payload: ByteArray): CarLifeVideoEncoderInfo {
         val fields = ProtoFields.parse(payload)
         return CarLifeVideoEncoderInfo(

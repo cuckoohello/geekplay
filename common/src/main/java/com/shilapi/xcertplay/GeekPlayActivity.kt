@@ -68,6 +68,7 @@ import com.shilapi.xcertplay.update.AppUpdateFailureKind
 import com.shilapi.xcertplay.update.AppUpdateInstallAction
 import com.shilapi.xcertplay.update.AppUpdateManager
 import com.shilapi.xcertplay.update.AppUpdateRelease
+import com.shilapi.xcertplay.update.EmbeddedReleaseNotesStore
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightController
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightSnapshot
 import com.shilapi.xcertplay.vehicle.E01DaytimeRunningLightState
@@ -182,6 +183,16 @@ class GeekPlayActivity : ComponentActivity() {
     }
     private val appUpdateManager by lazy {
         AppUpdateManager(applicationContext)
+    }
+    private val installedReleaseNotes by lazy {
+        EmbeddedReleaseNotesStore.load(
+            context = applicationContext,
+            versionName = version(),
+            preferredLanguage = when (AirPlayPersistence.loadAppLanguage(this)) {
+                AppLanguage.SIMPLIFIED_CHINESE -> "zh-CN"
+                AppLanguage.ENGLISH -> "en"
+            },
+        )
     }
     private val daytimeRunningLightController by lazy {
         E01DaytimeRunningLightController()
@@ -1712,7 +1723,7 @@ class GeekPlayActivity : ComponentActivity() {
                 }
             }
         }
-        wideSection(parent, getString(R.string.instrument_and_hud)) {
+        wideSection(parent, getString(R.string.projection_integration)) {
             toggle(
                 it,
                 getString(R.string.hud_navigation),
@@ -1722,8 +1733,10 @@ class GeekPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveHudEnabled(this, enabled)
                 toast(getString(R.string.applies_next_connection))
             }
-        }
-        wideSection(parent, getString(R.string.location)) {
+            it.addView(
+                divider(),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)),
+            )
             locationSettings(it)
         }
         wideSection(parent, getString(R.string.steering_wheel_controls)) {
@@ -1836,8 +1849,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideDisplaySettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_display))
-        wideSection(parent, getString(R.string.central_display)) {
-            iconSizeControl(it)
+        wideSection(parent, getString(R.string.projection_window)) {
             val themeModes = CarPlayThemeMode.entries
             choice(
                 it,
@@ -1856,6 +1868,24 @@ class GeekPlayActivity : ComponentActivity() {
             ) { selection ->
                 AirPlayPersistence.saveCarPlayThemeMode(this, themeModes[selection])
             }
+            val systemBarsModes = SystemBarsMode.entries
+            val currentSystemBarsMode = SystemBarsMode.fromPreferences(
+                hideTopBar = AirPlayPersistence.loadHideTopBar(this),
+                hideBottomBar = AirPlayPersistence.loadHideBottomBar(this),
+            )
+            choice(
+                it,
+                getString(R.string.system_bars),
+                systemBarsModes.map { mode -> getString(mode.labelResource) },
+                systemBarsModes.indexOf(currentSystemBarsMode),
+            ) { selection ->
+                val selectedMode = systemBarsModes[selection]
+                AirPlayPersistence.saveHideTopBar(this, selectedMode.hideTopBar)
+                AirPlayPersistence.saveHideBottomBar(this, selectedMode.hideBottomBar)
+            }
+        }
+        wideSection(parent, getString(R.string.carplay_display)) {
+            iconSizeControl(it)
             val resolutionScales = (
                 com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MIN_TENTHS..
                     com.shilapi.xcertplay.airplay.CarPlayDisplayScale.MAX_TENTHS
@@ -1903,21 +1933,6 @@ class GeekPlayActivity : ComponentActivity() {
             ) { enabled ->
                 AirPlayPersistence.saveHevcEnabled(this, enabled)
             }
-            val systemBarsModes = SystemBarsMode.entries
-            val currentSystemBarsMode = SystemBarsMode.fromPreferences(
-                hideTopBar = AirPlayPersistence.loadHideTopBar(this),
-                hideBottomBar = AirPlayPersistence.loadHideBottomBar(this),
-            )
-            choice(
-                it,
-                getString(R.string.system_bars),
-                systemBarsModes.map { mode -> getString(mode.labelResource) },
-                systemBarsModes.indexOf(currentSystemBarsMode),
-            ) { selection ->
-                val selectedMode = systemBarsModes[selection]
-                AirPlayPersistence.saveHideTopBar(this, selectedMode.hideTopBar)
-                AirPlayPersistence.saveHideBottomBar(this, selectedMode.hideBottomBar)
-            }
         }
         settingsSubpageEntry(
             parent = parent,
@@ -1929,7 +1944,10 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.settings_category_audio))
-        wideSection(parent, getString(R.string.audio_transport)) {
+        wideSection(parent, getString(R.string.projection_navigation_audio)) {
+            navigationAudioPolicyControl(it)
+        }
+        wideSection(parent, getString(R.string.carplay_audio_transport)) {
             val transports = AudioTransportMode.entries
             val transportLabels = transports.map { transport ->
                 getString(
@@ -1957,9 +1975,6 @@ class GeekPlayActivity : ComponentActivity() {
             }
             it.addView(label(getString(R.string.audio_transport_description), 14, MUTED))
         }
-        wideSection(parent, getString(R.string.navigation_audio)) {
-            navigationAudioPolicyControl(it)
-        }
         settingsSubpageEntry(
             parent = parent,
             title = R.string.audio_advanced,
@@ -1970,7 +1985,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideAdvancedAudioSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.audio_advanced))
-        wideSection(parent, getString(R.string.audio_output_channels)) {
+        wideSection(parent, getString(R.string.projection_audio_output_channels)) {
             audioOutputSetting(
                 it,
                 R.string.media_output_channel,
@@ -1980,18 +1995,6 @@ class GeekPlayActivity : ComponentActivity() {
                     AirPlayPersistence.saveMediaAudioStreamType(this, streamType)
                 },
                 previewStream = ::previewAudioStream,
-            )
-            audioOutputSetting(
-                it,
-                R.string.phone_output_channel,
-                AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
-                loadStreamType = { AirPlayPersistence.loadPhoneAudioStreamType(this) },
-                saveStreamType = { streamType ->
-                    AirPlayPersistence.savePhoneAudioStreamType(this, streamType)
-                },
-                previewStream = { streamType ->
-                    previewAudioStream(streamType, requestTransientFocus = true)
-                },
             )
             audioOutputSetting(
                 it,
@@ -2017,7 +2020,22 @@ class GeekPlayActivity : ComponentActivity() {
                 showDivider = false,
             )
         }
-        wideSection(parent, getString(R.string.main_media_audio_buffer)) {
+        wideSection(parent, getString(R.string.carplay_phone_audio)) {
+            audioOutputSetting(
+                it,
+                R.string.phone_output_channel,
+                AudioOutputRoute.DEFAULT_PHONE_STREAM_TYPE,
+                loadStreamType = { AirPlayPersistence.loadPhoneAudioStreamType(this) },
+                saveStreamType = { streamType ->
+                    AirPlayPersistence.savePhoneAudioStreamType(this, streamType)
+                },
+                previewStream = { streamType ->
+                    previewAudioStream(streamType, requestTransientFocus = true)
+                },
+                showDivider = false,
+            )
+        }
+        wideSection(parent, getString(R.string.carplay_media_tuning)) {
             val buffer = com.shilapi.xcertplay.media.MainMediaAudioBuffer
             val durations = (buffer.MIN_DURATION_MS..buffer.MAX_DURATION_MS step buffer.STEP_DURATION_MS).toList()
             choice(it, getString(R.string.main_media_audio_buffer),
@@ -2027,9 +2045,13 @@ class GeekPlayActivity : ComponentActivity() {
                 AirPlayPersistence.saveMainMediaAudioBufferDurationMs(this, durations[index])
             }
             it.addView(label(getString(R.string.main_media_audio_buffer_description), 14, MUTED))
-        }
-        if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
-            wideSection(parent, getString(R.string.audio_advanced)) {
+            if (resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)) {
+                it.addView(
+                    divider(),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        topMargin = dp(16)
+                    },
+                )
                 toggle(
                     it,
                     getString(R.string.advanced_audio_mapping),
@@ -2247,6 +2269,21 @@ class GeekPlayActivity : ComponentActivity() {
                 installedVersionCode(),
             ),
         )
+        installedReleaseNotes?.let { release ->
+            parent.addView(
+                label(
+                    getString(R.string.software_update_installed_changes),
+                    15,
+                    TEXT,
+                    true,
+                ).apply { setPadding(0, dp(16), 0, 0) },
+            )
+            parent.addView(
+                label(release.releaseNotes, 14, MUTED).apply {
+                    setPadding(0, dp(8), 0, 0)
+                },
+            )
+        }
         val updateEnabled = appUpdateManager.isEnabled
         val status = when {
             !updateEnabled -> getString(R.string.software_update_not_configured)
@@ -2556,7 +2593,7 @@ class GeekPlayActivity : ComponentActivity() {
 
     private fun buildWideDiagnosticsMaintenanceSettings(parent: LinearLayout) {
         wideTitle(parent, getString(R.string.diagnostics_maintenance))
-        wideSection(parent, getString(R.string.diagnostics)) {
+        wideSection(parent, getString(R.string.carplay_diagnostics)) {
             toggle(
                 it,
                 getString(R.string.media_metrics),
@@ -2569,7 +2606,9 @@ class GeekPlayActivity : ComponentActivity() {
                 getString(R.string.audio_diagnostics_description),
                 AirPlayPersistence.loadAudioDiagnosticsEnabled(this),
             ) { enabled -> AirPlayPersistence.saveAudioDiagnosticsEnabled(this, enabled) }
-            if (headUnitCapabilities.gocFirmwareManagement) {
+        }
+        if (headUnitCapabilities.gocFirmwareManagement) {
+            wideSection(parent, getString(R.string.head_unit_diagnostics)) {
                 rootProbeControl(it)
             }
         }

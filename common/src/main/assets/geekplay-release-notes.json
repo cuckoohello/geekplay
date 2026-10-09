@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "versionName": "0.2.94",
+      "releaseNotes": {
+        "en": "Wireless CarLife now accepts either connected phone-audio profile before starting the real GOC SPP link, while unmatched devices still fail with CL-207.\nProjection day/night mode now also synchronizes to CarLife using only the compatible 0/1 states.\nSettings now distinguish shared projection behavior from CarPlay-only controls, and CarLife navigation audio follows the selected mixing policy.\nAPK names now use only the version, and every APK carries its own versioned release notes.",
+        "zh-CN": "无线 CarLife 在启动真实 GOC SPP 前，已连接任一手机音频 Profile 即可继续；不匹配的设备仍返回 CL-207。\n投屏昼夜模式现已同步到 CarLife，并且只发送兼容的 0/1 状态。\n设置页已明确区分双协议共用行为与 CarPlay 独享控制，CarLife 导航音频也会遵循所选混音策略。\nAPK 文件名现仅包含版本号，并在 APK 内保存逐版本变更说明。"
+      }
+    },
+    {
+      "versionName": "0.2.93",
+      "releaseNotes": {
+        "en": "Moved GeekPlay update manifests and APKs under the dedicated R2 geekplay/ prefix.\nKept the existing Android signing lineage and changed the embedded update URL to /geekplay/latest.json.",
+        "zh-CN": "GeekPlay 更新清单与 APK 已迁移到独立的 R2 geekplay/ 目录。\n保持现有 Android 签名线，并将 APK 内置更新地址切换为 /geekplay/latest.json。"
+      }
+    },
+    {
+      "versionName": "0.2.92",
+      "releaseNotes": {
+        "en": "Added signed in-app updates backed by Cloudflare R2.\nDownloaded APKs are checked for version, package name, SHA-256 and signing-certificate continuity before installation.",
+        "zh-CN": "新增基于 Cloudflare R2 的签名应用内更新。\n安装前会校验下载 APK 的版本、包名、SHA-256 与签名证书连续性。"
+      }
+    }
+  ]
+}
