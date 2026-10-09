@@ -175,6 +175,8 @@ class CarPlayController(
     @Volatile private var vpnBound = false
     private class WirelessRun(
         val bluetoothBackend: WirelessBluetoothBackend,
+        val bluetoothProfileRelease:
+            com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseExecutor?,
     ) {
         val proof = WirelessHandoffState()
         val locationRequest = Iap2LocationRequest()
@@ -565,7 +567,18 @@ class CarPlayController(
                 bluetoothBackend.close()
                 return
             }
-            WirelessRun(bluetoothBackend).also { wirelessRun = it }
+            WirelessRun(
+                bluetoothBackend = bluetoothBackend,
+                bluetoothProfileRelease =
+                    if (isGkui && bluetoothBackend.type == WirelessBluetoothBackendType.GOC) {
+                        com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseExecutor(
+                            com.shilapi.xcertplay.network.ReflectiveEcarxBluetoothProfileControl
+                                .fromContext(appContext),
+                        )
+                    } else {
+                        null
+                    },
+            ).also { wirelessRun = it }
         }
         phase = Phase.MFI
         onStatus(CarPlayStatus.DiscoveringMfi)
@@ -835,8 +848,44 @@ class CarPlayController(
         Thread({
             if (!isCurrentWirelessRun(run)) return@Thread
             debugLog("wireless tunnel ready; releasing GOC Bluetooth bootstrap")
+            releaseGkuiBluetoothProfiles(run)
+            if (!isCurrentWirelessRun(run)) return@Thread
             closeBestEffort("wireless bootstrap") { run.bootstrap?.close() }
         }, "geekplay-wireless-handoff").apply { isDaemon = true; start() }
+    }
+
+    private fun releaseGkuiBluetoothProfiles(run: WirelessRun) {
+        val release = run.bluetoothProfileRelease ?: return
+        val action = com.shilapi.xcertplay.network.GkuiBluetoothProfileReleasePolicy.resolve(
+            mediaUsesCarPlay =
+                airPlayConfig.mediaAudioTransport == com.shilapi.xcertplay.airplay.AudioTransportMode.CARPLAY,
+            phoneUsesCarPlay =
+                airPlayConfig.phoneAudioTransport == com.shilapi.xcertplay.airplay.AudioTransportMode.CARPLAY,
+        )
+        when (action) {
+            com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseAction.NONE -> {
+                debugLog("wireless disableBluetooth profile release=not_required")
+                return
+            }
+            com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseAction.UNSUPPORTED_HFP_ONLY -> {
+                // GE13 exposes no working public HFP-only disconnect API; do not send GOC AT `SE`.
+                debugLog("wireless disableBluetooth profile release=unsupported_hfp_only")
+                return
+            }
+            com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseAction.A2DP_ONLY,
+            com.shilapi.xcertplay.network.GkuiBluetoothProfileReleaseAction.HFP_AND_A2DP -> Unit
+        }
+        val selectedAddress = config.wirelessBluetoothDeviceAddress
+            ?: return debugLog("wireless disableBluetooth profile release skipped: no selected address")
+        val profiles = try {
+            run.bluetoothBackend.audioProfiles(PROFILE_RELEASE_PROFILE_TIMEOUT_MILLIS)
+        } catch (error: Exception) {
+            debugLog("wireless disableBluetooth profile lookup failed", error)
+            return
+        }
+        if (!isCurrentWirelessRun(run)) return
+        val result = release.execute(action, selectedAddress, profiles)
+        debugLog("wireless disableBluetooth profile release=${result.diagnosticSummary()}")
     }
 
     private fun startWirelessTunnelControl(
@@ -1541,5 +1590,6 @@ class CarPlayController(
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
         private const val WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS = 15_000L
         private const val WIRELESS_IAP2_READY_TIMEOUT_MILLIS = 10_000L
+        private const val PROFILE_RELEASE_PROFILE_TIMEOUT_MILLIS = 3_000L
     }
 }
