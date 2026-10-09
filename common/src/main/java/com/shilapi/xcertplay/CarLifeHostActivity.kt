@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -72,6 +73,11 @@ class CarLifeHostActivity : ComponentActivity() {
     private var status: CarLifeStatus = CarLifeStatus.IdentifyingDevice
     private var projectionContainer: FrameLayout? = null
     private var statusPanel: LinearLayout? = null
+    private var gestureOverlay: View? = null
+    private var gestureSequenceActive = false
+    private var gestureTracking = false
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
     private var connectionEyebrowView: TextView? = null
     private var statusTitle: TextView? = null
     private var statusDetail: TextView? = null
@@ -231,6 +237,7 @@ class CarLifeHostActivity : ComponentActivity() {
         controller = null
         projectionContainer?.removeAllViews()
         projectionContainer = null
+        gestureOverlay = null
         connectionEyebrowView = null
         connectionRecoveryView = null
         connectionStepViews = emptyList()
@@ -353,6 +360,18 @@ class CarLifeHostActivity : ComponentActivity() {
         }
         projectionContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+        }.also {
+            root.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        gestureOverlay = View(this).apply {
+            isClickable = true
+            setOnTouchListener { view, event -> onHostTouch(view, event) }
         }.also {
             root.addView(
                 it,
@@ -1078,9 +1097,63 @@ class CarLifeHostActivity : ComponentActivity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
+    private fun onHostTouch(view: View, event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                gestureSequenceActive = false
+                gestureTracking = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount == THREE_FINGER_COUNT && !gestureSequenceActive) {
+                    gestureSequenceActive = true
+                    gestureTracking = true
+                    gestureStartX = pointerCentroid(event, horizontal = true)
+                    gestureStartY = pointerCentroid(event, horizontal = false)
+                    return true
+                }
+            }
+        }
+        if (!gestureSequenceActive) return false
+        if (!gestureTracking || event.pointerCount != THREE_FINGER_COUNT) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    gestureSequenceActive = false
+                    gestureTracking = false
+                }
+                MotionEvent.ACTION_POINTER_UP -> gestureTracking = false
+            }
+            return true
+        }
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            val deltaX = kotlin.math.abs(pointerCentroid(event, horizontal = true) - gestureStartX)
+            val deltaY = pointerCentroid(event, horizontal = false) - gestureStartY
+            if (
+                deltaY >= dp(THREE_FINGER_SWIPE_DISTANCE_DP) &&
+                deltaY >= deltaX * THREE_FINGER_SWIPE_DIRECTION_RATIO
+            ) {
+                gestureSequenceActive = false
+                gestureTracking = false
+                returnToHome()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun pointerCentroid(event: MotionEvent, horizontal: Boolean): Float {
+        var total = 0f
+        for (index in 0 until event.pointerCount) {
+            total += if (horizontal) event.getX(index) else event.getY(index)
+        }
+        return total / event.pointerCount
+    }
+
     companion object {
         private const val EXTRA_TRANSPORT =
             "com.shilapi.xcertplay.extra.CARLIFE_TRANSPORT"
+        private const val THREE_FINGER_COUNT = 3
+        private const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
+        private const val THREE_FINGER_SWIPE_DIRECTION_RATIO = 1.2f
 
         internal fun wirelessHotspotIntent(context: Context): Intent =
             Intent(context, CarLifeHostActivity::class.java)

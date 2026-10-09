@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.2.96",
+      "releaseNotes": {
+        "en": "CarLife projection now accepts the same three-finger-down gesture as CarPlay to return to GeekPlay settings.",
+        "zh-CN": "CarLife 投屏页面现已支持与 CarPlay 一致的三指下滑手势返回 GeekPlay 设置。"
+      }
+    },
+    {
       "versionName": "0.2.95",
       "releaseNotes": {
         "en": "Added two GKUI-only wireless settings at the top of Wireless settings: a head-unit SoftAp 5 GHz preference and a Wi-Fi Direct 5 GHz preference. Both are off by default and apply to CarPlay and CarLife bring-up without patching the firmware.",

@@ -97,8 +97,8 @@ android {
         applicationId = "com.shihab.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 105
-        versionName = "0.2.95"
+        versionCode = 106
+        versionName = "0.2.96"
         manifestPlaceholders["geekplayUpdateManifestUrl"] = updateManifestUrl
     }
 
