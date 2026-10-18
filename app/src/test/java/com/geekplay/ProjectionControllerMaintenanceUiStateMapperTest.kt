@@ -1,0 +1,73 @@
+package com.geekplay
+
+import com.geekplay.application.ProjectionPhase
+import com.geekplay.recovery.ProjectionControllerFirmwareKind
+import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.recovery.ProjectionControllerServiceState
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class ProjectionControllerMaintenanceUiStateMapperTest {
+    private val context = RuntimeEnvironment.getApplication().applicationContext
+
+    @Test
+    fun exposesSemanticStateWithoutHashesAndAllowsIdleRestore() {
+        val snapshot = snapshot(canRestore = true)
+        val state = ProjectionControllerMaintenanceUiStateMapper.map(
+            context = context,
+            supported = true,
+            projectionPhase = ProjectionPhase.IDLE,
+            loading = false,
+            failure = null,
+            snapshot = snapshot,
+        )
+        val rendered = state.rows.joinToString { "${it.label}:${it.value}" }
+
+        assertTrue(state.canRestoreOriginal)
+        assertFalse(rendered.contains(snapshot.systemSha256!!))
+        assertFalse(rendered.contains(snapshot.backupSha256!!))
+        assertFalse(rendered.contains(snapshot.backendId))
+    }
+
+    @Test
+    fun activeProjectionAlwaysDisablesRestore() {
+        val state = ProjectionControllerMaintenanceUiStateMapper.map(
+            context = context,
+            supported = true,
+            projectionPhase = ProjectionPhase.RUNNING,
+            loading = false,
+            failure = null,
+            snapshot = snapshot(canRestore = true),
+        )
+
+        assertFalse(state.canRestoreOriginal)
+        assertTrue(
+            state.status.contains(
+                context.getString(R.string.projection_controller_maintenance_stop_projection),
+            ),
+        )
+    }
+
+    private fun snapshot(canRestore: Boolean) =
+        ProjectionControllerMaintenanceSnapshot(
+            backendId = "vendor-private",
+            rootAvailable = true,
+            systemMountReadOnly = true,
+            serviceState = ProjectionControllerServiceState.RUNNING,
+            transportListenerAvailable = true,
+            firmwareKind = ProjectionControllerFirmwareKind.MANAGED,
+            backupKind = ProjectionControllerFirmwareKind.ORIGINAL,
+            systemSha256 = "a".repeat(64),
+            backupSha256 = "b".repeat(64),
+            candidateSha256 = "c".repeat(64),
+            recoveryOperationPending = false,
+            canRestoreOriginal = canRestore,
+        )
+}

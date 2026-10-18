@@ -1,0 +1,119 @@
+package com.geekplay
+
+import android.graphics.Bitmap
+import com.geekplay.configuration.ProductIdentity
+import com.geekplay.protocol.carplay.CarPlayConnectionMethods
+import com.geekplay.protocol.carplay.settings.CarPlaySettings
+import com.geekplay.vehicle.DisplaySize
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class CarPlayLaunchRequestFactoryTest {
+    private val context = RuntimeEnvironment.getApplication().applicationContext
+    private val productIdentity = ProductIdentity("Test Product", "test-product")
+    private val iconProvider = CarPlayAirPlayIconProvider(
+        context = context,
+        packagedBytes = { png(32) },
+    )
+    private val factory = CarPlayLaunchRequestFactory(
+        context = context,
+        iconProvider = iconProvider,
+        apiLevel = 28,
+    )
+
+    @Test
+    fun wiredRequestDoesNotRequireASelectedWirelessDevice() {
+        val request = factory.create(
+            displaySize = DisplaySize(1_280, 720),
+            facts = facts(
+                method = CarPlayConnectionMethods.USB,
+                selectedCandidateId = null,
+            ),
+        )
+
+        assertEquals(CarPlayConnectionMethods.USB, request?.connectionMethod)
+        assertNull(request?.preferredWirelessDeviceAddress)
+    }
+
+    @Test
+    fun wirelessRequestRequiresAndNormalizesCurrentSelection() {
+        val absent = factory.create(
+            displaySize = DisplaySize(1_280, 720),
+            facts = facts(
+                method = CarPlayConnectionMethods.WIRELESS,
+                selectedCandidateId = null,
+            ),
+        )
+        val selected = factory.create(
+            displaySize = DisplaySize(1_280, 720),
+            facts = facts(
+                method = CarPlayConnectionMethods.WIRELESS,
+                selectedCandidateId = "carplay:aa:bb:cc:dd:ee:ff",
+            ),
+        )
+
+        assertNull(absent)
+        assertEquals(
+            "AA:BB:CC:DD:EE:FF",
+            selected?.preferredWirelessDeviceAddress,
+        )
+    }
+
+    @Test
+    fun maximumDisplayAndCapabilitiesComeFromTypedHostFacts() {
+        val request = requireNotNull(
+            factory.create(
+                displaySize = DisplaySize(1_280, 720),
+                facts = facts(
+                    method = CarPlayConnectionMethods.USB,
+                    selectedCandidateId = null,
+                ).copy(
+                    microphoneAvailable = false,
+                    advancedAudioChannelMappingSupported = true,
+                    maximumDisplaySize = DisplaySize(1_920, 1_280),
+                ),
+            ),
+        )
+
+        assertEquals(28, request.capabilities.apiLevel)
+        assertEquals(false, request.capabilities.microphoneAvailable)
+        assertEquals(true, request.capabilities.advancedAudioChannelMappingSupported)
+        assertEquals(1_920, request.display.maximumWidthPixels)
+        assertEquals(1_280, request.display.maximumHeightPixels)
+    }
+
+    private fun facts(
+        method: com.geekplay.projection.ConnectionMethodKey,
+        selectedCandidateId: String?,
+    ): CarPlayLaunchRequestFacts =
+        CarPlayLaunchRequestFacts(
+            productIdentity = productIdentity,
+            productSettings = testProductSettings(),
+            settings = CarPlaySettings(),
+            connectionMethod = method,
+            selectedCandidateId = selectedCandidateId,
+            microphoneAvailable = true,
+            advancedAudioChannelMappingSupported = false,
+            maximumDisplaySize = null,
+        )
+
+    private fun png(side: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        return try {
+            ByteArrayOutputStream().use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                output.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+}

@@ -1,0 +1,142 @@
+package com.geekplay.protocol.carlife
+
+import android.content.Context
+import android.view.Surface
+import com.geekplay.media.VideoCodec
+import com.geekplay.media.AndroidMediaSink
+import com.geekplay.media.MetadataMediaStreamRoles
+import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal class AndroidCarLifeSessionMedia(
+    context: Context,
+    initialVideoInfo: CarLifeVideoEncoderInfo,
+    private val sender: CarLifeFrameSender,
+    microphoneEnabled: Boolean,
+    mainMediaAudioBufferDurationMs: Int,
+    navigationAudioOutputPlan: NavigationAudioOutputPlan,
+) : CarLifeSessionMedia {
+    private val surfaceLock = Any()
+    private val closed = AtomicBoolean(false)
+    private val sink = AndroidMediaSink(
+        context = context.applicationContext,
+        surface = null,
+        videoWidth = initialVideoInfo.width,
+        videoHeight = initialVideoInfo.height,
+        streamRoles = MetadataMediaStreamRoles,
+    )
+    private val videoLifecycle = CarLifeVideoLifecycle()
+    private val videoRenderer = object : CarLifeVideoRenderer {
+        override fun configureH264(codecData: ByteArray) {
+            sink.onVideoCodec(SCREEN_TYPE, VideoCodec.H264)
+            sink.onVideoConfig(SCREEN_TYPE, codecData)
+        }
+
+        override fun submitH264(accessUnit: ByteArray) {
+            sink.onVideoFrame(SCREEN_TYPE, accessUnit)
+        }
+
+        override fun close() = Unit
+    }
+    private val protocol = CarLifeProjectionProtocol(
+        videoInfo = initialVideoInfo,
+        sender = sender,
+        videoRenderer = videoRenderer,
+        audioRenderer = AndroidCarLifeAudioRenderer(
+            context = context.applicationContext,
+            mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
+            navigationAudioOutputPlan = navigationAudioOutputPlan,
+        ),
+        microphone =
+            if (microphoneEnabled) {
+                AndroidCarLifeMicrophone(context.applicationContext, sender)
+            } else {
+                NoOpCarLifeMicrophone
+            },
+    )
+    private var surface: Surface? = null
+
+    init {
+        sink.onScreenStreamActive(SCREEN_TYPE, true)
+        sink.onVideoRecoveryHandler(SCREEN_TYPE) {
+            sendVideoCommands(videoLifecycle.onRecoveryRequested())
+        }
+    }
+
+    override fun accept(frame: CarLifeFrame) {
+        if (!closed.get()) protocol.accept(frame)
+    }
+
+    override fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo) {
+        if (closed.get()) return
+        protocol.updateVideoInfo(videoInfo)
+        sendVideoCommands(videoLifecycle.onVideoInitialized())
+    }
+
+    override fun attachSurface(surface: Surface) {
+        synchronized(surfaceLock) {
+            if (closed.get() || this.surface === surface) return
+            this.surface?.let { previous ->
+                sendVideoCommands(videoLifecycle.onSurfaceUnavailable())
+                sink.clearSurface(SCREEN_TYPE, previous)
+            }
+            this.surface = surface
+            sink.setSurface(SCREEN_TYPE, surface)
+            sendVideoCommands(videoLifecycle.onSurfaceAvailable())
+        }
+    }
+
+    override fun detachSurface(surface: Surface) {
+        synchronized(surfaceLock) {
+            if (this.surface !== surface) return
+            sendVideoCommands(videoLifecycle.onSurfaceUnavailable())
+            sink.clearSurface(SCREEN_TYPE, surface)
+            this.surface = null
+        }
+    }
+
+    override fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean =
+        !closed.get() &&
+            protocol.sendTouch(action, viewX, viewY, viewWidth, viewHeight)
+
+    override fun sendHardKey(keyCode: Int): Boolean =
+        !closed.get() && protocol.sendHardKey(keyCode)
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(surfaceLock) {
+            surface?.let { attached ->
+                sendVideoCommands(videoLifecycle.onSurfaceUnavailable())
+                sink.clearSurface(SCREEN_TYPE, attached)
+            }
+            surface = null
+        }
+        sink.onVideoRecoveryHandler(SCREEN_TYPE, null)
+        protocol.close()
+        sink.onScreenStreamActive(SCREEN_TYPE, false)
+        sink.close()
+    }
+
+    private fun sendVideoCommands(serviceTypes: List<Int>): Boolean {
+        var sent = true
+        serviceTypes.forEach { serviceType ->
+            sent = sender.send(
+                CarLifeFrame(
+                    channel = CarLifeChannel.COMMAND,
+                    serviceType = serviceType,
+                ),
+            ) && sent
+        }
+        return sent
+    }
+
+    private companion object {
+        const val SCREEN_TYPE = 110
+    }
+}

@@ -1,0 +1,784 @@
+package com.geekplay.ui.host
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.StateListDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.TextView
+import androidx.core.graphics.drawable.DrawableCompat
+import kotlin.math.roundToInt
+
+fun hostProductLogo(
+    context: Context,
+    productDisplayName: String,
+): ImageView =
+    ImageView(context).apply {
+        contentDescription = context.getString(
+            R.string.host_ui_product_logo,
+            productDisplayName,
+        )
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        context.hostProductLogoResource().takeIf { it != 0 }?.let(::setImageResource)
+    }
+
+fun Context.hostProductLogoResource(): Int =
+    applicationInfo.logo.takeIf { it != 0 } ?: applicationInfo.icon
+
+fun hostSettingsTitle(
+    context: Context,
+    text: CharSequence,
+    color: Int,
+    sizeSp: Float,
+): TextView = TextView(context).apply {
+    this.text = text
+    setTextColor(color)
+    textSize = sizeSp
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    includeFontPadding = false
+    letterSpacing = 0f
+    maxLines = 2
+}
+
+fun hostSettingsStateBackground(
+    context: Context,
+    normalColor: Int,
+    focusedColor: Int,
+    outlineColor: Int,
+    radiusDp: Int,
+): StateListDrawable = StateListDrawable().apply {
+    addState(
+        intArrayOf(android.R.attr.state_pressed),
+        hostRoundedBackground(context, focusedColor, radiusDp, outlineColor),
+    )
+    addState(
+        intArrayOf(android.R.attr.state_focused),
+        hostRoundedBackground(context, focusedColor, radiusDp, outlineColor),
+    )
+    addState(
+        intArrayOf(),
+        hostRoundedBackground(context, normalColor, radiusDp, outlineColor),
+    )
+}
+
+fun hostSettingsActionButton(
+    context: Context,
+    text: CharSequence,
+    palette: HostSettingsPalette,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+): Button = Button(context).apply {
+    this.text = text
+    setTextColor(
+        when {
+            primary -> palette.buttonText
+            else -> palette.primaryText
+        },
+    )
+    textSize = 15f
+    isAllCaps = false
+    letterSpacing = 0f
+    minWidth = 0
+    minHeight = context.dp(44)
+    setPadding(context.dp(16), 0, context.dp(16), 0)
+    isFocusable = true
+    stateListAnimator = null
+    val backgroundColor = when {
+        danger -> palette.danger
+        primary -> palette.accent
+        else -> palette.surfaceElevated
+    }
+    background = hostSettingsStateBackground(
+        context = context,
+        normalColor = backgroundColor,
+        focusedColor = palette.accentSurface,
+        outlineColor = if (primary) palette.accent else palette.outline,
+        radiusDp = 8,
+    )
+    setOnClickListener { onClick() }
+}
+
+fun hostSettingsIconButton(
+    context: Context,
+    iconResource: Int,
+    description: String,
+    palette: HostSettingsPalette,
+    onClick: () -> Unit,
+): ImageButton = ImageButton(context).apply {
+    setImageResource(iconResource)
+    imageTintList = ColorStateList.valueOf(palette.primaryText)
+    contentDescription = description
+    setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
+    background = hostSettingsStateBackground(
+        context = context,
+        normalColor = palette.surfaceElevated,
+        focusedColor = palette.accentSurface,
+        outlineColor = palette.outline,
+        radiusDp = 8,
+    )
+    setOnClickListener { onClick() }
+}
+
+fun hostSettingsDivider(context: Context, color: Int): View =
+    View(context).apply { setBackgroundColor(color) }
+
+fun hostSettingsWorkspaceContent(
+    context: Context,
+    spec: HostLayoutSpec,
+    controls: HostSettingsControls,
+    title: CharSequence,
+    subtitle: CharSequence,
+    buildBlocks: LinearLayout.() -> Unit,
+): LinearLayout {
+    val blocks = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        buildBlocks()
+    }
+    return LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(
+            context.dp(spec.contentHorizontalPaddingDp),
+            context.dp(spec.contentVerticalPaddingDp),
+            context.dp(spec.contentHorizontalPaddingDp),
+            context.dp(24),
+        )
+        addView(
+            controls.pageTitle(
+                title = title,
+                subtitle = subtitle,
+                titleSizeSp = spec.pageTitleSizeSp,
+            ),
+        )
+        addView(
+            View(context),
+            LinearLayout.LayoutParams(
+                1,
+                context.dp(if (spec.isCompact) 12 else 18),
+            ),
+        )
+        if (spec.usesTwoColumnContent && blocks.childCount > 1) {
+            addView(
+                buildSettingsColumns(context, blocks),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        } else {
+            val availableWidthDp = (
+                spec.widthDp -
+                    spec.railWidthDp -
+                    spec.contentHorizontalPaddingDp * 2
+                ).roundToInt()
+                .coerceAtLeast(1)
+            val contentWidthDp = minOf(960, availableWidthDp)
+            addView(
+                blocks,
+                LinearLayout.LayoutParams(
+                    context.dp(contentWidthDp),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    gravity = Gravity.START
+                },
+            )
+        }
+    }
+}
+
+fun clearHostSettingsListeners(view: View) {
+    if (view !is AdapterView<*>) view.setOnClickListener(null)
+    if (view is Spinner) view.onItemSelectedListener = null
+    if (view is Switch) view.setOnCheckedChangeListener(null)
+    if (view is SeekBar) view.setOnSeekBarChangeListener(null)
+    if (view is ViewGroup) {
+        for (index in 0 until view.childCount) {
+            clearHostSettingsListeners(view.getChildAt(index))
+        }
+    }
+}
+
+class HostSettingsControls(
+    private val context: Context,
+    val palette: HostSettingsPalette,
+) {
+    fun pageTitle(
+        title: CharSequence,
+        subtitle: CharSequence,
+        titleSizeSp: Float = 30f,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text(title, titleSizeSp, palette.primaryText, bold = true))
+        addView(
+            text(subtitle, 15f, palette.secondaryText).apply {
+                setPadding(0, context.dp(6), 0, 0)
+            },
+        )
+    }
+
+    fun section(
+        title: CharSequence,
+        description: CharSequence? = null,
+        build: LinearLayout.() -> Unit,
+    ): LinearLayout = LinearLayout(context).apply {
+        id = R.id.host_settings_section
+        orientation = LinearLayout.VERTICAL
+        setPadding(
+            context.dp(18),
+            context.dp(16),
+            context.dp(18),
+            context.dp(18),
+        )
+        background = hostRoundedBackground(
+            context,
+            palette.surface,
+            radiusDp = 8,
+            strokeColor = palette.outline,
+        )
+        addView(text(title, 18f, palette.primaryText, bold = true))
+        description?.takeIf { it.isNotBlank() }?.let {
+            addView(
+                text(it, 14f, palette.secondaryText).apply {
+                    setPadding(0, context.dp(4), 0, context.dp(4))
+                },
+            )
+        }
+        build()
+    }
+
+    fun status(
+        title: CharSequence,
+        value: CharSequence,
+        attention: Boolean = false,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text(title, 13f, palette.secondaryText, bold = true))
+        addView(
+            text(
+                value,
+                16f,
+                if (attention) palette.warning else palette.primaryText,
+            ).apply {
+                setPadding(0, context.dp(6), 0, 0)
+            },
+        )
+    }
+
+    fun toggle(
+        label: CharSequence,
+        description: CharSequence,
+        checked: Boolean,
+        onChanged: (Boolean) -> Unit,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val copy = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(label, 16f, palette.primaryText, bold = true))
+            addView(
+                text(description, 13f, palette.secondaryText).apply {
+                    setPadding(0, context.dp(3), context.dp(12), 0)
+                },
+            )
+        }
+        addView(
+            copy,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        addView(
+            Switch(context).apply {
+                isChecked = checked
+                showText = false
+                contentDescription = label
+                isFocusable = true
+                tint(this)
+                setOnCheckedChangeListener { _, value -> onChanged(value) }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+    }
+
+    fun <Value : Any> segmented(
+        label: CharSequence,
+        options: List<Pair<Value, CharSequence>>,
+        selected: Value,
+        isEnabled: (Value) -> Boolean = { true },
+        onSelected: (Value) -> Unit,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text(label, 13f, palette.secondaryText, bold = true))
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val buttons = linkedMapOf<Value, Button>()
+        var active = selected
+        fun refresh() {
+            buttons.forEach { (value, button) ->
+                styleChoice(button, value == active)
+            }
+        }
+        options.forEachIndexed { index, (value, optionLabel) ->
+            val button = Button(context).apply {
+                text = optionLabel
+                textSize = 14f
+                isAllCaps = false
+                letterSpacing = 0f
+                minWidth = 0
+                minHeight = context.dp(44)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setPadding(context.dp(10), 0, context.dp(10), 0)
+                contentDescription = optionLabel
+                this.isEnabled = isEnabled(value)
+                alpha = if (this.isEnabled) 1f else 0.45f
+                setOnClickListener {
+                    if (!isEnabled(value)) return@setOnClickListener
+                    active = value
+                    refresh()
+                    onSelected(value)
+                }
+            }
+            buttons[value] = button
+            row.addView(
+                button,
+                LinearLayout.LayoutParams(0, context.dp(44), 1f).apply {
+                    if (index > 0) marginStart = context.dp(8)
+                },
+            )
+        }
+        refresh()
+        addView(
+            row,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = context.dp(8) },
+        )
+    }
+
+    fun <Value : Any> dropdown(
+        label: CharSequence,
+        options: List<Pair<Value, CharSequence>>,
+        selected: Value,
+        onSelected: (Value) -> Unit,
+    ): View = LinearLayout(context).apply {
+        require(options.isNotEmpty())
+        orientation = LinearLayout.VERTICAL
+        addView(text(label, 13f, palette.secondaryText, bold = true))
+        val values = options.map(Pair<Value, CharSequence>::first)
+        val labels = options.map { it.second.toString() }
+        var active = selected
+        val spinner = Spinner(context).apply {
+            contentDescription = label
+            isFocusable = true
+            background = hostSettingsStateBackground(
+                context = context,
+                normalColor = palette.surfaceElevated,
+                focusedColor = palette.accentSurface,
+                outlineColor = palette.outline,
+                radiusDp = 8,
+            )
+            adapter = object : ArrayAdapter<String>(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                labels,
+            ) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    style(super.getView(position, convertView, parent))
+
+                override fun getDropDownView(
+                    position: Int,
+                    convertView: View?,
+                    parent: ViewGroup,
+                ): View = style(super.getDropDownView(position, convertView, parent))
+
+                private fun style(view: View): View = view.apply {
+                    (this as? TextView)?.apply {
+                        setTextColor(palette.primaryText)
+                        textSize = 15f
+                        setPadding(context.dp(14), 0, context.dp(14), 0)
+                    }
+                    setBackgroundColor(palette.surfaceElevated)
+                }
+            }
+            setSelection(values.indexOf(selected).takeIf { it >= 0 } ?: 0, false)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long,
+                ) {
+                    val value = values[position]
+                    if (value == active) return
+                    active = value
+                    onSelected(value)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+        addView(
+            spinner,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                context.dp(48),
+            ).apply { topMargin = context.dp(8) },
+        )
+    }
+
+    fun <Value : Any> choices(
+        label: CharSequence,
+        options: List<Pair<Value, CharSequence>>,
+        selected: Value,
+        horizontal: Boolean = false,
+        compact: Boolean = false,
+        isEnabled: (Value) -> Boolean = { true },
+        onSelected: (Value) -> Unit,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        if (label.isNotBlank()) {
+            addView(text(label, 13f, palette.secondaryText, bold = true))
+        }
+        val compactRow = compact && options.size <= 3
+        val column = LinearLayout(context).apply {
+            orientation =
+                if (horizontal || compactRow) {
+                    LinearLayout.HORIZONTAL
+                } else {
+                    LinearLayout.VERTICAL
+                }
+        }
+        val buttons = linkedMapOf<Value, Button>()
+        fun refresh(active: Value) {
+            buttons.forEach { (value, button) -> styleChoice(button, value == active) }
+        }
+        options.forEachIndexed { index, (value, optionLabel) ->
+            val button = Button(context).apply {
+                text = optionLabel
+                textSize = if (compactRow) 13f else 15f
+                gravity =
+                    if (compactRow) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+                isAllCaps = false
+                letterSpacing = 0f
+                minWidth = 0
+                minHeight = context.dp(44)
+                setPadding(context.dp(14), 0, context.dp(14), 0)
+                contentDescription = optionLabel
+                this.isEnabled = isEnabled(value)
+                alpha = if (this.isEnabled) 1f else 0.45f
+                setOnClickListener {
+                    if (!isEnabled(value)) return@setOnClickListener
+                    refresh(value)
+                    onSelected(value)
+                }
+            }
+            buttons[value] = button
+            column.addView(
+                button,
+                if (horizontal || compactRow) {
+                    LinearLayout.LayoutParams(
+                        0,
+                        context.dp(44),
+                        1f,
+                    ).apply {
+                        if (index > 0) marginStart = context.dp(6)
+                    }
+                } else {
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        context.dp(44),
+                    ).apply {
+                        if (index > 0) topMargin = context.dp(6)
+                    }
+                },
+            )
+        }
+        refresh(selected)
+        addView(
+            column,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (label.isNotBlank()) topMargin = context.dp(8)
+            },
+        )
+    }
+
+    fun slider(
+        label: CharSequence,
+        values: List<Int>,
+        selected: Int,
+        valueLabel: (Int) -> CharSequence,
+        onChanged: (Int) -> Unit,
+    ): View = LinearLayout(context).apply {
+        require(values.isNotEmpty()) { "Settings slider must have values" }
+        orientation = LinearLayout.VERTICAL
+        val selectedIndex = values.indexOf(selected).takeIf { it >= 0 } ?: 0
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(
+            text(label, 16f, palette.primaryText, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        val value = text(valueLabel(values[selectedIndex]), 16f, palette.accent, bold = true)
+        header.addView(value)
+        addView(header)
+        addView(
+            SeekBar(context).apply {
+                max = values.lastIndex
+                progress = selectedIndex
+                splitTrack = false
+                progressTintList = ColorStateList.valueOf(palette.accent)
+                thumbTintList = ColorStateList.valueOf(palette.accent)
+                contentDescription = label
+                setOnSeekBarChangeListener(
+                    object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(
+                            seekBar: SeekBar,
+                            progress: Int,
+                            fromUser: Boolean,
+                        ) {
+                            val next = values.getOrNull(progress) ?: return
+                            value.text = valueLabel(next)
+                            if (fromUser) onChanged(next)
+                        }
+
+                        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+
+                        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+                    },
+                )
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = context.dp(4) },
+        )
+    }
+
+    fun input(
+        label: CharSequence,
+        value: String,
+        password: Boolean = false,
+        numeric: Boolean = false,
+        onChanged: (String) -> Unit,
+    ): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(text(label, 13f, palette.secondaryText, bold = true))
+        addView(
+            EditText(context).apply {
+                setText(value)
+                setSelection(text.length)
+                textSize = 16f
+                setTextColor(palette.primaryText)
+                setHintTextColor(palette.secondaryText)
+                backgroundTintList = ColorStateList.valueOf(palette.accent)
+                minHeight = context.dp(46)
+                isSingleLine = true
+                inputType = when {
+                    numeric -> InputType.TYPE_CLASS_NUMBER
+                    password ->
+                        InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    else ->
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                }
+                addTextChangedListener(afterTextChanged(onChanged))
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = context.dp(2) },
+        )
+    }
+
+    fun action(
+        label: CharSequence,
+        primary: Boolean = false,
+        danger: Boolean = false,
+        onClick: () -> Unit,
+    ): Button = hostSettingsActionButton(
+        context = context,
+        text = label,
+        palette = palette,
+        primary = primary,
+        danger = danger,
+        onClick = onClick,
+    )
+
+    fun microphoneMeter(state: HostMicrophoneTestUiState): View =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(
+                text(
+                    state.status,
+                    13f,
+                    if (state.running) palette.success else palette.secondaryText,
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            row.addView(
+                text(
+                    context.getString(R.string.host_settings_percent, state.peakPercent),
+                    14f,
+                    palette.primaryText,
+                    bold = true,
+                ),
+            )
+            addView(row)
+            addView(
+                ProgressBar(
+                    context,
+                    null,
+                    android.R.attr.progressBarStyleHorizontal,
+                ).apply {
+                    max = 100
+                    progress = state.peakPercent.coerceIn(0, 100)
+                    progressTintList = ColorStateList.valueOf(palette.accent)
+                    progressBackgroundTintList = ColorStateList.valueOf(palette.inactiveTrack)
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    context.dp(10),
+                ).apply { topMargin = context.dp(6) },
+            )
+        }
+
+    fun text(
+        value: CharSequence,
+        sizeSp: Float,
+        color: Int,
+        bold: Boolean = false,
+    ): TextView = TextView(context).apply {
+        text = value
+        textSize = sizeSp
+        setTextColor(color)
+        includeFontPadding = false
+        letterSpacing = 0f
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun styleChoice(button: Button, selected: Boolean) {
+        button.isSelected = selected
+        button.setTextColor(
+            if (selected) palette.accentSurfaceText else palette.secondaryText,
+        )
+        button.typeface = Typeface.create(
+            if (selected) "sans-serif-medium" else "sans-serif",
+            Typeface.NORMAL,
+        )
+        button.stateListAnimator = null
+        button.background = hostSettingsStateBackground(
+            context = context,
+            normalColor = if (selected) palette.accentSurface else palette.surfaceElevated,
+            focusedColor = palette.accentSurface,
+            outlineColor = if (selected) palette.accent else palette.outline,
+            radiusDp = 8,
+        )
+    }
+
+    private fun tint(switch: Switch) {
+        val thumbColors = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(),
+            ),
+            intArrayOf(palette.accent, palette.secondaryText),
+        )
+        val trackColors = ColorStateList(
+            arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(),
+            ),
+            intArrayOf(palette.accentTrack, palette.inactiveTrack),
+        )
+        switch.thumbDrawable?.mutate()?.let { drawable ->
+            DrawableCompat.setTintList(drawable, thumbColors)
+        }
+        switch.trackDrawable?.mutate()?.let { drawable ->
+            DrawableCompat.setTintList(drawable, trackColors)
+        }
+    }
+
+    private fun afterTextChanged(onChanged: (String) -> Unit): TextWatcher =
+        object : TextWatcher {
+            override fun beforeTextChanged(
+                text: CharSequence?,
+                start: Int,
+                count: Int,
+                after: Int,
+            ) = Unit
+
+            override fun onTextChanged(
+                text: CharSequence?,
+                start: Int,
+                before: Int,
+                count: Int,
+            ) = Unit
+
+            override fun afterTextChanged(text: Editable?) {
+                onChanged(text?.toString().orEmpty())
+            }
+        }
+}
+
+private fun buildSettingsColumns(
+    context: Context,
+    blocks: LinearLayout,
+): LinearLayout {
+    val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val right = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    var index = 0
+    while (blocks.childCount > 0) {
+        val child = blocks.getChildAt(0)
+        val layoutParams = child.layoutParams
+        blocks.removeViewAt(0)
+        val target = if (index % 2 == 0) left else right
+        target.addView(child, layoutParams)
+        index += 1
+    }
+    return LinearLayout(context).apply {
+        id = R.id.host_settings_content_columns
+        orientation = LinearLayout.HORIZONTAL
+        addView(
+            left,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        addView(
+            right,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = context.dp(16)
+            },
+        )
+    }
+}

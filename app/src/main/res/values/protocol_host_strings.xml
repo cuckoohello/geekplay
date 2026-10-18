@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_protocol_carplay" translatable="false">CarPlay</string>
+    <string name="settings_protocol_carlife" translatable="false">CarLife</string>
+    <string name="host_settings_wired_carplay">Allow wired CarPlay</string>
+    <string name="host_settings_wired_carplay_description">Automatically start CarPlay when an iPhone is connected by USB.</string>
+    <string name="host_settings_wired_carlife">Allow wired CarLife</string>
+    <string name="host_settings_wired_carlife_description">Automatically start CarLife when a supported Android phone is connected by USB.</string>
+    <string name="host_ui_wired_carplay">Wired CarPlay</string>
+    <string name="host_ui_wireless_carplay">Wireless CarPlay</string>
+    <string name="host_ui_wired_carlife">Wired CarLife</string>
+    <string name="host_ui_wireless_carlife">Wireless CarLife</string>
+    <string name="host_ui_wireless_help">Keep your iPhone nearby with Bluetooth and Wi-Fi enabled.</string>
+    <string name="host_ui_wireless_carlife_help">Keep your Android phone unlocked with Bluetooth and Wi-Fi enabled. Allow the CarLife connection when prompted on first use.</string>
+    <string name="host_ui_wired_help">Connect an unlocked iPhone with a USB data cable and allow access when prompted.</string>
+    <string name="host_ui_wired_carlife_help">Connect an unlocked Android phone with a USB data cable and allow access when prompted.</string>
+    <string name="host_ui_method_bluetooth">Wireless</string>
+    <string name="host_ui_method_wifi_direct">Wi-Fi Direct</string>
+    <string name="host_ui_method_hotspot">Hotspot</string>
+</resources>

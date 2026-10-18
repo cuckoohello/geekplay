@@ -1,0 +1,555 @@
+package com.geekplay.protocol.carlife
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Process
+import android.util.Log
+import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
+import java.io.Closeable
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+private const val AUDIO_PREBUFFER_MILLIS = 60L
+private const val MIN_AUDIO_TRACK_BUFFER_BYTES = 16 * 1024
+
+private val CarLifeAudioConfig.channelCount: Int
+    get() = when (channelConfig) {
+        1, AudioFormat.CHANNEL_OUT_MONO -> 1
+        2, AudioFormat.CHANNEL_OUT_STEREO -> 2
+        else -> throw CarLifeProtocolException(
+            "Unsupported CarLife audio channel config $channelConfig",
+        )
+    }
+
+private val CarLifeAudioConfig.androidEncoding: Int
+    get() = when (sampleFormat) {
+        8, AudioFormat.ENCODING_PCM_8BIT -> AudioFormat.ENCODING_PCM_8BIT
+        16, AudioFormat.ENCODING_PCM_16BIT -> AudioFormat.ENCODING_PCM_16BIT
+        else -> throw CarLifeProtocolException(
+            "Unsupported CarLife PCM sample format $sampleFormat",
+        )
+    }
+
+private val CarLifeAudioConfig.bytesPerFrame: Int
+    get() = channelCount * when (androidEncoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> 1
+        AudioFormat.ENCODING_PCM_16BIT -> 2
+        else -> error("Unsupported CarLife PCM encoding $androidEncoding")
+    }
+
+internal fun carLifeAudioPrebufferBytes(
+    config: CarLifeAudioConfig,
+    trackBufferBytes: Int,
+    durationMs: Int = AUDIO_PREBUFFER_MILLIS.toInt(),
+): Int {
+    require(trackBufferBytes > 0)
+    require(durationMs > 0)
+    val frameBytes = config.bytesPerFrame
+    val target =
+        config.sampleRate.toLong() * frameBytes * durationMs / 1_000L
+    val bounded = minOf(target, trackBufferBytes.toLong() * 3L / 4L)
+    return bounded
+        .coerceAtLeast(frameBytes.toLong())
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
+}
+
+internal fun carLifeAudioTrackBufferBytes(
+    config: CarLifeAudioConfig,
+    minimumBufferBytes: Int,
+    durationMs: Int,
+): Int {
+    require(minimumBufferBytes > 0)
+    require(durationMs > 0)
+    val target = config.sampleRate.toLong() * config.bytesPerFrame * durationMs / 1_000L
+    val capacityForPrebuffer = (target * 4L + 2L) / 3L
+    return maxOf(
+        minimumBufferBytes.toLong() * 2L,
+        MIN_AUDIO_TRACK_BUFFER_BYTES.toLong(),
+        capacityForPrebuffer,
+    ).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
+internal fun carLifeAudioWriteSize(
+    remainingChunkBytes: Int,
+    playbackReady: Boolean,
+    bufferedBytes: Int,
+    prebufferBytes: Int,
+): Int {
+    require(remainingChunkBytes > 0)
+    require(bufferedBytes >= 0)
+    require(prebufferBytes > 0)
+    if (playbackReady) return remainingChunkBytes
+    return minOf(
+        remainingChunkBytes,
+        (prebufferBytes - bufferedBytes).coerceAtLeast(1),
+    )
+}
+
+internal class CarLifeAudioRebufferGate(
+    private val reliableUnderrunCount: Boolean,
+    initialUnderruns: Int,
+    private val emptyPollLimit: Int = EMPTY_POLL_REBUFFER_LIMIT,
+) {
+    private var previousUnderruns = initialUnderruns
+    private var consecutiveEmptyPolls = 0
+
+    init {
+        require(emptyPollLimit > 0)
+    }
+
+    fun observe(
+        pcmAvailable: Boolean,
+        playbackReady: Boolean,
+        underruns: Int,
+    ): Boolean {
+        if (!playbackReady) {
+            if (pcmAvailable) consecutiveEmptyPolls = 0
+            previousUnderruns = maxOf(previousUnderruns, underruns)
+            return false
+        }
+        if (reliableUnderrunCount) {
+            val increased = underruns > previousUnderruns
+            previousUnderruns = maxOf(previousUnderruns, underruns)
+            return increased
+        }
+        if (pcmAvailable) {
+            consecutiveEmptyPolls = 0
+            return false
+        }
+        consecutiveEmptyPolls++
+        return consecutiveEmptyPolls >= emptyPollLimit
+    }
+}
+
+internal class CarLifePcmQueue(
+    private val maximumChunks: Int,
+    private val maximumBytes: Int,
+) : Closeable {
+    private val chunks = ArrayDeque<ByteArray>()
+    private var bytes = 0
+    private var closed = false
+
+    init {
+        require(maximumChunks > 0)
+        require(maximumBytes > 0)
+    }
+
+    @Synchronized
+    fun submit(pcm: ByteArray): Int {
+        if (closed || pcm.isEmpty()) return 0
+        var dropped = 0
+        while (
+            chunks.isNotEmpty() &&
+            (chunks.size >= maximumChunks || bytes + pcm.size > maximumBytes)
+        ) {
+            bytes -= chunks.removeFirst().size
+            dropped++
+        }
+        chunks.addLast(pcm)
+        bytes += pcm.size
+        (this as java.lang.Object).notifyAll()
+        return dropped
+    }
+
+    @Synchronized
+    fun poll(timeoutMillis: Long): ByteArray? {
+        require(timeoutMillis >= 0)
+        val deadlineNanos = System.nanoTime() +
+            TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (!closed && chunks.isEmpty()) {
+            if (timeoutMillis == 0L) return null
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) return null
+            try {
+                (this as java.lang.Object).wait(
+                    TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L),
+                )
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
+        }
+        val pcm = chunks.pollFirst() ?: return null
+        bytes -= pcm.size
+        return pcm
+    }
+
+    @Synchronized
+    fun queuedBytes(): Int = bytes
+
+    @Synchronized
+    override fun close() {
+        if (closed) return
+        closed = true
+        chunks.clear()
+        bytes = 0
+        (this as java.lang.Object).notifyAll()
+    }
+}
+
+internal enum class CarLifeAudioStream(
+    val channel: Int,
+) {
+    MEDIA(CarLifeChannel.MEDIA),
+    TTS(CarLifeChannel.TTS),
+    VOICE_RECOGNITION(CarLifeChannel.VOICE_RECOGNITION),
+    ;
+
+    companion object {
+        fun fromChannel(channel: Int): CarLifeAudioStream? =
+            entries.firstOrNull { it.channel == channel }
+    }
+}
+
+internal interface CarLifeAudioRenderer : Closeable {
+    fun configure(stream: CarLifeAudioStream, config: CarLifeAudioConfig)
+    fun write(stream: CarLifeAudioStream, pcm: ByteArray)
+    fun pause(stream: CarLifeAudioStream)
+    fun resume(stream: CarLifeAudioStream)
+    fun stop(stream: CarLifeAudioStream)
+}
+
+internal object NoOpCarLifeAudioRenderer : CarLifeAudioRenderer {
+    override fun configure(stream: CarLifeAudioStream, config: CarLifeAudioConfig) = Unit
+    override fun write(stream: CarLifeAudioStream, pcm: ByteArray) = Unit
+    override fun pause(stream: CarLifeAudioStream) = Unit
+    override fun resume(stream: CarLifeAudioStream) = Unit
+    override fun stop(stream: CarLifeAudioStream) = Unit
+    override fun close() = Unit
+}
+
+internal fun carLifeAudioFocusGain(
+    stream: CarLifeAudioStream,
+    navigationAudioOutputPlan: NavigationAudioOutputPlan,
+): Int? = when (stream) {
+    CarLifeAudioStream.MEDIA -> null
+    CarLifeAudioStream.TTS -> navigationAudioOutputPlan.focusGain?.platformValue
+    CarLifeAudioStream.VOICE_RECOGNITION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+}
+
+internal class AndroidCarLifeAudioRenderer(
+    private val context: Context,
+    private val mainMediaAudioBufferDurationMs: Int =
+        DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+    private val mediaStreamType: Int = AudioManager.STREAM_MUSIC,
+    private val assistantStreamType: Int = AudioManager.STREAM_MUSIC,
+    private val navigationAudioOutputPlan: NavigationAudioOutputPlan =
+        NavigationAudioOutputPlan(
+            streamType = AudioManager.STREAM_MUSIC,
+            focusGain = null,
+        ),
+) : CarLifeAudioRenderer {
+    private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
+
+    override fun configure(stream: CarLifeAudioStream, config: CarLifeAudioConfig) {
+        require(config.sampleRate in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE) {
+            "Unsupported CarLife sample rate ${config.sampleRate}"
+        }
+        val output = PcmOutput(
+            context = context,
+            name = stream.name.lowercase(),
+            streamType = when (stream) {
+                CarLifeAudioStream.MEDIA -> mediaStreamType
+                CarLifeAudioStream.TTS -> navigationAudioOutputPlan.streamType
+                CarLifeAudioStream.VOICE_RECOGNITION -> assistantStreamType
+            },
+            focusGain = carLifeAudioFocusGain(stream, navigationAudioOutputPlan),
+            config = config,
+            prebufferDurationMs =
+                if (stream == CarLifeAudioStream.MEDIA) {
+                    mainMediaAudioBufferDurationMs
+                } else {
+                    AUDIO_PREBUFFER_MILLIS.toInt()
+                },
+        )
+        outputs.put(stream, output)?.close()
+        output.start()
+    }
+
+    override fun write(stream: CarLifeAudioStream, pcm: ByteArray) {
+        if (pcm.isNotEmpty()) outputs[stream]?.submit(pcm)
+    }
+
+    override fun pause(stream: CarLifeAudioStream) {
+        outputs[stream]?.pause()
+    }
+
+    override fun resume(stream: CarLifeAudioStream) {
+        outputs[stream]?.resume()
+    }
+
+    override fun stop(stream: CarLifeAudioStream) {
+        outputs.remove(stream)?.close()
+    }
+
+    override fun close() {
+        outputs.values.forEach(PcmOutput::close)
+        outputs.clear()
+    }
+
+    private class PcmOutput(
+        context: Context,
+        private val name: String,
+        private val streamType: Int,
+        private val focusGain: Int?,
+        config: CarLifeAudioConfig,
+        prebufferDurationMs: Int,
+    ) : Closeable {
+        private val audioManager =
+            context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        private val focusListener = AudioManager.OnAudioFocusChangeListener {}
+        private val running = AtomicBoolean(true)
+        private val paused = AtomicBoolean(false)
+        private val playbackReady = AtomicBoolean(false)
+        private val track: AudioTrack
+        private val trackBufferBytes: Int
+        private val prebufferBytes: Int
+        private val queue: CarLifePcmQueue
+        private val droppedChunks = AtomicInteger()
+        private val worker: Thread
+
+        init {
+            val channelMask = if (config.channelCount == 1) {
+                AudioFormat.CHANNEL_OUT_MONO
+            } else {
+                AudioFormat.CHANNEL_OUT_STEREO
+            }
+            val minimum = AudioTrack.getMinBufferSize(
+                config.sampleRate,
+                channelMask,
+                config.androidEncoding,
+            )
+            check(minimum > 0) {
+                "AudioTrack buffer unavailable rate=${config.sampleRate} channels=${config.channelCount}"
+            }
+            @Suppress("DEPRECATION")
+            val requestedTrackBufferBytes = carLifeAudioTrackBufferBytes(
+                config = config,
+                minimumBufferBytes = minimum,
+                durationMs = prebufferDurationMs,
+            )
+            track = AudioTrack(
+                streamType,
+                config.sampleRate,
+                channelMask,
+                config.androidEncoding,
+                requestedTrackBufferBytes,
+                AudioTrack.MODE_STREAM,
+            )
+            check(track.state == AudioTrack.STATE_INITIALIZED) {
+                "AudioTrack initialization failed for $name"
+            }
+            trackBufferBytes =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runCatching {
+                        track.bufferSizeInFrames * config.bytesPerFrame
+                    }.getOrDefault(requestedTrackBufferBytes)
+                } else {
+                    requestedTrackBufferBytes
+                }.takeIf { it > 0 } ?: requestedTrackBufferBytes
+            prebufferBytes = carLifeAudioPrebufferBytes(
+                config = config,
+                trackBufferBytes = trackBufferBytes,
+                durationMs = prebufferDurationMs,
+            )
+            queue = CarLifePcmQueue(
+                maximumChunks = MAX_QUEUED_CHUNKS,
+                maximumBytes = (trackBufferBytes.toLong() + prebufferBytes)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt(),
+            )
+            worker = Thread(::run, "carlife-audio-$name").apply { isDaemon = true }
+        }
+
+        fun start() {
+            worker.start()
+        }
+
+        fun submit(pcm: ByteArray) {
+            val dropped = queue.submit(pcm)
+            if (dropped > 0) {
+                val total = droppedChunks.addAndGet(dropped)
+                if (total == dropped || total / DROP_LOG_INTERVAL !=
+                    (total - dropped) / DROP_LOG_INTERVAL
+                ) {
+                    Log.w(
+                        TAG,
+                        "Dropped $total oldest $name PCM chunks to bound latency",
+                    )
+                }
+            }
+        }
+
+        fun pause() {
+            paused.set(true)
+            runCatching { track.pause() }
+        }
+
+        fun resume() {
+            paused.set(false)
+            if (playbackReady.get()) runCatching { track.play() }
+        }
+
+        override fun close() {
+            if (!running.compareAndSet(true, false)) return
+            queue.close()
+            worker.interrupt()
+        }
+
+        private fun run() {
+            try {
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                requestFocus()
+                var bufferedBytes = 0
+                var hasStarted = false
+                var rebufferCount = 0
+                var statsStartedNs = System.nanoTime()
+                var previousUnderruns = underrunCount()
+                val rebufferGate = CarLifeAudioRebufferGate(
+                    reliableUnderrunCount = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N,
+                    initialUnderruns = previousUnderruns,
+                )
+                while (running.get()) {
+                    if (paused.get()) {
+                        Thread.sleep(PAUSE_POLL_MILLIS)
+                        continue
+                    }
+                    val pcm = queue.poll(POLL_MILLIS)
+                    if (
+                        rebufferGate.observe(
+                            pcmAvailable = pcm != null,
+                            playbackReady = playbackReady.get(),
+                            underruns = underrunCount(),
+                        ) &&
+                        playbackReady.compareAndSet(true, false)
+                    ) {
+                        runCatching { track.pause() }
+                        runCatching { track.flush() }
+                        bufferedBytes = 0
+                        if (hasStarted) rebufferCount++
+                    }
+                    if (pcm == null) {
+                        logStatsIfDue(
+                            statsStartedNs = statsStartedNs,
+                            previousUnderruns = previousUnderruns,
+                            rebufferCount = rebufferCount,
+                        )?.let { stats ->
+                            statsStartedNs = stats.nowNs
+                            previousUnderruns = stats.underruns
+                            rebufferCount = 0
+                        }
+                        continue
+                    }
+                    var offset = 0
+                    while (offset < pcm.size && running.get()) {
+                        val writeBytes = carLifeAudioWriteSize(
+                            remainingChunkBytes = pcm.size - offset,
+                            playbackReady = playbackReady.get(),
+                            bufferedBytes = bufferedBytes,
+                            prebufferBytes = prebufferBytes,
+                        )
+                        val written = track.write(pcm, offset, writeBytes)
+                        if (written < 0) {
+                            Log.w(TAG, "AudioTrack write failed stream=$name result=$written")
+                            break
+                        }
+                        if (written == 0) {
+                            Thread.sleep(ZERO_WRITE_RETRY_MILLIS)
+                            continue
+                        }
+                        offset += written
+                        if (!playbackReady.get()) bufferedBytes += written
+                        if (
+                            !playbackReady.get() &&
+                            bufferedBytes >= prebufferBytes &&
+                            playbackReady.compareAndSet(false, true)
+                        ) {
+                            hasStarted = true
+                            if (!paused.get()) track.play()
+                        }
+                    }
+                    logStatsIfDue(
+                        statsStartedNs = statsStartedNs,
+                        previousUnderruns = previousUnderruns,
+                        rebufferCount = rebufferCount,
+                    )?.let { stats ->
+                        statsStartedNs = stats.nowNs
+                        previousUnderruns = stats.underruns
+                        rebufferCount = 0
+                    }
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (error: Throwable) {
+                if (running.get()) Log.e(TAG, "PCM output failed stream=$name", error)
+            } finally {
+                runCatching { track.stop() }
+                track.release()
+                abandonFocus()
+            }
+        }
+
+        private fun underrunCount(): Int =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                track.underrunCount
+            } else {
+                0
+            }
+
+        private fun logStatsIfDue(
+            statsStartedNs: Long,
+            previousUnderruns: Int,
+            rebufferCount: Int,
+        ): AudioStats? {
+            val now = System.nanoTime()
+            if (now - statsStartedNs < STATS_INTERVAL_NANOS) return null
+            val underruns = underrunCount()
+            Log.i(
+                TAG,
+                "stream=$name queueBytes=${queue.queuedBytes()} " +
+                    "trackBufferBytes=$trackBufferBytes prebufferBytes=$prebufferBytes " +
+                    "rebuffer=$rebufferCount " +
+                    "underrunDelta=${(underruns - previousUnderruns).coerceAtLeast(0)}",
+            )
+            return AudioStats(now, underruns)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun requestFocus() {
+            val gain = focusGain ?: return
+            audioManager.requestAudioFocus(focusListener, streamType, gain)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun abandonFocus() {
+            if (focusGain != null) audioManager.abandonAudioFocus(focusListener)
+        }
+
+        private data class AudioStats(
+            val nowNs: Long,
+            val underruns: Int,
+        )
+    }
+
+    private companion object {
+        const val TAG = "CarLifeAudio"
+        const val MIN_SAMPLE_RATE = 8_000
+        const val MAX_SAMPLE_RATE = 192_000
+        const val MAX_QUEUED_CHUNKS = 64
+        const val POLL_MILLIS = 40L
+        const val PAUSE_POLL_MILLIS = 20L
+        const val ZERO_WRITE_RETRY_MILLIS = 2L
+        const val DROP_LOG_INTERVAL = 64
+        val STATS_INTERVAL_NANOS: Long = TimeUnit.SECONDS.toNanos(5)
+    }
+}
+
+private const val EMPTY_POLL_REBUFFER_LIMIT = 3
+private const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100

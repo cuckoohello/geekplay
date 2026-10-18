@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "manufacturers": [
+    {
+      "id": "byd",
+      "facts": {
+        "presentation": {
+          "defaultVehicleName": "BYD Tang"
+        }
+      }
+    }
+  ],
+  "platforms": [
+    {
+      "manufacturer": "byd",
+      "id": "dilink-5-center",
+      "systemFamily": "dilink-5",
+      "facts": {
+        "display": {
+          "widthPixels": 2560,
+          "heightPixels": 1440,
+          "orientation": "ADAPTIVE"
+        },
+        "performance": {
+          "mainMediaAudioBufferDurationMs": 100,
+          "targetVideoFrameRate": 30
+        }
+      }
+    }
+  ],
+  "models": [
+    {
+      "manufacturer": "byd",
+      "platform": "dilink-5-center",
+      "id": "tang-2024"
+    }
+  ],
+  "variants": [
+    {
+      "profileId": "byd.tang-2024.dilink-5",
+      "manufacturer": "byd",
+      "platform": "dilink-5-center",
+      "model": "tang-2024",
+      "systemFamily": "dilink-5",
+      "variant": "dilink-5",
+      "androidBuild": {
+        "manufacturers": [
+          "BYD"
+        ],
+        "brands": [
+          "BYD"
+        ],
+        "models": [
+          "Tang",
+          "Tang DM-i",
+          "Tang DM",
+          "Tang EV"
+        ],
+        "devices": [
+          "IVI"
+        ],
+        "fingerprintPrefixes": [
+          "BYD-AUTO/IVI/IVI:"
+        ],
+        "displayContains": [
+          "DiLink 5"
+        ],
+        "minApiLevel": 29
+      }
+    }
+  ]
+}

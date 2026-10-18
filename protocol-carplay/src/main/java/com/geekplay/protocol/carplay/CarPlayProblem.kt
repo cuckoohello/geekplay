@@ -1,0 +1,70 @@
+package com.geekplay.protocol.carplay
+
+import com.geekplay.orchestration.CarPlayFailure
+import com.geekplay.orchestration.CarPlayFailureKind
+import com.geekplay.orchestration.CarPlayFailureStage
+import com.geekplay.projection.ProjectionProblem
+import com.geekplay.projection.ProjectionProblemCategory
+import com.geekplay.projection.RequiredUserAction
+
+fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
+    when {
+        kind == CarPlayFailureKind.PERMISSION_DENIED ||
+            kind == CarPlayFailureKind.PERMISSION_TIMEOUT ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.PERMISSION,
+                "permission.${kind.name.lowercase().replace('_', '-')}",
+                RequiredUserAction.GRANT_PERMISSION,
+                retryable = true,
+            )
+        kind == CarPlayFailureKind.DEVICE_DISCOVERY ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.DEVICE,
+                "device.not-found",
+                RequiredUserAction.SELECT_DEVICE,
+                retryable = true,
+            )
+        kind == CarPlayFailureKind.BACKEND_UNAVAILABLE ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.PLATFORM,
+                "bluetooth.unavailable",
+                RequiredUserAction.ENABLE_BLUETOOTH,
+                retryable = true,
+            )
+        kind == CarPlayFailureKind.NETWORK_SETUP ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.NETWORK,
+                "network.setup",
+                RequiredUserAction.ENABLE_WIFI,
+                retryable = true,
+            )
+        stage == CarPlayFailureStage.MFI_AUTHENTICATION ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.AUTHENTICATION,
+                "authentication.mfi",
+                RequiredUserAction.RETRY,
+                retryable = requiresUserAction,
+            )
+        stage == CarPlayFailureStage.WIRED_USB_PERMISSION ||
+            stage == CarPlayFailureStage.WIRED_USB_TRANSPORT ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.DEVICE,
+                "usb.${kind.name.lowercase().replace('_', '-')}",
+                RequiredUserAction.CONNECT_CABLE,
+                retryable = true,
+            )
+        else ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.PROTOCOL,
+                "protocol.${kind.name.lowercase().replace('_', '-')}",
+                RequiredUserAction.RETRY.takeIf { requiresUserAction },
+                retryable = requiresUserAction,
+            )
+    }

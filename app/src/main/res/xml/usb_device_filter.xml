@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Routing remains silent unless the attachment matches the persisted protocol choice. -->
+    <usb-device />
+</resources>

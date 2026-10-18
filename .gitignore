@@ -1,0 +1,30 @@
+# Android Studio and local IDE state
+.idea/
+*.iml
+.vscode/
+
+# Gradle and local tooling
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# Native build output
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Local agent working notes
+agent_docs/
+research/
+
+tools/
+
+# Deployment credentials are linked or copied here locally for APK packaging.
+/app/src/main/assets/offline-mfi
+
+# OS files
+.DS_Store
+Thumbs.db
+*.log
+/.idea

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_settings_wired_carplay">允许有线 CarPlay</string>
+    <string name="host_settings_wired_carplay_description">USB 连接 iPhone 时自动启动 CarPlay。</string>
+    <string name="host_settings_wired_carlife">允许有线 CarLife</string>
+    <string name="host_settings_wired_carlife_description">USB 连接受支持的 Android 手机时自动启动 CarLife。</string>
+    <string name="host_ui_wired_carplay">有线 CarPlay</string>
+    <string name="host_ui_wireless_carplay">无线 CarPlay</string>
+    <string name="host_ui_wired_carlife">有线 CarLife</string>
+    <string name="host_ui_wireless_carlife">无线 CarLife</string>
+    <string name="host_ui_wireless_help">请将 iPhone 放在附近，并保持蓝牙和无线局域网开启。</string>
+    <string name="host_ui_wireless_carlife_help">请解锁 Android 手机并保持蓝牙和 WLAN 开启；首次连接时请在手机上允许 CarLife 权限。</string>
+    <string name="host_ui_wired_help">请使用 USB 数据线连接已解锁的 iPhone，并按提示允许访问。</string>
+    <string name="host_ui_wired_carlife_help">请使用 USB 数据线连接已解锁的 Android 手机，并按提示允许访问。</string>
+    <string name="host_ui_method_bluetooth">无线</string>
+    <string name="host_ui_method_wifi_direct">Wi-Fi Direct</string>
+    <string name="host_ui_method_hotspot">热点等待</string>
+</resources>

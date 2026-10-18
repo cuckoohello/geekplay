@@ -1,0 +1,1029 @@
+package com.geekplay.protocol.carlife
+
+import android.content.Context
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.os.Process
+import android.util.Log
+import android.view.MotionEvent
+import android.view.Surface
+import com.geekplay.platform.android.audio.NavigationAudioAdapter
+import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
+import com.geekplay.media.TouchDispatchMetrics
+import com.geekplay.projection.ConnectionMethodKey
+import com.geekplay.transport.BlockingDuplexByteStream
+import com.geekplay.vehicle.DisplaySize
+import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.input.VehicleInput
+import com.geekplay.vehicle.input.VehicleInputSink
+import com.geekplay.vehicle.navigation.NavigationGuidanceSink
+import java.io.Closeable
+import java.io.EOFException
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.min
+
+sealed interface CarLifeStatus {
+    data object PreparingWirelessNetwork : CarLifeStatus
+    data class WirelessNetworkReady(
+        val ssid: String,
+        val passphrase: String,
+        val band: String,
+        val channel: Int,
+    ) : CarLifeStatus
+    data object WaitingForWirelessPhone : CarLifeStatus
+    data object ConnectingWirelessChannels : CarLifeStatus
+    data object StartingProtocol : CarLifeStatus
+    data class Negotiating(val progressPercent: Int) : CarLifeStatus
+    data object Authenticating : CarLifeStatus
+    data object PreparingDisplay : CarLifeStatus
+    data class VideoConfigured(
+        val width: Int,
+        val height: Int,
+    ) : CarLifeStatus
+    data object Running : CarLifeStatus
+    data class Failed(val error: CarLifeFailure) : CarLifeStatus
+}
+
+interface CarLifeSessionObserver {
+    fun onSessionActive() {}
+    fun onSessionEnded() {}
+    fun onTransportError(error: CarLifeFailure) {}
+    fun onDebugLog(message: String) {}
+    fun onStatus(status: CarLifeStatus) {}
+    fun onScreenStreamChanged(active: Boolean) {}
+}
+
+interface CarLifePresentation : Closeable {
+    fun replaceSurface(surface: Surface?)
+    fun detachSurface(surface: Surface)
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean
+}
+
+data class CarLifeCloseResult(
+    val completed: Boolean,
+    val exceededWarningTimeout: Boolean,
+)
+
+interface CarLifeSession : VehicleInputSink {
+    val connectionMethod: ConnectionMethodKey
+    val displaySize: DisplaySize
+
+    fun start()
+    fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation
+    fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult
+}
+
+enum class CarLifeTransportMode {
+    USB,
+    WIFI_HOTSPOT,
+    WIFI_DIRECT,
+}
+
+fun ConnectionMethodKey.carLifeTransportMode(): CarLifeTransportMode =
+    when (this) {
+        CarLifeConnectionMethods.USB -> CarLifeTransportMode.USB
+        CarLifeConnectionMethods.HOTSPOT -> CarLifeTransportMode.WIFI_HOTSPOT
+        CarLifeConnectionMethods.WIFI_DIRECT -> CarLifeTransportMode.WIFI_DIRECT
+        else -> throw IllegalArgumentException(
+            "Unsupported CarLife connection method: ${method.value}",
+        )
+    }
+
+interface CarLifeWirelessEndpointProvider : Closeable {
+    fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit): String
+}
+
+data class CarLifeLaunchRequest(
+    val usbDevice: UsbDevice? = null,
+    val connectionMethod: ConnectionMethodKey,
+    val displaySize: DisplaySize,
+    val microphoneEnabled: Boolean = true,
+    val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
+    val mainMediaAudioBufferDurationMs: Int = DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+    val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
+    val wirelessEndpointProvider: CarLifeWirelessEndpointProvider? = null,
+) {
+    val transportMode: CarLifeTransportMode = connectionMethod.carLifeTransportMode()
+
+    init {
+        require(transportMode != CarLifeTransportMode.USB || usbDevice != null) {
+            "A USB CarLife request requires a UsbDevice"
+        }
+        require(
+            transportMode == CarLifeTransportMode.USB ||
+                wirelessEndpointProvider != null,
+        ) {
+            "A wireless CarLife request requires an endpoint provider"
+        }
+        require(
+            transportMode != CarLifeTransportMode.USB ||
+                wirelessEndpointProvider == null,
+        ) {
+            "A USB CarLife request cannot own a wireless endpoint provider"
+        }
+    }
+}
+
+object CarLifeSessionFactory {
+    fun create(
+        context: Context,
+        request: CarLifeLaunchRequest,
+        beforeConnect: () -> Unit = {},
+        navigationAudioAdapter: NavigationAudioAdapter =
+            StandardAndroidNavigationAudioAdapter,
+        navigationGuidanceSink: NavigationGuidanceSink? = null,
+    ): CarLifeSession {
+        val appContext = context.applicationContext
+        val navigationAudioOutputPlan =
+            navigationAudioAdapter.apply(request.navigationAudioPolicy)
+        val usbManager =
+            appContext.getSystemService(Context.USB_SERVICE) as UsbManager
+        val openWirelessTransport = request.wirelessEndpointProvider?.let { endpointProvider ->
+            { reportStatus: (CarLifeStatus) -> Unit ->
+                try {
+                    beforeConnect()
+                    val phoneAddress = endpointProvider.awaitPhoneAddress(reportStatus)
+                    reportStatus(CarLifeStatus.ConnectingWirelessChannels)
+                    val transport = CarLifeWifiFrameTransport.connect(
+                        phoneAddress,
+                    )
+                    OwnedCarLifeFrameTransport(transport, endpointProvider)
+                } catch (error: Throwable) {
+                    runCatching { endpointProvider.close() }.exceptionOrNull()
+                        ?.let(error::addSuppressed)
+                    throw error
+                }
+            }
+        }
+        return DefaultCarLifeSession(
+            request = request,
+            handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+            openStream = { device ->
+                beforeConnect()
+                AndroidCarLifeUsbStreamFactory.open(usbManager, device)
+            },
+            openTransport = openWirelessTransport,
+            createMedia = { sender, videoInfo ->
+                AndroidCarLifeSessionMedia(
+                    context = appContext,
+                    initialVideoInfo = videoInfo,
+                    sender = sender,
+                    microphoneEnabled = request.microphoneEnabled,
+                    mainMediaAudioBufferDurationMs =
+                        request.mainMediaAudioBufferDurationMs,
+                    navigationAudioOutputPlan = navigationAudioOutputPlan,
+                )
+            },
+            navigationGuidanceSink = navigationGuidanceSink,
+        )
+    }
+}
+
+internal object CarLifeHandshakeConfigCompiler {
+    fun compile(request: CarLifeLaunchRequest): CarLifeHandshakeConfig {
+        val videoSize = fitVideoSize(request.displaySize)
+        val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
+        return CarLifeHandshakeConfig(
+            statistics = CarLifeStatisticsInfo(
+                cuid = CARLIFE_NON_DEVICE_CUID,
+                versionName = CARLIFE_SDK_VERSION_NAME,
+                versionCode = CARLIFE_SDK_VERSION_CODE,
+                channel = CARLIFE_SDK_CHANNEL,
+                connectCount = 0,
+                connectSuccessCount = 0,
+                connectTimeMillis = 0,
+            ),
+            deviceInfo = CarLifeDeviceInfo(
+                os = "Android",
+                board = Build.BOARD,
+                bootloader = Build.BOOTLOADER,
+                brand = Build.BRAND,
+                cpuAbi = supportedAbis.getOrNull(0),
+                cpuAbi2 = supportedAbis.getOrNull(1),
+                device = Build.DEVICE,
+                display = Build.DISPLAY,
+                fingerprint = Build.FINGERPRINT,
+                hardware = Build.HARDWARE,
+                host = Build.HOST,
+                cid = Build.ID,
+                manufacturer = Build.MANUFACTURER,
+                model = Build.MODEL,
+                product = Build.PRODUCT,
+                serial = "unknown",
+                codename = Build.VERSION.CODENAME,
+                incremental = Build.VERSION.INCREMENTAL,
+                release = Build.VERSION.RELEASE,
+                sdk = Build.VERSION.SDK_INT.toString(),
+                sdkInt = Build.VERSION.SDK_INT,
+                carlifeVersion = CARLIFE_SDK_VERSION_NAME,
+            ),
+            videoEncoderInfo = CarLifeVideoEncoderInfo(
+                width = videoSize.widthPixels,
+                height = videoSize.heightPixels,
+                frameRate = request.targetVideoFrameRate,
+            ),
+            featureConfig = CarLifeFeatureConfigList(
+                features = listOf(
+                    CarLifeFeatureConfig(
+                        "CONNECT_TYPE",
+                        when (request.transportMode) {
+                            CarLifeTransportMode.USB -> CONNECT_TYPE_USB
+                            CarLifeTransportMode.WIFI_HOTSPOT ->
+                                CONNECT_TYPE_WIFI_HOTSPOT
+                            CarLifeTransportMode.WIFI_DIRECT ->
+                                CONNECT_TYPE_WIFI_DIRECT
+                        },
+                    ),
+                    CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", AUDIO_TRANSMISSION_USB),
+                ),
+                huBtAudioSupport = false,
+            ),
+            vehicleInfo = CarLifeVehicleInfoList(emptyList()),
+        )
+    }
+
+    private fun fitVideoSize(displaySize: DisplaySize): DisplaySize {
+        val scale = min(
+            1.0,
+            min(
+                MAX_VIDEO_WIDTH.toDouble() / displaySize.widthPixels,
+                MAX_VIDEO_HEIGHT.toDouble() / displaySize.heightPixels,
+            ),
+        )
+        val width = ((displaySize.widthPixels * scale).toInt() and -2).coerceAtLeast(2)
+        val height = ((displaySize.heightPixels * scale).toInt() and -2).coerceAtLeast(2)
+        return DisplaySize(width, height)
+    }
+
+    private const val CARLIFE_SDK_CHANNEL = "20352101"
+    private const val CARLIFE_NON_DEVICE_CUID = "12345678"
+    private const val CARLIFE_SDK_VERSION_NAME = "4.0.0"
+    private const val CARLIFE_SDK_VERSION_CODE = 16
+    private const val CONNECT_TYPE_USB = 2
+    private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
+    private const val CONNECT_TYPE_WIFI_DIRECT = 9
+    private const val AUDIO_TRANSMISSION_USB = 0
+    private const val MAX_VIDEO_WIDTH = 1920
+    private const val MAX_VIDEO_HEIGHT = 1080
+}
+
+internal interface CarLifeSessionMedia : Closeable {
+    fun accept(frame: CarLifeFrame)
+    fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
+    fun attachSurface(surface: Surface)
+    fun detachSurface(surface: Surface)
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean
+    fun sendHardKey(keyCode: Int): Boolean
+}
+
+internal interface CarLifePresentationDispatcher : Closeable {
+    fun dispatch(command: () -> Unit): Boolean
+}
+
+internal enum class CarLifeRuntimeThread(
+    val threadName: String,
+) {
+    SESSION("carlife-session"),
+    PRESENTATION("carlife-presentation"),
+    HEARTBEAT("carlife-heartbeat"),
+}
+
+internal fun carLifeRuntimeThreadPriority(role: CarLifeRuntimeThread): Int = when (role) {
+    CarLifeRuntimeThread.SESSION,
+    CarLifeRuntimeThread.PRESENTATION,
+    -> Process.THREAD_PRIORITY_DISPLAY
+    CarLifeRuntimeThread.HEARTBEAT -> Process.THREAD_PRIORITY_DEFAULT
+}
+
+private fun carLifeRuntimeThread(
+    role: CarLifeRuntimeThread,
+    task: Runnable,
+): Thread = Thread(
+    {
+        runCatching {
+            Process.setThreadPriority(carLifeRuntimeThreadPriority(role))
+        }
+        task.run()
+    },
+    role.threadName,
+).apply { isDaemon = true }
+
+private class ExecutorCarLifePresentationDispatcher : CarLifePresentationDispatcher {
+    private val closed = AtomicBoolean(false)
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { task ->
+        carLifeRuntimeThread(CarLifeRuntimeThread.PRESENTATION, task)
+    }
+
+    override fun dispatch(command: () -> Unit): Boolean {
+        if (closed.get()) return false
+        return runCatching {
+            executor.execute(command)
+            true
+        }.getOrDefault(false)
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) executor.shutdownNow()
+    }
+}
+
+internal class DefaultCarLifeSession(
+    private val request: CarLifeLaunchRequest,
+    private val handshake: CarLifeHandshake,
+    private val openStream: (UsbDevice) -> BlockingDuplexByteStream,
+    private val openTransport:
+        (((CarLifeStatus) -> Unit) -> CarLifeFrameTransport)? = null,
+    createMedia: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia,
+    navigationGuidanceSink: NavigationGuidanceSink? = null,
+    private val protocolTimeoutMillis: Long = PROTOCOL_TIMEOUT_MILLIS,
+    private val mediaStartTimeoutMillis: Long = MEDIA_START_TIMEOUT_MILLIS,
+    private val frameReadTimeoutMillis: Long = FRAME_READ_TIMEOUT_MILLIS,
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val presentationDispatcher: CarLifePresentationDispatcher =
+        ExecutorCarLifePresentationDispatcher(),
+) : CarLifeSession {
+    private val operationLock = Any()
+    private val stateLock = Any()
+    private val started = AtomicBoolean(false)
+    private val closeRequested = AtomicBoolean(false)
+    private val cleanupStarted = AtomicBoolean(false)
+    private val failureReported = AtomicBoolean(false)
+    private val runtimeDone = CountDownLatch(1)
+    private val worker = Executors.newSingleThreadExecutor { task ->
+        carLifeRuntimeThread(CarLifeRuntimeThread.SESSION, task)
+    }
+    private val heartbeatWorker = Executors.newSingleThreadScheduledExecutor { task ->
+        carLifeRuntimeThread(CarLifeRuntimeThread.HEARTBEAT, task)
+    }
+    private val heartbeatStarted = AtomicBoolean(false)
+    private val touchDispatchLock = Any()
+    private val touchMetrics = TouchDispatchMetrics()
+    private var pendingTouchMove: TouchCommand? = null
+    private var touchMoveDrainScheduled = false
+    private var touchMoveDrainGeneration = 0L
+    private val media = createMedia(
+        CarLifeFrameSender(::sendProjectionFrame),
+        handshake.videoEncoderInfo,
+    )
+    private val navigationGuidance = navigationGuidanceSink?.let {
+        CarLifeNavigationGuidanceController(
+            sender = CarLifeFrameSender(::sendProjectionFrame),
+            sink = it,
+            nanoTime = nanoTime,
+        )
+    }
+    private val vehicleInput = CarLifeVehicleInputMapper(::sendHardKey)
+    private val frameWriter = CarLifeFrameWriter(
+        resolve = resolve@{ frame ->
+            transport?.pendingWrite(frame)
+        },
+        onFailure = ::onFrameWriteFailure,
+        threadName = "carlife-send",
+    )
+
+    @Volatile
+    private var transport: CarLifeFrameTransport? = null
+
+    private var activePresentation: DefaultCarLifePresentation? = null
+    private var lastStatus: CarLifeStatus? = null
+    private var sessionActive = false
+    private var sessionEnded = false
+    private var screenStreamActive = false
+    private var protocolDeadlineNanos = 0L
+    private var mediaStartDeadlineNanos = 0L
+
+    override val connectionMethod: ConnectionMethodKey
+        get() = request.connectionMethod
+
+    override val displaySize: DisplaySize
+        get() = request.displaySize
+
+    override fun start() {
+        check(!closeRequested.get()) { "CarLife Session is closed" }
+        if (!started.compareAndSet(false, true)) return
+        reportStatus(CarLifeStatus.StartingProtocol)
+        try {
+            worker.execute(::runSession)
+        } catch (error: Throwable) {
+            reportFailure(error)
+            finishRuntime()
+            throw error
+        }
+    }
+
+    override fun submit(input: VehicleInput): Boolean =
+        vehicleInput.submit(input)
+
+    override fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation =
+        synchronized(operationLock) {
+            check(!closeRequested.get()) { "CarLife Session is closed" }
+            activePresentation?.retire()
+            val presentation = DefaultCarLifePresentation(this, observer)
+            val replay = synchronized(stateLock) {
+                activePresentation = presentation
+                ReplayState(
+                    status = lastStatus,
+                    sessionActive = sessionActive,
+                    sessionEnded = sessionEnded,
+                    screenStreamActive = screenStreamActive,
+                )
+            }
+            presentation.replay(replay)
+            presentation
+        }
+
+    override fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult {
+        require(warningTimeoutMillis >= 0) { "warningTimeoutMillis must not be negative" }
+        requestClose()
+        val completed = try {
+            runtimeDone.await(warningTimeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        return CarLifeCloseResult(
+            completed = completed,
+            exceededWarningTimeout = !completed,
+        )
+    }
+
+    private fun runSession() {
+        var terminalEventReported = false
+        try {
+            val activeTransport = openTransport?.invoke(::reportStatus)
+                ?: CarLifeUsbFrameTransport(
+                    openStream(requireNotNull(request.usbDevice)),
+                )
+            if (closeRequested.get()) {
+                activeTransport.close()
+                return
+            }
+            transport = activeTransport
+            debug("${activeTransport.label} transport attached")
+            protocolDeadlineNanos = deadlineAfter(protocolTimeoutMillis)
+            if (!applyOutput(activeTransport, handshake.start())) {
+                terminalEventReported = true
+                return
+            }
+
+            while (!closeRequested.get()) {
+                timeoutFailure()?.let { failure ->
+                    reportFailure(failure)
+                    terminalEventReported = true
+                    return
+                }
+                val frame = try {
+                    activeTransport.read(frameReadTimeoutMillis)
+                } catch (_: SocketTimeoutException) {
+                    timeoutFailure()?.let { failure ->
+                        reportFailure(failure)
+                        terminalEventReported = true
+                        return
+                    }
+                    continue
+                }
+                navigationGuidance?.accept(frame)
+                media.accept(frame)
+                val output = when {
+                    frame.channel == CarLifeChannel.COMMAND -> handshake.accept(frame)
+                    frame.channel == CarLifeChannel.VIDEO &&
+                        handshake.state != CarLifeHandshakeState.STREAMING ->
+                        handshake.accept(frame)
+                    else -> CarLifeHandshakeOutput.EMPTY
+                }
+                if (!applyOutput(activeTransport, output)) {
+                    terminalEventReported = true
+                    return
+                }
+            }
+        } catch (error: Throwable) {
+            if (!closeRequested.get() && !terminalEventReported) {
+                reportFailure(error)
+            }
+        } finally {
+            finishRuntime()
+        }
+    }
+
+    private fun applyOutput(
+        activeTransport: CarLifeFrameTransport,
+        output: CarLifeHandshakeOutput,
+    ): Boolean {
+        output.frames.forEach { frame ->
+            if (transport !== activeTransport || !sendFrame(frame)) return false
+        }
+        output.events.forEach { event ->
+            when (event) {
+                is CarLifeHandshakeEvent.Progress -> {
+                    reportStatus(
+                        when {
+                            event.percent >= 70 -> CarLifeStatus.PreparingDisplay
+                            event.percent >= HEARTBEAT_START_PROGRESS ->
+                                CarLifeStatus.Authenticating
+                            else -> CarLifeStatus.Negotiating(event.percent)
+                        },
+                    )
+                    if (event.percent >= HEARTBEAT_START_PROGRESS) {
+                        startHeartbeat(activeTransport)
+                    }
+                }
+                is CarLifeHandshakeEvent.VideoInitialized -> {
+                    media.onVideoInitialized(event.videoInfo)
+                    reportStatus(
+                        CarLifeStatus.VideoConfigured(
+                            width = event.videoInfo.width,
+                            height = event.videoInfo.height,
+                        ),
+                    )
+                }
+                is CarLifeHandshakeEvent.GpsReportingChanged ->
+                    debug("Ignoring unsupported generic GPS subscription=${event.enabled}")
+                CarLifeHandshakeEvent.Established -> {
+                    navigationGuidance?.onEstablished()
+                    mediaStartDeadlineNanos = deadlineAfter(mediaStartTimeoutMillis)
+                    reportSessionActive()
+                    reportStatus(CarLifeStatus.PreparingDisplay)
+                }
+                CarLifeHandshakeEvent.FirstVideoPacket -> {
+                    mediaStartDeadlineNanos = 0L
+                    reportScreenStream(active = true)
+                    reportStatus(CarLifeStatus.Running)
+                }
+                CarLifeHandshakeEvent.VersionUnsupported -> {
+                    reportFailure(CarLifeFailureKind.VERSION_UNSUPPORTED)
+                    return false
+                }
+                CarLifeHandshakeEvent.AuthenticationFailed -> {
+                    reportFailure(CarLifeFailureKind.AUTHENTICATION_FAILED)
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private fun timeoutFailure(): CarLifeFailureKind? {
+        val nowNanos = nanoTime()
+        return when (handshake.state) {
+            CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH,
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION ->
+                if (protocolDeadlineNanos != 0L && nowNanos >= protocolDeadlineNanos) {
+                    CarLifeFailureKind.PROTOCOL_TIMEOUT
+                } else {
+                    null
+                }
+            CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION,
+            CarLifeHandshakeState.WAITING_FOR_VIDEO ->
+                if (mediaStartDeadlineNanos != 0L && nowNanos >= mediaStartDeadlineNanos) {
+                    CarLifeFailureKind.MEDIA_START_FAILED
+                } else {
+                    null
+                }
+            CarLifeHandshakeState.NEW,
+            CarLifeHandshakeState.STREAMING,
+            CarLifeHandshakeState.FAILED -> null
+        }
+    }
+
+    private fun deadlineAfter(timeoutMillis: Long): Long =
+        nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
+
+    private fun startHeartbeat(activeTransport: CarLifeFrameTransport) {
+        if (closeRequested.get() || !heartbeatStarted.compareAndSet(false, true)) return
+        heartbeatWorker.scheduleWithFixedDelay(
+            heartbeat@{
+                if (closeRequested.get() || transport !== activeTransport) return@heartbeat
+                try {
+                    val nowMillis = System.currentTimeMillis()
+                    if (!sendFrame(
+                        handshake.heartbeat((nowMillis and 0x7fff_ffffL).toInt()),
+                    )) {
+                        throw java.io.IOException("Could not queue CarLife heartbeat")
+                    }
+                } catch (error: Throwable) {
+                    if (!closeRequested.get()) {
+                        reportFailure(error)
+                        requestClose()
+                    }
+                }
+            },
+            HEARTBEAT_INITIAL_DELAY_MILLIS,
+            HEARTBEAT_INTERVAL_MILLIS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun sendProjectionFrame(frame: CarLifeFrame): Boolean = sendFrame(frame)
+
+    private fun sendFrame(frame: CarLifeFrame): Boolean = frameWriter.send(frame)
+
+    private fun requestClose() {
+        if (!closeRequested.compareAndSet(false, true)) return
+        synchronized(operationLock) {
+            activePresentation?.retire()
+        }
+        synchronized(touchDispatchLock) {
+            touchMoveDrainGeneration++
+            touchMoveDrainScheduled = false
+            pendingTouchMove = null
+        }
+        presentationDispatcher.close()
+        heartbeatWorker.shutdownNow()
+        frameWriter.close()
+        transport?.let { runCatching { it.close() } }
+        request.wirelessEndpointProvider?.let { runCatching { it.close() } }
+        if (!started.get()) {
+            finishRuntime()
+        } else {
+            worker.shutdownNow()
+        }
+    }
+
+    private fun finishRuntime() {
+        if (!cleanupStarted.compareAndSet(false, true)) return
+        closeRequested.set(true)
+        heartbeatWorker.shutdownNow()
+        frameWriter.close()
+        val ownedTransport = transport
+        transport = null
+        runCatching { ownedTransport?.close() }
+        request.wirelessEndpointProvider?.let { runCatching { it.close() } }
+        presentationDispatcher.close()
+        runCatching { navigationGuidance?.close() }
+        runCatching { media.close() }
+            .onFailure { error -> Log.w(TAG, "Could not close CarLife media", error) }
+        worker.shutdown()
+        reportScreenStream(active = false)
+        reportSessionEnded()
+        synchronized(operationLock) {
+            activePresentation?.retire()
+            synchronized(stateLock) {
+                activePresentation = null
+            }
+        }
+        runtimeDone.countDown()
+    }
+
+    private fun reportFailure(error: Throwable) {
+        val failure = when (error) {
+            is CarLifeConnectionException ->
+                CarLifeFailure(
+                    kind = error.failureKind,
+                    detail = error.message,
+                    wirelessBackend = error.wirelessBackend,
+                )
+            is EOFException ->
+                CarLifeFailure(
+                    if (request.transportMode == CarLifeTransportMode.USB) {
+                        CarLifeFailureKind.DEVICE_DETACHED
+                    } else {
+                        CarLifeFailureKind.WIRELESS_CHANNEL_UNAVAILABLE
+                    },
+                    error.message,
+                )
+            is java.io.IOException ->
+                CarLifeFailure(
+                    if (request.transportMode == CarLifeTransportMode.USB) {
+                        CarLifeFailureKind.INTERNAL
+                    } else {
+                        CarLifeFailureKind.WIRELESS_CHANNEL_UNAVAILABLE
+                    },
+                    error.message,
+                )
+            else ->
+                CarLifeFailure(
+                    CarLifeFailureKind.INTERNAL,
+                    error.message ?: error::class.java.simpleName,
+                )
+        }
+        reportFailure(failure)
+    }
+
+    private fun reportFailure(kind: CarLifeFailureKind) =
+        reportFailure(CarLifeFailure(kind))
+
+    private fun reportFailure(failure: CarLifeFailure) {
+        if (!failureReported.compareAndSet(false, true)) return
+        reportStatus(CarLifeStatus.Failed(failure))
+        currentObserver()?.onTransportError(failure)
+    }
+
+    private fun onFrameWriteFailure(error: Throwable) {
+        if (closeRequested.get()) return
+        debug("Could not write CarLife frame: ${error.message}")
+        reportFailure(error)
+        requestClose()
+    }
+
+    private fun reportStatus(status: CarLifeStatus) {
+        val observer = synchronized(stateLock) {
+            lastStatus = status
+            activePresentation?.observer
+        }
+        observer?.onStatus(status)
+    }
+
+    private fun reportSessionActive() {
+        val observer = synchronized(stateLock) {
+            sessionActive = true
+            activePresentation?.observer
+        }
+        observer?.onSessionActive()
+    }
+
+    private fun reportSessionEnded() {
+        val observer = synchronized(stateLock) {
+            if (sessionEnded) return
+            sessionEnded = true
+            activePresentation?.observer
+        }
+        observer?.onSessionEnded()
+    }
+
+    private fun reportScreenStream(active: Boolean) {
+        val observer = synchronized(stateLock) {
+            if (screenStreamActive == active) return
+            screenStreamActive = active
+            activePresentation?.observer
+        }
+        observer?.onScreenStreamChanged(active)
+    }
+
+    private fun debug(message: String) {
+        Log.i(TAG, message)
+        currentObserver()?.onDebugLog(message)
+    }
+
+    private fun currentObserver(): CarLifeSessionObserver? =
+        synchronized(stateLock) { activePresentation?.observer }
+
+    private fun replaceSurface(
+        presentation: DefaultCarLifePresentation,
+        surface: Surface?,
+    ) {
+        val previous = synchronized(operationLock) {
+            if (closeRequested.get() || activePresentation !== presentation) return
+            val current = presentation.surface
+            if (current === surface) return
+            presentation.surface = surface
+            current
+        }
+        presentationDispatcher.dispatch {
+            if (previous != null) media.detachSurface(previous)
+            if (surface != null && isActive(presentation)) media.attachSurface(surface)
+        }
+    }
+
+    private fun detachSurface(
+        presentation: DefaultCarLifePresentation,
+        surface: Surface,
+    ) {
+        val detached = synchronized(operationLock) {
+            if (activePresentation !== presentation || presentation.surface !== surface) {
+                false
+            } else {
+                presentation.surface = null
+                true
+            }
+        }
+        if (detached) presentationDispatcher.dispatch { media.detachSurface(surface) }
+    }
+
+    private fun closePresentation(presentation: DefaultCarLifePresentation) =
+        synchronized(operationLock) {
+            if (activePresentation !== presentation) {
+                presentation.retire()
+                return
+            }
+            presentation.retire()
+            synchronized(stateLock) {
+                if (activePresentation === presentation) activePresentation = null
+            }
+        }
+
+    private fun sendTouch(
+        presentation: DefaultCarLifePresentation,
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean {
+        if (!isActive(presentation)) return false
+        val command = TouchCommand(
+            presentation = presentation,
+            action = action,
+            viewX = viewX,
+            viewY = viewY,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+        )
+        if (action == MotionEvent.ACTION_MOVE) {
+            return enqueueLatestTouchMove(command)
+        }
+        touchMetrics.recordSubmitted(wasCoalesced = false, boundary = true)
+        logTouchMetricsIfDue()
+        val pendingMove = synchronized(touchDispatchLock) {
+            touchMoveDrainGeneration++
+            touchMoveDrainScheduled = false
+            pendingTouchMove.also { pendingTouchMove = null }
+        }
+        return presentationDispatcher.dispatch {
+            pendingMove?.let(::dispatchTouch)
+            dispatchTouch(command)
+        }
+    }
+
+    private fun enqueueLatestTouchMove(command: TouchCommand): Boolean =
+        synchronized(touchDispatchLock) {
+            pendingTouchMove = command
+            if (touchMoveDrainScheduled) {
+                touchMetrics.recordSubmitted(wasCoalesced = true, boundary = false)
+                logTouchMetricsIfDue()
+                return@synchronized true
+            }
+            touchMetrics.recordSubmitted(wasCoalesced = false, boundary = false)
+            logTouchMetricsIfDue()
+            scheduleTouchMoveDrainLocked()
+        }
+
+    private fun scheduleTouchMoveDrainLocked(): Boolean {
+        touchMoveDrainScheduled = true
+        val generation = ++touchMoveDrainGeneration
+        if (presentationDispatcher.dispatch { drainTouchMove(generation) }) return true
+        if (touchMoveDrainGeneration == generation) {
+            pendingTouchMove = null
+            touchMoveDrainScheduled = false
+        }
+        touchMetrics.recordDropped()
+        logTouchMetricsIfDue()
+        return false
+    }
+
+    private fun drainTouchMove(generation: Long) {
+        val command = synchronized(touchDispatchLock) {
+            if (
+                !touchMoveDrainScheduled ||
+                touchMoveDrainGeneration != generation
+            ) {
+                return@synchronized null
+            }
+            touchMoveDrainScheduled = false
+            pendingTouchMove.also { pendingTouchMove = null }
+        } ?: return
+        dispatchTouch(command)
+        synchronized(touchDispatchLock) {
+            if (pendingTouchMove != null && !touchMoveDrainScheduled) {
+                scheduleTouchMoveDrainLocked()
+            }
+        }
+    }
+
+    private fun dispatchTouch(command: TouchCommand) {
+        if (!isActive(command.presentation)) {
+            touchMetrics.recordDropped()
+            logTouchMetricsIfDue()
+            return
+        }
+        val sent = media.sendTouch(
+            command.action,
+            command.viewX,
+            command.viewY,
+            command.viewWidth,
+            command.viewHeight,
+        )
+        touchMetrics.recordDispatched()
+        if (!sent) touchMetrics.recordDropped()
+        logTouchMetricsIfDue()
+    }
+
+    private fun logTouchMetricsIfDue() {
+        val snapshot = touchMetrics.snapshotIfDue() ?: return
+        if (snapshot.submitted + snapshot.dispatched + snapshot.dropped == 0L) return
+        Log.i(
+            TAG,
+            "touch submitted=${snapshot.submitted} coalesced=${snapshot.coalesced} " +
+                "dispatched=${snapshot.dispatched} dropped=${snapshot.dropped} " +
+                "boundaries=${snapshot.boundaries}",
+        )
+    }
+
+    private fun sendHardKey(keyCode: Int): Boolean {
+        if (!isProtocolActive()) return false
+        return presentationDispatcher.dispatch {
+            if (isProtocolActive()) media.sendHardKey(keyCode)
+        }
+    }
+
+    private fun isActive(presentation: DefaultCarLifePresentation): Boolean =
+        synchronized(stateLock) {
+            !closeRequested.get() && activePresentation === presentation
+        }
+
+    private fun isProtocolActive(): Boolean =
+        synchronized(stateLock) {
+            !closeRequested.get() && sessionActive && !sessionEnded
+        }
+
+    private fun detachRetiredSurface(surface: Surface) {
+        presentationDispatcher.dispatch { media.detachSurface(surface) }
+    }
+
+    private inner class DefaultCarLifePresentation(
+        private val session: DefaultCarLifeSession,
+        val observer: CarLifeSessionObserver,
+    ) : CarLifePresentation {
+        var surface: Surface? = null
+        private var retired = false
+
+        override fun replaceSurface(surface: Surface?) {
+            if (!retired) session.replaceSurface(this, surface)
+        }
+
+        override fun detachSurface(surface: Surface) {
+            if (!retired) session.detachSurface(this, surface)
+        }
+
+        override fun sendTouch(
+            action: Int,
+            viewX: Float,
+            viewY: Float,
+            viewWidth: Int,
+            viewHeight: Int,
+        ): Boolean =
+            !retired && session.sendTouch(
+                this,
+                action,
+                viewX,
+                viewY,
+                viewWidth,
+                viewHeight,
+            )
+
+        override fun close() {
+            if (!retired) session.closePresentation(this)
+        }
+
+        fun retire() {
+            if (retired) return
+            retired = true
+            surface?.let(session::detachRetiredSurface)
+            surface = null
+        }
+
+        fun replay(state: ReplayState) {
+            if (state.sessionActive) observer.onSessionActive()
+            state.status?.let(observer::onStatus)
+            if (state.screenStreamActive) observer.onScreenStreamChanged(true)
+            if (state.sessionEnded) observer.onSessionEnded()
+        }
+    }
+
+    private data class ReplayState(
+        val status: CarLifeStatus?,
+        val sessionActive: Boolean,
+        val sessionEnded: Boolean,
+        val screenStreamActive: Boolean,
+    )
+
+    private data class TouchCommand(
+        val presentation: DefaultCarLifePresentation,
+        val action: Int,
+        val viewX: Float,
+        val viewY: Float,
+        val viewWidth: Int,
+        val viewHeight: Int,
+    )
+
+    companion object {
+        const val TAG = "CarLifeSession"
+        const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
+        const val PROTOCOL_TIMEOUT_MILLIS = 20_000L
+        const val MEDIA_START_TIMEOUT_MILLIS = 15_000L
+        const val NANOS_PER_MILLISECOND = 1_000_000L
+        const val HEARTBEAT_START_PROGRESS = 30
+        const val HEARTBEAT_INITIAL_DELAY_MILLIS = 10L
+        const val HEARTBEAT_INTERVAL_MILLIS = 1_000L
+    }
+}
+
+private const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100
+private const val DEFAULT_TARGET_VIDEO_FRAME_RATE = 60

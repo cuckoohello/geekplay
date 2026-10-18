@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "manufacturers": [
+    {
+      "id": "geely",
+      "facts": {
+        "presentation": {
+          "defaultVehicleName": "GEELY"
+        },
+        "capabilities": [
+          "OEM_VOICE_INPUT"
+        ]
+      }
+    }
+  ],
+  "platforms": [
+    {
+      "manufacturer": "geely",
+      "id": "ge13",
+      "systemFamily": "gkui",
+      "facts": {
+        "capabilities": [
+          "EXTERNAL_WIRELESS_BLUETOOTH",
+          "OEM_PRIVATE_SOFT_AP_CONTROL",
+          "OEM_NAVIGATION_MIXING"
+        ]
+      }
+    }
+  ],
+  "models": [
+    {
+      "manufacturer": "geely",
+      "platform": "ge13",
+      "id": "e01",
+      "facts": {
+        "display": {
+          "widthPixels": 1920,
+          "heightPixels": 720,
+          "orientation": "FIXED_LANDSCAPE"
+        },
+        "capabilities": [
+          "READ_ONLY_PLATFORM_DIAGNOSTICS",
+          "CENTER_CONSOLE_MEDIA_INPUT",
+          "VEHICLE_STATUS",
+          "DAYTIME_RUNNING_LIGHT_CONTROL"
+        ],
+        "vehicleStatus": {
+          "chargingConnectors": [
+            "GB_T"
+          ]
+        }
+      }
+    }
+  ],
+  "variants": [
+    {
+      "profileId": "geely.e01.ge13.gkui",
+      "manufacturer": "geely",
+      "platform": "ge13",
+      "model": "e01",
+      "systemFamily": "gkui",
+      "androidBuild": {
+        "brands": [
+          "NEUSOFT"
+        ],
+        "models": [
+          "E01"
+        ],
+        "devices": [
+          "GE13QJ"
+        ],
+        "fingerprintPrefixes": [
+          "NEUSOFT/"
+        ]
+      }
+    }
+  ]
+}
