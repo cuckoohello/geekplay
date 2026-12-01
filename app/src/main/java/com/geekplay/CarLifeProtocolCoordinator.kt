@@ -26,12 +26,12 @@ import com.geekplay.protocol.carlife.AndroidCarLifeStartupPrerequisiteController
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
 import com.geekplay.protocol.carlife.CarLifeStartupPrerequisiteEvent
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
+import com.geekplay.platform.android.location.AndroidVehicleLocationSource
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProjectionProblem
@@ -43,8 +43,10 @@ import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.CarLifeStatus
 import com.geekplay.recovery.ProjectionRecoveryState
 import com.geekplay.recovery.sourceMethodOrNull
+import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostCommandCallbacks
+import com.geekplay.ui.host.EmptyHostProtocolSettingsUiState
 import com.geekplay.ui.host.HostSettingsUiState
 import com.geekplay.ui.host.HostUiCallbacks
 import com.geekplay.ui.host.HostUiShell
@@ -52,7 +54,7 @@ import com.geekplay.ui.host.HostUiState
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
 import com.geekplay.vehicle.DisplaySize
-import java.io.Closeable
+import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.concurrent.Executors
 
 internal class CarLifeProtocolCoordinator(
@@ -76,16 +78,11 @@ internal class CarLifeProtocolCoordinator(
         get() = activity.hostStore.settings
     private val projectionApplication
         get() = activity.hostStore.projectionApplication
-    private val connectionDiscoveryPresenter
-        get() = activity.hostStore.connectionDiscoveryPresenter
-    private val settingsSupportController
-        get() = activity.hostStore.settingsSupportController
     private val presentationMountController
         get() = activity.hostStore.presentationMountController
     private val statusPresenter = CarLifeStatusPresenter(this)
     private val failurePresenter = CarLifeFailurePresenter(this)
     private val connectionPresenter = CarLifeConnectionPresenter()
-    private val manualHotspotErrorPresenter = ManualHotspotErrorPresenter(this)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-host-io").apply { isDaemon = true }
@@ -116,13 +113,6 @@ internal class CarLifeProtocolCoordinator(
         get() = productSettings.performance
     private val networkSettings
         get() = productSettings.networkFor(effectiveCarLifeMethod())
-    private val uiMode: HostUiId
-        get() = hostSettings.uiMode
-    private val mountedSettingsPersistImmediately: Boolean
-        get() =
-            activity.hostStore.hostUiCatalog
-                .require(activity.hostStore.uiMountController.mountedProviderId ?: uiMode)
-                .settingsPersistImmediately
     private val settingsOpen: Boolean
         get() = settingsController.isEditing
     private var systemDarkMode = false
@@ -130,11 +120,30 @@ internal class CarLifeProtocolCoordinator(
         protocolId = protocolId,
         usbMethod = CarLifeConnectionMethods.USB,
     )
-    private val uiMountController
-        get() = activity.hostStore.uiMountController
+    override val connectionPending: Boolean
+        get() = connectionStart.startRequested && !projectionApplication.userDisconnected
+
     private val hostUi: HostUiShell?
-        get() = uiMountController.current
-    private val hostObservations = mutableListOf<Closeable>()
+        get() = activity.hostStore.mountedHostUi
+    private val sessionEventPresenter = CarLifeSessionEventPresenter(
+        statusPresenter = statusPresenter,
+        connectionPresenter = connectionPresenter,
+        onSessionAttachedAccepted = { displaySize ->
+            connectionStart.markStartConsumed()
+            displayController.attach(displaySize)
+        },
+        onRecoveryHandoff = ::render,
+        shouldPresentStoppedSession = {
+            !isDestroyed && !switchingProtocol
+        },
+        onFailure = ::showFailure,
+        log = ::appendLog,
+        showVideoGeometry = { geometry -> hostUi?.setVideoGeometry(geometry) },
+        showStage = { stage, attention, step ->
+            setStage(stage, attention = attention, step = step)
+        },
+        render = ::render,
+    )
     private val sessionControllerDelegate = lazy {
         CarLifeSessionController(
             application = projectionApplication,
@@ -142,51 +151,7 @@ internal class CarLifeProtocolCoordinator(
             mainHandler = mainHandler,
             worker = ioExecutor,
             warningTimeoutMillis = SESSION_CLOSE_TIMEOUT_MILLIS,
-            observer = object : CarLifeSessionControllerObserver {
-                override fun onSessionAttached(displaySize: DisplaySize) {
-                    connectionStart.markStartConsumed()
-                    displayController.attach(displaySize)
-                }
-
-                override fun onSessionEnded(disposition: CarLifeSessionEndDisposition) {
-                    when (disposition) {
-                        CarLifeSessionEndDisposition.RECOVERY_HANDOFF -> render()
-                        CarLifeSessionEndDisposition.STOPPED -> {
-                            if (!isDestroyed && !switchingProtocol) {
-                                setStage(
-                                    getString(R.string.carlife_status_session_ended),
-                                    attention = true,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                override fun onTransportError(error: CarLifeFailure) {
-                    showFailure(error)
-                }
-
-                override fun onDebugLog(message: String) {
-                    appendLog(message)
-                }
-
-                override fun onStatus(status: CarLifeStatus) {
-                    if (status is CarLifeStatus.Failed) {
-                        showFailure(status.error)
-                        return
-                    }
-                    val presentation = statusPresenter.present(status) ?: return
-                    presentation.wirelessNetworkSummary?.let {
-                        connectionPresenter.updateWirelessNetworkSummary(it)
-                    }
-                    presentation.videoGeometry?.let { hostUi?.setVideoGeometry(it) }
-                    presentation.stage?.let(::setStage)
-                }
-
-                override fun onScreenStreamChanged(active: Boolean) {
-                    render()
-                }
-            },
+            observer = sessionEventPresenter,
         )
     }
     private val sessionController: CarLifeSessionController
@@ -226,20 +191,6 @@ internal class CarLifeProtocolCoordinator(
                 recovery?.let(::maybeStartRecoveryReconnect)
             },
         )
-    private val controllerRestoreConfirmation =
-        ProjectionControllerRestoreConfirmationController(
-            context = this,
-            settingsSupport = settingsSupportController,
-            onUnavailable = ::render,
-        )
-    private val exitConfirmation =
-        ApplicationExitConfirmationController(
-            context = this,
-            canShow = {
-                !switchingProtocol && !sessionController.stopInProgress
-            },
-            onConfirm = ::exitApplication,
-        )
     private val touchController = CarLifeTouchController()
     private val displayController = CarLifeDisplayController(
         settingsOpen = { settingsOpen },
@@ -261,7 +212,7 @@ internal class CarLifeProtocolCoordinator(
             onRememberedDeviceChanged = {
                 mainHandler.post {
                     if (!isDestroyed) {
-                        connectionDiscoveryPresenter.reloadCached(
+                        activity.hostStore.reloadCachedConnectionCandidates(
                             CarLifeConnectionMethods.WIFI_DIRECT,
                         )
                     }
@@ -298,8 +249,8 @@ internal class CarLifeProtocolCoordinator(
             override fun onDetached(transitionExpected: Boolean) {
                 if (
                     sessionController.activeMethod
-                        ?.let(activity.hostStore.protocolCatalog::method)
-                        ?.kind == ConnectionMethodKind.WIRELESS
+                        ?.let(activity.hostStore::connectionMethodKind) ==
+                    ConnectionMethodKind.WIRELESS
                 ) return
                 if (transitionExpected) {
                     setStage(getString(R.string.carlife_status_waiting_reenumeration))
@@ -318,7 +269,7 @@ internal class CarLifeProtocolCoordinator(
                 isDestroyed ||
                 effectiveCarLifeMethodKind() != ConnectionMethodKind.USB ||
                 displayController.size == null ||
-                !startupPrerequisites.state.readyToStart
+                !connectionStart.startRequested
         },
     )
 
@@ -335,16 +286,25 @@ internal class CarLifeProtocolCoordinator(
             resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
         loadSettings()
-        hostObservations += connectionDiscoveryPresenter.observe {
-            if (isDestroyed) return@observe
-            render()
-            val carLife = connectionDiscoveryPresenter.snapshot(
-                CarLifeConnectionMethods.WIFI_DIRECT,
-            )
-            if (carLife?.refreshing == false && connectionStart.wirelessStartRequested) {
-                maybePrepareCurrentDevice()
-            }
-        }
+        activity.hostStore.observeProductState(
+            onConnectionDiscoveryChanged = {
+                if (!isDestroyed) {
+                    render()
+                    val carLife = activity.hostStore.connectionDiscoverySnapshot(
+                        CarLifeConnectionMethods.WIFI_DIRECT,
+                    )
+                    if (
+                        carLife?.refreshing == false &&
+                        connectionStart.wirelessStartRequested
+                    ) {
+                        maybePrepareCurrentDevice()
+                    }
+                }
+            },
+            onSettingsSupportChanged = {
+                if (!isFinishing && !isDestroyed) render()
+            },
+        )
         val resumingCarLifeRecovery =
             projectionApplication.phase == ProjectionPhase.RECOVERING &&
                 projectionApplication.recoveryState.sourceMethodOrNull() ==
@@ -373,11 +333,8 @@ internal class CarLifeProtocolCoordinator(
         )
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         usbHost.register()
-        applySystemBars()
+        activity.hostStore.applySystemBars()
         setContentView(buildContentView())
-        hostObservations += settingsSupportController.observe {
-            if (!isFinishing && !isDestroyed) render()
-        }
         recoveryUiController.start()
         onBackPressedDispatcher.addCallback(
             activity,
@@ -390,16 +347,19 @@ internal class CarLifeProtocolCoordinator(
                             cancelSettings()
                         }
                     } else {
-                        exitConfirmation.show()
+                        activity.hostStore.requestApplicationExit()
                     }
                 }
             },
         )
 
         startupPrerequisites.refresh()
-        startupPrerequisites.requestStartupPrerequisites()
+        requestStartupPrerequisites()
 
-        if (!adoptSession()) {
+        if (adoptSession()) {
+            ProjectionSessionService.start(applicationContext)
+        } else {
+            startProjectionSessionServiceIfRequested()
             if (
                 effectiveCarLifeMethodKind() ==
                 ConnectionMethodKind.WIRELESS
@@ -418,18 +378,60 @@ internal class CarLifeProtocolCoordinator(
         }
     }
 
+    private fun requestStartupPrerequisites() {
+        if (projectionApplication.userDisconnected || (!connectionStart.startRequested &&
+            projectionApplication.phase != ProjectionPhase.RECOVERING)) return
+        if (effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS) {
+            activity.hostStore.requestConnectionPermissions(effectiveCarLifeMethod()) { granted ->
+                if (isDestroyed || projectionApplication.userDisconnected || !connectionStart.startRequested) return@requestConnectionPermissions
+                if (granted) {
+                    startProjectionSessionServiceIfRequested()
+                    maybePrepareCurrentDevice()
+                } else {
+                    connectionStart.pause()
+                    setStage(getString(com.geekplay.ui.host.R.string.host_ui_action_grant_permission), attention = true, retryAvailable = true)
+                }
+                render()
+            }
+        } else {
+            startProjectionSessionServiceIfRequested()
+            maybePrepareCurrentDevice()
+        }
+    }
+
+    private fun startProjectionSessionServiceIfRequested() {
+        if (
+            connectionStart.usbLaunch ||
+            connectionStart.wirelessStartRequested ||
+            projectionApplication.phase != ProjectionPhase.IDLE
+        ) {
+            ProjectionSessionService.start(applicationContext)
+        }
+    }
+
     private fun onStartupPrerequisiteEvent(
         event: CarLifeStartupPrerequisiteEvent,
     ) {
         when (event) {
-            is CarLifeStartupPrerequisiteEvent.MicrophonePermissionResolved -> {
-                appendLog(
-                    if (event.granted) {
-                        "Microphone permission granted"
+            is CarLifeStartupPrerequisiteEvent.LocationPermissionResolved -> {
+                if (!event.preciseLocationGranted && productSettings.location.reportingEnabled) {
+                    settingsController.editProduct {
+                        it.copy(location = it.location.copy(reportingEnabled = false))
+                    }
+                    if (settingsOpen) {
+                        settingsController.persistDraft()
                     } else {
-                        "Microphone permission denied"
-                    },
-                )
+                        settingsController.commitProduct(productSettings.normalized())
+                    }
+                    appendLog(
+                        if (event.approximateLocationGranted) {
+                            "Precise location permission denied; location reporting disabled"
+                        } else {
+                            "Location permission denied; location reporting disabled"
+                        },
+                    )
+                }
+                render()
                 maybePrepareCurrentDevice()
             }
         }
@@ -465,18 +467,42 @@ internal class CarLifeProtocolCoordinator(
             trigger = target.trigger,
         )
         if (connectionStart.usbLaunch) usbHost.attach(intent.usbDevice())
+        startProjectionSessionServiceIfRequested()
+        requestStartupPrerequisites()
         maybePrepareCurrentDevice()
         render()
     }
 
     override fun onResume() {
-        settingsSupportController.refreshDaytimeRunningLight()
         startupPrerequisites.refresh()
+        requestStartupPrerequisites()
         if (projectionApplication.phase == ProjectionPhase.IDLE) {
             refreshWirelessCarLifeCandidates()
         }
         maybePrepareCurrentDevice()
+        render()
     }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus) {
+            activity.hostStore.applySystemBars()
+            render()
+        }
+    }
+
+    override fun onUserDisconnected() {
+        if (!projectionApplication.userDisconnected) return
+        connectionStart.pause()
+        sessionController.detach()
+        setStage(getString(if (projectionApplication.userDisconnectInProgress) {
+            R.string.projection_status_disconnecting
+        } else {
+            R.string.projection_status_disconnected
+        }))
+        render()
+    }
+
+    override fun onMediaMuteStateChanged() = render()
 
     override fun onConfigurationChanged(configuration: Configuration) {
         val previousHostDark = hostSettings.appearance.resolveDark(systemDarkMode)
@@ -486,7 +512,7 @@ internal class CarLifeProtocolCoordinator(
         if (previousHostDark != hostSettings.appearance.resolveDark(systemDarkMode)) {
             remountHostUi()
         }
-        applySystemBars()
+        activity.hostStore.applySystemBars()
         hostUi?.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         hostUi?.videoView?.post {
             val view = hostUi?.videoView ?: return@post
@@ -494,17 +520,9 @@ internal class CarLifeProtocolCoordinator(
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (hasFocus) applySystemBars()
-    }
-
     override fun close() {
         usbHost.close()
-        hostObservations.forEach(Closeable::close)
-        hostObservations.clear()
         recoveryUiController.close()
-        controllerRestoreConfirmation.close()
-        exitConfirmation.close()
         stopTransactionController.close()
         releaseSurface()
         if (sessionControllerDelegate.isInitialized()) sessionController.close()
@@ -531,8 +549,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun buildContentView(): View {
-        val shell = uiMountController.mount(
-            providerId = uiMode,
+        val shell = activity.hostStore.mountHostUi(
             settingsState = buildSettingsUiState(),
             videoOutput = HostVideoOutput.DIRECT_SURFACE,
             callbacks = HostUiCallbacks(
@@ -565,7 +582,7 @@ internal class CarLifeProtocolCoordinator(
     private fun remountHostUi() {
         releaseSurface()
         setContentView(buildContentView())
-        applySystemBars()
+        activity.hostStore.applySystemBars()
     }
 
     private fun releaseSurface() {
@@ -574,15 +591,8 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun buildSettingsUiState(): HostSettingsUiState {
-        val support = settingsSupportController.uiState()
-        return HostSettingsUiState(
-            productIdentity = activity.hostStore.productIdentity,
-            draft = productSettings,
-            protocolSettings = protocolSettings,
-            protocolSettingsContributions =
-                activity.hostStore.protocolRegistrations.settingsContributions,
-            availableHotspotModes =
-                activity.hostStore.protocolRegistrations.availableNetworkModes(),
+        return activity.hostStore.buildSettingsUiState(
+            protocolUiState = EmptyHostProtocolSettingsUiState,
             hotspotSummary =
                 if (
                     effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS
@@ -593,156 +603,128 @@ internal class CarLifeProtocolCoordinator(
                 } else {
                     getString(R.string.carlife_settings_wired_usb)
                 },
-            manualHotspotError = manualHotspotError(),
-            daytimeRunningLight = support.daytimeRunningLight,
-            headUnitDiagnostics = support.headUnitDiagnostics,
-            projectionControllerMaintenance = support.projectionControllerMaintenance,
-            appVersionName = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
-            canExitApplication = true,
+            manualHotspotError = activity.hostStore.manualHotspotError(),
             connection = buildConnectionUiState(),
         )
     }
 
     private fun buildConnectionUiState(): HostConnectionUiState =
-        HostConnectionRuntimeSnapshot(
-            method = sessionController.activeMethod ?: effectiveCarLifeMethod(),
-            applicationPhase = projectionApplication.phase,
-            hasSession = sessionController.hasConnection,
-            screenStreamActive = sessionController.isScreenStreamActive,
-            stopInProgress = sessionController.stopInProgress,
-            requiresAttention = connectionPresenter.state.requiresAttention,
-            status = connectionPresenter.state.stage.ifBlank {
-                getString(R.string.carlife_status_waiting_device)
-            },
-            problem = connectionPresenter.state.problem,
-            retryAvailable = connectionPresenter.state.retryAvailable,
-            capabilities = activity.hostStore.protocolRegistrations.capabilities(
-                context = this,
-                settings = productSettings,
-                wiredDisabledReason =
-                    getString(R.string.projection_wired_disabled_charge_only),
-                wirelessDisabledReason =
-                    getString(R.string.projection_wireless_disabled),
+        activity.hostStore.buildConnectionUiState(
+            snapshot = HostProtocolConnectionSnapshot(
+                method = sessionController.activeMethod ?: effectiveCarLifeMethod(),
+                applicationPhase = projectionApplication.phase,
+                startPending = connectionStart.startRequested && !projectionApplication.userDisconnected,
+                hasSession = sessionController.hasConnection,
+                screenStreamActive = sessionController.isScreenStreamActive,
+                stopInProgress = sessionController.stopInProgress,
+                requiresAttention = connectionPresenter.state.requiresAttention,
+                status = connectionPresenter.state.stage.ifBlank {
+                    getString(R.string.carlife_status_waiting_device)
+                },
+                problem = connectionPresenter.state.problem,
+                retryAvailable = connectionPresenter.state.retryAvailable,
+                step = connectionPresenter.state.step,
             ),
-            discovery = connectionDiscoveryPresenter.state,
-        ).toUiState()
+        )
 
     private fun onSettingsCommand(command: HostSettingsCommand) {
+        val previous = productSettings
+        if (!activity.hostStore.applySettingsCommand(command, buildConnectionUiState(), ::logSettingsCommandRejection)) {
+            render()
+            return
+        }
         when (command) {
-            is HostSettingsCommand.SetProtocolEnabled -> {
-                applyPreparedSettings(
-                    activity.hostStore.settingsCommandController.prepare(
-                        command = command,
-                        state = buildConnectionUiState(),
-                        settings = productSettings,
-                        editing = settingsOpen,
-                    ),
-                )
-            }
-            is HostSettingsCommand.SetConnectionKindEnabled -> {
-                applyPreparedSettings(
-                    activity.hostStore.settingsCommandController.prepare(
-                        command = command,
-                        state = buildConnectionUiState(),
-                        settings = productSettings,
-                        editing = settingsOpen,
-                    ),
-                )
-            }
             is HostSettingsCommand.ChangeHost -> {
-                settingsController.editProduct { it.copy(host = command.value) }
-            }
-            is HostSettingsCommand.ChangeAudio -> {
-                settingsController.editProduct { it.copy(audio = command.value) }
-            }
-            is HostSettingsCommand.ChangePerformance -> {
-                settingsController.editProduct {
-                    it.copy(performance = command.value.normalized())
+                if (command.value.appearance != previous.host.appearance) {
+                    sessionController.updateAppearance(command.value.appearance)
                 }
             }
-            is HostSettingsCommand.ChangeConnectionPreferences -> {
-                if (
-                    applyPreparedSettings(
-                        activity.hostStore.settingsCommandController.prepare(
-                            command = command,
-                            state = buildConnectionUiState(),
-                            settings = productSettings,
-                            editing = settingsOpen,
-                        ),
-                    )
-                ) {
-                    render()
+            is HostSettingsCommand.ChangeLocation -> {
+                if (command.value.reportingEnabled && !startupPrerequisites.state.preciseLocationAvailable) {
+                    startupPrerequisites.requestLocationPermission()
                 }
             }
-            is HostSettingsCommand.ChangeProtocolSettings -> {
-                settingsController.setDraft(
-                    protocol = protocolSettings.applying(command.change),
-                )
-            }
-            HostSettingsCommand.Persist -> persistSettingsDraft()
+            is HostSettingsCommand.ChangeProtocolSettings -> Unit
             HostSettingsCommand.Save -> saveSettings()
             HostSettingsCommand.Cancel -> cancelSettings()
+            is HostSettingsCommand.ChangeAudio,
+            is HostSettingsCommand.ChangeConnectionPreferences -> render()
+            is HostSettingsCommand.SetProtocolEnabled,
+            is HostSettingsCommand.SetConnectionKindEnabled,
+            is HostSettingsCommand.ChangePerformance,
+            HostSettingsCommand.Persist -> Unit
         }
     }
 
-    private fun applyPreparedSettings(result: PrepareHostSettingsResult): Boolean =
-        when (result) {
-            is PrepareHostSettingsResult.Ready -> {
-                settingsController.setDraft(product = result.settings)
-                true
-            }
-            is PrepareHostSettingsResult.Rejected -> {
-                appendLog("Settings command rejected: ${result.reason}")
-                false
-            }
-        }
+    private fun logSettingsCommandRejection(reason: HostSettingsCommandRejection) {
+        appendLog("Settings command rejected: $reason")
+    }
 
     private fun onConnectionCommand(command: HostConnectionCommand) {
         when (command) {
             is HostConnectionCommand.SelectProtocol -> {
-                val prepared =
-                    activity.hostStore.connectionCommandController.prepareProtocolSelection(
+                if (
+                    activity.hostStore.selectProtocol(
                         protocolId = command.protocolId,
                         state = buildConnectionUiState(),
-                        settings = productSettings,
-                    ) as? PrepareHostConnectionResult.Ready ?: return
-                settingsController.setDraft(product = prepared.settings)
+                        persistWhenIdle = !settingsOpen,
+                    ) == null
+                ) return
                 connectionStart.pause()
-                if (settingsOpen) {
-                    render()
-                } else {
-                    settingsController.commitProduct(productSettings.normalized())
-                    render()
+                if (!settingsOpen && command.protocolId != protocolId) {
+                    activity.switchProtocol(ProjectionLaunchTarget(
+                        productSettings.projection.methodKeyFor(command.protocolId),
+                        ProjectionLaunchTrigger.USER_OPEN,
+                    ))
+                    return
                 }
+                render()
             }
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
             HostConnectionCommand.Disconnect -> disconnectProjectionFromSettings()
             HostConnectionCommand.ReturnToProjection -> returnToProjection()
             is HostConnectionCommand.SelectCandidate -> {
-                connectionDiscoveryPresenter.selectCandidate(
+                activity.hostStore.selectConnectionCandidate(
                     method = command.methodKey,
                     candidateId = command.candidateId,
                 ) {
                     render()
                 }
             }
-            is HostConnectionCommand.RefreshCandidates ->
-                connectionDiscoveryPresenter.refreshCandidates(command.methodKey)
+            is HostConnectionCommand.RefreshCandidates -> {
+                if (!buildConnectionUiState().connectEnabled) return
+                activity.hostStore.refreshCandidatesFromUser(command.methodKey, ::render)
+            }
         }
     }
 
     private fun onVehicleCommand(command: HostVehicleCommand) {
-        when (command) {
-            is HostVehicleCommand.SetDaytimeRunningLight ->
-                settingsSupportController.setDaytimeRunningLightEnabled(command.enabled)
-        }
+        if (activity.hostStore.submitVehicleCommand(command)) render()
+    }
+
+    override fun onSteeringWheelLearningCompleted(
+        keyCode: Int,
+        command: VehicleInputCommand,
+    ) {
+        activity.hostStore.persistSettingsDraftIfValid()
+        appendLog(
+            getString(
+                com.geekplay.ui.host.R.string.host_settings_steering_wheel_learned,
+                keyCode,
+                command.name,
+            ),
+        )
+        render()
     }
 
     private fun onMaintenanceCommand(command: HostMaintenanceCommand) {
-        settingsSupportController.submitMaintenance(
+        activity.hostStore.submitMaintenanceCommand(
             command = command,
-            onRestoreRequested = ::confirmRestoreOriginalProjectionController,
-            onExitRequested = exitConfirmation::show,
+            onUnavailable = ::render,
+            onPermissionsChanged = {
+                startupPrerequisites.refresh()
+                render()
+            },
             onExternalActivityFailure = { error ->
                 appendLog(
                     "System settings are unavailable: " +
@@ -753,6 +735,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun onProtocolCommand(command: HostProtocolCommand) {
+        if (buildConnectionUiState().disconnectEnabled) return
         appendLog(
             "Protocol command for ${command.protocolId.value} is unavailable from CarLife",
         )
@@ -769,19 +752,15 @@ internal class CarLifeProtocolCoordinator(
     private fun openSettings() {
         if (settingsOpen || switchingProtocol) return
         settingsController.beginEdit()
-        applySystemBars()
+        activity.hostStore.applySystemBars()
         render()
         refreshWirelessCarLifeCandidates()
     }
 
     private fun refreshWirelessCarLifeCandidates() {
-        connectionDiscoveryPresenter.refreshCandidates(
+        activity.hostStore.refreshConnectionCandidates(
             CarLifeConnectionMethods.WIFI_DIRECT,
         )
-    }
-
-    private fun confirmRestoreOriginalProjectionController() {
-        controllerRestoreConfirmation.show()
     }
 
     private fun startProjectionFromHome(intent: HostConnectionCommand.Start) {
@@ -792,18 +771,16 @@ internal class CarLifeProtocolCoordinator(
         ) {
             return
         }
-        if (settingsOpen && manualHotspotError() != null) {
+        if (settingsOpen && activity.hostStore.manualHotspotError() != null) {
             render()
             return
         }
-        val prepared = activity.hostStore.connectionCommandController.prepareStart(
+        val prepared = activity.hostStore.prepareConnectionStart(
             intent = intent,
             state = buildConnectionUiState(),
-            settings = productSettings,
-        ) as? PrepareHostConnectionResult.Ready ?: return
+        ) ?: return
         val nextProjection = prepared.settings.projection
         val kind = prepared.capability.kind
-        settingsController.setDraft(product = prepared.settings)
         connectionStart.startFromHome(
             kind = kind,
             startsOwnedProtocol = intent.protocol == protocolId,
@@ -822,6 +799,8 @@ internal class CarLifeProtocolCoordinator(
                 trigger = ProjectionLaunchTrigger.USER_START,
             )
         ) return
+        startProjectionSessionServiceIfRequested()
+        requestStartupPrerequisites()
         maybePrepareCurrentDevice()
     }
 
@@ -831,56 +810,50 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun disconnectProjectionFromSettings() {
-        stopTransactionController.disconnect()
-    }
-
-    private fun manualHotspotError(): String? {
-        return manualHotspotErrorPresenter.present(
-            product = productSettings,
-            catalog = activity.hostStore.protocolCatalog,
-        )
+        projectionApplication.disconnectByUser()
     }
 
     private fun cancelSettings() {
+        val draftAppearance = hostSettings.appearance
+        activity.hostStore.cancelSteeringWheelLearning()
         settingsController.cancelDraft()
+        if (hostSettings.appearance != draftAppearance) {
+            sessionController.updateAppearance(hostSettings.appearance)
+        }
+        activity.hostStore.updateSteeringWheelBindings(productSettings.steeringWheel)
         remountHostUi()
         maybePrepareCurrentDevice()
     }
 
     private fun saveSettings() {
-        if (manualHotspotError() != null) {
+        if (activity.hostStore.manualHotspotError() != null) {
             render()
             return
         }
         val next = productSettings.normalized()
         val commit = settingsController.saveDraft(next, protocolSettings)
-        applySystemBars()
+        activity.hostStore.applySystemBars()
         if (
+            commit.previous.projection.selectedProtocol != next.projection.selectedProtocol &&
             switchProtocolIfNeeded(
                 projection = next.projection,
-                trigger = ProjectionLaunchTrigger.USER_START,
+                trigger = ProjectionLaunchTrigger.USER_OPEN,
             )
         ) return
+        activity.hostStore.updateSteeringWheelBindings(next.steeringWheel)
+        activity.hostStore.cancelSteeringWheelLearning()
         val impact = commit.impact
         if (impact.remountHostUi) remountHostUi() else render()
-        if (impact.restartProjection) {
+        if (impact.restartProjection && sessionController.hasConnection) {
             restartCarLife(clearVideoGeometry = false)
         } else {
+            requestStartupPrerequisites()
             maybePrepareCurrentDevice()
         }
     }
 
-    private fun persistSettingsDraft() {
-        if (!settingsOpen || manualHotspotError() != null) return
-        settingsController.persistDraft(productSettings.normalized(), protocolSettings)
-    }
-
     private fun finalizeSettingsForActiveReturn() {
-        if (!mountedSettingsPersistImmediately) {
-            settingsController.cancelDraft()
-            return
-        }
-        val draftIsValid = manualHotspotError() == null
+        val draftIsValid = activity.hostStore.manualHotspotError() == null
         val next =
             if (draftIsValid) productSettings.normalized()
             else settingsController.currentProduct
@@ -888,7 +861,7 @@ internal class CarLifeProtocolCoordinator(
             if (draftIsValid) protocolSettings
             else settingsController.currentProtocol
         val commit = settingsController.saveDraft(next, protocol)
-        applySystemBars()
+        activity.hostStore.applySystemBars()
         if (commit.impact.restartProjection) restartCarLife(clearVideoGeometry = false)
     }
 
@@ -896,9 +869,7 @@ internal class CarLifeProtocolCoordinator(
         restartCarLife(clearVideoGeometry = true)
 
     private fun restartCarLife(clearVideoGeometry: Boolean) {
-        if (
-            projectionSettings.selectedProtocol == protocolId
-        ) {
+        if (sessionController.hasConnection && projectionApplication.activeMethod?.protocol == protocolId) {
             stopTransactionController.restartSession(clearVideoGeometry)
         }
     }
@@ -991,7 +962,7 @@ internal class CarLifeProtocolCoordinator(
         trigger: ProjectionLaunchTrigger,
     ): Boolean =
         when (
-            val decision = activity.hostStore.connectionCommandController.resolveDestination(
+            val decision = activity.hostStore.resolveConnectionDestination(
                 currentProtocol = protocolId,
                 activeMethod = sessionController.activeMethod,
                 projection = projection,
@@ -1014,6 +985,8 @@ internal class CarLifeProtocolCoordinator(
         }
 
     private fun maybePrepareCurrentDevice() {
+        if (projectionApplication.userDisconnected) return
+        if (projectionApplication.phase == ProjectionPhase.IDLE && !connectionStart.startRequested) return
         if (!projectionSettings.isMethodEnabled(effectiveCarLifeMethod())) return
         val recovery = projectionApplication.recoveryState
         if (
@@ -1044,6 +1017,15 @@ internal class CarLifeProtocolCoordinator(
                 mainMediaAudioBufferDurationMs =
                     performanceSettings.mainMediaAudioBufferDurationMs,
                 targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
+                locationReportingEnabled = productSettings.location.reportingEnabled &&
+                    startupPrerequisites.state.preciseLocationAvailable,
+                locationSource =
+                    if (productSettings.location.reportingEnabled) {
+                        AndroidVehicleLocationSource(applicationContext)
+                    } else {
+                        null
+                    },
+                appearance = hostSettings.appearance,
             ),
         )
     }
@@ -1055,7 +1037,7 @@ internal class CarLifeProtocolCoordinator(
             connectionStart.pausedByUser ||
             !projectionSettings.isMethodEnabled(effectiveCarLifeMethod()) ||
             displayController.size == null ||
-            !startupPrerequisites.state.readyToStart ||
+            !activity.hostStore.connectionPermissionsGranted(effectiveCarLifeMethod()) ||
             sessionController.hasConnection
         ) {
             return
@@ -1076,13 +1058,22 @@ internal class CarLifeProtocolCoordinator(
             mainMediaAudioBufferDurationMs =
                 performanceSettings.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
+            locationReportingEnabled = productSettings.location.reportingEnabled &&
+                startupPrerequisites.state.preciseLocationAvailable,
+            locationSource =
+                if (productSettings.location.reportingEnabled) {
+                    AndroidVehicleLocationSource(applicationContext)
+                } else {
+                    null
+                },
+            appearance = hostSettings.appearance,
             networkSettings = networkSettings,
             selectedCandidateId =
-                connectionDiscoveryPresenter.state.selectedCandidateId(
+                activity.hostStore.selectedConnectionCandidateId(
                     CarLifeConnectionMethods.WIFI_DIRECT,
                 ),
             discovery =
-                connectionDiscoveryPresenter.snapshot(
+                activity.hostStore.connectionDiscoverySnapshot(
                     CarLifeConnectionMethods.WIFI_DIRECT,
                 ),
         )
@@ -1092,14 +1083,12 @@ internal class CarLifeProtocolCoordinator(
         connectionStart.effectiveMethod(projectionSettings)
 
     private fun effectiveCarLifeMethodKind(): ConnectionMethodKind =
-        requireNotNull(
-            activity.hostStore.protocolCatalog.method(
-                effectiveCarLifeMethod(),
-            ),
-        ).kind
+        activity.hostStore.connectionMethodKind(effectiveCarLifeMethod())
 
     private fun startSession(request: CarLifeLaunchRequest) {
         if (
+            projectionApplication.userDisconnected ||
+            !activity.hostStore.connectionPermissionsGranted(request.connectionMethod) ||
             !projectionSettings.isMethodEnabled(effectiveCarLifeMethod()) ||
             displayController.size == null ||
             sessionController.hasConnection ||
@@ -1148,9 +1137,11 @@ internal class CarLifeProtocolCoordinator(
         attention: Boolean = false,
         retryAvailable: Boolean = false,
         problem: ProjectionProblem? = null,
+        step: HostConnectionStep? = connectionPresenter.state.step.takeIf { attention },
     ) {
         connectionPresenter.updateStage(
             stage = value,
+            step = step,
             requiresAttention = attention,
             retryAvailable = retryAvailable,
             problem = problem,
@@ -1167,7 +1158,7 @@ internal class CarLifeProtocolCoordinator(
             switchingProtocol ||
             settingsOpen ||
             displayController.size == null ||
-            !startupPrerequisites.state.readyToStart ||
+            !activity.hostStore.connectionPermissionsGranted(effectiveCarLifeMethod()) ||
             sessionController.hasConnection
         ) {
             return
@@ -1195,24 +1186,26 @@ internal class CarLifeProtocolCoordinator(
         ) {
             return
         }
+        if (!projectionApplication.allowExplicitConnection()) return
         connectionStart.retry(effectiveCarLifeMethodKind())
         setStage(getString(R.string.carlife_status_retrying))
-        maybePrepareCurrentDevice()
+        requestStartupPrerequisites()
     }
 
     private fun render() {
         if (settingsOpen) {
             hostUi?.renderSettings(buildSettingsUiState())
         }
-        hostUi?.render(
+        activity.hostStore.renderHostUi {
             HostUiState(
                 settingsOpen = settingsOpen,
                 safeAreaEditorOpen = false,
                 debugLogsEnabled = hostSettings.debugLogsEnabled,
                 projection = connectionStart.projectionForDisplay(projectionSettings),
                 connection = buildConnectionUiState(),
-            ),
-        )
+                mediaMuted = activity.hostStore.isMediaMuted(),
+            )
+        }
     }
 
     private fun appendLog(message: String) {
@@ -1252,26 +1245,11 @@ internal class CarLifeProtocolCoordinator(
         }
     }
 
-    private fun exitApplication() {
-        stopTransactionController.exitApplication()
-    }
+    override fun canExitApplication(): Boolean =
+        !switchingProtocol && !sessionController.stopInProgress
 
-    private fun applySystemBars() {
-        val visibility = resolveHostSystemBarsVisibility(
-            settingsKeepSystemBarsVisible =
-                activity.hostStore.hostUiCatalog
-                    .require(uiMode)
-                    .settingsKeepSystemBarsVisible,
-            settingsOpen = settingsOpen,
-            configuredHideTopBar = hostSettings.hideTopBar,
-            configuredHideBottomBar = hostSettings.hideBottomBar,
-        )
-        HostSystemBars.apply(
-            window = window,
-            hideTopBar = visibility.hideTopBar,
-            hideBottomBar = visibility.hideBottomBar,
-            darkBackground = hostSettings.appearance.resolveDark(systemDarkMode),
-        )
+    override fun exitApplication() {
+        stopTransactionController.exitApplication()
     }
 
     private companion object {

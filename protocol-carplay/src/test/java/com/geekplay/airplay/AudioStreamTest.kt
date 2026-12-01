@@ -1,5 +1,8 @@
 package com.geekplay.airplay
 
+import com.geekplay.media.AudioCodecKind
+import com.geekplay.media.MainMediaAudioBuffer
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +12,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioStreamTest {
+    @Test
+    fun defaultReorderDeadlineFitsInsideOneThirdOfTheMainMediaPrebuffer() {
+        val buffer = AudioRtpReorderBuffer<String>()
+
+        assertTrue(
+            buffer.maximumWaitDurationNanos <=
+                TimeUnit.MILLISECONDS.toNanos(
+                    MainMediaAudioBuffer.MIN_DURATION_MS.toLong(),
+                ) / 3L,
+        )
+    }
+
+    @Test
+    fun defaultReorderDeadlineReleasesTheGap() {
+        val buffer = AudioRtpReorderBuffer<String>()
+        buffer.offer(10, "10", nowNs = 1L)
+        assertEquals("10", buffer.pollReady())
+        buffer.offer(12, "12", nowNs = 2L)
+
+        val deadline = 2L + buffer.maximumWaitDurationNanos
+        val expired = buffer.tick(deadline)
+
+        assertEquals(1, expired.skippedPackets)
+        assertEquals("12", buffer.pollReady())
+        assertFalse(buffer.hasPendingGap)
+    }
+
+    @Test
+    fun negotiatedAacFormatBitsSelectTheExactClockRate() {
+        assertEquals(
+            Triple(AudioCodecKind.AAC_LC, 44_100, 2),
+            AudioStreamCodec.fromFormatBits(0x400000L, payloadType = 102).let {
+                Triple(it.codec, it.sampleRate, it.channels)
+            },
+        )
+        assertEquals(
+            Triple(AudioCodecKind.AAC_LC, 48_000, 2),
+            AudioStreamCodec.fromFormatBits(0x800000L, payloadType = 102).let {
+                Triple(it.codec, it.sampleRate, it.channels)
+            },
+        )
+    }
+
+    @Test
+    fun negotiatedPcmFormatBitsSelectTheExactRateAndChannels() {
+        assertEquals(
+            Triple(AudioCodecKind.LPCM, 16_000, 1),
+            AudioStreamCodec.fromFormatBits(0x10L, payloadType = 100).let {
+                Triple(it.codec, it.sampleRate, it.channels)
+            },
+        )
+        assertEquals(
+            Triple(AudioCodecKind.LPCM, 48_000, 2),
+            AudioStreamCodec.fromFormatBits(0x8000L, payloadType = 100).let {
+                Triple(it.codec, it.sampleRate, it.channels)
+            },
+        )
+    }
+
     @Test
     fun encodesAirPlayRetransmitRequest() {
         assertArrayEquals(

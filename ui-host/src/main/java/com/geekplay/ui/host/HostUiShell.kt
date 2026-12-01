@@ -20,7 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.geekplay.configuration.HostUiId
+import androidx.core.graphics.drawable.DrawableCompat
 import java.io.Closeable
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -80,39 +80,6 @@ interface HostUiShell : Closeable {
     fun removeContentOverlay(view: View)
     fun navigateSettingsBack(): Boolean
     fun settingsNavigationDestination(): String?
-}
-
-object HostUiShellFactory {
-    fun create(
-        catalog: HostUiCatalog,
-        context: Context,
-        mode: HostUiId,
-        settingsState: HostSettingsUiState,
-        settingsNavigationDestination: String? = null,
-        videoOutput: HostVideoOutput = HostVideoOutput.TEXTURE,
-        callbacks: HostUiCallbacks,
-    ): HostUiShell {
-        val provider = catalog.require(mode)
-        val dark = settingsState.draft.host.appearance.resolveDark(
-            context.resources.configuration.isSystemDarkMode(),
-        )
-        val palette = provider.palette(dark)
-        val settingsView = provider.createSettingsView(
-            catalog = catalog,
-            context = context,
-            initialState = settingsState,
-            navigationDestination = settingsNavigationDestination,
-            commands = callbacks.commands,
-        )
-        return provider.createShell(
-            context = context,
-            productIdentity = settingsState.productIdentity,
-            settingsView = settingsView,
-            callbacks = callbacks,
-            palette = palette,
-            videoOutput = videoOutput,
-        )
-    }
 }
 
 interface HostWaitingUi : Closeable {
@@ -252,6 +219,29 @@ abstract class BaseHostUiShell(
     ).apply {
         elevation = context.dp(4).toFloat()
     }
+    private val mediaMutedNotice = TextView(context).apply {
+        background = hostRoundedBackground(
+            context = context,
+            color = palette.surfaceElevated,
+            radiusDp = 12,
+            strokeColor = palette.outline,
+        )
+        val audioIcon = DrawableCompat.wrap(
+            requireNotNull(context.getDrawable(R.drawable.ic_settings_audio)).mutate(),
+        ).also { DrawableCompat.setTint(it, palette.primaryText) }
+        setCompoundDrawablesRelativeWithIntrinsicBounds(audioIcon, null, null, null)
+        compoundDrawablePadding = context.dp(12)
+        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+        setTextColor(palette.primaryText)
+        textSize = 14f
+        text = context.getString(
+            R.string.host_ui_media_muted_message,
+            context.getString(R.string.host_ui_media_muted),
+            context.getString(R.string.host_ui_media_muted_description),
+        )
+        visibility = View.GONE
+        elevation = context.dp(4).toFloat()
+    }
     private val layoutListener =
         View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
@@ -281,6 +271,16 @@ abstract class BaseHostUiShell(
                 context.dp(52),
                 context.dp(52),
                 Gravity.BOTTOM or Gravity.END,
+            ).apply {
+                setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
+            },
+        )
+        chromeHost.addView(
+            mediaMutedNotice,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START,
             ).apply {
                 setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
             },
@@ -317,12 +317,23 @@ abstract class BaseHostUiShell(
 
     override fun render(state: HostUiState) {
         val resolved = HostUiVisibility.resolve(state)
+        val settingsButtonVisible =
+            resolved.settingsButton && (resolved.logs || !resolved.stage)
+        val mutedNoticeVisible =
+            state.mediaMuted &&
+                state.connection.phase == HostConnectionPhase.CONNECTED &&
+                !state.settingsOpen
         waitingUi.render(state)
         gestureLayer.visibility = visibility(resolved.gestureLayer)
         logScroll.visibility = visibility(resolved.logs)
         waitingUi.view.visibility = visibility(resolved.stage)
-        floatingSettingsButton.visibility =
-            visibility(resolved.settingsButton && (resolved.logs || !resolved.stage))
+        floatingSettingsButton.visibility = visibility(settingsButtonVisible)
+        mediaMutedNotice.visibility = visibility(mutedNoticeVisible)
+        (mediaMutedNotice.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            params.width = FrameLayout.LayoutParams.MATCH_PARENT
+            params.marginEnd = context.dp(if (settingsButtonVisible) 84 else 16)
+            mediaMutedNotice.layoutParams = params
+        }
         settingsView.visibility = visibility(resolved.settings)
     }
 

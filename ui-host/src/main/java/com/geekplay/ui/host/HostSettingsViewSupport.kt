@@ -2,12 +2,14 @@ package com.geekplay.ui.host
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.StateListDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -97,7 +99,7 @@ fun hostSettingsActionButton(
     isAllCaps = false
     letterSpacing = 0f
     minWidth = 0
-    minHeight = context.dp(44)
+    minHeight = context.dp(TOUCH_TARGET_MIN_DP)
     setPadding(context.dp(16), 0, context.dp(16), 0)
     isFocusable = true
     stateListAnimator = null
@@ -137,6 +139,96 @@ fun hostSettingsIconButton(
     setOnClickListener { onClick() }
 }
 
+/**
+ * One selectable row of the three-pane group list.
+ *
+ * The row follows the head-unit list grammar: title on the start edge, a short note pushed to the
+ * end edge, and a trailing chevron. The note describes the group's contents; it is never a current
+ * value, because one group holds several independent settings.
+ *
+ * The whole row is the touch target, and it is at least [minimumHeightDp] tall so a head unit can
+ * be operated reliably while driving.
+ */
+fun hostSettingsGroupRow(
+    context: Context,
+    title: CharSequence,
+    note: CharSequence?,
+    palette: HostSettingsPalette,
+    metrics: HostSettingsMetrics,
+    selected: Boolean,
+    minimumHeightDp: Int,
+    onClick: () -> Unit,
+): LinearLayout = LinearLayout(context).apply {
+    id = R.id.host_settings_group_row
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    isClickable = true
+    isFocusable = true
+    isSelected = selected
+    contentDescription = title
+    minimumHeight = context.dp(minimumHeightDp)
+    setPadding(context.dp(14), context.dp(8), context.dp(8), context.dp(8))
+    background = hostSettingsStateBackground(
+        context = context,
+        normalColor = if (selected) palette.accentSurface else Color.TRANSPARENT,
+        focusedColor = palette.accentSurface,
+        outlineColor = if (selected) palette.accent else Color.TRANSPARENT,
+        radiusDp = 8,
+    )
+    addView(
+        TextView(context).apply {
+            text = title
+            textSize = metrics.titleSizeSp
+            includeFontPadding = false
+            letterSpacing = 0f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(if (selected) palette.accentSurfaceText else palette.primaryText)
+            if (selected) {
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }
+        },
+        LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ),
+    )
+    addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+    note?.takeIf { it.isNotBlank() }?.let { text ->
+        addView(
+            TextView(context).apply {
+                id = R.id.host_settings_group_note
+                this.text = text
+                // One step below the group title, so the note reads as secondary at a glance.
+                textSize = metrics.noteSizeSp
+                includeFontPadding = false
+                letterSpacing = 0f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.END
+                setTextColor(
+                    if (selected) palette.accentSurfaceText else palette.secondaryText,
+                )
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = context.dp(8) },
+        )
+    }
+    addView(
+        ImageView(context).apply {
+            setImageResource(R.drawable.ic_settings_chevron_right)
+            imageTintList = ColorStateList.valueOf(
+                if (selected) palette.accentSurfaceText else palette.secondaryText,
+            )
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        },
+        LinearLayout.LayoutParams(context.dp(18), context.dp(18)),
+    )
+    setOnClickListener { onClick() }
+}
+
 fun hostSettingsDivider(context: Context, color: Int): View =
     View(context).apply { setBackgroundColor(color) }
 
@@ -144,8 +236,6 @@ fun hostSettingsWorkspaceContent(
     context: Context,
     spec: HostLayoutSpec,
     controls: HostSettingsControls,
-    title: CharSequence,
-    subtitle: CharSequence,
     buildBlocks: LinearLayout.() -> Unit,
 ): LinearLayout {
     val blocks = LinearLayout(context).apply {
@@ -160,23 +250,16 @@ fun hostSettingsWorkspaceContent(
             context.dp(spec.contentHorizontalPaddingDp),
             context.dp(24),
         )
-        addView(
-            controls.pageTitle(
-                title = title,
-                subtitle = subtitle,
-                titleSizeSp = spec.pageTitleSizeSp,
-            ),
-        )
-        addView(
-            View(context),
-            LinearLayout.LayoutParams(
-                1,
-                context.dp(if (spec.isCompact) 12 else 18),
-            ),
-        )
+        // No page heading: the rail already marks the active category and the group list marks the
+        // active group, so a repeated title would only restate the selection.
         if (spec.usesTwoColumnContent && blocks.childCount > 1) {
             addView(
-                buildSettingsColumns(context, blocks),
+                buildSettingsColumns(
+                    context = context,
+                    blocks = blocks,
+                    preferredColumnWidthDp =
+                        if (spec.isUltraWide720Landscape) 704 else null,
+                ),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -184,12 +267,14 @@ fun hostSettingsWorkspaceContent(
             )
         } else {
             val availableWidthDp = (
-                spec.widthDp -
-                    spec.railWidthDp -
-                    spec.contentHorizontalPaddingDp * 2
+                spec.settingsWorkspaceWidthDp - spec.contentHorizontalPaddingDp * 2
                 ).roundToInt()
                 .coerceAtLeast(1)
-            val contentWidthDp = minOf(960, availableWidthDp)
+            // The reference content column is 1054dp; a narrower surface uses everything it has.
+            val contentWidthDp = minOf(
+                HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP.toInt(),
+                availableWidthDp,
+            )
             addView(
                 blocks,
                 LinearLayout.LayoutParams(
@@ -215,24 +300,49 @@ fun clearHostSettingsListeners(view: View) {
     }
 }
 
+/** Minimum touch target for any interactive control on a head unit. */
+internal const val TOUCH_TARGET_MIN_DP = 44
+
+internal class HostSettingsSeekBar(context: Context) : SeekBar(context) {
+    var progressBeforeTouch: Int? = null
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            val initialProgress = progressBeforeTouch
+            progressBeforeTouch = null
+            if (initialProgress != null) progress = initialProgress
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
 class HostSettingsControls(
     private val context: Context,
     val palette: HostSettingsPalette,
-) {
-    fun pageTitle(
-        title: CharSequence,
-        subtitle: CharSequence,
-        titleSizeSp: Float = 30f,
-    ): View = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(text(title, titleSizeSp, palette.primaryText, bold = true))
-        addView(
-            text(subtitle, 15f, palette.secondaryText).apply {
-                setPadding(0, context.dp(6), 0, 0)
-            },
+    /**
+     * The row/type ladder of the surface these controls build.
+     *
+     * Read through a provider because one settings view outlives window resizes: every rebuild
+     * re-reads the ladder for the width the surface now owns.
+     */
+    private val metricsProvider: () -> HostSettingsMetrics = {
+        HostSettingsMetrics.of(
+            contentWidthDp = HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP,
+            heightDp = 720f,
+            railWidthDp = 160,
         )
-    }
+    },
+) {
+    val metrics: HostSettingsMetrics
+        get() = metricsProvider()
 
+    /**
+     * One settings group.
+     *
+     * The reference head-unit surface has no card chrome: a group is a heading followed by rows
+     * separated by hairlines. Keeping that grammar means the detail pane reads as one continuous
+     * list instead of a stack of floating panels.
+     */
     fun section(
         title: CharSequence,
         description: CharSequence? = null,
@@ -240,27 +350,43 @@ class HostSettingsControls(
     ): LinearLayout = LinearLayout(context).apply {
         id = R.id.host_settings_section
         orientation = LinearLayout.VERTICAL
-        setPadding(
-            context.dp(18),
-            context.dp(16),
-            context.dp(18),
-            context.dp(18),
+        addView(
+            text(title, metrics.sectionTitleSizeSp, palette.primaryText, bold = true).apply {
+                setPadding(0, context.dp(14), 0, context.dp(6))
+            },
         )
-        background = hostRoundedBackground(
-            context,
-            palette.surface,
-            radiusDp = 8,
-            strokeColor = palette.outline,
-        )
-        addView(text(title, 18f, palette.primaryText, bold = true))
         description?.takeIf { it.isNotBlank() }?.let {
             addView(
-                text(it, 14f, palette.secondaryText).apply {
-                    setPadding(0, context.dp(4), 0, context.dp(4))
+                text(it, metrics.noteSizeSp, palette.secondaryText).apply {
+                    setPadding(0, 0, 0, context.dp(6))
                 },
             )
         }
+        val firstRow = childCount
         build()
+        // The reference head-unit surface separates consecutive rows with a hairline instead of
+        // wrapping them in cards. Inserting the rules after the group is built keeps every row
+        // builder free of chrome.
+        for (index in (firstRow until childCount - 1).reversed()) {
+            addView(
+                View(context).apply { setBackgroundColor(dividerColor()) },
+                index + 1,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    context.dp(1).coerceAtLeast(1),
+                ),
+            )
+        }
+    }
+
+    private fun dividerColor(): Int {
+        val outline = palette.outline
+        return Color.argb(
+            0x33,
+            Color.red(outline),
+            Color.green(outline),
+            Color.blue(outline),
+        )
     }
 
     fun status(
@@ -269,12 +395,14 @@ class HostSettingsControls(
         attention: Boolean = false,
     ): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        addView(text(title, 13f, palette.secondaryText, bold = true))
+        minimumHeight = context.dp(metrics.rowHeightDp)
+        setPadding(0, context.dp(10), 0, context.dp(10))
+        addView(text(title, metrics.titleSizeSp, palette.primaryText, bold = true))
         addView(
             text(
                 value,
-                16f,
-                if (attention) palette.warning else palette.primaryText,
+                metrics.noteSizeSp,
+                if (attention) palette.warning else palette.secondaryText,
             ).apply {
                 setPadding(0, context.dp(6), 0, 0)
             },
@@ -289,12 +417,19 @@ class HostSettingsControls(
     ): View = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        // The whole row toggles. The switch itself is a visual affordance whose touch target is
+        // raised to the 44dp minimum so a head unit can be operated while driving.
+        isClickable = true
+        isFocusable = true
+        minimumHeight = context.dp(metrics.rowHeightDp)
+        contentDescription = label
+        setPadding(0, context.dp(8), 0, context.dp(8))
         val copy = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(label, 16f, palette.primaryText, bold = true))
+            addView(text(label, metrics.titleSizeSp, palette.primaryText))
             addView(
-                text(description, 13f, palette.secondaryText).apply {
-                    setPadding(0, context.dp(3), context.dp(12), 0)
+                text(description, metrics.noteSizeSp, palette.secondaryText).apply {
+                    setPadding(0, context.dp(4), context.dp(12), 0)
                 },
             )
         }
@@ -302,20 +437,27 @@ class HostSettingsControls(
             copy,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
+        val control = Switch(context).apply {
+            isChecked = checked
+            showText = false
+            contentDescription = label
+            isFocusable = false
+            isClickable = false
+            minimumWidth = context.dp(TOUCH_TARGET_MIN_DP)
+            minimumHeight = context.dp(TOUCH_TARGET_MIN_DP)
+            tint(this)
+            setOnCheckedChangeListener { _, value -> onChanged(value) }
+        }
         addView(
-            Switch(context).apply {
-                isChecked = checked
-                showText = false
-                contentDescription = label
-                isFocusable = true
-                tint(this)
-                setOnCheckedChangeListener { _, value -> onChanged(value) }
-            },
+            control,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                context.dp(TOUCH_TARGET_MIN_DP),
             ),
         )
+        setOnClickListener {
+            control.isChecked = !control.isChecked
+        }
     }
 
     fun <Value : Any> segmented(
@@ -341,11 +483,11 @@ class HostSettingsControls(
         options.forEachIndexed { index, (value, optionLabel) ->
             val button = Button(context).apply {
                 text = optionLabel
-                textSize = 14f
+                textSize = metrics.noteSizeSp
                 isAllCaps = false
                 letterSpacing = 0f
                 minWidth = 0
-                minHeight = context.dp(44)
+                minHeight = context.dp(metrics.actionHeightDp)
                 gravity = Gravity.CENTER
                 includeFontPadding = false
                 setPadding(context.dp(10), 0, context.dp(10), 0)
@@ -362,7 +504,7 @@ class HostSettingsControls(
             buttons[value] = button
             row.addView(
                 button,
-                LinearLayout.LayoutParams(0, context.dp(44), 1f).apply {
+                LinearLayout.LayoutParams(0, context.dp(metrics.actionHeightDp), 1f).apply {
                     if (index > 0) marginStart = context.dp(8)
                 },
             )
@@ -477,13 +619,13 @@ class HostSettingsControls(
         options.forEachIndexed { index, (value, optionLabel) ->
             val button = Button(context).apply {
                 text = optionLabel
-                textSize = if (compactRow) 13f else 15f
+                textSize = metrics.noteSizeSp
                 gravity =
                     if (compactRow) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
                 isAllCaps = false
                 letterSpacing = 0f
                 minWidth = 0
-                minHeight = context.dp(44)
+                minHeight = context.dp(metrics.slimRowHeightDp)
                 setPadding(context.dp(14), 0, context.dp(14), 0)
                 contentDescription = optionLabel
                 this.isEnabled = isEnabled(value)
@@ -500,7 +642,7 @@ class HostSettingsControls(
                 if (horizontal || compactRow) {
                     LinearLayout.LayoutParams(
                         0,
-                        context.dp(44),
+                        context.dp(metrics.slimRowHeightDp),
                         1f,
                     ).apply {
                         if (index > 0) marginStart = context.dp(6)
@@ -508,7 +650,7 @@ class HostSettingsControls(
                 } else {
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        context.dp(44),
+                        context.dp(metrics.slimRowHeightDp),
                     ).apply {
                         if (index > 0) topMargin = context.dp(6)
                     }
@@ -542,14 +684,19 @@ class HostSettingsControls(
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(
-            text(label, 16f, palette.primaryText, bold = true),
+            text(label, metrics.titleSizeSp, palette.primaryText, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
-        val value = text(valueLabel(values[selectedIndex]), 16f, palette.accent, bold = true)
+        val value = text(
+            valueLabel(values[selectedIndex]),
+            metrics.noteSizeSp,
+            palette.accent,
+            bold = true,
+        )
         header.addView(value)
         addView(header)
         addView(
-            SeekBar(context).apply {
+            HostSettingsSeekBar(context).apply {
                 max = values.lastIndex
                 progress = selectedIndex
                 splitTrack = false
@@ -565,12 +712,20 @@ class HostSettingsControls(
                         ) {
                             val next = values.getOrNull(progress) ?: return
                             value.text = valueLabel(next)
-                            if (fromUser) onChanged(next)
+                            if (fromUser && progressBeforeTouch == null) onChanged(next)
                         }
 
-                        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                        override fun onStartTrackingTouch(seekBar: SeekBar) {
+                            progressBeforeTouch = seekBar.progress
+                        }
 
-                        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+                        override fun onStopTrackingTouch(seekBar: SeekBar) {
+                            val initialProgress = progressBeforeTouch
+                            progressBeforeTouch = null
+                            if (initialProgress != null && seekBar.progress != initialProgress) {
+                                values.getOrNull(seekBar.progress)?.let(onChanged)
+                            }
+                        }
                     },
                 )
             },
@@ -586,12 +741,14 @@ class HostSettingsControls(
         value: String,
         password: Boolean = false,
         numeric: Boolean = false,
+        maxLength: Int = 1024,
         onChanged: (String) -> Unit,
     ): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         addView(text(label, 13f, palette.secondaryText, bold = true))
         addView(
             EditText(context).apply {
+                filters = arrayOf(android.text.InputFilter.LengthFilter(maxLength))
                 setText(value)
                 setSelection(text.length)
                 textSize = 16f
@@ -630,7 +787,44 @@ class HostSettingsControls(
         primary = primary,
         danger = danger,
         onClick = onClick,
-    )
+    ).apply {
+        // The reference action is a fixed-width button, not a stretched bar. Several actions sit
+        // side by side and stay right-aligned, so one action does not grow to the row width.
+        minWidth = context.dp(metrics.actionWidthDp)
+        minimumHeight = context.dp(metrics.actionHeightDp)
+        textSize = metrics.noteSizeSp
+    }
+
+    /**
+     * Right-aligned actions that stack when their fixed widths exceed the measured pane.
+     */
+    fun actionRow(actions: List<View>): View {
+        val actionWidth = context.dp(metrics.actionWidthDp)
+        val gap = context.dp(12)
+        return object : LinearLayout(context) {
+            init {
+                gravity = Gravity.END
+                actions.forEach { addView(it, LayoutParams(actionWidth, LayoutParams.WRAP_CONTENT)) }
+            }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                    Int.MAX_VALUE
+                } else {
+                    MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
+                }.coerceAtLeast(0)
+                val stack = childCount * actionWidth + (childCount - 1) * gap > width
+                orientation = if (stack) VERTICAL else HORIZONTAL
+                for (index in 0 until childCount) {
+                    val params = getChildAt(index).layoutParams as LayoutParams
+                    params.width = minOf(actionWidth, width)
+                    params.topMargin = if (stack && index > 0) gap else 0
+                    params.marginStart = if (!stack && index > 0) gap else 0
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
+    }
 
     fun microphoneMeter(state: HostMicrophoneTestUiState): View =
         LinearLayout(context).apply {
@@ -755,6 +949,7 @@ class HostSettingsControls(
 private fun buildSettingsColumns(
     context: Context,
     blocks: LinearLayout,
+    preferredColumnWidthDp: Int? = null,
 ): LinearLayout {
     val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val right = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -772,11 +967,21 @@ private fun buildSettingsColumns(
         orientation = LinearLayout.HORIZONTAL
         addView(
             left,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            preferredColumnWidthDp?.let { width ->
+                LinearLayout.LayoutParams(
+                    context.dp(width),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            } ?: LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
         addView(
             right,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            (preferredColumnWidthDp?.let { width ->
+                LinearLayout.LayoutParams(
+                    context.dp(width),
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            } ?: LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)).apply {
                 marginStart = context.dp(16)
             },
         )

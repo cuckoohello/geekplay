@@ -2,32 +2,26 @@ package com.geekplay
 
 import android.content.Context
 import android.os.Handler
-import com.geekplay.media.host.HostDisplayUpdatePresentation
 import com.geekplay.protocol.carplay.CarPlayAssetPersistence
-import com.geekplay.protocol.carplay.CarPlayRotationLayout
 import com.geekplay.ui.host.HostUiShell
-import com.geekplay.ui.host.HostVideoGeometry
 import com.geekplay.vehicle.DisplaySize
 
 internal data class CarPlayDisplayChange(
     val previous: DisplaySize?,
     val current: DisplaySize,
-    val rotationApplied: Boolean,
     val shouldReconcile: Boolean,
 )
 
 /**
- * Owns measured CarPlay host-display state, debounce and in-place view-area updates.
+ * Owns measured CarPlay host-display state and debounce.
  *
- * It does not start or reconcile sessions. The coordinator consumes [CarPlayDisplayChange] and
- * keeps protocol-session ownership and user-visible stage policy.
+ * Every accepted size change is reconciled through a new rectangular CarPlay negotiation. The
+ * controller deliberately never keeps a square canvas or switches AirPlay view areas in place.
  */
 internal class CarPlayDisplayController(
     context: Context,
     private val handler: Handler,
     private val shell: () -> HostUiShell?,
-    private val displayPresentation: () -> HostDisplayUpdatePresentation?,
-    private val rotationLayout: () -> CarPlayRotationLayout?,
     private val settingsOpen: () -> Boolean,
     private val retryPending: () -> Boolean,
     private val shuttingDown: () -> Boolean,
@@ -36,6 +30,7 @@ internal class CarPlayDisplayController(
 ) {
     private val appContext = context.applicationContext
     private var pending: DisplaySize? = null
+    private var onLayoutSettled: (() -> Unit)? = null
     private var maximumWidthPixels = 0
     private var maximumHeightPixels = 0
 
@@ -51,9 +46,12 @@ internal class CarPlayDisplayController(
             }
 
     private val applyPending = Runnable {
-        val size = pending ?: return@Runnable
+        val size = pending
         pending = null
-        apply(size)
+        size?.let(::apply)
+        val settled = onLayoutSettled
+        onLayoutSettled = null
+        settled?.invoke()
     }
 
     init {
@@ -68,46 +66,31 @@ internal class CarPlayDisplayController(
         val size = DisplaySize(width, height)
         if (size == activeSize) {
             pending = null
-            handler.removeCallbacks(applyPending)
+            if (onLayoutSettled == null) handler.removeCallbacks(applyPending)
             return
         }
         if (size == pending) return
         pending = size
         handler.removeCallbacks(applyPending)
-        val canReuseCanvas = rotationLayout()?.supportsWindow(size) == true
-        handler.postDelayed(
-            applyPending,
-            if (canReuseCanvas) 0L else debounceMillis,
-        )
+        handler.postDelayed(applyPending, debounceMillis)
     }
 
-    fun attach(size: DisplaySize, layout: CarPlayRotationLayout?) {
+    /** Coalesces window-inset relayouts before the first protocol size is sent. */
+    fun awaitStableLayout(onSettled: () -> Unit) {
+        onLayoutSettled = onSettled
+        handler.removeCallbacks(applyPending)
+        handler.postDelayed(applyPending, debounceMillis)
+    }
+
+    fun attach(size: DisplaySize) {
         activeSize = size
         recordMaximum(size)
-        applyGeometry(layout, size)
-    }
-
-    fun applyGeometry(layout: CarPlayRotationLayout?, window: DisplaySize?) {
-        val target = shell() ?: return
-        if (layout == null || window == null) {
-            target.setVideoGeometry(null)
-            return
-        }
-        val area = layout.area(layout.viewAreaIndex(window))
-        target.setVideoGeometry(
-            HostVideoGeometry(
-                canvasWidth = layout.canvasSide,
-                canvasHeight = layout.canvasSide,
-                areaLeft = 0,
-                areaTop = 0,
-                areaWidth = area.widthPixels,
-                areaHeight = area.heightPixels,
-            ),
-        )
+        shell()?.setVideoGeometry(null)
     }
 
     fun cancel() {
         pending = null
+        onLayoutSettled = null
         handler.removeCallbacks(applyPending)
     }
 
@@ -121,33 +104,16 @@ internal class CarPlayDisplayController(
         val previous = activeSize
         activeSize = accepted
         recordMaximum(accepted)
-        val rotationApplied =
-            previous != null && applyRotationWithoutReconnect(previous, accepted)
+        shell()?.setVideoGeometry(null)
         onChanged(
             CarPlayDisplayChange(
                 previous = previous,
                 current = accepted,
-                rotationApplied = rotationApplied,
                 shouldReconcile =
                     previous != null &&
-                        !retryPending() &&
-                        !rotationApplied &&
                         shouldReconcileDisplayChange(settingsOpen(), retryPending()),
             ),
         )
-    }
-
-    private fun applyRotationWithoutReconnect(
-        previous: DisplaySize,
-        current: DisplaySize,
-    ): Boolean {
-        val previousLandscape = previous.widthPixels >= previous.heightPixels
-        val currentLandscape = current.widthPixels >= current.heightPixels
-        if (previousLandscape == currentLandscape) return false
-        val layout = rotationLayout() ?: return false
-        if (displayPresentation()?.updateDisplay(current) != true) return false
-        applyGeometry(layout, current)
-        return true
     }
 
     private fun recordMaximum(size: DisplaySize) {

@@ -108,6 +108,28 @@ interface WirelessBluetoothAdapter : Closeable {
         endpoint: WirelessBluetoothEndpoint,
     ): List<WirelessBluetoothDevice>
 
+    /**
+     * Resolves an explicitly selected peer without broadening the connection target.
+     *
+     * Platform adapters may use a cheaper exact lookup than [devices]. The default keeps OEM
+     * evidence requirements intact by filtering the regular device result.
+     */
+    fun findDevice(
+        address: String,
+        timeoutMillis: Long,
+        endpoint: WirelessBluetoothEndpoint,
+    ): WirelessBluetoothDeviceLookup {
+        val devices = devices(timeoutMillis, endpoint)
+        val device = devices.firstOrNull {
+            it.address.equals(address, ignoreCase = true)
+        }
+        return when {
+            device != null -> WirelessBluetoothDeviceLookup.Found(device)
+            devices.isEmpty() -> WirelessBluetoothDeviceLookup.TransientlyUnavailable
+            else -> WirelessBluetoothDeviceLookup.NotPaired
+        }
+    }
+
     fun connect(
         device: WirelessBluetoothDevice,
         endpoint: WirelessBluetoothEndpoint,
@@ -120,6 +142,18 @@ interface WirelessBluetoothAdapter : Closeable {
         WirelessBluetoothHandoffResult.NotRequired
 
     override fun close() = Unit
+}
+
+sealed interface WirelessBluetoothDeviceLookup {
+    data class Found(
+        val device: WirelessBluetoothDevice,
+    ) : WirelessBluetoothDeviceLookup
+
+    /** No eligible peer evidence is available yet; callers may retry without failing the session. */
+    data object TransientlyUnavailable : WirelessBluetoothDeviceLookup
+
+    /** Discovery produced eligible peers, but the explicitly selected address is not one of them. */
+    data object NotPaired : WirelessBluetoothDeviceLookup
 }
 
 fun normalizeWirelessBluetoothAddress(value: String): String? {

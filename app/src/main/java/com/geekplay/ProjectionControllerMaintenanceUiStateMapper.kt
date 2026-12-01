@@ -60,6 +60,13 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
                     ),
                 )
             }.orEmpty(),
+            canRepair =
+                idle &&
+                    !loading &&
+                    snapshot?.rootAvailable == true &&
+                    snapshot.candidateSha256 != null &&
+                    snapshot.firmwareKind != ProjectionControllerFirmwareKind.MANAGED &&
+                    !snapshot.recoveryOperationPending,
             canRestoreOriginal =
                 idle &&
                     !loading &&

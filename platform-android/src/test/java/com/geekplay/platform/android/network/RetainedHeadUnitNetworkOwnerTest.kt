@@ -1,6 +1,5 @@
 package com.geekplay.platform.android.network
 
-import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -134,8 +133,10 @@ class RetainedHeadUnitNetworkOwnerTest {
             )),
         )
         rig.expiries[0]()
-        assertThrows(IOException::class.java) { rig.acquire() }
-        assertThrows(IOException::class.java) { rig.owner.releaseRetained() }
+        val failure = assertThrows(HeadUnitNetworkException::class.java) { rig.acquire() }
+        assertEquals(HeadUnitNetworkFailureReason.RELEASE_FAILED, failure.reason)
+        assertTrue(failure.message.orEmpty().contains("remove failed"))
+        assertEquals(failure, assertThrows(HeadUnitNetworkException::class.java) { rig.owner.releaseRetained() })
         assertEquals(1, rig.acquisitions)
     }
 

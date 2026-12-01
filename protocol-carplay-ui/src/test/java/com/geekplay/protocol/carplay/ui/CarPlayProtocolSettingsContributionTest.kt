@@ -66,7 +66,12 @@ class CarPlayProtocolSettingsContributionTest {
         val change = intents.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().single()
         assertTrue(state.protocolSettings.applying(change.change)
             .require(CarPlaySettings.KEY).rightHandDrive)
-        assertFalse(state.protocolSettings.require(CarPlaySettings.KEY).locationReportingEnabled)
+        assertTrue(
+            contribution.build(
+                HostProtocolSettingsSection.LOCATION,
+                environment,
+            ).groups.isEmpty(),
+        )
     }
 
     @Test
@@ -174,7 +179,7 @@ class CarPlayProtocolSettingsContributionTest {
                     mapOf(ProtocolId("carplay") to ConnectionMethodId("usb")),
             ),
             host = com.geekplay.configuration.HostSettings(
-                uiMode = com.geekplay.configuration.HostUiId("geekplay"),
+
             ),
         )
         return HostSettingsUiState(

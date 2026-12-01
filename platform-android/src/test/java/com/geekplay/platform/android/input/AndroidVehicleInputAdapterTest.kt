@@ -3,6 +3,7 @@ package com.geekplay.platform.android.input
 import android.view.KeyEvent
 import com.geekplay.vehicle.input.VehicleButtonPhase
 import com.geekplay.vehicle.input.VehicleInput
+import com.geekplay.vehicle.input.VehicleInputCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,13 +89,28 @@ class AndroidVehicleInputAdapterTest {
                 received += it
                 true
             },
-            bindings = AndroidVehicleKeyBindings(
-                mapOf(KeyEvent.KEYCODE_HEADSETHOOK to AndroidVehicleKeyCommand.MEDIA_NEXT),
+            initialBindings = AndroidVehicleKeyBindings(
+                mapOf(KeyEvent.KEYCODE_HEADSETHOOK to VehicleInputCommand.MEDIA_NEXT),
             ),
         )
 
         assertFalse(adapter.onKeyEvent(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 0))
         assertTrue(adapter.onKeyEvent(KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.ACTION_DOWN, 0))
         assertEquals(listOf(VehicleInput.MediaNext), received)
+    }
+
+    @Test
+    fun learningInterceptsAnExistingMappedKeyBeforeItsOldCommand() {
+        val received = mutableListOf<VehicleInput>()
+        val learned = mutableListOf<Int>()
+        val adapter = AndroidVehicleInputAdapter(
+            sink = { received += it; true },
+            onLearningKeyDown = { keyCode -> learned += keyCode; true },
+        )
+
+        assertTrue(adapter.onKeyEvent(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.ACTION_DOWN, 0))
+
+        assertEquals(listOf(KeyEvent.KEYCODE_MEDIA_NEXT), learned)
+        assertTrue(received.isEmpty())
     }
 }

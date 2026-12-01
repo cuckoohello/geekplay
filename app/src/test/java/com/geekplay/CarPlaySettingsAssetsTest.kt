@@ -21,11 +21,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class CarPlaySettingsAssetsTest {
     private val context: Context = RuntimeEnvironment.getApplication()
+    private val storedAreas = mutableMapOf<DisplaySize, DisplayArea>()
+    private val draftAreas = mutableMapOf<DisplaySize, DisplayArea>()
+    private fun newAssets() = CarPlaySettingsAssets(context, storedAreas::get) { size, area ->
+        if (area == null) draftAreas.remove(size) else draftAreas[size] = area
+    }
+    private fun persistAreaDraft() { storedAreas.putAll(draftAreas) }
+
     private val size = DisplaySize(1_280, 720)
 
     @Test
     fun draftChangesRemainTransactionalUntilCommit() {
-        val assets = CarPlaySettingsAssets(context)
+        val assets = newAssets()
         val safeArea = DisplayArea(10, 20, 1_200, 680)
         val artwork = byteArrayOf(1, 2, 3)
 
@@ -35,12 +42,13 @@ class CarPlaySettingsAssetsTest {
 
         assertTrue(assets.hasChanges())
         assertEquals(safeArea, assets.selectedSafeArea(size, useDraft = true))
-        assertNull(CarPlayAssetPersistence.loadSafeArea(context, size))
+        assertNull(storedAreas[size])
         assertNull(CarPlayAssetPersistence.loadCustomIconFile(context))
 
+        persistAreaDraft()
         assets.commit()
 
-        assertEquals(safeArea, CarPlayAssetPersistence.loadSafeArea(context, size))
+        assertEquals(safeArea, storedAreas[size])
         assertArrayEquals(
             artwork,
             requireNotNull(CarPlayAssetPersistence.loadCustomIconFile(context)).readBytes(),
@@ -51,7 +59,7 @@ class CarPlaySettingsAssetsTest {
     fun clearingDraftRestoresPersistedViewWithoutWriting() {
         val persisted = byteArrayOf(9, 8, 7)
         CarPlayAssetPersistence.saveCustomIcon(context, persisted)
-        val assets = CarPlaySettingsAssets(context)
+        val assets = newAssets()
 
         assets.begin(size)
         assets.changeArtwork(null)
@@ -64,18 +72,19 @@ class CarPlaySettingsAssetsTest {
 
     @Test
     fun immediatePersistenceWritesWithoutClosingTheAssetTransaction() {
-        val assets = CarPlaySettingsAssets(context)
+        val assets = newAssets()
         val safeArea = DisplayArea(30, 40, 1_100, 650)
         val artwork = byteArrayOf(4, 5, 6)
 
         assets.begin(size)
         assets.changeSafeArea(size, safeArea)
         assets.changeArtwork(artwork)
+        persistAreaDraft()
         assets.persistDraft()
 
         assertTrue(assets.isEditing)
         assertTrue(assets.hasChanges())
-        assertEquals(safeArea, CarPlayAssetPersistence.loadSafeArea(context, size))
+        assertEquals(safeArea, storedAreas[size])
         assertArrayEquals(
             artwork,
             requireNotNull(CarPlayAssetPersistence.loadCustomIconFile(context)).readBytes(),
@@ -84,13 +93,13 @@ class CarPlaySettingsAssetsTest {
         assets.discard()
 
         assertFalse(assets.isEditing)
-        assertEquals(safeArea, CarPlayAssetPersistence.loadSafeArea(context, size))
+        assertEquals(safeArea, storedAreas[size])
         assertArrayEquals(artwork, assets.artwork(useDraft = false))
     }
 
     @Test
     fun safeAreaEditorLifetimeRemainsInsideCarPlayAssetTransaction() {
-        val assets = CarPlaySettingsAssets(context)
+        val assets = newAssets()
         assets.begin(size)
         assets.openEditor(size)
         val safeArea = DisplayArea(10, 20, 1_200, 680)
@@ -115,7 +124,7 @@ class CarPlaySettingsAssetsTest {
 
     @Test
     fun assetMutationRequiresOneExplicitTransaction() {
-        val assets = CarPlaySettingsAssets(context)
+        val assets = newAssets()
 
         assertThrows(IllegalStateException::class.java) {
             assets.changeArtwork(byteArrayOf(1))

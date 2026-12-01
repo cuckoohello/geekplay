@@ -3,41 +3,35 @@ package com.geekplay
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.geekplay.media.host.HostDisplayUpdatePresentation
-import com.geekplay.protocol.carplay.CarPlayRotationLayout
+import com.geekplay.ui.host.HostSettingsUiState
+import com.geekplay.ui.host.HostUiShell
+import com.geekplay.ui.host.HostUiState
 import com.geekplay.ui.host.HostVideoGeometry
 import com.geekplay.ui.host.HostVideoSurfaceListener
-import com.geekplay.ui.host.HostUiShell
-import com.geekplay.ui.host.HostSettingsUiState
-import com.geekplay.ui.host.HostUiState
 import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@org.robolectric.annotation.Config(sdk = [28])
 class CarPlayDisplayControllerTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val shell = RecordingShell(context)
-    private val presentation = RecordingDisplayPresentation()
     private var settingsOpen = false
     private var retryPending = false
     private var shuttingDown = false
-    private var layout: CarPlayRotationLayout? = null
     private val changes = mutableListOf<CarPlayDisplayChange>()
     private val controller = CarPlayDisplayController(
         context = context,
         handler = Handler(Looper.getMainLooper()),
         shell = { shell },
-        displayPresentation = { presentation },
-        rotationLayout = { layout },
         settingsOpen = { settingsOpen },
         retryPending = { retryPending },
         shuttingDown = { shuttingDown },
@@ -53,43 +47,37 @@ class CarPlayDisplayControllerTest {
         assertEquals(DisplaySize(1_280, 720), controller.activeSize)
         assertEquals(1, changes.size)
         assertFalse(changes.single().shouldReconcile)
-        assertFalse(changes.single().rotationApplied)
     }
 
     @Test
-    fun supportedRotationUpdatesViewAreaWithoutReconnect() {
-        layout = CarPlayRotationLayout(
-            canvasSide = 1_280,
-            landscapeArea = DisplaySize(1_280, 720),
-            portraitArea = DisplaySize(720, 1_280),
-            initialViewArea = CarPlayRotationLayout.LANDSCAPE_INDEX,
-        )
-        controller.attach(DisplaySize(1_280, 720), layout)
+    fun orientationChangeRequestsRectangularRenegotiation() {
+        controller.attach(DisplaySize(1_280, 720))
 
         controller.schedule(720, 1_280)
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertTrue(changes.single().rotationApplied)
-        assertFalse(changes.single().shouldReconcile)
-        assertEquals(listOf(DisplaySize(720, 1_280)), presentation.updates)
-        assertEquals(720, shell.geometry?.areaWidth)
-        assertEquals(1_280, shell.geometry?.areaHeight)
+        assertTrue(changes.single().shouldReconcile)
+        assertNull(shell.geometry)
     }
 
     @Test
-    fun unsupportedResizeRequestsOneCoordinatorReconcileDecision() {
-        controller.attach(DisplaySize(1_280, 720), layout = null)
+    fun windowPreparationDeliversOnlyTheLatestSettledSize() {
+        val launches = mutableListOf<DisplaySize?>()
+        controller.attach(DisplaySize(1_280, 650))
+        controller.awaitStableLayout { launches += controller.activeSize }
+        controller.schedule(1_280, 680)
+        controller.schedule(1_280, 720)
+        assertTrue(launches.isEmpty())
 
-        controller.schedule(1_920, 1_080)
         shadowOf(Looper.getMainLooper()).idle()
-
-        assertFalse(changes.single().rotationApplied)
-        assertTrue(changes.single().shouldReconcile)
+        controller.schedule(1_280, 720)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(DisplaySize(1_280, 720)), launches)
     }
 
     @Test
     fun settingsViewportCannotReplaceActiveProjectionSize() {
-        controller.attach(DisplaySize(1_280, 720), layout = null)
+        controller.attach(DisplaySize(1_280, 720))
         settingsOpen = true
 
         controller.schedule(1_000, 650)
@@ -97,15 +85,6 @@ class CarPlayDisplayControllerTest {
 
         assertEquals(DisplaySize(1_280, 720), controller.activeSize)
         assertTrue(changes.isEmpty())
-    }
-
-    private class RecordingDisplayPresentation : HostDisplayUpdatePresentation {
-        val updates = mutableListOf<DisplaySize>()
-
-        override fun updateDisplay(size: DisplaySize): Boolean {
-            updates += size
-            return true
-        }
     }
 
     private class RecordingShell(context: Context) : HostUiShell {

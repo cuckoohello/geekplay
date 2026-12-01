@@ -88,6 +88,7 @@ enum class RequiredUserAction {
     ACCEPT_ON_PHONE,
     SELECT_DEVICE,
     RETRY,
+    RESTART_APP,
 }
 
 enum class ProjectionProblemCategory {

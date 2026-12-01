@@ -3,14 +3,34 @@ package com.geekplay
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolCatalog
-import com.geekplay.ui.host.HostUiCatalog
+
+/** Repair only removed identities; unrelated audio, calibration and learned keys survive. */
+internal fun repairRegisteredProductSettings(
+    settings: ProductSettings,
+    defaults: ProductSettings,
+    protocols: ProtocolCatalog,
+): ProductSettings {
+    val methods = defaults.projection.selectedMethodByProtocol.mapValues { (protocol, default) ->
+        settings.projection.methodOrNull(protocol)?.takeIf {
+            protocols.method(ConnectionMethodKey(protocol, it)) != null
+        } ?: default
+    }
+    return settings.copy(
+        projection = settings.projection.copy(
+            selectedProtocol = settings.projection.selectedProtocol.takeIf { it in methods }
+                ?: defaults.projection.selectedProtocol,
+            selectedMethodByProtocol = methods,
+            protocolEnabledOverrides = settings.projection.protocolEnabledOverrides.filterKeys { it in methods },
+            methodEnabledOverrides = settings.projection.methodEnabledOverrides.filterKeys { protocols.method(it) != null },
+        ),
+        networkSettingsByMethod = settings.networkSettingsByMethod.filterKeys { protocols.method(it) != null },
+    )
+}
 
 internal fun isRegisteredProductSettings(
     settings: ProductSettings,
     protocols: ProtocolCatalog,
-    hostUis: HostUiCatalog,
 ): Boolean {
-    if (hostUis.find(settings.host.uiMode) == null) return false
     val registeredProtocols = protocols.protocols
         .mapTo(linkedSetOf()) { it.id }
     if (settings.projection.selectedMethodByProtocol.keys != registeredProtocols) {

@@ -7,22 +7,43 @@ internal class CodecDecodePump(
 ) {
     interface Port {
         fun drain()
-        fun queue(bytes: ByteArray, presentationTimeUs: Long): Boolean
+        fun queue(
+            bytes: ByteArray,
+            offset: Int,
+            length: Int,
+            presentationTimeUs: Long,
+        ): Boolean
     }
 
     private var pendingBytes: ByteArray? = null
+    private var pendingOffset = 0
+    private var pendingLength = 0
     private var pendingPtsUs = 0L
     val hasPending: Boolean get() = pendingBytes != null
 
     fun submit(bytes: ByteArray, presentationTimeUs: Long) {
+        submit(bytes, 0, bytes.size, presentationTimeUs)
+    }
+
+    fun submit(
+        bytes: ByteArray,
+        offset: Int,
+        length: Int,
+        presentationTimeUs: Long,
+    ) {
         check(pendingBytes == null)
+        require(offset >= 0 && length >= 0 && offset <= bytes.size - length)
         pendingBytes = bytes
+        pendingOffset = offset
+        pendingLength = length
         pendingPtsUs = presentationTimeUs
     }
 
     fun clear() {
         if (pendingBytes != null) onReleased()
         pendingBytes = null
+        pendingOffset = 0
+        pendingLength = 0
         pendingPtsUs = 0L
     }
 
@@ -30,7 +51,12 @@ internal class CodecDecodePump(
     fun tick() {
         port.drain()
         val bytes = pendingBytes
-        if (bytes != null && port.queue(bytes, pendingPtsUs)) clear()
+        if (
+            bytes != null &&
+            port.queue(bytes, pendingOffset, pendingLength, pendingPtsUs)
+        ) {
+            clear()
+        }
         port.drain()
     }
 }

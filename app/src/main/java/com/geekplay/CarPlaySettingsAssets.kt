@@ -22,6 +22,8 @@ private data class CarPlaySettingsBaseline(
  */
 internal class CarPlaySettingsAssets(
     private val context: Context,
+    private val loadArea: (DisplaySize) -> DisplayArea?,
+    private val updateArea: (DisplaySize, DisplayArea?) -> Unit,
 ) {
     private var safeAreaSize: DisplaySize? = null
     private var safeArea: DisplayArea? = null
@@ -43,7 +45,7 @@ internal class CarPlaySettingsAssets(
         }
         val current = CarPlaySettingsBaseline(
             safeAreaSize = displaySize,
-            safeArea = displaySize?.let { CarPlayAssetPersistence.loadSafeArea(context, it) },
+            safeArea = displaySize?.let(loadArea),
             customIconBytes = persistedArtwork(),
         )
         baseline = current.copy(
@@ -57,7 +59,8 @@ internal class CarPlaySettingsAssets(
     fun changeSafeArea(size: DisplaySize, area: DisplayArea?) {
         requireEditing()
         safeAreaSize = size
-        safeArea = area
+        safeArea = area?.clampTo(size)
+        updateArea(size, safeArea)
     }
 
     fun openEditor(size: DisplaySize) {
@@ -127,7 +130,7 @@ internal class CarPlaySettingsAssets(
             requireEditing()
             if (safeAreaSize == size) return safeArea
         }
-        return CarPlayAssetPersistence.loadSafeArea(context, size)
+        return loadArea(size)
     }
 
     fun hasChanges(): Boolean {
@@ -156,20 +159,6 @@ internal class CarPlaySettingsAssets(
     }
 
     private fun persist() {
-        safeAreaSize?.let { size ->
-            safeArea?.let { area ->
-                CarPlayAssetPersistence.saveSafeArea(
-                    context,
-                    size,
-                    area,
-                    commit = true,
-                )
-            } ?: CarPlayAssetPersistence.clearSafeArea(
-                context,
-                size,
-                commit = true,
-            )
-        }
         customIconBytes?.let { bytes ->
             CarPlayAssetPersistence.saveCustomIcon(context, bytes)
         } ?: CarPlayAssetPersistence.clearCustomIcon(context)

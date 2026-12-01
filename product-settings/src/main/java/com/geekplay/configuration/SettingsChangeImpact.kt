@@ -7,6 +7,7 @@ import com.geekplay.projection.ProtocolId
 data class SettingsChangeImpact(
     val remountHostUi: Boolean,
     val restartProjection: Boolean,
+    val updateNavigationAudio: Boolean = false,
 )
 
 fun evaluateSettingsChange(
@@ -19,15 +20,15 @@ fun evaluateSettingsChange(
     val selectedMethod = after.projection.methodKeyFor(after.projection.selectedProtocol)
     return SettingsChangeImpact(
         remountHostUi =
-            before.host.uiMode != after.host.uiMode ||
-                before.host.appearance != after.host.appearance,
+            before.host.appearance != after.host.appearance,
         restartProjection =
             before.projection.activeRuntimeSelection() !=
                 after.projection.activeRuntimeSelection() ||
-                before.audio != after.audio ||
+                before.location != after.location ||
                 before.performance != after.performance ||
                 before.networkFor(selectedMethod) != after.networkFor(selectedMethod) ||
                 after.projection.selectedProtocol in changedProtocolSettings,
+        updateNavigationAudio = before.audio != after.audio,
     )
 }
 

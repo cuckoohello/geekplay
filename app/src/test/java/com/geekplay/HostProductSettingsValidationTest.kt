@@ -1,7 +1,5 @@
 package com.geekplay
 
-import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ConnectionMethodDescriptor
@@ -12,9 +10,6 @@ import com.geekplay.projection.ConnectionInitiation
 import com.geekplay.projection.ProtocolCatalog
 import com.geekplay.projection.ProtocolDescriptor
 import com.geekplay.projection.ProtocolId
-import com.geekplay.ui.xcertplay.XcertPlayHostUiProvider
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
-import com.geekplay.ui.host.HostUiCatalog
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,17 +31,12 @@ class HostProductSettingsValidationTest {
             descriptor(carLifeWireless),
         ),
     )
-    private val hostUis = HostUiCatalog(
-        listOf(GeekPlayHostUiProvider, XcertPlayHostUiProvider),
-    )
-
     @Test
     fun exactCatalogIdentitySetIsAccepted() {
         assertTrue(
             isRegisteredProductSettings(
                 settings = testProductSettings(),
                 protocols = protocols,
-                hostUis = hostUis,
             ),
         )
     }
@@ -72,9 +62,6 @@ class HostProductSettingsValidationTest {
                         (unknown.protocol to unknown.method),
             ),
         )
-        val unknownUi = baseline.copy(
-            host = HostSettings(uiMode = HostUiId("future-dashboard")),
-        )
         val staleNetwork = baseline.withNetwork(
             ConnectionMethodKey(carLife, ConnectionMethodId("hotspot")),
             ProjectionNetworkSettings(),
@@ -85,9 +72,23 @@ class HostProductSettingsValidationTest {
             ),
         )
 
-        listOf(missing, extra, unknownUi, staleNetwork, staleProtocolOverride).forEach { settings ->
-            assertFalse(isRegisteredProductSettings(settings, protocols, hostUis))
+        listOf(missing, extra, staleNetwork, staleProtocolOverride).forEach { settings ->
+            assertFalse(isRegisteredProductSettings(settings, protocols))
         }
+    }
+
+    @Test
+    fun staleIdentitiesDoNotDiscardUnrelatedPreferences() {
+        val baseline = testProductSettings()
+        val stale = ConnectionMethodKey(carPlay, ConnectionMethodId("removed"))
+        val saved = baseline.copy(
+            host = baseline.host.copy(debugLogsEnabled = true),
+            projection = baseline.projection.withMethod(stale),
+        ).withNetwork(stale, ProjectionNetworkSettings())
+        val repaired = repairRegisteredProductSettings(saved, baseline, protocols)
+        assertTrue(repaired.host.debugLogsEnabled)
+        assertTrue(isRegisteredProductSettings(repaired, protocols))
+        org.junit.Assert.assertEquals(carPlayWireless, repaired.projection.methodKeyFor(carPlay))
     }
 
     private fun descriptor(method: ConnectionMethodKey): ProtocolDescriptor =

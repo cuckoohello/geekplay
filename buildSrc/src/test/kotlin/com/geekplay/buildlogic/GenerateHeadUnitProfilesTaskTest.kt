@@ -30,6 +30,28 @@ class GenerateHeadUnitProfilesTaskTest {
     }
 
     @Test
+    fun omittedPerformanceFieldsUseStableFreshInstallDefaults() {
+        val schema = HeadUnitProfileSchemaParser.parse(
+            VALID_SCHEMA.replaceFirst(
+                """"systemFamily": "system"""",
+                """"systemFamily": "system",
+                  "facts": {"performance": {}}""",
+            ),
+        )
+
+        assertEquals(
+            300,
+            requireNotNull(schema.platforms.single().facts.performance)
+                .mainMediaAudioBufferDurationMs,
+        )
+        assertEquals(
+            60,
+            requireNotNull(schema.platforms.single().facts.performance)
+                .targetVideoFrameRate,
+        )
+    }
+
+    @Test
     fun unknownFieldsAndUnknownEnumValuesFailTheBuild() {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(

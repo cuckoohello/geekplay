@@ -81,6 +81,7 @@ data class HeadUnitDisplayProfile(
 
 data class HeadUnitPresentationProfile(
     val defaultVehicleName: String? = null,
+    val defaultDarkAppearance: Boolean = false,
 ) {
     init {
         require(
@@ -94,7 +95,7 @@ data class HeadUnitPresentationProfile(
 }
 
 data class HeadUnitPerformanceProfile(
-    val mainMediaAudioBufferDurationMs: Int = 100,
+    val mainMediaAudioBufferDurationMs: Int = 300,
     val targetVideoFrameRate: Int = 60,
 ) {
     init {

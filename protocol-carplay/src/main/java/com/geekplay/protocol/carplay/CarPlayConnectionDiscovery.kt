@@ -2,6 +2,9 @@ package com.geekplay.protocol.carplay
 
 import android.content.Context
 import com.geekplay.application.ConnectionDiscoveryProvider
+import com.geekplay.application.ConnectionDiscoveryFailure
+import com.geekplay.application.ConnectionDiscoveryFailureKind
+import com.geekplay.application.ConnectionDiscoveryOutcome
 import com.geekplay.application.ConnectionDiscoveryTarget
 import com.geekplay.application.ConnectionTargetOrigin
 import com.geekplay.network.WirelessBluetoothAdapterFactory
@@ -110,23 +113,33 @@ class AndroidCarPlayConnectionDiscoveryProvider(
 
     override fun discover(
         isCancelled: () -> Boolean,
-    ): List<ConnectionDiscoveryTarget> {
-        if (isCancelled()) return emptyList()
+    ): ConnectionDiscoveryOutcome {
+        if (isCancelled()) return ConnectionDiscoveryOutcome.Cancelled
         return bluetoothFactory.create(appContext).use { adapter ->
-            if (adapter.readiness() != WirelessBluetoothReadiness.READY) {
-                return@use emptyList()
-            }
-            adapter.devices(
-                DEVICE_LOOKUP_TIMEOUT_MILLIS,
-                WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL,
-            ).takeUnless { isCancelled() }.orEmpty().map { device ->
-                ConnectionDiscoveryTarget(
-                    id = ConnectionTargetId(
-                        CarPlayWirelessDeviceStore.CANDIDATE_ID_PREFIX + device.address,
-                    ),
-                    deviceName = device.name.ifBlank { device.address },
-                    origin = ConnectionTargetOrigin.PAIRED_BLUETOOTH,
-                )
+            when (val readiness = adapter.readiness()) {
+                WirelessBluetoothReadiness.DISABLED,
+                WirelessBluetoothReadiness.UNAVAILABLE,
+                -> wirelessBluetoothDiscoveryOutcome(readiness, emptyList())
+                WirelessBluetoothReadiness.READY -> {
+                    val targets = adapter.devices(
+                        DEVICE_LOOKUP_TIMEOUT_MILLIS,
+                        WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL,
+                    ).map { device ->
+                        ConnectionDiscoveryTarget(
+                            id = ConnectionTargetId(
+                                CarPlayWirelessDeviceStore.CANDIDATE_ID_PREFIX +
+                                    device.address,
+                            ),
+                            deviceName = device.name.ifBlank { device.address },
+                            origin = ConnectionTargetOrigin.PAIRED_BLUETOOTH,
+                        )
+                    }
+                    if (isCancelled()) {
+                        ConnectionDiscoveryOutcome.Cancelled
+                    } else {
+                        wirelessBluetoothDiscoveryOutcome(readiness, targets)
+                    }
+                }
             }
         }
     }
@@ -143,3 +156,26 @@ class AndroidCarPlayConnectionDiscoveryProvider(
         const val DEVICE_LOOKUP_TIMEOUT_MILLIS = 5_000L
     }
 }
+
+internal fun wirelessBluetoothDiscoveryOutcome(
+    readiness: WirelessBluetoothReadiness,
+    targets: List<ConnectionDiscoveryTarget>,
+): ConnectionDiscoveryOutcome =
+    when (readiness) {
+        WirelessBluetoothReadiness.READY ->
+            ConnectionDiscoveryOutcome.Completed(targets)
+        WirelessBluetoothReadiness.DISABLED ->
+            ConnectionDiscoveryOutcome.Failed(
+                ConnectionDiscoveryFailure(
+                    kind = ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+                    code = "bluetooth-disabled",
+                ),
+            )
+        WirelessBluetoothReadiness.UNAVAILABLE ->
+            ConnectionDiscoveryOutcome.Failed(
+                ConnectionDiscoveryFailure(
+                    kind = ConnectionDiscoveryFailureKind.UNAVAILABLE,
+                    code = "bluetooth-unavailable",
+                ),
+            )
+    }

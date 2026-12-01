@@ -26,6 +26,7 @@ sealed interface ProtocolSettingsDecodeResult<out Value : ProtocolSettingsValue>
  */
 interface ProtocolSettingsRegistration<Value : ProtocolSettingsValue> {
     val key: ProtocolSettingsKey<Value>
+    val schema: SettingsSchema.ObjectValue
 
     val protocolId: ProtocolId
         get() = key.protocolId

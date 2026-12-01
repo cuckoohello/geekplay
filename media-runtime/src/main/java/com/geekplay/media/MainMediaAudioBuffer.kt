@@ -17,8 +17,8 @@ object MainMediaAudioBuffer {
     /** Slider granularity of the buffered duration. */
     const val STEP_DURATION_MS = 100
 
-    /** Default buffered duration: the lowest-latency option. */
-    const val DEFAULT_DURATION_MS = MIN_DURATION_MS
+    /** Stable default for variable wireless delivery while retaining bounded latency. */
+    const val DEFAULT_DURATION_MS = 300
 
     private const val HEADROOM_MS = 400
     private const val BYTES_PER_PCM_16_SAMPLE = 2L

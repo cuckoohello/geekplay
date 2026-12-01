@@ -50,7 +50,6 @@ data class CarPlayDisplayFacts(
     val maximumHeightPixels: Int,
     val safeArea: DisplayArea?,
     val icon: AirPlayIcon,
-    val rotationLayout: CarPlayRotationLayout? = null,
 ) {
     init {
         require(maximumWidthPixels >= 0 && maximumHeightPixels >= 0)
@@ -82,8 +81,10 @@ object CarPlayPlanCompiler {
         capabilities: CarPlayPlatformCapabilities,
         display: CarPlayDisplayFacts,
         navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-        mainMediaAudioBufferDurationMs: Int = 100,
+        mainMediaAudioBufferDurationMs: Int =
+            com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
         targetVideoFrameRate: Int = 60,
+        locationReportingEnabled: Boolean = false,
         vehicleStatusProfile: VehicleStatusProfile? = null,
         diagnosticLoggingEnabled: Boolean = false,
         preferredWirelessDeviceAddress: String? = null,
@@ -123,36 +124,7 @@ object CarPlayPlanCompiler {
             ),
             safeAreaDrawOutside = carPlay.safeAreaDrawOutside,
         )
-        val rotationLayout = display.rotationLayout?.takeIf {
-            carPlay.dock == CarPlayDock.AUTOMATIC && display.safeArea == null
-        }
-        // Physical dimensions describe the whole encoded canvas, not the visible window.
-        // Keeping portrait millimeters on a square makes iOS render non-square pixels.
-        val canvasPhysicalMm = rotationLayout?.let {
-            val landscape = scaledDisplay.widthPixels >= scaledDisplay.heightPixels
-            val pixels = if (landscape) scaledDisplay.widthPixels else scaledDisplay.heightPixels
-            val millimeters = if (landscape) physical.widthMm else physical.heightMm
-            Math.round(millimeters.toDouble() * it.canvasSide / pixels).toInt()
-        }
         val mainDisplay = when {
-            rotationLayout != null -> airPlayDisplay.copy(
-                widthPixels = rotationLayout.canvasSide,
-                heightPixels = rotationLayout.canvasSide,
-                widthPhysicalMm = canvasPhysicalMm,
-                heightPhysicalMm = canvasPhysicalMm,
-                safeArea = null,
-                viewAreas = listOf(
-                    AirPlayViewArea(
-                        width = rotationLayout.landscapeArea.widthPixels,
-                        height = rotationLayout.landscapeArea.heightPixels,
-                    ),
-                    AirPlayViewArea(
-                        width = rotationLayout.portraitArea.widthPixels,
-                        height = rotationLayout.portraitArea.heightPixels,
-                    ),
-                ),
-                initialViewArea = rotationLayout.initialViewArea,
-            )
             carPlay.dock == CarPlayDock.AUTOMATIC -> airPlayDisplay
             else -> airPlayDisplay.copy(
                 viewAreas = listOf(
@@ -197,7 +169,7 @@ object CarPlayPlanCompiler {
                 firmwareVersion = FIRMWARE_VERSION,
                 hardwareVersion = HARDWARE_VERSION,
                 carPlayUsbInterfaceNumber = CARPLAY_USB_INTERFACE_NUMBER,
-                locationInformationEnabled = carPlay.locationReportingEnabled,
+                locationInformationEnabled = locationReportingEnabled,
                 vehicleStatusProfile = vehicleStatusProfile,
             ),
             transport =
@@ -222,7 +194,7 @@ object CarPlayPlanCompiler {
                     ManualHotspotSecurity.WPA3_TRANSITION
                 SettingsManualHotspotSecurity.WPA3 -> ManualHotspotSecurity.WPA3
             },
-            locationReportingEnabled = carPlay.locationReportingEnabled,
+            locationReportingEnabled = locationReportingEnabled,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
             preferredWirelessDeviceAddress = preferredWirelessDeviceAddress,
         )

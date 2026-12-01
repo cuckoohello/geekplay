@@ -4,6 +4,7 @@ import com.geekplay.media.AudioCodecKind
 import com.geekplay.media.AudioFormat
 import com.geekplay.media.AudioPayload
 import com.geekplay.media.AudioPayloadPool
+import com.geekplay.media.MainMediaAudioBuffer
 import java.io.Closeable
 import java.io.IOException
 import java.net.DatagramPacket
@@ -12,6 +13,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -527,7 +529,7 @@ internal data class AudioRtpReorderUpdate(
 
 internal class AudioRtpReorderBuffer<T : Any>(
     private val maximumPendingPackets: Int = 64,
-    private val maximumWaitNanos: Long = 60_000_000L,
+    private val maximumWaitNanos: Long = DEFAULT_MAXIMUM_WAIT_NANOS,
     private val resendIntervalNanos: Long = 15_000_000L,
     private val maximumResendAttempts: Int = 3,
 ) {
@@ -544,6 +546,9 @@ internal class AudioRtpReorderBuffer<T : Any>(
 
     val hasPendingGap: Boolean
         get() = pending.isNotEmpty()
+
+    internal val maximumWaitDurationNanos: Long
+        get() = maximumWaitNanos
 
     fun pollReady(): T? = ready.pollFirst()
 
@@ -688,6 +693,10 @@ internal class AudioRtpReorderBuffer<T : Any>(
         const val RTP_SEQUENCE_MASK = 0xffff
         const val RTP_SEQUENCE_HALF_RANGE = 0x8000
         const val MAX_RETRANSMIT_PACKETS = 64
+        val DEFAULT_MAXIMUM_WAIT_NANOS =
+            TimeUnit.MILLISECONDS.toNanos(
+                MainMediaAudioBuffer.MIN_DURATION_MS.toLong(),
+            ) / 3L
     }
 }
 

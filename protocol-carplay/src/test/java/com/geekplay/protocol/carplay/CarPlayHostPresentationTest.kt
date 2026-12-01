@@ -6,7 +6,6 @@ import com.geekplay.media.MediaMetricsMonitor
 import com.geekplay.media.host.HostPointerAction
 import com.geekplay.media.host.HostPointerContact
 import com.geekplay.media.host.HostPointerFrame
-import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,7 +48,6 @@ class CarPlayHostPresentationTest {
         adapter.close()
 
         assertFalse(adapter.sendPointerFrame(HostPointerFrame.cancel()))
-        assertFalse(adapter.updateDisplay(DisplaySize(100, 100)))
         adapter.setNightMode(true)
         assertEquals(1, delegate.closeCount)
         assertEquals(emptyList<AirPlayContact>(), delegate.contacts)
@@ -72,7 +70,6 @@ class CarPlayHostPresentationTest {
             this.night = night
         }
 
-        override fun updateDisplay(size: DisplaySize): Boolean = true
         override fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) = Unit
         override fun close() {
             closeCount++

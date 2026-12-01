@@ -1,6 +1,8 @@
 package com.geekplay.platform.android.network
 
 import android.Manifest
+import android.net.wifi.WifiManager
+import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -92,6 +94,65 @@ class HeadUnitNetworkTest {
             first.releasedResources,
         )
         assertTrue(first.completed)
+    }
+
+    @Test
+    fun androidLeaseReleasesNetworkPerformanceLockExactlyOnce() {
+        var managerCloses = 0
+        var performanceReleases = 0
+        val manager = object : WirelessHotspotManager {
+            override fun start(timeoutMillis: Long): WirelessHotspotInfo =
+                error("not used")
+
+            override fun close() {
+                managerCloses += 1
+            }
+        }
+        val endpoint = HeadUnitNetworkEndpoint(
+            credentials = HeadUnitWifiCredentials(
+                ssid = "Test",
+                passphrase = "password",
+                security = HeadUnitWifiSecurity.WPA2,
+            ),
+            channel = 36,
+            frequencyMHz = 5_180,
+            bssid = null,
+            interfaceName = "p2p0",
+            hostAddress = null,
+            bandLabel = "5 GHz",
+            backend = HeadUnitNetworkBackend.WIFI_DIRECT,
+        )
+        val lease = AndroidHeadUnitNetworkLease(
+            manager = manager,
+            endpoint = endpoint,
+            performanceLock = AutoCloseable { performanceReleases += 1 },
+        )
+
+        val first = lease.close()
+        val second = lease.close()
+
+        assertSame(first, second)
+        assertEquals(1, managerCloses)
+        assertEquals(1, performanceReleases)
+        assertEquals(
+            setOf(
+                HeadUnitNetworkResource.NETWORK_BACKEND,
+                HeadUnitNetworkResource.NETWORK_PERFORMANCE,
+            ),
+            first.releasedResources,
+        )
+        assertTrue(first.completed)
+    }
+
+    @Test
+    fun wifiPerformanceModeUsesLowLatencyOnlyWhereAndroidDefinesIt() {
+        @Suppress("DEPRECATION")
+        val highPerformance = WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        assertEquals(highPerformance, wifiPerformanceMode(Build.VERSION_CODES.P))
+        assertEquals(
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+            wifiPerformanceMode(Build.VERSION_CODES.Q),
+        )
     }
 
     @Test

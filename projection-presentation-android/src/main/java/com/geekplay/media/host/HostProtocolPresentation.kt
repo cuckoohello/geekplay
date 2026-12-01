@@ -2,7 +2,6 @@ package com.geekplay.media.host
 
 import android.view.Surface
 import com.geekplay.projection.ProtocolId
-import com.geekplay.vehicle.DisplaySize
 import java.io.Closeable
 import java.util.Collections
 
@@ -76,11 +75,6 @@ interface HostProtocolPresentation : Closeable {
 /** Optional capability; protocols without host-controlled appearance do not implement it. */
 interface HostNightModePresentation {
     fun setNightMode(night: Boolean)
-}
-
-/** Optional capability; protocols without in-place display renegotiation do not implement it. */
-interface HostDisplayUpdatePresentation {
-    fun updateDisplay(size: DisplaySize): Boolean
 }
 
 /**

@@ -77,6 +77,7 @@ internal class WirelessProjectionAutoStartCoordinator(
     }
 
     private fun evaluate() {
+        if (projectionApplication.userDisconnected) return
         if (projectionApplication.phase != ProjectionPhase.IDLE) return
         val currentSettings = settings()
         val selectedMethod =
@@ -101,6 +102,7 @@ internal class WirelessProjectionAutoStartCoordinator(
             policyAllowsStart = policy.canStart(appContext, connected),
         )
         val method = decision ?: return
+        if (projectionApplication.userDisconnected) return
         if (!claimLaunch()) return
         if (registrations.registration(method.protocol) == null) return
         appContext.startActivity(

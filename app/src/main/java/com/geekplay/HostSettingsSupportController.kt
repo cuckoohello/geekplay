@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import com.geekplay.application.ProjectionPhase
+import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.ui.host.HostDaytimeRunningLightUiState
 import com.geekplay.ui.host.HostHeadUnitDiagnosticsUiState
 import com.geekplay.ui.host.HostProjectionControllerMaintenanceUiState
@@ -103,11 +104,19 @@ internal class HostSettingsSupportController(
             state.snapshot?.canRestoreOriginal == true
     }
 
+    fun canRepairProjectionController(): Boolean =
+        maintenance.canRepairProjectionController(projectionPhase())
+
+    fun repairProjectionController(sourceMethod: ConnectionMethodKey): Boolean =
+        maintenance.repairIfAllowed(projectionPhase(), sourceMethod)
+
     fun restoreOriginalProjectionController(): Boolean =
         maintenance.restoreOriginalIfAllowed(projectionPhase())
 
     fun submitMaintenance(
         command: HostMaintenanceCommand,
+        selectedMethod: ConnectionMethodKey? = null,
+        onRepairRequested: () -> Unit = {},
         onRestoreRequested: () -> Unit,
         onExitRequested: () -> Unit,
         onExternalActivityFailure: (Throwable) -> Unit,
@@ -130,10 +139,14 @@ internal class HostSettingsSupportController(
                 refreshHeadUnitDiagnostics()
             HostMaintenanceCommand.RefreshProjectionControllerMaintenance ->
                 inspectProjectionController()
+            HostMaintenanceCommand.RepairProjectionController ->
+                if (selectedMethod != null) onRepairRequested()
             HostMaintenanceCommand.RestoreOriginalProjectionController ->
                 onRestoreRequested()
             HostMaintenanceCommand.ExitApplication ->
                 onExitRequested()
+            HostMaintenanceCommand.EnableMicrophone,
+            HostMaintenanceCommand.EnableNotificationControls -> Unit // Handled by the Activity result owner.
         }
     }
 

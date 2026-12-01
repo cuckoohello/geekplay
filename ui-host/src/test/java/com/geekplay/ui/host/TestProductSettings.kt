@@ -1,7 +1,6 @@
 package com.geekplay.ui.host
 
 import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
@@ -27,11 +26,9 @@ internal fun testProjectionSettings(
 )
 
 internal fun testHostSettings(
-    uiMode: HostUiId = HostUiId("geekplay"),
     appearance: com.geekplay.configuration.HostAppearance =
         com.geekplay.configuration.HostAppearance.AUTO,
 ): HostSettings = HostSettings(
-    uiMode = uiMode,
     appearance = appearance,
 )
 
@@ -71,6 +68,7 @@ internal fun testHostConnectionCapability(
     wiredSettingsDescription: String = "Start $protocolDisplayName over USB.",
     connectionHelp: String = "Follow the phone prompts for $protocolDisplayName.",
     networkModes: Set<com.geekplay.configuration.WirelessHotspotMode> = emptySet(),
+    setupAction: HostConnectionSetupAction? = null,
 ): HostConnectionCapability = HostConnectionCapability(
     kind = kind,
     available = available,
@@ -88,6 +86,7 @@ internal fun testHostConnectionCapability(
         },
     connectionHelp = connectionHelp,
     networkModes = networkModes,
+    setupAction = setupAction,
 )
 
 private fun String.toTestDisplayName(): String =

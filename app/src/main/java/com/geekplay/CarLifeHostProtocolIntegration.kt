@@ -8,12 +8,16 @@ import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
+import com.geekplay.platform.android.network.HeadUnitNetworkException
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ConnectionMethodDescriptor
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.protocol.carlife.AndroidCarLifeConnectionDiscoveryProvider
+import com.geekplay.protocol.carlife.CarLifeConnectionException
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
+import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeIntegrationDescriptor
 import com.geekplay.protocol.carlife.CarLifeSessionFactory
 import com.geekplay.protocol.carlife.CarLifeProjectionRecoverySupport
@@ -24,6 +28,7 @@ import com.geekplay.protocol.carlife.canAutoStartCarLife
 import com.geekplay.protocol.carlife.carLifeNetworkModesForApiLevel
 import com.geekplay.protocol.carlife.hasUsableCarLifeHotspot
 import com.geekplay.protocol.carlife.selectCarLifeConnectionMethod
+import com.geekplay.ui.host.HostConnectionSetupAction
 
 /**
  * Complete Android-host wiring for CarLife.
@@ -112,6 +117,13 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
         override fun networkModes(
             method: ConnectionMethodId,
         ): Set<WirelessHotspotMode> = CarLifeIntegrationDescriptor.networkModes(method)
+
+        override fun setupAction(
+            method: ConnectionMethodId,
+        ): HostConnectionSetupAction? =
+            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS.takeIf {
+                method == CarLifeConnectionMethods.WIFI_DIRECT.method
+            }
 
         override fun availableNetworkModes(): List<WirelessHotspotMode> =
             carLifeNetworkModesForApiLevel(Build.VERSION.SDK_INT)
@@ -204,7 +216,18 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
             CarLifeSessionFactory.create(
                 context = environment.context,
                 request = request,
-                beforeConnect = environment.retainedNetworkOwner::releaseRetained,
+                beforeConnect = {
+                    try {
+                        environment.retainedNetworkOwner.releaseRetained()
+                    } catch (failure: HeadUnitNetworkException) {
+                        if (failure.reason != HeadUnitNetworkFailureReason.RELEASE_FAILED) throw failure
+                        throw CarLifeConnectionException(
+                            CarLifeFailureKind.NETWORK_RELEASE_FAILED,
+                            failure.message.orEmpty(),
+                            failure,
+                        )
+                    }
+                },
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
                 navigationGuidanceSink =

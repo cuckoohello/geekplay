@@ -165,6 +165,25 @@ class GkuiHeadUnitResolverTest {
         )
     }
 
+    @Test
+    fun controllerRecoveryRequiresTheExactProfileAndLiveRootBridge() {
+        val unavailable = GkuiHeadUnitResolver.resolve(evidence())
+        val supported = GkuiHeadUnitResolver.resolve(
+            evidence(extraUtilsServiceAvailable = true),
+        )
+
+        assertFalse(
+            unavailable.isAvailable(
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+            ),
+        )
+        assertTrue(
+            supported.isAvailable(
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+            ),
+        )
+    }
+
     private fun evidence(
         model: String = "E01",
         product: String = "ge13",
@@ -173,6 +192,7 @@ class GkuiHeadUnitResolverTest {
         softApReflectionAvailable: Boolean = false,
         systemSettingsWritable: Boolean = false,
         rpcServiceAvailable: Boolean = false,
+        extraUtilsServiceAvailable: Boolean = false,
     ) = GkuiHeadUnitEvidence(
         buildIdentity = buildIdentity(
             model = model,
@@ -183,6 +203,7 @@ class GkuiHeadUnitResolverTest {
         softApReflectionAvailable = softApReflectionAvailable,
         systemSettingsWritable = systemSettingsWritable,
         rpcServiceAvailable = rpcServiceAvailable,
+        extraUtilsServiceAvailable = extraUtilsServiceAvailable,
     )
 
     private fun buildIdentity(

@@ -149,34 +149,24 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                     ),
                 ),
             )
-            HostProtocolSettingsSection.LOCATION -> listOf(
-                HostProtocolSettingsGroupModel(
-                    title = context.getString(R.string.host_settings_location),
-                    description = context.getString(
-                        R.string.host_settings_location_description,
-                    ),
-                    items = listOf(
-                        HostProtocolSettingsItemModel.Toggle(
-                            label = context.getString(
-                                R.string.host_settings_location_reporting,
-                            ),
-                            description = context.getString(
-                                R.string.host_settings_location_reporting_description,
-                            ),
-                            checked = carPlay.locationReportingEnabled,
-                            onChanged = { update { settings ->
-                                settings.copy(locationReportingEnabled = it)
-                            } },
-                        ),
-                    ),
-                ),
-            )
+            HostProtocolSettingsSection.LOCATION -> emptyList()
             HostProtocolSettingsSection.DISPLAY ->
                 displayGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.SAFE_AREA ->
                 safeAreaGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.AUDIO ->
                 audioGroups(environment, carPlay, ::update)
+            HostProtocolSettingsSection.AUDIO_OUTPUT ->
+                audioMappingControl(environment, carPlay, ::update)?.let { control ->
+                    listOf(
+                        HostProtocolSettingsGroupModel(
+                            title = environment.context.getString(
+                                com.geekplay.ui.host.R.string.host_settings_group_audio_output,
+                            ),
+                            items = listOf(control),
+                        ),
+                    )
+                }.orEmpty()
             HostProtocolSettingsSection.IDENTITY ->
                 identityGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.DIAGNOSTICS -> listOf(
@@ -439,29 +429,32 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 topMarginDp = 10,
             ),
         )
-        if (
-            environment.options.includeAdvancedAudioMapping &&
-            environment.carPlayUiState().advancedAudioMappingSupported
-        ) {
-            items += HostProtocolSettingsItemModel.Toggle(
-                label = context.getString(
-                    R.string.host_settings_advanced_audio_mapping,
-                ),
-                description = context.getString(
-                    R.string.host_settings_advanced_audio_mapping_description,
-                ),
-                checked = carPlay.advancedAudioChannelMapping,
-                onChanged = { update { settings ->
-                    settings.copy(advancedAudioChannelMapping = it)
-                } },
-                topMarginDp = 14,
-            )
+        if (environment.options.includeAdvancedAudioMapping) {
+            audioMappingControl(environment, carPlay, update)?.let {
+                items += it.copy(topMarginDp = 14)
+            }
         }
         return listOf(
             HostProtocolSettingsGroupModel(
                 title = context.getString(R.string.host_settings_carplay_audio),
                 items = items,
             ),
+        )
+    }
+
+    private fun audioMappingControl(
+        environment: HostProtocolSettingsEnvironment,
+        carPlay: CarPlaySettings,
+        update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
+    ): HostProtocolSettingsItemModel.Toggle? {
+        if (!environment.carPlayUiState().advancedAudioMappingSupported) return null
+        return HostProtocolSettingsItemModel.Toggle(
+            label = environment.context.getString(R.string.host_settings_advanced_audio_mapping),
+            description = environment.context.getString(
+                R.string.host_settings_advanced_audio_mapping_description,
+            ),
+            checked = carPlay.advancedAudioChannelMapping,
+            onChanged = { update { settings -> settings.copy(advancedAudioChannelMapping = it) } },
         )
     }
 
@@ -547,7 +540,6 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
     ): List<HostProtocolSettingsGroupModel> {
         val context = environment.context
         val showCodec = environment.carPlayUiState().softwareHevcDecoderSupported
-        val showMapping = environment.carPlayUiState().advancedAudioMappingSupported
         val items = mutableListOf<HostProtocolSettingsItemModel>()
         if (showCodec) {
             items += HostProtocolSettingsItemModel.Toggle(
@@ -561,22 +553,10 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 } },
             )
         }
-        if (showMapping) {
-            items += HostProtocolSettingsItemModel.Toggle(
-                label = context.getString(
-                    R.string.host_settings_advanced_audio_mapping,
-                ),
-                description = context.getString(
-                    R.string.host_settings_advanced_audio_mapping_description,
-                ),
-                checked = carPlay.advancedAudioChannelMapping,
-                onChanged = { update { settings ->
-                    settings.copy(advancedAudioChannelMapping = it)
-                } },
-                topMarginDp = if (showCodec) 12 else 0,
-            )
+        audioMappingControl(environment, carPlay, update)?.let {
+            items += it.copy(topMarginDp = if (showCodec) 12 else 0)
         }
-        if (!showCodec && !showMapping) {
+        if (items.isEmpty()) {
             items += HostProtocolSettingsItemModel.Text(
                 value = context.getString(
                     R.string.host_settings_no_advanced_options,

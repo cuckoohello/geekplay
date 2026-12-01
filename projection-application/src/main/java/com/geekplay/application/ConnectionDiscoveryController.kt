@@ -25,7 +25,15 @@ data class ConnectionDiscoveryTarget(
     }
 }
 
+enum class ConnectionDiscoveryFailureKind {
+    DISCOVERY,
+    SETUP_REQUIRED,
+    UNAVAILABLE,
+    SELECTION_PERSISTENCE,
+}
+
 data class ConnectionDiscoveryFailure(
+    val kind: ConnectionDiscoveryFailureKind,
     val code: String,
 ) {
     init {
@@ -65,8 +73,23 @@ interface ConnectionDiscoveryProvider {
 
     fun cachedTargets(): List<ConnectionDiscoveryTarget>
     fun selectedTarget(): ConnectionTargetId?
-    fun discover(isCancelled: () -> Boolean): List<ConnectionDiscoveryTarget>
+    fun discover(isCancelled: () -> Boolean): ConnectionDiscoveryOutcome
     fun persistSelection(target: ConnectionTargetId?)
+}
+
+sealed interface ConnectionDiscoveryOutcome {
+    class Completed(
+        targets: List<ConnectionDiscoveryTarget>,
+    ) : ConnectionDiscoveryOutcome {
+        val targets: List<ConnectionDiscoveryTarget> =
+            Collections.unmodifiableList(ArrayList(targets))
+    }
+
+    data class Failed(
+        val failure: ConnectionDiscoveryFailure,
+    ) : ConnectionDiscoveryOutcome
+
+    data object Cancelled : ConnectionDiscoveryOutcome
 }
 
 fun interface ConnectionDiscoveryObserver {
@@ -233,31 +256,41 @@ class ConnectionDiscoveryController(
 
     private fun completeRefresh(
         refresh: Refresh,
-        result: Result<List<ConnectionDiscoveryTarget>>,
+        result: Result<ConnectionDiscoveryOutcome>,
     ) {
         val completed = synchronized(lock) {
             if (closed || snapshots[refresh.provider.method]?.generation != refresh.generation) {
                 return
             }
-            val targets = result.getOrNull()
-            val next = if (targets != null) {
-                val uniqueTargets = targets.distinctBy(ConnectionDiscoveryTarget::id)
-                val selection = resolveSelection(refresh.provider, uniqueTargets)
-                refresh.snapshot.copy(
-                    refreshing = false,
-                    targets = uniqueTargets,
-                    selectedTarget = selection.target,
-                    failure = selection.failure,
-                )
-            } else {
-                refresh.snapshot.copy(
-                    refreshing = false,
-                    failure = ConnectionDiscoveryFailure(
-                        result.exceptionOrNull()?.javaClass?.simpleName
-                            ?.takeIf(String::isNotBlank)
-                            ?: "discovery-failed",
-                    ),
-                )
+            val next = when (val outcome = result.getOrNull()) {
+                is ConnectionDiscoveryOutcome.Completed -> {
+                    val targets = outcome.targets
+                    val uniqueTargets = targets.distinctBy(ConnectionDiscoveryTarget::id)
+                    val selection = resolveSelection(refresh.provider, uniqueTargets)
+                    refresh.snapshot.copy(
+                        refreshing = false,
+                        targets = uniqueTargets,
+                        selectedTarget = selection.target,
+                        failure = selection.failure,
+                    )
+                }
+                is ConnectionDiscoveryOutcome.Failed ->
+                    refresh.snapshot.copy(
+                        refreshing = false,
+                        failure = outcome.failure,
+                    )
+                ConnectionDiscoveryOutcome.Cancelled ->
+                    refresh.snapshot.copy(refreshing = false)
+                null ->
+                    refresh.snapshot.copy(
+                        refreshing = false,
+                        failure = ConnectionDiscoveryFailure(
+                            kind = ConnectionDiscoveryFailureKind.DISCOVERY,
+                            code = result.exceptionOrNull()?.javaClass?.simpleName
+                                ?.takeIf(String::isNotBlank)
+                                ?: "discovery-failed",
+                        ),
+                    )
             }
             snapshots[refresh.provider.method] = next
             next
@@ -296,7 +329,8 @@ class ConnectionDiscoveryController(
             ResolvedSelection(
                 target = null,
                 failure = ConnectionDiscoveryFailure(
-                    error.javaClass.simpleName.takeIf(String::isNotBlank)
+                    kind = ConnectionDiscoveryFailureKind.SELECTION_PERSISTENCE,
+                    code = error.javaClass.simpleName.takeIf(String::isNotBlank)
                         ?: "selection-persistence-failed",
                 ),
             )

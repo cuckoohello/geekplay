@@ -52,8 +52,8 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
             HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT,
             HeadUnitCapability.VEHICLE_STATUS,
             HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
             -> e01
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY -> false
         }
     }
 
@@ -66,6 +66,7 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
             context = application,
             resolved = plan.resolvedProfile,
             enabledCapabilities = plan.enabledCapabilities,
+            recoverySupports = recoverySupports,
         )
         return HeadUnitPlatformComposition(
             resolvedProfile = plan.resolvedProfile,
@@ -82,8 +83,10 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
                 navigationGuidanceSink =
                     adapters.navigationGuidanceSink
                         ?: NoOpNavigationGuidanceSink,
-                recoveryBackend = UnavailableProjectionRecoveryBackend,
-                controllerMaintenanceBackend = null,
+                recoveryBackend =
+                    adapters.recoveryBackend ?: UnavailableProjectionRecoveryBackend,
+                controllerMaintenanceBackend =
+                    adapters.projectionControllerMaintenanceBackend,
             ),
             vehicle = VehiclePlatformPorts(
                 diagnosticsProvider = adapters.diagnosticsProvider,

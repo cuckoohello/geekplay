@@ -59,7 +59,7 @@ class AndroidMediaSink(
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-    private val navigationAudioOutputPlan: NavigationAudioOutputPlan =
+    private var navigationAudioOutputPlan: NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
             streamType = AudioManager.STREAM_MUSIC,
             focusGain = null,
@@ -283,18 +283,32 @@ class AndroidMediaSink(
             advancedAudioChannelMapping,
             mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor,
+            diagnosticLoggingEnabled,
         ).also {
             audioRenderers[type] = it
         }
     }
 
+    @Synchronized
+    fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
+        require(plan.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
+        if (plan == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = plan
+        updateNavigationFocus()
+    }
+
+    @Synchronized
     @Suppress("DEPRECATION")
     private fun setNavigationAudioActive(active: Boolean) {
         if (navigationAudioActive == active) return
         navigationAudioActive = active
+        updateNavigationFocus()
+    }
 
+    @Suppress("DEPRECATION")
+    private fun updateNavigationFocus() {
         val focusGain =
-            if (active) navigationAudioOutputPlan.focusGain?.platformValue else null
+            if (navigationAudioActive) navigationAudioOutputPlan.focusGain?.platformValue else null
         if (focusGain == null) {
             if (navigationFocusHeld) {
                 audioManager?.abandonAudioFocus(navigationFocusListener)
@@ -310,7 +324,7 @@ class AndroidMediaSink(
         }
         Log.i(
             TAG,
-            "navigation audio active=$active stream=${navigationAudioOutputPlan.streamType} " +
+            "navigation audio active=$navigationAudioActive stream=${navigationAudioOutputPlan.streamType} " +
                 "focusGain=${focusGain ?: "NONE"} focusHeld=$navigationFocusHeld",
         )
     }
@@ -752,7 +766,12 @@ private class VideoDecoder(
                 if (outputThread == null) drainOutput(activeDecoder)
             }
 
-            override fun queue(bytes: ByteArray, presentationTimeUs: Long): Boolean {
+            override fun queue(
+                bytes: ByteArray,
+                offset: Int,
+                length: Int,
+                presentationTimeUs: Long,
+            ): Boolean {
                 val index = activeDecoder.dequeueInputBuffer(0)
                 if (index < 0) {
                     if (diagnosticLoggingEnabled) inputRetries.incrementAndGet()
@@ -762,9 +781,11 @@ private class VideoDecoder(
                     "Missing video input buffer"
                 }
                 input.clear()
-                check(bytes.size <= input.remaining()) { "Video access unit exceeds decoder input capacity" }
-                input.put(bytes)
-                activeDecoder.queueInputBuffer(index, 0, bytes.size, presentationTimeUs, 0)
+                check(length <= input.remaining()) {
+                    "Video access unit exceeds decoder input capacity"
+                }
+                input.put(bytes, offset, length)
+                activeDecoder.queueInputBuffer(index, 0, length, presentationTimeUs, 0)
                 if (diagnosticLoggingEnabled) inputCount.incrementAndGet()
                 return true
             }
@@ -1163,12 +1184,14 @@ private class AudioRenderer(
     private val advancedAudioChannelMapping: Boolean,
     private val mainMediaAudioBufferDurationMs: Int,
     mediaMetricsMonitor: MediaMetricsMonitor?,
+    diagnosticLoggingEnabled: Boolean,
 ) : Closeable {
     private val queue = PooledAudioPacketQueue(MAX_QUEUED_PACKETS)
     private val retentionGate = AudioRetentionGate()
     @Volatile private var running = true
     private var codec: MediaCodec? = null
     private var track: AudioTrack? = null
+    private var trackSessionId = 0
     private val outputInfo = MediaCodec.BufferInfo()
     private var pendingPayload: AudioPayload? = null
     private val pump = CodecDecodePump(object : CodecDecodePump.Port {
@@ -1176,8 +1199,12 @@ private class AudioRenderer(
             codec?.let(::drainCodec)
         }
 
-        override fun queue(bytes: ByteArray, presentationTimeUs: Long): Boolean =
-            feedCodec(bytes, presentationTimeUs)
+        override fun queue(
+            bytes: ByteArray,
+            offset: Int,
+            length: Int,
+            presentationTimeUs: Long,
+        ): Boolean = feedCodec(bytes, offset, length, presentationTimeUs)
     }) {
         pendingPayload?.close()
         pendingPayload = null
@@ -1187,7 +1214,6 @@ private class AudioRenderer(
     private var prebufferBytes = 0
     @Volatile private var startThresholdBytes = 0
     @Volatile private var initialStartThresholdBytes = 0
-    private var rebufferThresholdBytes = 0
     private var fadeApplied = false
     private var droppedPacketsLogged = false
     private var firstAacPayloadLogged = false
@@ -1212,6 +1238,8 @@ private class AudioRenderer(
     private var lastTimestampHeadRaw = 0L
     private var lastTimestampHeadFrames = 0L
     private var latestOutputLatencyMs: Float? = null
+    private val outputWriteStats =
+        if (diagnosticLoggingEnabled) AudioOutputWriteStats(System.nanoTime()) else null
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     private val thread = Thread(::run, "projection-audio").apply { isDaemon = true }
     private var rebufferCount = 0
@@ -1314,7 +1342,7 @@ private class AudioRenderer(
             }
             playbackStarted = false
             prebufferBytes = 0
-            startThresholdBytes = maxOf(initialStartThresholdBytes, rebufferThresholdBytes)
+            startThresholdBytes = initialStartThresholdBytes
             resetPlaybackAccounting()
             fadeApplied = false
             Log.i(
@@ -1351,7 +1379,9 @@ private class AudioRenderer(
             setInteger(MediaFormat.KEY_CHANNEL_COUNT, format.channels)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
             if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
-                setInteger(MediaFormat.KEY_IS_ADTS, 1)
+                // AirPlay supplies raw MPEG-4 AAC access units. Configure the decoder with
+                // AudioSpecificConfig and submit the bounded raw unit; marking it as ADTS while
+                // also supplying CSD causes older SoftAAC decoders to reject every frame.
                 setByteBuffer("csd-0", ByteBuffer.wrap(aacAudioSpecificConfig()))
             } else {
                 setByteBuffer("csd-0", ByteBuffer.wrap(opusHead()))
@@ -1397,7 +1427,6 @@ private class AudioRenderer(
         )
         val bufferBytes = plan.trackBufferBytes
         startThresholdBytes = plan.startBytes
-        rebufferThresholdBytes = plan.startBytes
         val attributes = audioAttributes()
         val audioFormat = AndroidAudioFormat.Builder()
             .setEncoding(encoding)
@@ -1423,6 +1452,7 @@ private class AudioRenderer(
         }
         // AudioTrack consumes 16-bit PCM, so frame size follows the channel mask configured above.
         trackBytesPerFrame = trackChannelCount * BYTES_PER_PCM_16_SAMPLE
+        trackSessionId = requireNotNull(track).audioSessionId
         if (bufferedMainMedia) {
             val capacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 runCatching {
@@ -1437,23 +1467,17 @@ private class AudioRenderer(
                 chunkBytes = PREBUFFER_WRITE_CHUNK_BYTES,
                 frameBytes = trackBytesPerFrame,
             )
-            rebufferThresholdBytes = MainMediaAudioBuffer.startBytesFor(
-                planned = plan.trackBufferBytes,
-                actualCapacity = capacity,
-                chunkBytes = PREBUFFER_WRITE_CHUNK_BYTES,
-                frameBytes = trackBytesPerFrame,
-            )
             initialStartThresholdBytes = startThresholdBytes
         }
         Log.i(
             TAG,
-            "audio track prepared type=${format.payloadType} audioType=${format.audioType} " +
+            "audio track prepared type=${format.payloadType} session=$trackSessionId " +
+                "audioType=${format.audioType} " +
                 "codec=${format.codec} " +
                 "rate=${format.sampleRate} channels=${format.channels} " +
                 "bufferBytes=$bufferBytes" +
                 if (bufferedMainMedia) {
                     " startBytes=$startThresholdBytes" +
-                        " rebufferBytes=$rebufferThresholdBytes" +
                         " configuredDurationMs=${MainMediaAudioBuffer.sanitizeDurationMs(mainMediaAudioBufferDurationMs)}"
                 } else {
                     ""
@@ -1566,7 +1590,12 @@ private class AudioRenderer(
                     )
                 }
                 pendingPayload = payload
-                pump.submit(payload.bytes, timestampUs)
+                pump.submit(
+                    bytes = payload.bytes,
+                    offset = 0,
+                    length = payloadSize,
+                    presentationTimeUs = timestampUs,
+                )
             }
             AudioCodecKind.OPUS -> {
                 if (payloadSize < MIN_OPUS_PACKET_BYTES) {
@@ -1581,7 +1610,12 @@ private class AudioRenderer(
                     return
                 }
                 pendingPayload = payload
-                pump.submit(payload.bytes, timestampUs)
+                pump.submit(
+                    bytes = payload.bytes,
+                    offset = 0,
+                    length = payloadSize,
+                    presentationTimeUs = timestampUs,
+                )
             }
         }
     }
@@ -1589,22 +1623,20 @@ private class AudioRenderer(
     private fun sampleTimestampUs(sample: Int): Long =
         (sample.toLong() and 0xffff_ffffL) * 1_000_000L / format.sampleRate
 
-    private fun feedCodec(payload: ByteArray, presentationTimeUs: Long): Boolean {
+    private fun feedCodec(
+        payload: ByteArray,
+        offset: Int,
+        length: Int,
+        presentationTimeUs: Long,
+    ): Boolean {
         val codec = codec ?: return true
         val index = codec.dequeueInputBuffer(0)
         if (index < 0) return false
         val input = checkNotNull(codec.getInputBuffer(index))
         input.clear()
-        val payloadSize = payload.size
-        val inputSize = payloadSize + if (format.codec == AudioCodecKind.AAC_LC) 7 else 0
+        val inputSize = length
         if (inputSize <= input.remaining()) {
-            if (format.codec == AudioCodecKind.AAC_LC) {
-                MediaCodecSupport.putAdtsFrame(
-                    input, payload, 0, payloadSize, format.sampleRate, format.channels,
-                )
-            } else {
-                input.put(payload)
-            }
+            input.put(payload, offset, length)
             codec.queueInputBuffer(index, 0, inputSize, presentationTimeUs, 0)
             inputQueued++
             if (!firstInputQueuedLogged) {
@@ -1684,6 +1716,7 @@ private class AudioRenderer(
                 minOf(length - written, PREBUFFER_WRITE_CHUNK_BYTES)
             }
             // ByteBuffer output is public since API 21. Keep codec memory until write completes.
+            val writeStartNs = outputWriteStats?.let { System.nanoTime() }
             val count = if (bufferedMainMedia && !playbackStarted) {
                 track.write(data, writeLength, AudioTrack.WRITE_NON_BLOCKING)
             } else if (data.hasArray()) {
@@ -1694,6 +1727,30 @@ private class AudioRenderer(
             } else {
                 track.write(data, writeLength, AudioTrack.WRITE_BLOCKING)
             }
+            bufferProgress.written(count)
+            if (writeStartNs != null) {
+                val writeEndNs = System.nanoTime()
+                outputWriteStats.record(
+                    nowNs = writeEndNs,
+                    requestedBytes = writeLength,
+                    resultBytes = count,
+                    elapsedNs = writeEndNs - writeStartNs,
+                    queuedBytes = bufferProgress.queuedBytes(track.playbackHeadPosition),
+                )?.let { snapshot ->
+                    Log.i(
+                        TAG,
+                        "audio output stats type=${format.payloadType} session=$trackSessionId " +
+                            "intervalMs=${snapshot.elapsedNs / NANOS_PER_MILLISECOND} " +
+                            "calls=${snapshot.calls} requested=${snapshot.requestedBytes} " +
+                            "written=${snapshot.writtenBytes} short=${snapshot.shortWrites} " +
+                            "zero=${snapshot.zeroWrites} errors=${snapshot.errorWrites} " +
+                            "writeAvgUs=${snapshot.averageWriteUs} " +
+                            "writeMaxUs=${snapshot.maximumWriteUs} " +
+                            "queuedBytes=${snapshot.latestQueuedBytes} " +
+                            "queuedMaxBytes=${snapshot.maximumQueuedBytes}",
+                    )
+                }
+            }
             if (count == 0 && !playbackStarted && prebufferBytes > 0) {
                 startPlayback(track)
                 continue
@@ -1701,7 +1758,6 @@ private class AudioRenderer(
             if (count <= 0) break
             written += count
             totalBytesWritten += count
-            bufferProgress.written(count)
             val monitor = mediaMetricsMonitor
             if (monitor != null) {
                 val nowNs = System.nanoTime()
@@ -1733,7 +1789,8 @@ private class AudioRenderer(
         }
         Log.i(
             TAG,
-            "audio playback started type=${format.payloadType} bufferedBytes=$prebufferBytes",
+            "audio playback started type=${format.payloadType} session=$trackSessionId " +
+                "bufferedBytes=$prebufferBytes",
         )
     }
 
@@ -1741,11 +1798,8 @@ private class AudioRenderer(
         val output = track ?: return
         if (!bufferedMainMedia || !playbackStarted || !queue.isEmpty() || pump.hasPending) return
         runCatching {
-            val underrun = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val underrun = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                 output.underrunCount > underrunsAtPlaybackStart
-            } else {
-                true
-            }
             if (bufferProgress.shouldRebuffer(
                     isMainMedia = true,
                     playing = playbackStarted,
@@ -1754,16 +1808,16 @@ private class AudioRenderer(
                     rawHead = output.playbackHeadPosition,
                 )
             ) {
-                output.pause()
-                playbackStarted = false
-                prebufferBytes = 0
-                startThresholdBytes = maxOf(startThresholdBytes, rebufferThresholdBytes)
                 rebufferCount++
                 Log.i(
                     TAG,
-                    "audio rebuffering type=${format.payloadType} count=$rebufferCount " +
-                        "targetBytes=$startThresholdBytes",
+                    "audio underrun observed type=${format.payloadType} session=$trackSessionId " +
+                        "count=$rebufferCount; " +
+                        "continuing AudioTrack recovery",
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    underrunsAtPlaybackStart = output.underrunCount
+                }
             }
         }
     }
@@ -1862,6 +1916,7 @@ private class AudioRenderer(
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
         const val DECODED_BUFFER_LOG_INTERVAL = 1_500
         const val AUDIO_TIMESTAMP_INTERVAL_NS = 200_000_000L
+        const val NANOS_PER_MILLISECOND = 1_000_000L
         const val NANOS_PER_SECOND = 1_000_000_000L
         const val BYTES_PER_PCM_16_SAMPLE = 2
         const val UINT32_MASK = 0xffff_ffffL

@@ -2,6 +2,7 @@ package com.geekplay.ui.host
 
 import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.ProjectionAudioSettings
+import com.geekplay.configuration.ProjectionLocationSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionSettings
@@ -19,6 +20,7 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsChange
 import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
+import com.geekplay.vehicle.input.VehicleInputCommand
 
 class HostSafeAreaEditorUiState(
     val sourceSize: DisplaySize,
@@ -83,6 +85,7 @@ data class HostProjectionControllerMaintenanceUiState(
     val loading: Boolean = false,
     val status: String = "",
     val rows: List<HostDiagnosticRow> = emptyList(),
+    val canRepair: Boolean = false,
     val canRestoreOriginal: Boolean = false,
 )
 
@@ -92,6 +95,24 @@ enum class HostConnectionPhase {
     CONNECTED,
     STOPPING,
     FAILED,
+}
+
+/**
+ * Coarse, user-visible progress of a connection attempt.
+ *
+ * Protocols own their detailed state machines; this is the only progress vocabulary the shared
+ * host presents, so a new protocol cannot invent a parallel progress UI. A null step means the
+ * host has no progress fact and must not draw one.
+ */
+enum class HostConnectionStep {
+    DEVICE,
+    NETWORK,
+    AUTHENTICATION,
+    STARTING,
+}
+
+enum class HostConnectionSetupAction {
+    OPEN_BLUETOOTH_SETTINGS,
 }
 
 data class HostConnectionCapability(
@@ -106,6 +127,7 @@ data class HostConnectionCapability(
     val wiredSettings: HostWiredConnectionSettings? = null,
     val connectionHelp: String,
     val networkModes: Set<com.geekplay.configuration.WirelessHotspotMode> = emptySet(),
+    val setupAction: HostConnectionSetupAction? = null,
 ) {
     val protocol: ProtocolId
         get() = methodKey.protocol
@@ -181,6 +203,13 @@ data class HostConnectionDiscoveryUiState(
         Map<com.geekplay.projection.ConnectionMethodKey, String> = emptyMap(),
     val refreshingMethods:
         Set<com.geekplay.projection.ConnectionMethodKey> = emptySet(),
+    val failedMethods:
+        Set<com.geekplay.projection.ConnectionMethodKey> = emptySet(),
+    val setupRequiredMethods:
+        Set<com.geekplay.projection.ConnectionMethodKey> = emptySet(),
+    val unavailableMethods:
+        Set<com.geekplay.projection.ConnectionMethodKey> = emptySet(),
+    val permissionRequiredMethods: Set<ConnectionMethodKey> = emptySet(),
 ) {
     fun selectedCandidateId(
         method: com.geekplay.projection.ConnectionMethodKey,
@@ -203,6 +232,18 @@ data class HostConnectionDiscoveryUiState(
     fun isRefreshing(
         method: com.geekplay.projection.ConnectionMethodKey,
     ): Boolean = method in refreshingMethods
+
+    fun hasFailed(
+        method: com.geekplay.projection.ConnectionMethodKey,
+    ): Boolean = method in failedMethods
+
+    fun requiresSetup(
+        method: com.geekplay.projection.ConnectionMethodKey,
+    ): Boolean = method in setupRequiredMethods
+
+    fun isUnavailable(
+        method: com.geekplay.projection.ConnectionMethodKey,
+    ): Boolean = method in unavailableMethods
 }
 
 data class HostConnectionUiState(
@@ -215,6 +256,8 @@ data class HostConnectionUiState(
     val capabilities: List<HostConnectionCapability> = emptyList(),
     val connectEnabled: Boolean = true,
     val disconnectEnabled: Boolean = false,
+    /** Coarse progress of the current attempt; null when no progress fact exists. */
+    val step: HostConnectionStep? = null,
     val returnToProjectionEnabled: Boolean = false,
     val discovery: HostConnectionDiscoveryUiState = HostConnectionDiscoveryUiState(),
 ) {
@@ -246,12 +289,30 @@ data class HostUiState(
     val debugLogsEnabled: Boolean,
     val projection: ProjectionSettings,
     val connection: HostConnectionUiState = HostConnectionUiState(),
+    val mediaMuted: Boolean = false,
 ) {
     val protocolChoices: List<HostProtocolChoice> =
         connection.protocolChoices(projection)
 }
 
 sealed interface HostUiCommand
+
+fun HostConnectionUiState.allowsSettingsChange(
+    command: HostSettingsCommand,
+    currentHost: HostSettings,
+): Boolean {
+    if (command == HostSettingsCommand.Save || command == HostSettingsCommand.Cancel ||
+        command == HostSettingsCommand.Persist) return true
+    if (phase == HostConnectionPhase.CONNECTING || phase == HostConnectionPhase.STOPPING) return false
+    if (phase != HostConnectionPhase.CONNECTED && !disconnectEnabled) return true
+    return when (command) {
+        is HostSettingsCommand.ChangeAudio -> true
+        is HostSettingsCommand.ChangeHost ->
+            command.value.hideTopBar == currentHost.hideTopBar &&
+                command.value.hideBottomBar == currentHost.hideBottomBar
+        else -> false
+    }
+}
 
 sealed interface HostSettingsCommand : HostUiCommand {
     data class SetProtocolEnabled(
@@ -271,6 +332,10 @@ sealed interface HostSettingsCommand : HostUiCommand {
 
     data class ChangeAudio(
         val value: ProjectionAudioSettings,
+    ) : HostSettingsCommand
+
+    data class ChangeLocation(
+        val value: ProjectionLocationSettings,
     ) : HostSettingsCommand
 
     data class ChangePerformance(
@@ -347,16 +412,28 @@ sealed interface HostVehicleCommand : HostUiCommand {
     data class SetDaytimeRunningLight(
         val enabled: Boolean,
     ) : HostVehicleCommand
+
+    data class LearnSteeringWheelCommand(
+        val command: VehicleInputCommand,
+    ) : HostVehicleCommand
+
+    data object ResetSteeringWheelMappings : HostVehicleCommand
+
+    data object CancelSteeringWheelLearning : HostVehicleCommand
 }
 
 sealed interface HostMaintenanceCommand : HostUiCommand {
     data object OpenBluetoothSettings : HostMaintenanceCommand
 
     data object OpenApplicationSettings : HostMaintenanceCommand
+    data object EnableMicrophone : HostMaintenanceCommand
+    data object EnableNotificationControls : HostMaintenanceCommand
 
     data object RefreshHeadUnitDiagnostics : HostMaintenanceCommand
 
     data object RefreshProjectionControllerMaintenance : HostMaintenanceCommand
+
+    data object RepairProjectionController : HostMaintenanceCommand
 
     data object RestoreOriginalProjectionController : HostMaintenanceCommand
 

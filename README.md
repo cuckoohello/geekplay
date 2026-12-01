@@ -2,31 +2,37 @@
   <img src="asset/geekplay.png" width="180" height="180" alt="GeekPlay icon" />
 <h1><strong><font size="6">GeekPlay</font></strong></h1>
   <a href="README.md">English</a> | <a href="README.zh-CN.md">中文</a>
-  <p>An Android head-unit projection receiver for CarPlay and CarLife, with selectable GeekPlay and XcertPlay interfaces.</p>
+  <p>An Android head-unit projection receiver for CarPlay and CarLife.</p>
 </div>
 
 ## Features
 
 - CarPlay and generic CarLife hosts for Android head units, including USB,
   Wi-Fi Direct, and passive hotspot CarLife connections.
-- Complete GeekPlay and XcertPlay user interfaces, selectable in Settings;
+- GeekPlay appearance follows the system or can be set to light or dark;
   GeekPlay is the default.
 - English and Simplified Chinese user interfaces.
 - Local software MFi authentication using an offline credential pair bundled at build time.
 - Wired and wireless CarPlay connections.
 - Voice, navigation, and music multi-channel audio output mapped to the
   corresponding Android channels.
-- Landscape/portrait changes and other Activity resizing may perform a bounded
-  CarPlay/AirPlay reconnect to negotiate the new rectangular resolution. The
+- Landscape/portrait changes and other Activity resizing perform a bounded
+  CarPlay/AirPlay reconnect to negotiate the exact rectangular resolution; square canvases are
+  not used. The
   UI reports reconnect progress and restores video, audio, and touch after the
   new session becomes active.
 - Vehicle head-unit location reporting.
+- Shared CarPlay/CarLife location reporting; CarLife collects GPS only while requested by the phone.
+- CarLife day/night synchronization on session establishment and effective theme changes.
+- Learnable Android steering-wheel key mappings for media and voice-assistant commands.
+- E01/GKUI one-click GOC repair and original-firmware restore behind exact-profile, live-root and
+  fixed-payload-hash gates.
+- Foreground-service process priority and notification controls while projection is active.
 - Android 5.0+ support (API 21; includes Android 5.1/API 22).
 
 ## Usage
 
-1. Open Settings and select CarPlay or CarLife and the GeekPlay or XcertPlay
-   host interface.
+1. Select CarPlay or CarLife on the home screen.
 2. Choose the connection method on the home screen:
    - For wireless CarPlay, pair the iPhone over Bluetooth, select it, and then
      choose `Connect selected device`.
@@ -42,8 +48,8 @@
    For CarPlay only, `Additional settings gestures` enables another entry gesture:
    start with one finger in the upper quarter of the left eighth of the screen,
    slide down along that strip, and lift in the lower quarter.
-5. Save deferred settings if the selected interface requires it, return to the
-   home screen, and use the action for the selected connection method.
+5. Grant transport permissions when starting a connection. Optional microphone and
+   notification controls can be enabled separately in Settings.
 
 ## Current progress
 
@@ -103,8 +109,7 @@ ported, while web/cluster/HUD code and UI rewrites are not copied into the produ
 | `protocol-carplay-ui/` | CarPlay-owned settings contribution rendered by either host UI. |
 | `transport-runtime/` | Protocol-neutral bounded blocking byte-stream contract shared by protocol and platform adapters. |
 | `ui-host/` | Shared Android host/settings renderer and responsive components. |
-| `ui-geekplay/` | Explicit GeekPlay UI pack registration and product palette/layout selection. |
-| `ui-xcertplay/` | Explicit XcertPlay UI pack registration and product palette/layout selection. |
+| `ui-geekplay/` | GeekPlay screens, palette and layout. |
 | `vehicle-domain/` | Proven protocol-independent display geometry and other shared vehicle semantics. |
 | `buildSrc/` | Tested build-only verifier for bundled MFi certificate/key integrity; it is not packaged in the APK. |
 

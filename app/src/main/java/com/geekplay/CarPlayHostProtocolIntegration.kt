@@ -18,6 +18,7 @@ import com.geekplay.protocol.carplay.CarPlayProjectionRecoverySupport
 import com.geekplay.protocol.carplay.carPlayRuntimeRegistration
 import com.geekplay.protocol.carplay.settings.CarPlaySettingsRegistration
 import com.geekplay.protocol.carplay.ui.CarPlayProtocolSettingsContribution
+import com.geekplay.ui.host.HostConnectionSetupAction
 
 /**
  * Complete Android-host wiring for CarPlay.
@@ -104,6 +105,13 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                 emptySet()
             }
 
+        override fun setupAction(
+            method: ConnectionMethodId,
+        ): HostConnectionSetupAction? =
+            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS.takeIf {
+                method == CarPlayConnectionMethods.WIRELESS.method
+            }
+
         override fun availableNetworkModes(): List<WirelessHotspotMode> =
             buildList {
                 add(WirelessHotspotMode.WIFI_P2P)
@@ -165,5 +173,11 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         recovery = recovery,
         settings = CarPlaySettingsRegistration,
         settingsUi = CarPlayProtocolSettingsContribution(),
+        migrateLegacySettings = { context, snapshot ->
+            val key = com.geekplay.protocol.carplay.settings.CarPlaySettings.KEY
+            snapshot.with(key, snapshot.require(key).copy(
+                safeAreas = com.geekplay.protocol.carplay.CarPlayAssetPersistence.legacySafeAreas(context),
+            ))
+        },
     )
 }

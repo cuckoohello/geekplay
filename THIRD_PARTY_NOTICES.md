@@ -73,3 +73,9 @@ copy the unencrypted private key into the APK; every APK recipient can extract i
 Only package an identity that is explicitly authorized for distribution or testing.
 If the key must remain secret, do not build a distributable APK with this local backend;
 use a hardware-backed or remote signing service instead.
+
+The E01/GKUI recovery adapter packages the fixed-hash `gocsdk-spp-unified-v3` binary
+previously distributed with the GPL-3.0 WirelessDiPlay/GeekPlay implementation. It is
+used only on the exact E01 Profile after trusted root-service evidence and remains
+subject to the repository GPL-3.0 distribution terms. The original `/system/bin/gocsdk`
+is backed up before replacement and can be restored from the maintenance UI.

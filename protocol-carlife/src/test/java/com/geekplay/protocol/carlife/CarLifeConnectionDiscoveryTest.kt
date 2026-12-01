@@ -1,12 +1,43 @@
 package com.geekplay.protocol.carlife
 
 import com.geekplay.network.WirelessBluetoothDevice
+import com.geekplay.application.ConnectionDiscoveryFailureKind
+import com.geekplay.application.ConnectionDiscoveryOutcome
+import com.geekplay.network.WirelessBluetoothReadiness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarLifeConnectionDiscoveryTest {
+    @Test
+    fun disabledAndUnavailableBluetoothAreTypedDiscoveryFailures() {
+        assertEquals(
+            ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+            carLifeBluetoothDiscoveryOutcome(
+                WirelessBluetoothReadiness.DISABLED,
+                emptyList(),
+            ).failureKind(),
+        )
+        assertEquals(
+            ConnectionDiscoveryFailureKind.UNAVAILABLE,
+            carLifeBluetoothDiscoveryOutcome(
+                WirelessBluetoothReadiness.UNAVAILABLE,
+                emptyList(),
+            ).failureKind(),
+        )
+    }
+
+    @Test
+    fun readyBluetoothAllowsDiscovery() {
+        assertTrue(
+            carLifeBluetoothDiscoveryOutcome(
+                WirelessBluetoothReadiness.READY,
+                emptyList(),
+            ) is ConnectionDiscoveryOutcome.Completed,
+        )
+    }
+
     @Test
     fun rememberedWifiDeviceRemainsCandidateWithoutCurrentBluetoothConnection() {
         val remembered = record(
@@ -120,4 +151,7 @@ class CarLifeConnectionDiscoveryTest {
         lastSeenAtMillis = 1_234L,
         rememberedFromWifi = true,
     )
+
+    private fun ConnectionDiscoveryOutcome.failureKind(): ConnectionDiscoveryFailureKind =
+        (this as ConnectionDiscoveryOutcome.Failed).failure.kind
 }

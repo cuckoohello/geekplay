@@ -7,6 +7,7 @@ import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostSettingsCommand
+import com.geekplay.ui.host.allowsSettingsChange
 
 internal sealed interface PrepareHostSettingsResult {
     data class Ready(
@@ -20,6 +21,7 @@ internal sealed interface PrepareHostSettingsResult {
 
 internal enum class HostSettingsCommandRejection {
     EDIT_TRANSACTION_REQUIRED,
+    SESSION_LOCKED,
     PROTOCOL_NOT_OFFERED,
     CONNECTION_KIND_NOT_OFFERED,
     METHOD_NOT_OFFERED,
@@ -44,6 +46,7 @@ internal class HostSettingsCommandController(
         editing: Boolean,
     ): PrepareHostSettingsResult {
         if (!editing) return reject(HostSettingsCommandRejection.EDIT_TRANSACTION_REQUIRED)
+        if (!state.allowsSettingsChange(command, settings.host)) return reject(HostSettingsCommandRejection.SESSION_LOCKED)
         if (state.capabilities.none { it.protocol == command.protocolId }) {
             return reject(HostSettingsCommandRejection.PROTOCOL_NOT_OFFERED)
         }
@@ -64,6 +67,7 @@ internal class HostSettingsCommandController(
         editing: Boolean,
     ): PrepareHostSettingsResult {
         if (!editing) return reject(HostSettingsCommandRejection.EDIT_TRANSACTION_REQUIRED)
+        if (!state.allowsSettingsChange(command, settings.host)) return reject(HostSettingsCommandRejection.SESSION_LOCKED)
         val methods = state.capabilities
             .filter {
                 it.protocol == command.protocolId &&
@@ -90,6 +94,7 @@ internal class HostSettingsCommandController(
         editing: Boolean,
     ): PrepareHostSettingsResult {
         if (!editing) return reject(HostSettingsCommandRejection.EDIT_TRANSACTION_REQUIRED)
+        if (!state.allowsSettingsChange(command, settings.host)) return reject(HostSettingsCommandRejection.SESSION_LOCKED)
         val capability = state.capability(command.methodKey)
             ?: return reject(HostSettingsCommandRejection.METHOD_NOT_OFFERED)
         val preferences = registrations.selectMethod(

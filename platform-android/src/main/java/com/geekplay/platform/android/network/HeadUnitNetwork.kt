@@ -114,6 +114,7 @@ enum class HeadUnitNetworkFailureReason {
     CONFIGURATION,
     UNSUPPORTED,
     TIMED_OUT,
+    RELEASE_FAILED,
 }
 
 class HeadUnitNetworkException(
@@ -124,6 +125,7 @@ class HeadUnitNetworkException(
 
 enum class HeadUnitNetworkResource {
     NETWORK_BACKEND,
+    NETWORK_PERFORMANCE,
     WIFI_STATION,
     OEM_PRIVATE_SOFT_AP,
 }

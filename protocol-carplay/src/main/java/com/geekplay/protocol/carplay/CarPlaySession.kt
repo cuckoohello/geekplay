@@ -30,7 +30,6 @@ import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
-import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
@@ -61,7 +60,6 @@ interface CarPlayPresentation : Closeable {
     fun detachSurface(surface: Surface)
     fun sendTouch(contacts: List<AirPlayContact>): Boolean
     fun setNightMode(night: Boolean)
-    fun updateDisplay(size: DisplaySize): Boolean
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?)
 }
 
@@ -73,12 +71,12 @@ data class CarPlayCloseResult(
 interface CarPlaySession : VehicleInputSink {
     val connectionMethod: ConnectionMethodKey
     val displaySize: DisplaySize
-    val rotationLayout: CarPlayRotationLayout?
     val hasActiveAirPlayAttachment: Boolean
 
     fun start()
     fun attachPresentation(observer: CarPlaySessionObserver): CarPlayPresentation
     fun reconcile(request: CarPlayLaunchRequest)
+    fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
     fun closeAndAwait(warningTimeoutMillis: Long): CarPlayCloseResult
 }
 
@@ -90,8 +88,10 @@ data class CarPlayLaunchRequest(
     val capabilities: CarPlayPlatformCapabilities,
     val display: CarPlayDisplayFacts,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-    val mainMediaAudioBufferDurationMs: Int = 100,
+    val mainMediaAudioBufferDurationMs: Int =
+        com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = 60,
+    val locationReportingEnabled: Boolean = false,
     val diagnosticLoggingEnabled: Boolean = false,
     val preferredWirelessDeviceAddress: String? = null,
 ) {
@@ -131,6 +131,7 @@ object CarPlaySessionFactory {
         )
         return DefaultCarPlaySession(
             initialRequest = request,
+            navigationAudioAdapter = navigationAudioAdapter,
             createRuntime = { nextRequest ->
                 createRuntime(
                     context = appContext,
@@ -145,6 +146,7 @@ object CarPlaySessionFactory {
                         mainMediaAudioBufferDurationMs =
                             nextRequest.mainMediaAudioBufferDurationMs,
                         targetVideoFrameRate = nextRequest.targetVideoFrameRate,
+                        locationReportingEnabled = nextRequest.locationReportingEnabled,
                         vehicleStatusProfile = vehicleStatusProfile,
                         diagnosticLoggingEnabled = nextRequest.diagnosticLoggingEnabled,
                         preferredWirelessDeviceAddress =
@@ -159,18 +161,6 @@ object CarPlaySessionFactory {
                     vehicleStatusSourceFactory = vehicleStatusSourceFactory,
                     networkOwner = sharedNetworkOwner,
                 )
-            },
-            onRotationRejected = { rejectedRequest, _ ->
-                rejectedRequest.display.rotationLayout?.let { layout ->
-                    AndroidCarPlayRotationCapability.markUnsupported(
-                        context = appContext,
-                        side = layout.canvasSide,
-                        hevc = rejectedRequest.settings.hevcEnabled,
-                        preferSoftwareHevcDecoder =
-                            rejectedRequest.settings.hevcSoftwareDecoderEnabled &&
-                                rejectedRequest.capabilities.apiLevel >= 29,
-                    )
-                }
             },
         )
     }
@@ -301,6 +291,7 @@ internal interface CarPlaySessionRuntime : VehicleInputSink {
     fun setNightMode(night: Boolean): Boolean
     fun showViewArea(index: Int): Boolean
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?)
+    fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean = false
     fun closeController()
     fun awaitControllerClosed(timeoutMillis: Long): Boolean
     fun closeMedia()
@@ -330,8 +321,7 @@ internal class DefaultCarPlaySession(
     private val createRuntime: (CarPlayLaunchRequest) -> CarPlaySessionRuntime,
     private val recoveryScheduler: CarPlayRecoveryScheduler =
         ExecutorCarPlayRecoveryScheduler(),
-    private val onRotationRejected: (CarPlayLaunchRequest, VideoDecoderFailure) -> Unit =
-        { _, _ -> },
+    private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
 ) : CarPlaySession {
     private val stateLock = Any()
     private val operationLock = Any()
@@ -353,14 +343,6 @@ internal class DefaultCarPlaySession(
 
     override val displaySize: DisplaySize
         get() = synchronized(stateLock) { desiredRequest.display.displaySize }
-
-    override val rotationLayout: CarPlayRotationLayout?
-        get() = synchronized(stateLock) {
-            desiredRequest.display.rotationLayout?.takeIf {
-                desiredRequest.display.safeArea == null &&
-                    desiredRequest.settings.dock == CarPlayDock.AUTOMATIC
-            }
-        }
 
     override val hasActiveAirPlayAttachment: Boolean
         get() = synchronized(stateLock) {
@@ -404,6 +386,15 @@ internal class DefaultCarPlaySession(
         previous?.retire(replaced = true)
         replayObservedState(presentation)
         return presentation
+    }
+
+    override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(stateLock) {
+        if (closed || pendingRecovery != null || !airPlaySessionActive) return@synchronized false
+        val runtime = currentRuntime?.runtime ?: return@synchronized false
+        val plan = navigationAudioAdapter.apply(policy)
+        if (!runtime.updateNavigationAudioOutputPlan(plan)) return@synchronized false
+        desiredRequest = desiredRequest.copy(navigationAudioPolicy = policy)
+        true
     }
 
     override fun reconcile(request: CarPlayLaunchRequest) {
@@ -528,7 +519,9 @@ internal class DefaultCarPlaySession(
                 handleScreenStream(id, type, active)
             }
             decoderFailureAttachment = runtime.attachVideoDecoderFailureListener { failure ->
-                handleVideoDecoderFailure(id, failure)
+                currentObserver(id)?.onDebugLog(
+                    "Video decoder failure ${failure.width}x${failure.height}: ${failure.detail}",
+                )
             }
             return RuntimeAttachment(
                 id = id,
@@ -556,8 +549,6 @@ internal class DefaultCarPlaySession(
         }
         observer?.onSessionActive()
         currentAttachment(runtimeId)?.let(::replayNightMode)
-        val area = rotationLayout?.initialViewArea
-        if (area != null) currentAttachment(runtimeId)?.runtime?.showViewArea(area)
     }
 
     private fun handleSessionEnded(runtimeId: Long) {
@@ -608,39 +599,6 @@ internal class DefaultCarPlaySession(
             activePresentation?.observer
         }
         observer?.onScreenStreamChanged(type, active)
-    }
-
-    private fun handleVideoDecoderFailure(
-        runtimeId: Long,
-        failure: VideoDecoderFailure,
-    ) {
-        val rejected: CarPlayLaunchRequest
-        val fallback: CarPlayLaunchRequest
-        val observer: CarPlaySessionObserver?
-        synchronized(stateLock) {
-            if (!isCurrentLocked(runtimeId) || pendingRecovery != null) return
-            val current = desiredRequest
-            val layout = current.display.rotationLayout ?: return
-            if (
-                failure.streamType != SCREEN_TYPE_MAIN ||
-                failure.width != layout.canvasSide ||
-                failure.height != layout.canvasSide
-            ) {
-                return
-            }
-            rejected = current
-            fallback = current.copy(
-                display = current.display.copy(rotationLayout = null),
-            )
-            observer = activePresentation?.observer
-        }
-        onRotationRejected(rejected, failure)
-        observer?.onDebugLog(
-            "Square decoder failed before first frame; retrying " +
-                "${fallback.display.displaySize.widthPixels}x" +
-                "${fallback.display.displaySize.heightPixels}: ${failure.detail}",
-        )
-        runCatching { reconcile(fallback) }
     }
 
     private fun currentObserver(runtimeId: Long): CarPlaySessionObserver? =
@@ -900,32 +858,6 @@ internal class DefaultCarPlaySession(
         synchronized(stateLock) { currentRuntime }?.let { applyNightMode(it, night) }
     }
 
-    private fun updateDisplay(
-        presentation: DefaultCarPlayPresentation,
-        size: DisplaySize,
-    ): Boolean {
-        val runtime: RuntimeAttachment
-        val index: Int
-        synchronized(stateLock) {
-            if (closed || activePresentation !== presentation || pendingRecovery != null) return false
-            runtime = currentRuntime ?: return false
-            if (runtime.requestRevision != desiredRevision) return false
-            val layout = rotationLayout ?: return false
-            index = layout.viewAreaIndex(size)
-            if (!layout.supportsWindow(size)) return false
-            // Keep the selected orientation with the session, including after Activity
-            // replacement or recovery. The encoded canvas and decoder stay unchanged.
-            desiredRequest = desiredRequest.copy(
-                display = desiredRequest.display.copy(
-                    displaySize = size,
-                    rotationLayout = layout.copy(initialViewArea = index),
-                ),
-            )
-        }
-        runtime.runtime.showViewArea(index)
-        return true
-    }
-
     private fun setMediaMetricsMonitor(
         presentation: DefaultCarPlayPresentation,
         monitor: MediaMetricsMonitor?,
@@ -995,9 +927,6 @@ internal class DefaultCarPlaySession(
         override fun setNightMode(night: Boolean) {
             session.setNightMode(this, night)
         }
-
-        override fun updateDisplay(size: DisplaySize): Boolean =
-            session.updateDisplay(this, size)
 
         override fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
             session.setMediaMetricsMonitor(this, monitor)
@@ -1154,6 +1083,10 @@ private class AndroidCarPlaySessionRuntime(
         get() = controller.hasActiveAirPlayAttachment()
 
     override fun start() = controller.start()
+    override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean {
+        sink.updateNavigationAudioOutputPlan(plan)
+        return true
+    }
 
     override fun attachUi(
         listener: AirPlaySessionListener,

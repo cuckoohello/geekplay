@@ -23,7 +23,6 @@ class CarPlaySettingsCodecTest {
             dock = CarPlayDock.DRIVER_SIDE,
             rightHandDrive = true,
             safeAreaDrawOutside = false,
-            locationReportingEnabled = true,
         )
 
         val decoded = CarPlaySettingsCodec.decode(CarPlaySettingsCodec.encode(value))
@@ -33,7 +32,7 @@ class CarPlaySettingsCodecTest {
     }
 
     @Test
-    fun missingOrDifferentSchemaResetsTheWholeValue() {
+    fun compatibleValuesSurviveMissingOrDifferentSchema() {
         val defaults = CarPlaySettings(oemLabel = "Profile Vehicle")
 
         listOf(
@@ -44,8 +43,8 @@ class CarPlaySettingsCodecTest {
             ),
         ).forEach { values ->
             val decoded = CarPlaySettingsCodec.decode(values, defaults)
-            assertTrue(decoded is ProtocolSettingsDecodeResult.Reset)
-            assertEquals(defaults.normalized(), decoded.value)
+            assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
+            assertEquals(values["oem_label"] ?: defaults.oemLabel, decoded.value.oemLabel)
         }
     }
 
@@ -70,7 +69,7 @@ class CarPlaySettingsCodecTest {
         assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
         assertEquals(CarPlaySettings.MAX_DISPLAY_SCALE_TENTHS, decoded.value.displayScaleTenths)
         assertEquals(
-            CarPlaySettings.MIN_MICROPHONE_GAIN_PERCENT,
+            defaults.microphoneGainPercent,
             decoded.value.microphoneGainPercent,
         )
         assertEquals(defaults.model, decoded.value.model)

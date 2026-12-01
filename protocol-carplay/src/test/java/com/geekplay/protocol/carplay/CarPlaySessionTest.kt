@@ -266,83 +266,9 @@ class CarPlaySessionTest {
         }
     }
 
-    @Test
-    fun presentationSwitchesViewAreaWithoutReplacingRuntime() {
-        val runtime = FakeRuntime()
-        val request = testRequest()
-        val session = DefaultCarPlaySession(
-            initialRequest = request.copy(
-                display = request.display.copy(
-                    rotationLayout = CarPlayRotationLayout(
-                        1280, DisplaySize(1280, 720), DisplaySize(720, 1280), 0,
-                    ),
-                ),
-            ),
-            createRuntime = { runtime },
-        )
-        val presentation = session.attachPresentation(CarPlaySessionObserverStub())
-        session.start()
 
-        assertTrue(presentation.updateDisplay(DisplaySize(720, 1280)))
-        assertEquals(DisplaySize(720, 1280), session.displaySize)
-        assertEquals(1, session.rotationLayout?.initialViewArea)
-        assertEquals(listOf(1), runtime.viewAreas)
-        assertEquals(listOf("start"), runtime.lifecycleEvents)
-        assertFalse(presentation.updateDisplay(DisplaySize(500, 1280)))
-        val replacement = session.attachPresentation(CarPlaySessionObserverStub())
-        assertFalse(presentation.updateDisplay(DisplaySize(1280, 720)))
-        assertTrue(replacement.updateDisplay(DisplaySize(1280, 720)))
-        assertEquals(listOf(1, 0), runtime.viewAreas)
-        session.closeAndAwait(100)
-    }
 
-    @Test
-    fun squareDecoderStartupFailureFallsBackToWindowAndRecoversRuntime() {
-        val first = FakeRuntime()
-        val replacement = FakeRuntime()
-        val runtimes = ArrayDeque(listOf(first, replacement))
-        val scheduler = FakeRecoveryScheduler()
-        val rejected = mutableListOf<CarPlayLaunchRequest>()
-        val request = testRequest().copy(
-            display = testRequest().display.copy(
-                rotationLayout = CarPlayRotationLayout(
-                    1_280,
-                    DisplaySize(1_280, 720),
-                    DisplaySize(720, 1_280),
-                    0,
-                ),
-            ),
-        )
-        val created = mutableListOf<CarPlayLaunchRequest>()
-        val session = DefaultCarPlaySession(
-            initialRequest = request,
-            createRuntime = { next ->
-                created += next
-                runtimes.removeFirst()
-            },
-            recoveryScheduler = scheduler,
-            onRotationRejected = { failed, _ -> rejected += failed },
-        )
-        session.start()
 
-        first.videoFailureListener(
-            VideoDecoderFailure(
-                streamType = 110,
-                codec = VideoCodec.H265,
-                width = 1_280,
-                height = 1_280,
-                detail = "decoder stalled before first frame",
-            ),
-        )
-
-        assertEquals(1, scheduler.pendingCount)
-        assertEquals(1, rejected.size)
-        assertTrue(rejected.single().display.rotationLayout != null)
-        scheduler.runNext()
-        assertEquals(2, created.size)
-        assertEquals(null, created.last().display.rotationLayout)
-        assertEquals(listOf("start"), replacement.lifecycleEvents)
-    }
 
     @Test
     fun replacementPresentationReceivesCachedRuntimeState() {

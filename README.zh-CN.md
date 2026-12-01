@@ -2,26 +2,32 @@
   <img src="asset/geekplay.png" width="180" height="180" alt="GeekPlay 图标" />
 <h1><strong><font size="6">GeekPlay</font></strong></h1>
   <a href="README.md">English</a> | <a href="README.zh-CN.md">中文</a>
-  <p>GeekPlay 是面向 Android 车机的 CarPlay/CarLife 投屏接收端，提供可切换的 GeekPlay 和 XcertPlay 界面。</p>
+  <p>GeekPlay 是面向 Android 车机的 CarPlay/CarLife 投屏接收端。</p>
 </div>
 
 ## Features
 
 - 面向 Android 车机的 CarPlay 与通用 CarLife 主机；CarLife 支持 USB、Wi-Fi Direct
   以及被动热点连接。
-- 设置中可切换完整的 GeekPlay/XcertPlay 用户界面，默认使用 GeekPlay。
+- GeekPlay 提供亮色、暗色和跟随系统外观。
 - 支持英文和简体中文界面。
 - 使用构建时内置的离线证书/私钥进行纯软件 MFi 认证。
 - 支持 CarPlay 有线或无线连接。
 - 支持语音、导航、音乐多通道音频输出并 mapping 至 Android 的对应通道。
-- 横竖屏切换和其他 Activity 尺寸变化允许执行一次有界的 CarPlay/AirPlay
-  重连，以重新协商矩形分辨率。界面会展示重连进度，并在新会话建立后恢复画面、声音和触摸。
+- 横竖屏切换和其他 Activity 尺寸变化执行一次有界的 CarPlay/AirPlay
+  重连，以重新协商准确的矩形分辨率；不再使用方形画布。界面会展示重连进度，并在新会话建立后恢复画面、声音和触摸。
 - 支持车机位置回传。
+- CarPlay 与 CarLife 共用车机位置回传开关；手机请求时才启动 CarLife GPS 采集并上报。
+- CarLife 会话建立及有效昼夜状态变化时同步日/夜主题。
+- 支持学习 Android 方控按键，并将按键映射到上一曲、下一曲、播放/暂停和语音助手。
+- E01/GKUI 在可信 Profile、ExtraUtils root 通道和固定哈希 GOC 载荷三重门禁下提供
+  一键修复与原厂恢复。
+- 活跃投屏使用前台服务保活，并在系统通知中提供返回和断开操作。
 - 支持 Android 5.0+（API 21，覆盖 Android 5.1/API 22）。
 
 ## 使用方法
 
-1. 打开设置，选择 CarPlay 或 CarLife，并选择 GeekPlay 或 XcertPlay 主机界面。
+1. 在首屏选择 CarPlay 或 CarLife。
 2. 在首屏选择连接方式：
    - 无线 CarPlay：先通过蓝牙配对 iPhone，在设备列表中选中它，再点击“连接所选设备”。
    - CarLife Wi-Fi Direct：在已发现的已配对或已记忆 Android 手机中选择设备，再点击
@@ -33,7 +39,7 @@
 4. 确认所有设置均已按需配置。
    仅 CarPlay 支持另一种入口手势：打开“更多设置手势”，单指从屏幕左侧
    1/8 区域的上 1/4 开始，沿左侧下滑，并在下 1/4 区域抬起。
-5. 如果当前界面采用延迟保存策略，先保存设置并返回首屏，再点击所选连接方式对应的操作。
+5. 连接时按提示授予必要权限。可选的麦克风和通知栏控制可在系统设置分组中单独开启。
 
 ## 当前进度
 
@@ -89,8 +95,7 @@ git status --short --ignored app/src/main/assets/offline-mfi
 | `protocol-carplay-ui/` | 由任一宿主 UI 渲染的 CarPlay 自治设置贡献。 |
 | `transport-runtime/` | 协议与平台 Adapter 共享的协议无关、有界阻塞字节流契约。 |
 | `ui-host/` | 共享 Android 宿主/设置 renderer 与响应式组件。 |
-| `ui-geekplay/` | 显式 GeekPlay UI Pack 注册及产品配色/布局选择。 |
-| `ui-xcertplay/` | 显式 XcertPlay UI Pack 注册及产品配色/布局选择。 |
+| `ui-geekplay/` | GeekPlay 界面、配色和布局。 |
 | `vehicle-domain/` | 已证实的协议无关显示几何及其他共享车辆语义。 |
 | `buildSrc/` | 经测试的构建期 MFi 证书/私钥完整性校验器，不会进入 APK。 |
 

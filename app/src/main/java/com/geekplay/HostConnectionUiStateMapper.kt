@@ -6,10 +6,17 @@ import com.geekplay.projection.ProjectionProblem
 import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionDiscoveryUiState
 import com.geekplay.ui.host.HostConnectionPhase
+import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.projection.ConnectionInitiation
 
-internal data class HostConnectionRuntimeSnapshot(
+/**
+ * Protocol-owned facts needed to present one connection session.
+ *
+ * Product-wide capabilities and discovery results deliberately stay out of this snapshot. They
+ * are injected by [HostStore], which owns those sources across every protocol vertical.
+ */
+internal data class HostProtocolConnectionSnapshot(
     val method: ConnectionMethodKey,
     val applicationPhase: ProjectionPhase,
     val hasSession: Boolean,
@@ -17,15 +24,18 @@ internal data class HostConnectionRuntimeSnapshot(
     val stopInProgress: Boolean,
     val requiresAttention: Boolean,
     val status: String,
+    val startPending: Boolean = false,
+    val step: HostConnectionStep? = null,
     val detail: String = "",
     val retryAvailable: Boolean = false,
     val problem: ProjectionProblem? = null,
-    val capabilities: List<HostConnectionCapability>,
-    val discovery: HostConnectionDiscoveryUiState = HostConnectionDiscoveryUiState(),
 )
 
-internal fun HostConnectionRuntimeSnapshot.toUiState(): HostConnectionUiState {
-    val runtimeOwned = hasSession ||
+internal fun HostProtocolConnectionSnapshot.toUiState(
+    capabilities: List<HostConnectionCapability>,
+    discovery: HostConnectionDiscoveryUiState,
+): HostConnectionUiState {
+    val runtimeOwned = hasSession || (startPending && !requiresAttention) ||
         applicationPhase == ProjectionPhase.RUNNING ||
         applicationPhase == ProjectionPhase.STOPPING ||
         applicationPhase == ProjectionPhase.RECOVERING
@@ -45,6 +55,7 @@ internal fun HostConnectionRuntimeSnapshot.toUiState(): HostConnectionUiState {
         phase = phase,
         activeMethod = method.takeIf { runtimeOwned },
         status = status,
+        step = step,
         detail = detail,
         retryAvailable = retryAvailable,
         problem = problem,

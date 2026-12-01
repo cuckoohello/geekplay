@@ -5,7 +5,6 @@ import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.network.normalizeWirelessBluetoothAddress
 import com.geekplay.projection.ConnectionMethodKey
-import com.geekplay.protocol.carplay.CarPlayAssetPersistence
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import com.geekplay.protocol.carplay.CarPlayDisplayFacts
 import com.geekplay.protocol.carplay.CarPlayLaunchRequest
@@ -65,15 +64,15 @@ internal class CarPlayLaunchRequestFactory(
                 displaySize = displaySize,
                 maximumWidthPixels = facts.maximumDisplaySize?.widthPixels ?: 0,
                 maximumHeightPixels = facts.maximumDisplaySize?.heightPixels ?: 0,
-                safeArea = CarPlayAssetPersistence.loadSafeArea(context, displaySize),
+                safeArea = facts.settings.safeAreas[displaySize],
                 icon = iconProvider.load(),
-                rotationLayout = null,
             ),
             navigationAudioPolicy = facts.productSettings.audio.navigationAudioPolicy,
             mainMediaAudioBufferDurationMs =
                 facts.productSettings.performance.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate =
                 facts.productSettings.performance.targetVideoFrameRate,
+            locationReportingEnabled = facts.productSettings.location.reportingEnabled,
             diagnosticLoggingEnabled = facts.productSettings.host.debugLogsEnabled,
             preferredWirelessDeviceAddress = preferredWirelessAddress,
         )

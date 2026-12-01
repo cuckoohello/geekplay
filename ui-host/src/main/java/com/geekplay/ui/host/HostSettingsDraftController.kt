@@ -2,6 +2,7 @@ package com.geekplay.ui.host
 
 import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.ProjectionAudioSettings
+import com.geekplay.configuration.ProjectionLocationSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.projection.ConnectionMethodKey
@@ -18,7 +19,6 @@ class HostSettingsDraftController(
     private val state: () -> HostSettingsUiState,
     private val publish: (HostSettingsUiState) -> Unit,
     private val commands: HostCommandCallbacks,
-    private val persistChanges: Boolean = false,
 ) {
     fun changeProtocolEnabled(protocol: com.geekplay.projection.ProtocolId, enabled: Boolean) {
         val current = state()
@@ -48,9 +48,13 @@ class HostSettingsDraftController(
     }
 
     fun changeAudio(value: ProjectionAudioSettings) {
-        val current = state()
-        publish(current.copy(draft = current.draft.copy(audio = value)))
         dispatch(HostSettingsCommand.ChangeAudio(value))
+    }
+
+    fun changeLocation(value: ProjectionLocationSettings) {
+        val current = state()
+        publish(current.copy(draft = current.draft.copy(location = value)))
+        dispatch(HostSettingsCommand.ChangeLocation(value))
     }
 
     fun changePerformance(value: ProjectionPerformanceSettings) {
@@ -95,6 +99,6 @@ class HostSettingsDraftController(
 
     private fun dispatch(command: HostSettingsCommand) {
         commands.settings(command)
-        if (persistChanges) commands.settings(HostSettingsCommand.Persist)
+        commands.settings(HostSettingsCommand.Persist)
     }
 }

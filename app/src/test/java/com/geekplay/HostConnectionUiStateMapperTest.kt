@@ -29,7 +29,7 @@ class HostConnectionUiStateMapperTest {
         val state = snapshot(
             carLifeWifiDirectAvailable = true,
             carLifeHotspotAvailable = true,
-        ).toUiState()
+        )
         assertEquals(
             ConnectionInitiation.SELECT_DEVICE,
             state.capability(CarLifeConnectionMethods.WIFI_DIRECT)?.initiation,
@@ -54,7 +54,7 @@ class HostConnectionUiStateMapperTest {
 
     @Test
     fun carLifeWifiDirectRequiresAnExplicitOfferedTarget() {
-        val state = snapshot(carLifeWifiDirectAvailable = true).toUiState()
+        val state = snapshot(carLifeWifiDirectAvailable = true)
         val capability = requireNotNull(
             state.capability(CarLifeConnectionMethods.WIFI_DIRECT),
         )
@@ -67,7 +67,7 @@ class HostConnectionUiStateMapperTest {
 
     @Test
     fun idleStateAllowsConnectWithoutClaimingAnActiveMode() {
-        val state = snapshot().toUiState()
+        val state = snapshot()
 
         assertEquals(HostConnectionPhase.IDLE, state.phase)
         assertTrue(state.connectEnabled)
@@ -81,7 +81,7 @@ class HostConnectionUiStateMapperTest {
             applicationPhase = ProjectionPhase.RUNNING,
             hasSession = true,
             screenStreamActive = true,
-        ).toUiState()
+        )
 
         assertEquals(HostConnectionPhase.CONNECTED, state.phase)
         assertFalse(state.connectEnabled)
@@ -96,7 +96,7 @@ class HostConnectionUiStateMapperTest {
             applicationPhase = ProjectionPhase.STOPPING,
             hasSession = true,
             stopInProgress = true,
-        ).toUiState()
+        )
 
         assertEquals(HostConnectionPhase.STOPPING, state.phase)
         assertFalse(state.connectEnabled)
@@ -109,7 +109,7 @@ class HostConnectionUiStateMapperTest {
         val state = snapshot(
             carLifeWifiDirectAvailable = true,
             carLifeHotspotAvailable = false,
-        ).toUiState()
+        )
         val wifiDirect = requireNotNull(
             state.capability(CarLifeConnectionMethods.WIFI_DIRECT),
         )
@@ -126,7 +126,7 @@ class HostConnectionUiStateMapperTest {
         val state = snapshot(
             wiredCarPlayEnabled = false,
             wiredCarLifeEnabled = true,
-        ).toUiState()
+        )
 
         assertFalse(
             requireNotNull(state.capability(CarPlayConnectionMethods.USB)).available,
@@ -145,8 +145,48 @@ class HostConnectionUiStateMapperTest {
         carLifeHotspotAvailable: Boolean = false,
         wiredCarPlayEnabled: Boolean = true,
         wiredCarLifeEnabled: Boolean = true,
-    ): HostConnectionRuntimeSnapshot =
-        HostConnectionRuntimeSnapshot(
+    ): com.geekplay.ui.host.HostConnectionUiState {
+        val capabilities = HostProtocolCatalog.registrations.capabilities(
+            context = org.robolectric.RuntimeEnvironment.getApplication(),
+            settings = testProductSettings(
+                projection = testProjectionSettings()
+                    .withMethodEnabled(
+                        CarPlayConnectionMethods.USB,
+                        wiredCarPlayEnabled,
+                    )
+                    .withMethodEnabled(
+                        CarLifeConnectionMethods.USB,
+                        wiredCarLifeEnabled,
+                    ),
+            ).withNetwork(
+                CarLifeConnectionMethods.HOTSPOT,
+                ProjectionNetworkSettings(
+                    wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                    manualHotspotSsid =
+                        if (carLifeHotspotAvailable) "Head Unit" else "",
+                    manualHotspotPassphrase =
+                        if (carLifeHotspotAvailable) "password" else "",
+                    manualHotspotSecurity = ManualHotspotSecurity.WPA2,
+                ),
+            ),
+            wiredDisabledReason = "disabled",
+            wirelessDisabledReason = "disabled",
+            runtimeEvidence = mapOf(
+                CarLifeConnectionMethods.WIFI_DIRECT to HostMethodAvailability(
+                    available = carLifeWifiDirectAvailable,
+                    reason = "Wi-Fi Direct is unavailable".takeUnless {
+                        carLifeWifiDirectAvailable
+                    },
+                ),
+                CarLifeConnectionMethods.HOTSPOT to HostMethodAvailability(
+                    available = carLifeHotspotAvailable,
+                    reason = "Hotspot settings are incomplete".takeUnless {
+                        carLifeHotspotAvailable
+                    },
+                ),
+            ),
+        )
+        return HostProtocolConnectionSnapshot(
             method = CarPlayConnectionMethods.WIRELESS,
             applicationPhase = applicationPhase,
             hasSession = hasSession,
@@ -154,45 +194,9 @@ class HostConnectionUiStateMapperTest {
             stopInProgress = stopInProgress,
             requiresAttention = false,
             status = "Waiting",
-            capabilities = HostProtocolCatalog.registrations.capabilities(
-                context = org.robolectric.RuntimeEnvironment.getApplication(),
-                settings = testProductSettings(
-                    projection = testProjectionSettings()
-                        .withMethodEnabled(
-                            CarPlayConnectionMethods.USB,
-                            wiredCarPlayEnabled,
-                        )
-                        .withMethodEnabled(
-                            CarLifeConnectionMethods.USB,
-                            wiredCarLifeEnabled,
-                        ),
-                ).withNetwork(
-                    CarLifeConnectionMethods.HOTSPOT,
-                    ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
-                        manualHotspotSsid =
-                            if (carLifeHotspotAvailable) "Head Unit" else "",
-                        manualHotspotPassphrase =
-                            if (carLifeHotspotAvailable) "password" else "",
-                        manualHotspotSecurity = ManualHotspotSecurity.WPA2,
-                    ),
-                ),
-                wiredDisabledReason = "disabled",
-                wirelessDisabledReason = "disabled",
-                runtimeEvidence = mapOf(
-                    CarLifeConnectionMethods.WIFI_DIRECT to HostMethodAvailability(
-                        available = carLifeWifiDirectAvailable,
-                        reason = "Wi-Fi Direct is unavailable".takeUnless {
-                            carLifeWifiDirectAvailable
-                        },
-                    ),
-                    CarLifeConnectionMethods.HOTSPOT to HostMethodAvailability(
-                        available = carLifeHotspotAvailable,
-                        reason = "Hotspot settings are incomplete".takeUnless {
-                            carLifeHotspotAvailable
-                        },
-                    ),
-                ),
-            ),
+        ).toUiState(
+            capabilities = capabilities,
+            discovery = com.geekplay.ui.host.HostConnectionDiscoveryUiState(),
         )
+    }
 }

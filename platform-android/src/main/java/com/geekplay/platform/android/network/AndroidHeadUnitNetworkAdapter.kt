@@ -3,6 +3,8 @@ package com.geekplay.platform.android.network
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 
 object AndroidHeadUnitNetworkAdapterFactory : HeadUnitNetworkAdapterFactory {
     override fun create(context: Context): HeadUnitNetworkAdapter =
@@ -48,6 +50,12 @@ internal class AndroidHeadUnitNetworkAdapter(
             )
         }
         val manager = createManager(request)
+        val performanceLock =
+            if (request.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
+                AndroidWifiPerformanceLock.acquire(wifiManager)
+            } else {
+                null
+            }
         return try {
             val timeoutMillis = deadline.remainingMillis()
             if (timeoutMillis <= 0) {
@@ -57,9 +65,14 @@ internal class AndroidHeadUnitNetworkAdapter(
                 )
             }
             val info = manager.start(timeoutMillis)
-            AndroidHeadUnitNetworkLease(manager, info.toEndpoint())
+            AndroidHeadUnitNetworkLease(
+                manager = manager,
+                endpoint = info.toEndpoint(),
+                performanceLock = performanceLock,
+            )
         } catch (error: Throwable) {
             runCatching { manager.close() }.exceptionOrNull()?.let(error::addSuppressed)
+            runCatching { performanceLock?.close() }.exceptionOrNull()?.let(error::addSuppressed)
             throw error
         }
     }
@@ -101,9 +114,43 @@ internal class AndroidHeadUnitNetworkAdapter(
         }
 }
 
+internal object AndroidWifiPerformanceLock {
+    private const val TAG = "geekplay-network"
+    private const val LOCK_TAG = "geekplay-projection"
+
+    fun acquire(wifiManager: WifiManager?): AutoCloseable? {
+        val manager = wifiManager ?: return null
+        val mode = wifiPerformanceMode(Build.VERSION.SDK_INT)
+        val lock = try {
+            manager.createWifiLock(mode, LOCK_TAG).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Wi-Fi performance lock unavailable", error)
+            return null
+        }
+        val released = AtomicBoolean(false)
+        return AutoCloseable {
+            if (released.compareAndSet(false, true)) {
+                lock.release()
+            }
+        }
+    }
+}
+
+internal fun wifiPerformanceMode(apiLevel: Int): Int =
+    if (apiLevel >= Build.VERSION_CODES.Q) {
+        WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+    } else {
+        @Suppress("DEPRECATION")
+        WifiManager.WIFI_MODE_FULL_HIGH_PERF
+    }
+
 internal class AndroidHeadUnitNetworkLease(
     private val manager: WirelessHotspotManager,
     override val endpoint: HeadUnitNetworkEndpoint,
+    private val performanceLock: AutoCloseable? = null,
 ) : HeadUnitNetworkLease {
     private var outcome: HeadUnitNetworkRestoreOutcome? = null
 
@@ -119,23 +166,42 @@ internal class AndroidHeadUnitNetworkLease(
     @Synchronized
     override fun close(): HeadUnitNetworkRestoreOutcome {
         outcome?.let { return it }
-        val failure = try {
+        val failures = mutableListOf<HeadUnitNetworkRestoreFailure>()
+        try {
             manager.close()
-            null
         } catch (error: Throwable) {
-            HeadUnitNetworkRestoreFailure(
+            failures += HeadUnitNetworkRestoreFailure(
                 resource = HeadUnitNetworkResource.NETWORK_BACKEND,
+                detail = error.message ?: error.javaClass.simpleName,
+            )
+        }
+        try {
+            performanceLock?.close()
+        } catch (error: Throwable) {
+            failures += HeadUnitNetworkRestoreFailure(
+                resource = HeadUnitNetworkResource.NETWORK_PERFORMANCE,
                 detail = error.message ?: error.javaClass.simpleName,
             )
         }
         return HeadUnitNetworkRestoreOutcome(
             releasedResources =
-                if (failure == null) {
-                    setOf(HeadUnitNetworkResource.NETWORK_BACKEND)
-                } else {
-                    emptySet()
+                buildSet {
+                    if (failures.none {
+                            it.resource == HeadUnitNetworkResource.NETWORK_BACKEND
+                        }
+                    ) {
+                        add(HeadUnitNetworkResource.NETWORK_BACKEND)
+                    }
+                    if (
+                        performanceLock != null &&
+                        failures.none {
+                            it.resource == HeadUnitNetworkResource.NETWORK_PERFORMANCE
+                        }
+                    ) {
+                        add(HeadUnitNetworkResource.NETWORK_PERFORMANCE)
+                    }
                 },
-            failures = listOfNotNull(failure),
+            failures = failures,
         ).also { outcome = it }
     }
 }

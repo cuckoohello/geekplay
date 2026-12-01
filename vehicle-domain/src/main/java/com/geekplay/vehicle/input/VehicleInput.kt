@@ -6,6 +6,13 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+enum class VehicleInputCommand {
+    MEDIA_PREVIOUS,
+    MEDIA_NEXT,
+    MEDIA_PLAY_PAUSE,
+    VOICE_ASSISTANT,
+}
+
 sealed interface VehicleInput {
     data object MediaPrevious : VehicleInput
     data object MediaNext : VehicleInput
@@ -29,6 +36,15 @@ sealed interface VehicleInput {
         val phase: VehicleButtonPhase,
     ) : VehicleInput
 }
+
+fun VehicleInputCommand.pressedInput(): VehicleInput =
+    when (this) {
+        VehicleInputCommand.MEDIA_PREVIOUS -> VehicleInput.MediaPrevious
+        VehicleInputCommand.MEDIA_NEXT -> VehicleInput.MediaNext
+        VehicleInputCommand.MEDIA_PLAY_PAUSE -> VehicleInput.MediaPlayPause
+        VehicleInputCommand.VOICE_ASSISTANT ->
+            VehicleInput.VoiceButton(VehicleButtonPhase.PRESSED)
+    }
 
 enum class VehicleButtonPhase {
     PRESSED,

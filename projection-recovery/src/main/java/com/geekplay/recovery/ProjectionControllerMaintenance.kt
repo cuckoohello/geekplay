@@ -1,5 +1,7 @@
 package com.geekplay.recovery
 
+import com.geekplay.projection.ConnectionMethodKey
+
 enum class ProjectionControllerFirmwareKind {
     ORIGINAL,
     MANAGED,
@@ -58,10 +60,28 @@ sealed interface ProjectionControllerRestoreResult {
     ) : ProjectionControllerRestoreResult
 }
 
+sealed interface ProjectionControllerRepairResult {
+    data class Repaired(
+        val snapshot: ProjectionControllerMaintenanceSnapshot,
+    ) : ProjectionControllerRepairResult
+
+    data class Failed(
+        val failure: ProjectionControllerMaintenanceFailure,
+    ) : ProjectionControllerRepairResult
+}
+
 interface ProjectionControllerMaintenanceBackend {
     val backendId: String
 
     fun inspectController(): ProjectionControllerInspectionResult
+
+    fun repairController(sourceMethod: ConnectionMethodKey): ProjectionControllerRepairResult =
+        ProjectionControllerRepairResult.Failed(
+            ProjectionControllerMaintenanceFailure(
+                code = "repair-unsupported",
+                detail = "Controller repair is unavailable",
+            ),
+        )
 
     fun restoreOriginalController(): ProjectionControllerRestoreResult
 }

@@ -2,8 +2,15 @@ package com.geekplay.network
 
 import android.bluetooth.BluetoothClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class AndroidWirelessBluetoothAdapterTest {
     @Test
     fun keepsOnlyBondedPhonesAndPrefersConnectedDevices() {
@@ -62,6 +69,34 @@ class AndroidWirelessBluetoothAdapterTest {
             normalizeWirelessBluetoothAddress("aabbccddeeff"),
         )
         assertEquals(null, normalizeWirelessBluetoothAddress("not-a-mac"))
+    }
+
+    @Test
+    fun exactSelectedDeviceLookupDoesNotWaitForAudioProfileProxies() {
+        val resolved = selectExactAndroidBluetoothPhoneCandidate(
+            address = "aa-bb-cc-dd-ee-ff",
+            device = snapshot("AA:BB:CC:DD:EE:FF", "Driver", connected = true),
+        )
+
+        assertEquals("AA:BB:CC:DD:EE:FF", resolved?.address)
+        assertEquals("Driver", resolved?.name)
+        assertFalse(requireNotNull(resolved).connected)
+        assertNull(
+            selectExactAndroidBluetoothPhoneCandidate(
+                address = "11:22:33:44:55:66",
+                device = snapshot("AA:BB:CC:DD:EE:FF", "Driver"),
+            ),
+        )
+        assertNull(
+            selectExactAndroidBluetoothPhoneCandidate(
+                address = "AA:BB:CC:DD:EE:FF",
+                device = snapshot(
+                    "AA:BB:CC:DD:EE:FF",
+                    "Headphones",
+                    deviceClass = BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+                ),
+            ),
+        )
     }
 
     private fun snapshot(

@@ -3,7 +3,7 @@ package com.geekplay.ui.host
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
+import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class HostCandidateDropdownTest {
     private val context = RuntimeEnvironment.getApplication()
-    private val palette = GeekPlayHostUiProvider.palette(dark = false)
+    private val palette = geekPlayHostPalette(dark = false)
     private val method = ConnectionMethodKey(
         ProtocolId("carplay"),
         ConnectionMethodId("wireless"),

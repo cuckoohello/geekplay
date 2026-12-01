@@ -2,7 +2,7 @@ package com.geekplay.ui.host
 
 import android.widget.Spinner
 import com.geekplay.projection.ProtocolId
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
+import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class HostProtocolDropdownTest {
     private val context = RuntimeEnvironment.getApplication()
-    private val palette = GeekPlayHostUiProvider.palette(dark = false)
+    private val palette = geekPlayHostPalette(dark = false)
 
     @Test
     fun directChoicesRemainPreferredUntilProtocolCountWouldCrowdTheHeader() {

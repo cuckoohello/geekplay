@@ -1,9 +1,12 @@
 package com.geekplay
 
 import com.geekplay.projection.ProjectionProblem
+import com.geekplay.ui.host.HostConnectionStep
 
 internal data class CarPlayConnectionPresentation(
     val stage: String = "",
+    /** Coarse host progress for this attempt; null when the protocol reports no step. */
+    val step: HostConnectionStep? = null,
     val requiresAttention: Boolean = false,
     val retryAvailable: Boolean = false,
     val problem: ProjectionProblem? = null,
@@ -23,12 +26,14 @@ internal class CarPlayConnectionPresenter(
 
     fun update(
         stage: String,
+        step: HostConnectionStep? = null,
         requiresAttention: Boolean = false,
         retryAvailable: Boolean = false,
         problem: ProjectionProblem? = null,
     ) {
         state = CarPlayConnectionPresentation(
             stage = stage,
+            step = step,
             requiresAttention = requiresAttention,
             retryAvailable = retryAvailable,
             problem = problem,

@@ -26,6 +26,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectionRuntimeTest {
+    @Test
+    fun userDisconnectSuppressesPendingAndBackgroundStartsUntilExplicitConnection() {
+        val completion = ManualExecutor()
+        val sessions = mutableListOf<FakeRuntimeSession>()
+        val application = ProjectionApplication(
+            runtimeCatalog = catalog(thirdProtocol) {
+                FakeRuntimeSession(thirdProtocol).also(sessions::add)
+            },
+            stopCompletionExecutor = completion,
+        )
+        assertTrue(application.start(Request(thirdProtocol)) is StartProjectionResult.Started)
+        application.disconnectByUser()
+        assertTrue(application.userDisconnected)
+        assertTrue(application.userDisconnectInProgress)
+        assertFalse(application.allowExplicitConnection())
+        completion.runNext()
+        assertEquals(1, sessions.single().closeCalls)
+        assertEquals(ProjectionPhase.IDLE, application.phase)
+        assertFalse(application.userDisconnectInProgress)
+        assertEquals(StartProjectionResult.Busy, application.start(Request(thirdProtocol)))
+        assertTrue(application.allowExplicitConnection())
+        assertTrue(application.start(Request(thirdProtocol)) is StartProjectionResult.Started)
+        assertEquals(2, sessions.size)
+    }
+
     private val thirdProtocol = ProtocolId("android-auto")
 
     @Test

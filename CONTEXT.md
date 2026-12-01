@@ -80,15 +80,14 @@ numbers, or platform package names.
 ## Display Orientation
 
 CarPlay display orientation is part of the negotiated projection display contract. A landscape
-or portrait change may perform a bounded CarPlay/AirPlay reconnect so the phone can encode the
+or portrait change performs a bounded CarPlay/AirPlay reconnect so the phone can encode the
 new rectangular resolution using the most reliable hardware-decoder path.
 
 - Rotation never changes projection-protocol ownership.
 - The UI must expose the reconnect stage instead of appearing frozen.
 - Video, audio, touch, media controls, and vehicle inputs are restored after the replacement
   session becomes active.
-- A square canvas and in-place view-area switch may be used only after a real decoder
-  configure/start probe proves support; it is an optimization, not a product requirement.
+- Square canvases and in-place view-area switching are not used.
 - Rotation validation records rotation-to-first-frame time and rejects reconnect loops, leaked
   sessions, or lost audio/touch state. A single intentional reconnect is not itself a failure.
 

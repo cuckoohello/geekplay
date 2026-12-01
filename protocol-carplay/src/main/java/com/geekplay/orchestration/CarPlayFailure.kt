@@ -30,6 +30,7 @@ enum class CarPlayFailureKind {
     TRANSPORT_CONNECT,
     IAP2_READY,
     NETWORK_SETUP,
+    NETWORK_RELEASE,
     CHANNEL_CLOSED,
     SERVICE_DISCONNECTED,
     PROTOCOL,
@@ -55,6 +56,7 @@ data class CarPlayFailure(
         get() = when {
             stage == CarPlayFailureStage.WIRELESS_NETWORK &&
                 kind == CarPlayFailureKind.NETWORK_SETUP -> true
+            kind == CarPlayFailureKind.NETWORK_RELEASE -> true
             kind == CarPlayFailureKind.ASSET_LOAD -> true
             kind == CarPlayFailureKind.BACKEND_UNAVAILABLE -> true
             kind == CarPlayFailureKind.DEVICE_DISCOVERY -> true

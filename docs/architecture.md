@@ -25,7 +25,7 @@ that it implements a particular projection protocol.
 Product identity is immutable composition data, not a persisted setting or shared brand singleton.
 The application root supplies one validated `ProductIdentity`; UI accessibility and chrome,
 CarPlay accessory/AirPlay identity and CarLife network provisioning consume that same value through
-typed inputs. A protocol or UI pack can therefore be reused by another product without importing
+typed inputs. A protocol or host component can therefore be reused by another product without importing
 GeekPlay constants, while vehicle-facing identity settings remain protocol-owned. Fresh-install
 CarPlay identity defaults are compiled from that product identity and exact vehicle presentation
 facts; low-level protocol models retain only neutral Android/head-unit defaults.
@@ -35,7 +35,7 @@ category, retryability and optional typed `RequiredUserAction`. UI localizes tha
 (`UNLOCK_PHONE`, `GRANT_PERMISSION`, `OPEN_PHONE_APP`, and so on); protocol/controller diagnostic
 strings are not used as product routing or as the primary next-step model.
 
-## Three independent extension axes
+## Protocol and vehicle boundaries
 
 ### Protocol integrations
 
@@ -199,12 +199,14 @@ or `carlife/usb` targets; wireless auto-start only accepts the explicitly regist
 wireless method and never treats a passive hotspot as a dialable device. There is no central
 projection-destination enum or protocol-name extra.
 
-Recovery failure and plan sources use the same open `ProtocolId`. A platform recovery adapter, when
-one is explicitly registered with redistributable payloads and verified runtime evidence, persists
+Recovery failure and plan sources use the same open `ProtocolId`. A platform recovery adapter
+persists
 the stable lowercase protocol ID and rejects missing, malformed or unsupported IDs instead of
 guessing CarPlay. Boot resume resolves that ID through the explicit host protocol registration
-catalog. The shipped GKUI integration does not register a controller-replacement adapter because
-the available GOC candidate has no established redistribution terms.
+catalog. The shipped E01 GKUI adapter is enabled only for the exact vehicle Profile plus a live
+`ExtraUtilsService` root bridge. It verifies the fixed-hash bundled GOC payload, runs a temporary
+protocol validation and handoff before installation, preserves an original backup, verifies
+read-only remount/service recovery, and exposes a separately confirmed original-firmware restore.
 
 Active wireless commands and candidate selection are method-scoped, not merely protocol-scoped.
 `HostConnectionCommand.Start` carries an exact `ConnectionMethodKey`; its target is accepted only
@@ -314,73 +316,33 @@ The automatic initial UI/map appearance fields are separately attributed to DiPl
 Tang platform/controller-21 contribution and are protocol-safe for all head units; they do not
 broaden the 2024 vehicle profile.
 
-### UI presentations
+### GeekPlay presentation and settings
 
-Each UI provider owns its layout, navigation and palette. Product settings interaction policy is
-shared and cannot be overridden by a UI pack. Shared presentation state contains user-oriented
-summaries and actionable commands, never sockets, codecs, protocol session objects or vendor APIs.
-Connection phase, typed problems and offers are the presentation sources of truth; there is no
-parallel connection-step model.
+GeekPlay is the only interface. The connection home keeps side-by-side wired and wireless paths
+on E01; settings keep the category, group, and detail panes. Appearance controls only the light or
+dark palette. There is no UI identifier, provider catalog, theme-pack contract, or style-dependent
+save policy. `GeekPlayUiMountController` owns one concrete shell and preserves navigation when
+appearance changes. The host UI still consumes capabilities and typed commands, not runtimes.
 
-UI persistence and lookup now use the open `HostUiId` value type rather than a central enum.
-`HostUiCatalog` is an immutable explicit registration list, rejects duplicate IDs and has been
-tested with 50 synthetic providers. `HostUiThemePack` is the narrow extension point for visual-only
-UIs: it owns stable identity, accessibility identity and light/dark palette, while
-`GeekPlayExperienceProvider` supplies the canonical hierarchy, commands and system-bar safety
-policy. Fifty synthetic theme packs are composed through that one experience implementation, so
-adding a visual brand cannot change connection, settings or window behavior. A syntactically valid
-but currently unregistered ID is rejected rather than silently mounting another provider.
+The mounted coordinator supplies settings presentation for its own protocol, distinct from a
+saved home preference and a USB session's transient destination. An idle home protocol change
+remounts its host without starting projection. The protocol contribution remains the typed source
+of settings that only its runtime understands; generic UI pages do not import CarPlay settings.
 
-Both shipped providers now implement a directly usable connection homepage. GeekPlay and XcertPlay
-share the pure `HostConnectionHomeModel` and typed commands but own separate view hierarchies,
-navigation chrome, palettes and responsive layouts. Both dynamically render registered protocol
-offers, require an offered device for active wireless methods, expose passive hotspot waiting,
-show USB attach behavior and lock resource-changing choices while a session owns projection.
-
-The implementation has one Android host lifecycle and an application presentation controller. Providers
-are selected from a build-time UI catalog using stable IDs and a dropdown. Adding a UI must not
-require editing protocol activities, protocol factories or platform adapters.
-
-GeekPlay and XcertPlay registrations, shells, connection homes and settings hierarchies live in
-explicit `ui-geekplay` and `ui-xcertplay` modules.
-`host-ui-model` owns the Android-free immutable host state, connection commands and shared
-Save/Cancel transaction. `ui-host` consumes that model and owns only shared Android renderers and
-responsive components; a UI pack chooses a stable ID, palette and layout composition without
-owning persistence or protocol objects. Architecture gates keep `host-ui-model` free of protocol,
-UI-renderer, app and OEM dependencies, and prevent UI packs from depending on each other,
-protocol implementations, OEM modules or the app composition root.
-GeekPlay and XcertPlay own their concrete shell, waiting-home hierarchy and visual tokens;
-`ui-host` exposes the reusable renderer primitives rather than containing either shipped UI's
-concrete shell implementation.
-
-Protocol settings are a fourth independent contribution surface rather than shared-page schema.
-`HostProtocolSettingsContributionCatalog` is registered in the Android composition root from the
-same explicit protocol registrations. Generic `ui-host` defines stable settings slots and control
-primitives, but has no dependency on CarPlay's typed settings. `protocol-carplay-ui` translates
-`CarPlaySettings` into a typed protocol-settings change and renders CarPlay-owned driving, location,
-display, safe-area, audio, identity, diagnostics and advanced controls. GeekPlay and XcertPlay
-consume those slots with their own navigation and apply policy. A synthetic third
-protocol renders and changes display/audio settings in both providers without editing either
-provider or a shared settings page. The contribution catalog rejects duplicate IDs and is tested
-with 50 registrations.
-
-Settings use one product/protocol draft pair owned by `HostSettingsController`. A provider declares
-only whether accepted edits are persisted immediately or wait for explicit Save; it cannot own
-persistence, restart or resource-ownership semantics. GeekPlay persists each valid edit while
-keeping the settings transaction open, whereas XcertPlay keeps explicit Save/Cancel. Closing either
-surface remains the boundary that evaluates accumulated runtime impact, remounts UI or restarts a
-projection session when required. Changing UI must not silently change protocol or session
-ownership.
+Connecting, stopping, and controller recovery lock settings edits both visually and at the command
+boundary. Disconnect and read-only status remain available. With projection active, ordinary host
+appearance and navigation mixing can change; transport, calibration, and negotiated media settings
+are edited while idle. Navigation mixing updates active media focus rather than tearing down the
+projection session; a rejected live update leaves the previous setting in effect.
 
 `HostSettingsController` implements this transaction independently of Android Activities. It
 keeps the opening baseline and current draft, owns persistence checkpoints,
 preserves invalid drafts without silently normalizing them, and gives Save/Cancel/Close
-deterministic semantics. Both current protocol hosts use the same transaction controller;
-protocol-only assets such as safe-area artwork remain typed sidecars rather than entering the
-generic settings model.
+deterministic semantics. Both current protocol hosts use the same transaction controller.
+Calibration is a protocol field in the document; image bytes remain a private binary asset.
 
-`HostUiMountController` owns the single mounted `HostUiShell`, preserves provider navigation on
-remount and closes the replaced provider exactly once. `HostConnectionCommandController` owns the
+`GeekPlayUiMountController` owns the single mounted `HostUiShell`, preserves navigation on
+remount and closes the replaced shell exactly once. `HostConnectionCommandController` owns the
 shared start-command transaction: exact-method lookup, live offer/resource revalidation,
 method-scoped target persistence and atomic production of the next connection preference. It
 derives available network modes from the composed protocol registrations rather than accepting a
@@ -412,9 +374,9 @@ through this one store.
 Read-only head-unit diagnostics follow the same rule: one `HeadUnitDiagnosticsCoordinator` owns
 collection, serialization and the last verified snapshot. Protocol coordinators only observe that
 product state; switching protocol does not duplicate work or discard the latest diagnostics.
-Projection-controller maintenance likewise exposes one product-owned snapshot and one guarded
-restore command; protocol coordinators no longer mirror maintenance state or reimplement restore
-eligibility.
+Projection-controller maintenance likewise exposes one product-owned snapshot plus guarded repair
+and original-restore commands; protocol coordinators no longer mirror maintenance state or
+reimplement destructive-operation eligibility.
 The immutable `HostProtocolRegistrationCatalog` is likewise injected through `HostStore`; protocol
 coordinators do not reach back into the global composition object to resolve methods, copy or
 switch destinations.
@@ -427,22 +389,22 @@ Protocol-only actions are also open by protocol rather than a sealed union owned
 model. `HostProtocolCommand` is an opaque protocol-ID-bearing marker; the CarPlay UI vertical owns
 its artwork, safe-area and microphone command variants. Shared safe-area chrome receives semantic
 callbacks in its editor state, so adding another protocol tool does not require editing
-`host-ui-model`, GeekPlay or XcertPlay command branches.
+`host-ui-model` or GeekPlay command branches.
 Connection discovery is grouped in `HostConnectionDiscoveryUiState`, rather than flattening
 candidates, selected targets and refreshing state into the session state. Connection capabilities
 carry registration-compiled display copy and per-method network-mode metadata. The generic
-GeekPlay/XcertPlay home and settings renderers therefore do not branch on shipped protocol or method
+GeekPlay home and settings renderers therefore do not branch on shipped protocol or method
 IDs; a new integration controls its labels, exact method selection and method-scoped network
 options in its registration. They also carry method-specific connection help, so shared renderers
 never infer iPhone/Android instructions from a generic wired/wireless kind. USB summaries are
 assembled from each enabled protocol capability instead of hard-coded product or phone-family copy.
 Protocol-only settings presentation is carried as opaque `HostProtocolSettingsUiState`. The
 CarPlay UI vertical owns its concrete display, artwork, safe-area, codec and microphone fields;
-generic UI packs consume only semantic editor callbacks and protocol-built item models. Adding
+the GeekPlay UI consumes only semantic editor callbacks and protocol-built item models. Adding
 another protocol no longer expands a flat shared settings-state schema.
 Protocol UI state also exposes a protocol-owned structure key: stable fields rebuild the settings
 layout, while high-frequency values such as microphone level refresh through semantic item models
-without UI packs casting to a shipped protocol type.
+without the UI casting to a shipped protocol type.
 Manual-hotspot validation copy is one product-settings concern shared by every protocol and is
 mapped by `ManualHotspotErrorPresenter`. This is an intentional shared abstraction over the same
 typed network model, not a base protocol coordinator or generic protocol status presenter.
@@ -452,8 +414,8 @@ reconnecting copy, retain confirmation dialogs and issue their own typed reconne
 The product-wide confirmation dialog lifetime and duplicate-case suppression are owned by
 `ProjectionRecoveryConfirmationController`; protocol coordinators provide localized copy and
 typed confirm/decline callbacks.
-The destructive “restore original projection controller” confirmation is similarly owned by
-`ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
+The destructive repair and “restore original projection controller” confirmations are similarly
+owned by `ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
 product-level maintenance coordinator when the user confirms.
 Vehicle-lighting settings, diagnostics and controller-maintenance UI snapshots are observed and
 mapped once by the store-owned `HostSettingsSupportController`. Protocol coordinators receive the
@@ -464,9 +426,8 @@ and destructive-confirmation UX.
 CarPlay's safe-area and artwork draft is owned by one protocol-private
 `CarPlaySettingsAssets` transaction. It does not attempt to generalize assets for protocols that do
 not have these concepts; the coordinator keeps editor navigation and rendering while the typed
-sidecar owns baseline, draft comparison, persistence and rollback. The same provider apply policy
-controls this typed sidecar: GeekPlay persists completed editor gestures and artwork choices
-immediately, while XcertPlay retains its explicit asset Save/Cancel behavior.
+sidecar owns the editor and artwork baseline. Calibration is saved through the settings document,
+while the PNG stays in a private file.
 Artwork decoding and the 180-pixel AirPlay limit remain in the CarPlay vertical; the Android host
 coordinator supplies packaged bytes but does not implement bitmap validation or resizing.
 `CarPlayAirPlayIconProvider` owns custom-icon persistence repair, optimized-byte writeback and the
@@ -484,10 +445,10 @@ The settings-only microphone recorder is another concrete CarPlay sidecar. Permi
 stays in the existing CarPlay prerequisite controller; `CarPlayMicrophoneTest` owns only recorder
 lifetime, bounded peak updates and failure state, and does not become a generic protocol tool
 framework.
-Measured display size, debounce, maximum-size persistence and square-canvas view-area updates are
-owned by `CarPlayDisplayController`. It returns a typed change decision to the coordinator instead
-of starting or reconciling sessions itself, and remains CarPlay-specific because other protocols
-do not share its AirPlay view-area negotiation.
+Measured display size, debounce and maximum-size persistence are owned by
+`CarPlayDisplayController`. It returns a typed change decision to the coordinator instead of
+starting or reconciling sessions itself. Every accepted orientation change creates a replacement
+runtime so CarPlay renegotiates the exact rectangular display.
 CarPlay's optional media-metrics timeline and overlay view are owned by
 `CarPlayMediaMetricsOverlayController`. It preserves one monitor across host-shell remounts,
 rebinds only the current CarPlay presentation and owns overlay sizing/visibility; it is not a
@@ -496,6 +457,9 @@ CarPlay's host-side session attachment is owned by the concrete `CarPlaySessionC
 keeps one presentation mount, observer generation, aggregate screen-stream state and asynchronous
 stop transaction while delegating the one resource lease to `ProjectionApplication`. Launch
 eligibility, status copy, recovery UX and cross-protocol switching remain coordinator policy.
+`CarPlaySessionEventPresenter` consumes only callbacks already accepted by that controller and
+applies their host-facing connection, hotspot, log, HOME and night-mode effects. It owns no
+session, resource, retry loop or protocol state machine.
 CarPlay's corner and three-finger settings gestures are recognized by
 `CarPlaySettingsGestureController`, which returns typed forwarding/cancel/open decisions without
 controlling protocol input or UI navigation. It remains separate from CarLife because their
@@ -510,8 +474,7 @@ settings or UI navigation, and it is not generalized into a transport controller
 protocols.
 CarLife measured display state and orientation renegotiation decisions are owned by
 `CarLifeDisplayController`. It reports a typed restart decision but does not stop or start a
-session; unlike CarPlay's controller, it has no debounce, persisted maximum or in-place AirPlay
-view-area behavior.
+session; unlike CarPlay's controller, it has no debounce or persisted maximum.
 CarLife wireless request construction, remembered-device updates and discovery-record translation
 are owned by `CarLifeWirelessLaunchRequestFactory`. It produces a typed protocol launch request but
 does not decide launch eligibility or retain session ownership.
@@ -530,6 +493,9 @@ serializes start/adopt/recovery attachment, observer generations, presentation m
 asynchronous stop transaction. `ProjectionApplication` remains the only projection-resource
 owner; the controller reports typed outcomes to the CarLife coordinator and does not own product
 settings, launch eligibility, user-visible failure policy or cross-protocol composition.
+`CarLifeSessionEventPresenter` is the corresponding narrow event-to-presentation boundary. It
+applies accepted attachment, status, failure, geometry, log and stream callbacks through explicit
+coordinator callbacks, without retaining session state or introducing a shared base presenter.
 
 Host integrations are immutable after composition; process runtime registrations are checked
 against the same protocol-ID set without a late extension seam.
@@ -546,34 +512,32 @@ Only after validation does the application acquire a lease and invoke the chosen
 Failure releases acquired resources in reverse order. A new owner cannot start before the prior
 owner's teardown is confirmed.
 
-UI remounting attaches a new presentation to the same lease. Orientation changes may instead
-perform a bounded reconnect to negotiate a rectangular resolution. Rotation does not change
+UI remounting attaches a new presentation to the same lease. Orientation changes perform a
+bounded reconnect to negotiate the new rectangular resolution. Rotation does not change
 protocol; progress and restoration of audio, video and input must be visible.
+
+Explicit disconnect from the home, settings or notification routes through `ProjectionApplication`.
+The process suppresses automatic starts until a new explicit connection or USB attach. It cancels
+pending reconnects and lets a controller recovery complete the necessary safe cleanup at a recovery
+boundary, rather than interrupting a firmware write. Runtime permission prompts are scoped to an
+explicit discovery or connection action. Optional microphone and notification controls are
+requested separately from Settings, not as prerequisites for opening the home screen.
 
 ## Configuration
 
-Target persistence separates product preferences from integration settings:
+The app writes one private, atomic `settings.json` containing `schemaVersion`, `product`, and
+`protocols`. The product and each protocol supply field definitions to `SettingsDocumentCodec`;
+all sections use the same `SettingsSchema` validation and JSON Schema 2020-12 generation. A typed
+`SettingsDocument` is the unit of persistence, so a save never updates product and protocol files
+separately. Explicit IDs still scope connection methods and protocol values.
 
-```text
-product preferences: selected UI, language, shared audio intent
-connection preferences: selected protocol/method and explicitly chosen target
-protocol settings: namespaced, schema-versioned, typed by each integration
-vehicle defaults: profile facts resolved before user overrides
-runtime observations: never persisted as user preferences
-```
-
-Persistence accepts only product schema generation 2 and performs no partial decoding of another
-schema. Missing or non-current data is replaced atomically by the current defaults.
-
-Shared product settings are stored centrally. Each protocol vertical owns one immutable typed
-settings value, current-format codec, private persistence namespace and protocol-only assets; for
-example, `protocol-carplay` owns `CarPlaySettings`, its codec/schema, safe-area calibration, detected
-display facts and custom artwork persistence. The host
-composition root carries those values in a type-checked `ProtocolSettingsSnapshot` only to provide
-one owned settings transaction. Immediate-persist providers checkpoint valid drafts without closing
-that transaction, so final close still evaluates runtime impact from the opening baseline. It
-neither interprets protocol field names nor stores weak Boolean/Int/String documents. Only the
-current typed schema is decoded.
+On first run with this storage format, the app reads the legacy preference namespaces and CarPlay
+calibration, without changing or deleting them. Loading an older or newer JSON version preserves
+fields whose existing names, types and constraints are compatible. Unrecognized or incompatible
+fields fall back individually; removed protocol/method IDs repair only their own preferences.
+Changing a field's meaning or name requires an explicit migration. An original JSON document is
+preserved before a compatibility rewrite. Device discoveries, pairings, detected display maxima,
+recovery journals and artwork bytes are not settings exports and remain under their own owners.
 
 Network provisioning values use `ProjectionNetworkSettings`, but persistence is keyed by exact
 `ConnectionMethodKey` under `method_network.<protocol>.<method>.*`. Protocol-specific bootstrap
@@ -582,23 +546,15 @@ change a later CarPlay or Wi-Fi Direct plan.
 
 ## Acceptance and extension status
 
-This design is implemented for the shipped CarPlay/CarLife integrations, GeekPlay/XcertPlay
-providers and current vehicle registrations; it is not a claim that every future protocol or
-vehicle platform is implemented. The branch has one canonical projection Activity and explicit
-protocol coordinator, runtime, presentation, settings-contribution, UI and vehicle-platform
-catalogs. Protocol and UI identities are not persisted as central enums. BYD and GKUI use
-independent platform registrations with exact profile routing; unknown vehicles keep the standard
-Android platform composition.
-
-An added protocol supplies a descriptor, exact-method discovery/start policy, runtime session,
-presentation adapter, typed settings codec and optional settings contribution. An added vehicle
-supplies hierarchy data and, only when needed, an isolated platform adapter. An added UI supplies
-one `HostUiProvider`. These axes do not create protocol × vehicle × UI subclasses or require a
-universal adapter.
+The shipped protocols use one GeekPlay presentation and one projection Activity. A new protocol
+supplies its descriptor, exact-method discovery/start policy, runtime session, presentation port
+and typed settings fields. A new vehicle supplies profile data and, only when needed, an isolated
+platform adapter. BYD and GKUI are gated by exact profiles and live capability evidence; unknown
+vehicles keep public Android adapters. There is no additional UI extension axis.
 
 Every change requires targeted tests plus
 `./gradlew test lint assembleDebug verifyArchitectureBoundaries`. Device acceptance
-covers API 22 and available head units, both shipped UIs, portrait/landscape, connection failures,
+covers API 22 and available head units, portrait/landscape, connection failures,
 audio/navigation coexistence, input recovery and installed APK SHA-256 equality. Simulated catalog
 tests demonstrate extension behavior, not support for untested real vehicles or future protocols.
 
@@ -611,8 +567,8 @@ enforced rather than documented only.
 
 The October 2026 xcertplay and DiPlay trees are treated as reference implementations, not drop-in
 source directories. Accepted generic protocol fixes include app-scoped wired VPN routing and
-automatic initial CarPlay UI/map appearance. The existing bounded Bluetooth-iAP2 handoff fallback,
-vehicle-status path and live view-area primitives already cover related upstream work.
+automatic initial CarPlay UI/map appearance. The existing bounded Bluetooth-iAP2 handoff fallback
+and vehicle-status path already cover related upstream work.
 
 Web displays, Compose UI replacement, HUD/cluster output and DiPlay's local-ADB vehicle-control
 stack are intentionally excluded. BYD support starts with the narrow Tang centre-screen profile

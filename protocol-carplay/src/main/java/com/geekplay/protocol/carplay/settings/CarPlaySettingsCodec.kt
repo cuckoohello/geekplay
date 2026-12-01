@@ -2,15 +2,15 @@ package com.geekplay.protocol.carplay.settings
 
 import com.geekplay.configuration.ProtocolSettingsDecodeResult
 import com.geekplay.configuration.ProtocolSettingsRegistration
+import com.geekplay.configuration.SettingsSchema
+import com.geekplay.configuration.settingsEnum
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.vehicle.HeadUnitProfile
+import com.geekplay.vehicle.DisplayArea
+import com.geekplay.vehicle.DisplaySize
 
 /**
- * Current-format CarPlay settings codec.
- *
- * These keys and their reset semantics belong exclusively to the CarPlay vertical. A missing or
- * different schema resets the whole CarPlay value to current defaults; no alternate field or
- * partial decode path exists.
+ * CarPlay field definitions use the product-wide JSON Schema and compatibility rules.
  */
 object CarPlaySettingsCodec {
     const val KEY_SCHEMA_VERSION = "carplay_settings_schema_version"
@@ -30,64 +30,82 @@ object CarPlaySettingsCodec {
     private const val KEY_DOCK = "dock"
     private const val KEY_RIGHT_HAND_DRIVE = "right_hand_drive"
     private const val KEY_SAFE_AREA_DRAW_OUTSIDE = "safe_area_draw_outside"
-    private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
+    const val SAFE_AREAS_KEY = "safe_areas"
+
+    val schema = SettingsSchema.ObjectValue(mapOf(
+        KEY_DISPLAY_SCALE_TENTHS to SettingsSchema.IntegerValue(3, 10),
+        KEY_HEVC_ENABLED to SettingsSchema.BooleanValue,
+        KEY_HEVC_SOFTWARE_DECODER_ENABLED to SettingsSchema.BooleanValue,
+        KEY_ADVANCED_AUDIO_CHANNEL_MAPPING to SettingsSchema.BooleanValue,
+        KEY_AUDIO_PACKET_CAPTURE_ENABLED to SettingsSchema.BooleanValue,
+        KEY_MICROPHONE_GAIN_PERCENT to SettingsSchema.IntegerValue(80, 200),
+        KEY_MANUFACTURER to SettingsSchema.StringValue(),
+        KEY_MODEL to SettingsSchema.StringValue(),
+        KEY_OEM_LABEL to SettingsSchema.StringValue(),
+        KEY_WIDTH_PHYSICAL_MM to SettingsSchema.IntegerValue(100, 400, 50),
+        KEY_PHYSICAL_SIZE_BASIS to settingsEnum<PhysicalSizeBasis>(),
+        KEY_DOCK to settingsEnum<CarPlayDock>(),
+        KEY_RIGHT_HAND_DRIVE to SettingsSchema.BooleanValue,
+        KEY_SAFE_AREA_DRAW_OUTSIDE to SettingsSchema.BooleanValue,
+        SAFE_AREAS_KEY to SettingsSchema.ObjectValue(emptyMap(), mapOf(
+            "^[1-9][0-9]{0,4}x[1-9][0-9]{0,4}$" to SettingsSchema.ObjectValue(
+                listOf("left", "top", "right", "bottom").associateWith { SettingsSchema.IntegerValue(0, 99_999) },
+            ),
+        )),
+    ))
 
     fun decode(
         values: Map<String, *>,
         defaults: CarPlaySettings = CarPlaySettings(),
     ): ProtocolSettingsDecodeResult<CarPlaySettings> {
         val normalizedDefaults = defaults.normalized()
-        if (values.int(KEY_SCHEMA_VERSION, 0) != CURRENT_SCHEMA_VERSION) {
-            return ProtocolSettingsDecodeResult.Reset(normalizedDefaults)
-        }
+        val compatible = schema.compatibleValues(values)
         return ProtocolSettingsDecodeResult.Current(
             CarPlaySettings(
                 displayScaleTenths =
-                    values.int(
+                    compatible.int(
                         KEY_DISPLAY_SCALE_TENTHS,
                         normalizedDefaults.displayScaleTenths,
                     ),
-                hevcEnabled = values.boolean(KEY_HEVC_ENABLED, normalizedDefaults.hevcEnabled),
+                hevcEnabled = compatible.boolean(KEY_HEVC_ENABLED, normalizedDefaults.hevcEnabled),
                 hevcSoftwareDecoderEnabled =
-                    values.boolean(
+                    compatible.boolean(
                         KEY_HEVC_SOFTWARE_DECODER_ENABLED,
                         normalizedDefaults.hevcSoftwareDecoderEnabled,
                     ),
                 advancedAudioChannelMapping =
-                    values.boolean(
+                    compatible.boolean(
                         KEY_ADVANCED_AUDIO_CHANNEL_MAPPING,
                         normalizedDefaults.advancedAudioChannelMapping,
                     ),
                 audioPacketCaptureEnabled =
-                    values.boolean(
+                    compatible.boolean(
                         KEY_AUDIO_PACKET_CAPTURE_ENABLED,
                         normalizedDefaults.audioPacketCaptureEnabled,
                     ),
                 microphoneGainPercent =
-                    values.int(
+                    compatible.int(
                         KEY_MICROPHONE_GAIN_PERCENT,
                         normalizedDefaults.microphoneGainPercent,
                     ),
-                manufacturer = values.string(KEY_MANUFACTURER, normalizedDefaults.manufacturer),
-                model = values.string(KEY_MODEL, normalizedDefaults.model),
-                oemLabel = values.string(KEY_OEM_LABEL, normalizedDefaults.oemLabel),
+                manufacturer = compatible.string(KEY_MANUFACTURER, normalizedDefaults.manufacturer),
+                model = compatible.string(KEY_MODEL, normalizedDefaults.model),
+                oemLabel = compatible.string(KEY_OEM_LABEL, normalizedDefaults.oemLabel),
                 widthPhysicalMm =
-                    values.int(KEY_WIDTH_PHYSICAL_MM, normalizedDefaults.widthPhysicalMm),
+                    compatible.int(KEY_WIDTH_PHYSICAL_MM, normalizedDefaults.widthPhysicalMm),
                 physicalSizeBasis =
-                    values.enum(KEY_PHYSICAL_SIZE_BASIS, normalizedDefaults.physicalSizeBasis),
-                dock = values.enum(KEY_DOCK, normalizedDefaults.dock),
+                    compatible.enum(KEY_PHYSICAL_SIZE_BASIS, normalizedDefaults.physicalSizeBasis),
+                dock = compatible.enum(KEY_DOCK, normalizedDefaults.dock),
                 rightHandDrive =
-                    values.boolean(KEY_RIGHT_HAND_DRIVE, normalizedDefaults.rightHandDrive),
+                    compatible.boolean(KEY_RIGHT_HAND_DRIVE, normalizedDefaults.rightHandDrive),
                 safeAreaDrawOutside =
-                    values.boolean(
+                    compatible.boolean(
                         KEY_SAFE_AREA_DRAW_OUTSIDE,
                         normalizedDefaults.safeAreaDrawOutside,
                     ),
-                locationReportingEnabled =
-                    values.boolean(
-                        KEY_LOCATION_REPORTING_ENABLED,
-                        normalizedDefaults.locationReportingEnabled,
-                    ),
+                safeAreas = (compatible[SAFE_AREAS_KEY] as? Map<*, *>)?.entries?.mapNotNull { (key, value) ->
+                    decodeSafeArea(key as? String ?: return@mapNotNull null, value as? Map<*, *> ?: return@mapNotNull null)
+                }?.toMap() ?: defaults.safeAreas,
             ).normalized(),
         )
     }
@@ -95,7 +113,6 @@ object CarPlaySettingsCodec {
     fun encode(settings: CarPlaySettings): Map<String, Any> {
         val normalized = settings.normalized()
         return linkedMapOf(
-            KEY_SCHEMA_VERSION to CURRENT_SCHEMA_VERSION,
             KEY_DISPLAY_SCALE_TENTHS to normalized.displayScaleTenths,
             KEY_HEVC_ENABLED to normalized.hevcEnabled,
             KEY_HEVC_SOFTWARE_DECODER_ENABLED to normalized.hevcSoftwareDecoderEnabled,
@@ -110,8 +127,23 @@ object CarPlaySettingsCodec {
             KEY_DOCK to normalized.dock.name,
             KEY_RIGHT_HAND_DRIVE to normalized.rightHandDrive,
             KEY_SAFE_AREA_DRAW_OUTSIDE to normalized.safeAreaDrawOutside,
-            KEY_LOCATION_REPORTING_ENABLED to normalized.locationReportingEnabled,
+            SAFE_AREAS_KEY to encodeSafeAreas(normalized.safeAreas),
         )
+    }
+
+    fun encodeSafeAreas(areas: Map<DisplaySize, DisplayArea>): Map<String, Map<String, Int>> =
+        areas.mapKeys { (size, _) -> "${size.widthPixels}x${size.heightPixels}" }.mapValues { (_, area) ->
+            mapOf("left" to area.left, "top" to area.top, "right" to area.right, "bottom" to area.bottom)
+        }
+
+    private fun decodeSafeArea(key: String, value: Map<*, *>): Pair<DisplaySize, DisplayArea>? {
+        val (width, height) = key.split('x').map { it.toInt() }
+        val left = (value["left"] as? Number)?.toInt() ?: return null
+        val top = (value["top"] as? Number)?.toInt() ?: return null
+        val right = (value["right"] as? Number)?.toInt() ?: return null
+        val bottom = (value["bottom"] as? Number)?.toInt() ?: return null
+        if (right <= left || bottom <= top || right > width || bottom > height) return null
+        return DisplaySize(width, height) to DisplayArea(left, top, right, bottom)
     }
 
     private fun Map<String, *>.boolean(key: String, default: Boolean): Boolean =
@@ -134,6 +166,7 @@ object CarPlaySettingsCodec {
 
 object CarPlaySettingsRegistration : ProtocolSettingsRegistration<CarPlaySettings> {
     override val key = CarPlaySettings.KEY
+    override val schema = CarPlaySettingsCodec.schema
 
     override fun freshInstallDefaults(
         profile: HeadUnitProfile,

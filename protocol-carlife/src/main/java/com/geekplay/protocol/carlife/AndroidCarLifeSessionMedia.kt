@@ -38,15 +38,16 @@ internal class AndroidCarLifeSessionMedia(
 
         override fun close() = Unit
     }
+    private val audioRenderer = AndroidCarLifeAudioRenderer(
+        context = context.applicationContext,
+        mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
+        navigationAudioOutputPlan = navigationAudioOutputPlan,
+    )
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = initialVideoInfo,
         sender = sender,
         videoRenderer = videoRenderer,
-        audioRenderer = AndroidCarLifeAudioRenderer(
-            context = context.applicationContext,
-            mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
-            navigationAudioOutputPlan = navigationAudioOutputPlan,
-        ),
+        audioRenderer = audioRenderer,
         microphone =
             if (microphoneEnabled) {
                 AndroidCarLifeMicrophone(context.applicationContext, sender)
@@ -65,6 +66,12 @@ internal class AndroidCarLifeSessionMedia(
 
     override fun accept(frame: CarLifeFrame) {
         if (!closed.get()) protocol.accept(frame)
+    }
+
+    override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean {
+        if (closed.get()) return false
+        audioRenderer.updateNavigationAudioOutputPlan(plan)
+        return true
     }
 
     override fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo) {

@@ -5,6 +5,7 @@ import android.os.Handler
 import com.geekplay.application.ProjectionApplication
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.application.StopProjectionResult
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carlife.AttachCarLifeResult
@@ -81,6 +82,10 @@ internal class CarLifeSessionController(
 
     val displaySize: DisplaySize?
         get() = connection?.displaySize
+
+    fun updateAppearance(appearance: HostAppearance) {
+        connection?.updateAppearance(appearance)
+    }
 
     fun start(request: CarLifeLaunchRequest): CarLifeSessionStartOutcome {
         if (closed || stopInProgress || connection != null) {
@@ -230,7 +235,7 @@ internal class CarLifeSessionController(
         return true
     }
 
-    private fun detach(): CarLifeConnection? {
+    internal fun detach(): CarLifeConnection? {
         val previous = connection
         val streamWasActive = screenStreamActiveState
         connection = null

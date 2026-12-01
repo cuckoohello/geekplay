@@ -19,7 +19,10 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
 
     @Test
     fun exposesSemanticStateWithoutHashesAndAllowsIdleRestore() {
-        val snapshot = snapshot(canRestore = true)
+        val snapshot = snapshot(
+            canRestore = true,
+            firmwareKind = ProjectionControllerFirmwareKind.REPLACED,
+        )
         val state = ProjectionControllerMaintenanceUiStateMapper.map(
             context = context,
             supported = true,
@@ -31,6 +34,7 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
         val rendered = state.rows.joinToString { "${it.label}:${it.value}" }
 
         assertTrue(state.canRestoreOriginal)
+        assertTrue(state.canRepair)
         assertFalse(rendered.contains(snapshot.systemSha256!!))
         assertFalse(rendered.contains(snapshot.backupSha256!!))
         assertFalse(rendered.contains(snapshot.backendId))
@@ -48,6 +52,7 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
         )
 
         assertFalse(state.canRestoreOriginal)
+        assertFalse(state.canRepair)
         assertTrue(
             state.status.contains(
                 context.getString(R.string.projection_controller_maintenance_stop_projection),
@@ -55,14 +60,18 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
         )
     }
 
-    private fun snapshot(canRestore: Boolean) =
+    private fun snapshot(
+        canRestore: Boolean,
+        firmwareKind: ProjectionControllerFirmwareKind =
+            ProjectionControllerFirmwareKind.MANAGED,
+    ) =
         ProjectionControllerMaintenanceSnapshot(
             backendId = "vendor-private",
             rootAvailable = true,
             systemMountReadOnly = true,
             serviceState = ProjectionControllerServiceState.RUNNING,
             transportListenerAvailable = true,
-            firmwareKind = ProjectionControllerFirmwareKind.MANAGED,
+            firmwareKind = firmwareKind,
             backupKind = ProjectionControllerFirmwareKind.ORIGINAL,
             systemSha256 = "a".repeat(64),
             backupSha256 = "b".repeat(64),

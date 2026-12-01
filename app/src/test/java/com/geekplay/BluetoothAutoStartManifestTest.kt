@@ -32,4 +32,17 @@ class BluetoothAutoStartManifestTest {
             ),
         )
     }
+
+    @Test
+    fun backgroundProjectionUsesANonExportedForegroundService() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val service = manifest.substringAfter(
+            "android:name=\"com.geekplay.ProjectionSessionService\"",
+        ).substringBefore("/>")
+
+        assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"))
+        assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+        assertTrue(service.contains("android:exported=\"false\""))
+        assertTrue(service.contains("connectedDevice|microphone"))
+    }
 }

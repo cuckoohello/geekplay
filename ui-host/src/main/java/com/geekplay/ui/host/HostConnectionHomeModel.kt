@@ -10,6 +10,7 @@ enum class HostConnectionPrimaryAction {
     CONNECT_SELECTED_DEVICE,
     START_HOTSPOT_WAIT,
     REFRESH_DEVICES,
+    OPEN_SETUP,
     UNAVAILABLE,
     RETRY,
     RETURN_TO_PROJECTION,
@@ -54,6 +55,7 @@ data class HostConnectionHomeModel(
     val selectedCandidateId: String?,
     val candidateSelectionVisible: Boolean,
     val candidateSelectionEnabled: Boolean,
+    val setupAction: HostConnectionSetupAction?,
 ) {
     val protocol: ProtocolId
         get() = methodKey.protocol
@@ -96,6 +98,17 @@ object HostConnectionHomeResolver {
         val selectedCandidateId = state.connection.selectedCandidateId(method.methodKey)
         val refreshingCandidates =
             state.connection.discovery.isRefreshing(method.methodKey)
+        val candidateRefreshFailed =
+            state.connection.discovery.hasFailed(method.methodKey)
+        val setupRequired =
+            state.connection.discovery.requiresSetup(method.methodKey)
+        val discoveryUnavailable =
+            state.connection.discovery.isUnavailable(method.methodKey)
+        val discoveryPermissionRequired = method.methodKey in state.connection.discovery.permissionRequiredMethods
+        val discoveryFailureActionable =
+            candidateRefreshFailed &&
+                state.connection.phase == HostConnectionPhase.IDLE &&
+                method.available
         val primaryAction = when {
             state.connection.returnToProjectionEnabled ->
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION
@@ -108,12 +121,19 @@ object HostConnectionHomeResolver {
                 HostConnectionPrimaryAction.WAIT
             !method.available ->
                 HostConnectionPrimaryAction.UNAVAILABLE
+            selectsDevice && discoveryPermissionRequired -> HostConnectionPrimaryAction.REFRESH_DEVICES
+            discoveryUnavailable && state.connection.phase == HostConnectionPhase.IDLE ->
+                HostConnectionPrimaryAction.UNAVAILABLE
             waitsForUsb ->
                 HostConnectionPrimaryAction.WAIT
             passive ->
                 HostConnectionPrimaryAction.START_HOTSPOT_WAIT
             selectsDevice && refreshingCandidates ->
                 HostConnectionPrimaryAction.WAIT
+            selectsDevice && setupRequired &&
+                method.setupAction != null
+            ->
+                HostConnectionPrimaryAction.OPEN_SETUP
             selectsDevice && candidates.isEmpty() ->
                 HostConnectionPrimaryAction.REFRESH_DEVICES
             else -> HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE
@@ -123,13 +143,24 @@ object HostConnectionHomeResolver {
             identityLabel = method.connectionDisplayName,
             stage = when {
                 state.connection.phase != HostConnectionPhase.IDLE -> null
+                discoveryPermissionRequired -> HostConnectionText.Resource(R.string.host_ui_action_grant_permission)
                 primaryAction == HostConnectionPrimaryAction.UNAVAILABLE ->
-                    method.unavailableReason
-                        ?.takeIf(String::isNotBlank)
-                        ?.let(HostConnectionText::Text)
-                        ?: HostConnectionText.Resource(
-                            R.string.host_settings_connection_unavailable,
+                    if (discoveryUnavailable) {
+                        HostConnectionText.Resource(
+                            R.string.host_ui_wireless_device_unavailable,
                         )
+                    } else {
+                        method.unavailableReason
+                            ?.takeIf(String::isNotBlank)
+                            ?.let(HostConnectionText::Text)
+                            ?: HostConnectionText.Resource(
+                                R.string.host_settings_connection_unavailable,
+                            )
+                    }
+                discoveryFailureActionable ->
+                    HostConnectionText.Resource(
+                        R.string.host_ui_wireless_device_refresh_failed,
+                    )
                 waitsForUsb -> HostConnectionText.Resource(R.string.host_ui_connect_with_usb)
                 primaryAction == HostConnectionPrimaryAction.REFRESH_DEVICES ->
                     HostConnectionText.Resource(R.string.host_ui_no_wireless_devices)
@@ -148,6 +179,20 @@ object HostConnectionHomeResolver {
             help = when {
                 state.connection.problem?.requiredAction != null ->
                     HostConnectionText.Resource(state.connectionHelpResource())
+                primaryAction == HostConnectionPrimaryAction.UNAVAILABLE &&
+                    !discoveryUnavailable
+                ->
+                    HostConnectionText.Resource(state.connectionHelpResource())
+                setupRequired ->
+                    HostConnectionText.Resource(R.string.host_ui_action_enable_bluetooth)
+                discoveryUnavailable ->
+                    HostConnectionText.Resource(
+                        R.string.host_ui_wireless_device_unavailable_help,
+                    )
+                discoveryFailureActionable ->
+                    HostConnectionText.Resource(
+                        R.string.host_ui_wireless_device_refresh_failed_help,
+                    )
                 primaryAction == HostConnectionPrimaryAction.REFRESH_DEVICES ->
                     HostConnectionText.Resource(R.string.host_ui_refresh_devices_help)
                 primaryAction in setOf(
@@ -166,6 +211,8 @@ object HostConnectionHomeResolver {
                     R.string.host_ui_start_hotspot_wait
                 HostConnectionPrimaryAction.REFRESH_DEVICES ->
                     R.string.host_settings_refresh_devices
+                HostConnectionPrimaryAction.OPEN_SETUP ->
+                    R.string.host_settings_open_bluetooth
                 HostConnectionPrimaryAction.UNAVAILABLE ->
                     R.string.host_settings_connection_unavailable
                 HostConnectionPrimaryAction.RETRY -> R.string.host_ui_retry_connection
@@ -185,6 +232,7 @@ object HostConnectionHomeResolver {
                     state.connection.evaluateStart(method, selectedCandidateId) is
                         ConnectionStartDecision.Ready
                 HostConnectionPrimaryAction.REFRESH_DEVICES -> state.connection.connectEnabled
+                HostConnectionPrimaryAction.OPEN_SETUP -> state.connection.connectEnabled
                 HostConnectionPrimaryAction.UNAVAILABLE -> false
                 HostConnectionPrimaryAction.RETRY -> true
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION -> true
@@ -200,7 +248,9 @@ object HostConnectionHomeResolver {
                     usbDisabledDescription
                 },
             showDisconnect = state.connection.disconnectEnabled,
-            needsAttention = state.connection.phase == HostConnectionPhase.FAILED,
+            needsAttention =
+                state.connection.phase == HostConnectionPhase.FAILED ||
+                    discoveryFailureActionable,
             protocolChoices = state.protocolChoices,
             candidates = candidates,
             selectedCandidateId = selectedCandidateId.takeUnless { passive },
@@ -209,6 +259,7 @@ object HostConnectionHomeResolver {
                 state.connection.connectEnabled &&
                     selectsDevice &&
                     candidates.size > 1,
+            setupAction = method.setupAction,
         )
     }
 

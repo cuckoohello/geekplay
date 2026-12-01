@@ -3,6 +3,7 @@ package com.geekplay.configuration
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
+import com.geekplay.vehicle.input.VehicleInputCommand
 
 sealed interface ProductSettingsDecodeResult {
     data class Current(val settings: ProductSettings) : ProductSettingsDecodeResult
@@ -10,14 +11,10 @@ sealed interface ProductSettingsDecodeResult {
 }
 
 /**
- * Current-format product settings codec.
- *
- * Only the current schema is interpreted. Missing or non-current data resets atomically to the
- * current defaults; no alternate decode paths exist.
+ * Typed product mapping. The shared schema preserves compatible fields across document versions.
  */
 object ProductSettingsCodec {
     const val KEY_SCHEMA_VERSION = "settings_schema_version"
-    const val KEY_UI_ID = "host_ui_id"
     const val KEY_SELECTED_PROTOCOL = "selected_protocol"
     const val KEY_PROTOCOL_METHOD_PREFIX = "selected_method."
     const val KEY_DISABLED_METHOD_PREFIX = "disabled_method."
@@ -35,72 +32,111 @@ object ProductSettingsCodec {
         "main_media_audio_buffer_duration_ms"
     private const val KEY_FPS = "display_fps"
     private const val KEY_NAVIGATION_AUDIO_POLICY = "navigation_audio_policy"
+    private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
+    private const val KEY_STEERING_WHEEL_MAPPINGS_PRESENT = "steering_wheel_mappings_present"
+    private const val KEY_STEERING_WHEEL_MAPPING_PREFIX = "steering_wheel_mapping."
 
     private const val KEY_METHOD_NETWORK_PREFIX = "method_network."
+    private val identity = "[a-z][a-z0-9-]*"
+    private val networkPrefix = "^method_network\\.$identity\\.$identity\\."
+    val schema = SettingsSchema.ObjectValue(
+        properties = mapOf(
+            KEY_SELECTED_PROTOCOL to SettingsSchema.StringValue(pattern = "^$identity$"),
+            KEY_HOST_APPEARANCE to settingsEnum<HostAppearance>(),
+            KEY_DEBUG_LOGS_ENABLED to SettingsSchema.BooleanValue,
+            KEY_MEDIA_METRICS_ENABLED to SettingsSchema.BooleanValue,
+            KEY_MORE_GESTURES_TO_SETTINGS to SettingsSchema.BooleanValue,
+            KEY_AUTO_START_ON_BOOT to SettingsSchema.BooleanValue,
+            KEY_HIDE_TOP_BAR to SettingsSchema.BooleanValue,
+            KEY_HIDE_BOTTOM_BAR to SettingsSchema.BooleanValue,
+            KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to SettingsSchema.IntegerValue(100, 1_000, 100),
+            KEY_FPS to SettingsSchema.IntegerValue(30, 60, 5),
+            KEY_NAVIGATION_AUDIO_POLICY to settingsEnum<com.geekplay.vehicle.audio.NavigationAudioPolicy>(),
+            KEY_LOCATION_REPORTING_ENABLED to SettingsSchema.BooleanValue,
+            KEY_STEERING_WHEEL_MAPPINGS_PRESENT to SettingsSchema.BooleanValue,
+        ),
+        patterns = mapOf(
+            "^selected_method\\.$identity$" to SettingsSchema.StringValue(pattern = "^$identity$"),
+            "^disabled_method\\.$identity\\.$identity$" to SettingsSchema.BooleanValue,
+            "^disabled_protocol\\.$identity$" to SettingsSchema.BooleanValue,
+            "^steering_wheel_mapping\\.[0-9]+$" to settingsEnum<VehicleInputCommand>(),
+            "${networkPrefix}mode$" to settingsEnum<WirelessHotspotMode>(),
+            "${networkPrefix}ssid$" to SettingsSchema.StringValue(maxLength = 32),
+            "${networkPrefix}passphrase$" to SettingsSchema.StringValue(maxLength = 63),
+            "${networkPrefix}band$" to settingsEnum<ManualHotspotBand>(),
+            "${networkPrefix}security$" to settingsEnum<ManualHotspotSecurity>(),
+            "${networkPrefix}channel$" to SettingsSchema.IntegerValue(0, 196),
+        ),
+    )
 
     fun decode(
         values: Map<String, *>,
         defaults: ProductSettings,
     ): ProductSettingsDecodeResult {
         val normalizedDefaults = defaults.normalized()
-        val sourceVersion = values.int(KEY_SCHEMA_VERSION, 0)
-        if (sourceVersion != ProductSettings.CURRENT_SCHEMA_VERSION) {
-            return ProductSettingsDecodeResult.Reset(normalizedDefaults)
-        }
+        val compatible = schema.compatibleValues(values)
 
         val projectionDefaults = normalizedDefaults.projection
         val hostDefaults = normalizedDefaults.host
         val audioDefaults = normalizedDefaults.audio
         val performanceDefaults = normalizedDefaults.performance
-        val selectedProtocol = values.protocolOrNull(KEY_SELECTED_PROTOCOL)
-            ?: return ProductSettingsDecodeResult.Reset(normalizedDefaults)
-        val selectedMethods = values.methods(
+        val selectedProtocol = compatible.protocolOrNull(KEY_SELECTED_PROTOCOL)
+            ?: projectionDefaults.selectedProtocol
+        val selectedMethods = compatible.methods(
             projectionDefaults.selectedMethodByProtocol,
         )
-        if (selectedProtocol !in selectedMethods) {
-            return ProductSettingsDecodeResult.Reset(normalizedDefaults)
-        }
         val settings = ProductSettings(
             projection = ProjectionSettings(
-                selectedProtocol = selectedProtocol,
+                selectedProtocol = selectedProtocol.takeIf { it in selectedMethods } ?: projectionDefaults.selectedProtocol,
                 selectedMethodByProtocol = selectedMethods,
-                methodEnabledOverrides = values.disabledMethods(),
-                protocolEnabledOverrides = values.disabledProtocols(),
+                methodEnabledOverrides = compatible.disabledMethods(),
+                protocolEnabledOverrides = compatible.disabledProtocols(),
             ),
             host = HostSettings(
-                uiMode = values.hostUiId(KEY_UI_ID, hostDefaults.uiMode),
-                appearance = values.enum(KEY_HOST_APPEARANCE, hostDefaults.appearance),
+                appearance = compatible.enum(KEY_HOST_APPEARANCE, hostDefaults.appearance),
                 debugLogsEnabled =
-                    values.boolean(KEY_DEBUG_LOGS_ENABLED, hostDefaults.debugLogsEnabled),
+                    compatible.boolean(KEY_DEBUG_LOGS_ENABLED, hostDefaults.debugLogsEnabled),
                 mediaMetricsEnabled =
-                    values.boolean(KEY_MEDIA_METRICS_ENABLED, hostDefaults.mediaMetricsEnabled),
+                    compatible.boolean(KEY_MEDIA_METRICS_ENABLED, hostDefaults.mediaMetricsEnabled),
                 moreGesturesToSettings =
-                    values.boolean(
+                    compatible.boolean(
                         KEY_MORE_GESTURES_TO_SETTINGS,
                         hostDefaults.moreGesturesToSettings,
                     ),
                 autoStartOnBoot =
-                    values.boolean(KEY_AUTO_START_ON_BOOT, hostDefaults.autoStartOnBoot),
-                hideTopBar = values.boolean(KEY_HIDE_TOP_BAR, hostDefaults.hideTopBar),
-                hideBottomBar = values.boolean(KEY_HIDE_BOTTOM_BAR, hostDefaults.hideBottomBar),
+                    compatible.boolean(KEY_AUTO_START_ON_BOOT, hostDefaults.autoStartOnBoot),
+                hideTopBar = compatible.boolean(KEY_HIDE_TOP_BAR, hostDefaults.hideTopBar),
+                hideBottomBar = compatible.boolean(KEY_HIDE_BOTTOM_BAR, hostDefaults.hideBottomBar),
             ),
             audio = ProjectionAudioSettings(
                 navigationAudioPolicy =
-                    values.enum(
+                    compatible.enum(
                         KEY_NAVIGATION_AUDIO_POLICY,
                         audioDefaults.navigationAudioPolicy,
                     ),
             ),
+            location = ProjectionLocationSettings(
+                reportingEnabled =
+                    compatible.boolean(
+                        KEY_LOCATION_REPORTING_ENABLED,
+                        normalizedDefaults.location.reportingEnabled,
+                    ),
+            ),
+            steeringWheel = SteeringWheelSettings().withMappings(
+                compatible.steeringWheelMappings(
+                    normalizedDefaults.steeringWheel.keyMappings,
+                ),
+            ),
             performance = ProjectionPerformanceSettings(
                 mainMediaAudioBufferDurationMs =
-                    values.int(
+                    compatible.int(
                         KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
                         performanceDefaults.mainMediaAudioBufferDurationMs,
                     ),
                 targetVideoFrameRate =
-                    values.int(KEY_FPS, performanceDefaults.targetVideoFrameRate),
+                    compatible.int(KEY_FPS, performanceDefaults.targetVideoFrameRate),
             ),
-            networkSettingsByMethod = values.methodNetworks(
+            networkSettingsByMethod = compatible.methodNetworks(
                 normalizedDefaults.networkSettingsByMethod,
             ),
         ).normalized()
@@ -115,8 +151,6 @@ object ProductSettingsCodec {
         val audio = normalized.audio
         val performance = normalized.performance
         return linkedMapOf<String, Any>(
-            KEY_SCHEMA_VERSION to ProductSettings.CURRENT_SCHEMA_VERSION,
-            KEY_UI_ID to host.uiMode.value,
             KEY_SELECTED_PROTOCOL to projection.selectedProtocol.value,
             KEY_HOST_APPEARANCE to host.appearance.name,
             KEY_DEBUG_LOGS_ENABLED to host.debugLogsEnabled,
@@ -129,7 +163,12 @@ object ProductSettingsCodec {
                 performance.mainMediaAudioBufferDurationMs,
             KEY_FPS to performance.targetVideoFrameRate,
             KEY_NAVIGATION_AUDIO_POLICY to audio.navigationAudioPolicy.name,
+            KEY_LOCATION_REPORTING_ENABLED to normalized.location.reportingEnabled,
+            KEY_STEERING_WHEEL_MAPPINGS_PRESENT to true,
         ).apply {
+            normalized.steeringWheel.keyMappings.forEach { (keyCode, command) ->
+                put("$KEY_STEERING_WHEEL_MAPPING_PREFIX$keyCode", command.name)
+            }
             projection.selectedMethodByProtocol.entries
                 .sortedBy { it.key.value }
                 .forEach { (protocol, method) ->
@@ -255,14 +294,33 @@ object ProductSettingsCodec {
             }
         }
 
+    private fun Map<String, *>.steeringWheelMappings(
+        defaults: Map<Int, VehicleInputCommand>,
+    ): Map<Int, VehicleInputCommand> {
+        val hasStoredMappings =
+            boolean(KEY_STEERING_WHEEL_MAPPINGS_PRESENT, false) ||
+                keys.any { it.startsWith(KEY_STEERING_WHEEL_MAPPING_PREFIX) }
+        if (!hasStoredMappings) return defaults
+        return entries
+            .asSequence()
+            .filter { (key, _) -> key.startsWith(KEY_STEERING_WHEEL_MAPPING_PREFIX) }
+            .mapNotNull { (key, value) ->
+                val keyCode = key.removePrefix(KEY_STEERING_WHEEL_MAPPING_PREFIX).toIntOrNull()
+                    ?: return@mapNotNull null
+                if (keyCode !in SteeringWheelSettings.MIN_KEY_CODE..SteeringWheelSettings.MAX_KEY_CODE) {
+                    return@mapNotNull null
+                }
+                val command = (value as? String)?.let { stored ->
+                    VehicleInputCommand.entries.firstOrNull { it.name == stored }
+                } ?: return@mapNotNull null
+                keyCode to command
+            }
+            .toMap()
+    }
+
     private fun Map<String, *>.protocolOrNull(key: String): ProtocolId? =
         (this[key] as? String)
             ?.let { value -> runCatching { ProtocolId(value) }.getOrNull() }
-
-    private fun Map<String, *>.hostUiId(key: String, default: HostUiId): HostUiId =
-        (this[key] as? String)
-            ?.let { value -> runCatching { HostUiId(value) }.getOrNull() }
-            ?: default
 
     private fun Map<String, *>.boolean(key: String, default: Boolean): Boolean =
         this[key] as? Boolean ?: default

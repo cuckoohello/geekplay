@@ -7,6 +7,9 @@ import com.geekplay.platform.android.navigation.AmapStandardBroadcastNavigationG
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.gkui.input.E01CenterKeyInputSource
 import com.geekplay.platform.gkui.input.GeelyVoiceInputSource
+import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
+import com.geekplay.recovery.ProjectionRecoveryBackend
+import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
 import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
@@ -29,6 +32,8 @@ data class GkuiPlatformAdapters(
     val vehicleStatusProfile: VehicleStatusProfile?,
     val vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
     val daytimeRunningLightController: DaytimeRunningLightController?,
+    val recoveryBackend: ProjectionRecoveryBackend?,
+    val projectionControllerMaintenanceBackend: ProjectionControllerMaintenanceBackend?,
     val vehicleInputSources: List<VehicleInputSource>,
 )
 
@@ -37,6 +42,8 @@ object GkuiPlatformAdapterFactory {
         context: Context,
         resolved: ResolvedHeadUnitProfile,
         enabledCapabilities: Set<HeadUnitCapability>,
+        recoverySupports: ProjectionRecoveryProtocolSupportCatalog =
+            ProjectionRecoveryProtocolSupportCatalog.EMPTY,
     ): GkuiPlatformAdapters {
         val profile = resolved.profile
         require(GkuiHeadUnitProfiles.owns(profile)) {
@@ -46,6 +53,16 @@ object GkuiPlatformAdapterFactory {
             "GKUI adapter plan contains undeclared capabilities"
         }
 
+        val recovery = if (
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in enabledCapabilities
+        ) {
+            E01GocRecoveryBackendFactory.create(
+                context = context,
+                protocolSupports = recoverySupports,
+            )
+        } else {
+            null
+        }
         return GkuiPlatformAdapters(
             wirelessBluetoothFactory =
                 GkuiWirelessBluetoothAdapterFactory.takeIf {
@@ -85,6 +102,8 @@ object GkuiPlatformAdapterFactory {
                 } else {
                     null
                 },
+            recoveryBackend = recovery?.recoveryBackend,
+            projectionControllerMaintenanceBackend = recovery?.maintenanceBackend,
             vehicleInputSources = buildList {
                 if (
                     HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT in

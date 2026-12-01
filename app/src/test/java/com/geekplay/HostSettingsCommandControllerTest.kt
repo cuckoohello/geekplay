@@ -26,7 +26,7 @@ class HostSettingsCommandControllerTest {
     )
 
     @Test
-    fun policyEditsRequireASettingsTransactionButNotIdleConnectionResources() {
+    fun policyEditsRequireAnOpenTransactionAndAnIdleConnection() {
         val state = HostConnectionUiState(
             capabilities = carLifeCapabilities(),
             connectEnabled = false,
@@ -45,9 +45,14 @@ class HostSettingsCommandControllerTest {
             controller.prepare(command, state, baseline, editing = false),
         )
 
+        assertEquals(
+            PrepareHostSettingsResult.Rejected(HostSettingsCommandRejection.SESSION_LOCKED),
+            controller.prepare(command, state, baseline, editing = true),
+        )
+
         val ready = controller.prepare(
             command = command,
-            state = state,
+            state = state.copy(connectEnabled = true, disconnectEnabled = false),
             settings = baseline,
             editing = true,
         ) as PrepareHostSettingsResult.Ready

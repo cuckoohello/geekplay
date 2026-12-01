@@ -31,6 +31,14 @@ fun CarLifeFailure.toProjectionProblem(): ProjectionProblem =
                 RequiredUserAction.ENABLE_WIFI,
                 retryable,
             )
+        CarLifeFailureKind.NETWORK_RELEASE_FAILED ->
+            ProjectionProblem(
+                CARLIFE_PROTOCOL_ID,
+                ProjectionProblemCategory.NETWORK,
+                "network.release-failed",
+                RequiredUserAction.RESTART_APP,
+                retryable,
+            )
         CarLifeFailureKind.WIRELESS_DEVICE_REQUIRED ->
             ProjectionProblem(
                 CARLIFE_PROTOCOL_ID,

@@ -13,6 +13,7 @@ enum class HostProtocolSettingsSection {
     DISPLAY,
     SAFE_AREA,
     AUDIO,
+    AUDIO_OUTPUT,
     IDENTITY,
     DIAGNOSTICS,
     ADVANCED,

@@ -1,14 +1,10 @@
 package com.geekplay
 
+import com.geekplay.configuration.SettingsDocument
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.SettingsChangeImpact
 import com.geekplay.configuration.evaluateSettingsChange
 import com.geekplay.projection.ProtocolSettingsSnapshot
-
-internal interface ProductSettingsPersistence {
-    fun load(): ProductSettings
-    fun save(settings: ProductSettings)
-}
 
 /**
  * Single owner for current and draft settings across protocol remounts.
@@ -18,17 +14,12 @@ internal interface ProductSettingsPersistence {
  * correction is exposed separately for asynchronous validation such as permission denial.
  */
 internal class HostSettingsController(
-    private val productPersistence: ProductSettingsPersistence,
-    private val protocolPersistence: ProtocolSettingsPersistence,
-    protocolDefaults: ProtocolSettingsSnapshot,
+    private val persistence: SettingsPersistence,
 ) {
-    private var current = HostSettingsSnapshot(
-        product = productPersistence.load(),
-        protocol = protocolPersistence.load(protocolDefaults),
-    )
+    private var current = persistence.load()
 
     private var draft = current
-    private var baseline: HostSettingsSnapshot? = null
+    private var baseline: SettingsDocument? = null
 
     val currentProduct: ProductSettings
         get() = current.product
@@ -62,7 +53,7 @@ internal class HostSettingsController(
         product: ProductSettings = draftProduct,
         protocol: ProtocolSettingsSnapshot = draftProtocol,
     ) {
-        draft = HostSettingsSnapshot(product, protocol)
+        draft = SettingsDocument(product, protocol)
     }
 
     fun beginEdit() {
@@ -76,7 +67,7 @@ internal class HostSettingsController(
         protocol: ProtocolSettingsSnapshot = draftProtocol,
     ): HostSettingsCommit {
         val previous = requireBaseline()
-        draft = HostSettingsSnapshot(product, protocol)
+        draft = SettingsDocument(product, protocol)
         val commit = HostSettingsCommit(
             previous = previous.product,
             current = product,
@@ -87,8 +78,8 @@ internal class HostSettingsController(
                     previous.protocol.changedProtocolIds(protocol),
             ),
         )
-        baseline = null
         persist(product, protocol)
+        baseline = null
         return commit
     }
 
@@ -104,18 +95,17 @@ internal class HostSettingsController(
         protocol: ProtocolSettingsSnapshot = draftProtocol,
     ) {
         requireBaseline()
-        draft = HostSettingsSnapshot(product, protocol)
+        draft = SettingsDocument(product, protocol)
         persist(product, protocol, updateDraft = false)
     }
 
     fun persistProtocolDraft(protocol: ProtocolSettingsSnapshot = draftProtocol) {
         requireBaseline()
-        protocolPersistence.save(protocol)
-        current = current.copy(protocol = protocol)
+        persistIfChanged(current.copy(protocol = protocol))
         draft = draft.copy(protocol = protocol)
     }
 
-    fun cancelDraft(): HostSettingsSnapshot {
+    fun cancelDraft(): SettingsDocument {
         requireBaseline()
         baseline = null
         draft = current
@@ -130,16 +120,14 @@ internal class HostSettingsController(
 
     fun commitProduct(product: ProductSettings): ProductSettings {
         check(!isEditing) { "Product settings cannot be committed during an edit transaction" }
-        productPersistence.save(product)
-        current = current.copy(product = product)
+        persistIfChanged(current.copy(product = product))
         draft = current
         return product
     }
 
     fun commitProtocol(protocol: ProtocolSettingsSnapshot): ProtocolSettingsSnapshot {
         check(!isEditing) { "Protocol settings cannot be committed during an edit transaction" }
-        protocolPersistence.save(protocol)
-        current = current.copy(protocol = protocol)
+        persistIfChanged(current.copy(protocol = protocol))
         draft = current
         return protocol
     }
@@ -149,20 +137,19 @@ internal class HostSettingsController(
         protocol: ProtocolSettingsSnapshot,
         updateDraft: Boolean = true,
     ) {
-        productPersistence.save(product)
-        protocolPersistence.save(protocol)
-        current = HostSettingsSnapshot(product, protocol)
+        persistIfChanged(SettingsDocument(product, protocol))
         if (updateDraft) draft = current
     }
 
-    private fun requireBaseline(): HostSettingsSnapshot =
+    private fun persistIfChanged(next: SettingsDocument) {
+        if (next == current) return
+        persistence.save(next)
+        current = next
+    }
+
+    private fun requireBaseline(): SettingsDocument =
         checkNotNull(baseline) { "Host settings transaction is not open" }
 }
-
-internal data class HostSettingsSnapshot(
-    val product: ProductSettings,
-    val protocol: ProtocolSettingsSnapshot,
-)
 
 internal data class HostSettingsCommit(
     val previous: ProductSettings,

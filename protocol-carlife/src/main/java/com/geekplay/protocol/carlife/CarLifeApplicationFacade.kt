@@ -17,6 +17,10 @@ class CarLifeConnection internal constructor(
 ) {
     internal val identity get() = handle.identity
     val connectionMethod get() = session.connectionMethod
+
+    fun updateAppearance(appearance: com.geekplay.configuration.HostAppearance) {
+        session.updateAppearance(appearance)
+    }
 }
 
 sealed interface StartCarLifeResult {

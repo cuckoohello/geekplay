@@ -300,8 +300,10 @@ class HostConnectionCommandControllerTest {
 
         override fun cachedTargets(): List<ConnectionDiscoveryTarget> = targets
         override fun selectedTarget(): ConnectionTargetId? = selected
-        override fun discover(isCancelled: () -> Boolean): List<ConnectionDiscoveryTarget> =
-            targets
+        override fun discover(
+            isCancelled: () -> Boolean,
+        ): com.geekplay.application.ConnectionDiscoveryOutcome =
+            com.geekplay.application.ConnectionDiscoveryOutcome.Completed(targets)
 
         override fun persistSelection(target: ConnectionTargetId?) {
             persistCalls += 1

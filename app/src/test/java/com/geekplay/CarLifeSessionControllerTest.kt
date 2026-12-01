@@ -188,6 +188,10 @@ class CarLifeSessionControllerTest {
             startCalls += 1
         }
 
+        override fun updateAppearance(
+            appearance: com.geekplay.configuration.HostAppearance,
+        ) = Unit
+
         override fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation {
             attachCalls += 1
             this.observer = observer

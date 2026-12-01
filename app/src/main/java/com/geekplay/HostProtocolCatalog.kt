@@ -21,6 +21,7 @@ import com.geekplay.projection.ProtocolCatalog
 import com.geekplay.projection.ProtocolDescriptor
 import com.geekplay.projection.ProtocolId
 import com.geekplay.ui.host.HostConnectionCapability
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostWiredConnectionSettings
 import com.geekplay.ui.host.HostProtocolSettingsContribution
 import com.geekplay.ui.host.HostProtocolSettingsContributionCatalog
@@ -125,6 +126,8 @@ internal interface HostProtocolRegistration {
 
     fun networkModes(method: ConnectionMethodId): Set<WirelessHotspotMode> = emptySet()
 
+    fun setupAction(method: ConnectionMethodId): HostConnectionSetupAction? = null
+
     fun availableNetworkModes(): List<WirelessHotspotMode> = emptyList()
 
     fun availability(
@@ -201,6 +204,7 @@ internal interface HostProtocolRegistration {
                     },
                 connectionHelp = connectionHelp(context, method),
                 networkModes = networkModes(method.id),
+                setupAction = setupAction(method.id),
             )
         }
 
@@ -257,6 +261,7 @@ internal class HostProtocolIntegration(
     val recovery: HostProtocolRecoverySupportFactory? = null,
     val settings: ProtocolSettingsRegistration<*>? = null,
     val settingsUi: HostProtocolSettingsContribution? = null,
+    val migrateLegacySettings: (Context, ProtocolSettingsSnapshot) -> ProtocolSettingsSnapshot = { _, settings -> settings },
 ) {
     val protocolId: ProtocolId
         get() = host.protocolId
@@ -312,6 +317,9 @@ internal class HostProtocolRegistrationCatalog(
         Collections.unmodifiableList(
             this.integrations.mapNotNull(HostProtocolIntegration::settings),
         )
+
+    fun migrateLegacySettings(context: Context, snapshot: ProtocolSettingsSnapshot): ProtocolSettingsSnapshot =
+        integrations.fold(snapshot) { settings, integration -> integration.migrateLegacySettings(context, settings) }
     private val freshInstallProtocolId: ProtocolId?
 
     init {

@@ -28,6 +28,7 @@ import com.geekplay.ui.host.HostProtocolSettingsContribution
 import com.geekplay.ui.host.HostProtocolSettingsEnvironment
 import com.geekplay.ui.host.HostProtocolSettingsScreenModel
 import com.geekplay.ui.host.HostProtocolSettingsSection
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.projection.runtime.ProjectionRuntimeKey
 import com.geekplay.projection.runtime.ProjectionRuntimeRegistration
 import com.geekplay.projection.runtime.ProjectionSession
@@ -67,6 +68,10 @@ class HostProtocolCatalogTest {
                 WirelessHotspotMode.MANUAL,
             ),
             wireless.networkModes,
+        )
+        assertEquals(
+            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+            wireless.setupAction,
         )
     }
 
@@ -367,6 +372,17 @@ class HostProtocolCatalogTest {
             }.initiation,
         )
         assertEquals(
+            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+            capabilities.single {
+                it.methodKey == CarLifeConnectionMethods.WIFI_DIRECT
+            }.setupAction,
+        )
+        assertNull(
+            capabilities.single {
+                it.methodKey == CarLifeConnectionMethods.HOTSPOT
+            }.setupAction,
+        )
+        assertEquals(
             "Keep your Android phone unlocked with Bluetooth and Wi-Fi enabled. " +
                 "Allow the CarLife connection when prompted on first use.",
             capabilities.single {
@@ -636,7 +652,10 @@ class HostProtocolCatalogTest {
                         override fun selectedTarget(): ConnectionTargetId? = null
                         override fun discover(
                             isCancelled: () -> Boolean,
-                        ): List<ConnectionDiscoveryTarget> = emptyList()
+                        ): com.geekplay.application.ConnectionDiscoveryOutcome =
+                            com.geekplay.application.ConnectionDiscoveryOutcome.Completed(
+                                emptyList(),
+                            )
                         override fun persistSelection(target: ConnectionTargetId?) = Unit
                     },
                 )
@@ -778,6 +797,7 @@ class HostProtocolCatalogTest {
         private val defaultValue: Int,
     ) : ProtocolSettingsRegistration<FakeSettings> {
         override val key = ProtocolSettingsKey(protocolId, FakeSettings::class.java)
+        override val schema = com.geekplay.configuration.SettingsSchema.ObjectValue(emptyMap())
 
         override fun freshInstallDefaults(
             profile: HeadUnitProfile,

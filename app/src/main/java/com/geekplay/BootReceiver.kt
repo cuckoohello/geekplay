@@ -39,8 +39,8 @@ class BootReceiver : BroadcastReceiver() {
             }
         val target = bootLaunchTarget(
             recoveryMethod = recoveryMethod,
-            autoStartEnabled = hostApplication.productSettingsStore
-                .load()
+            autoStartEnabled = hostApplication.settingsStore
+                .load().product
                 .host
                 .autoStartOnBoot,
         )

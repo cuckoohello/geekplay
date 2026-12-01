@@ -77,7 +77,6 @@ dependencies {
     implementation(project(":protocol-carlife"))
     implementation(project(":protocol-carplay"))
     implementation(project(":protocol-carplay-ui"))
-    implementation(project(":ui-xcertplay"))
     implementation(project(":ui-geekplay"))
     implementation(project(":ui-host"))
     implementation(project(":vehicle-domain"))

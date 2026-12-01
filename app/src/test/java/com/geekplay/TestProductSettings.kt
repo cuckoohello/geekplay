@@ -1,7 +1,6 @@
 package com.geekplay
 
 import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
@@ -28,9 +27,7 @@ internal fun testProjectionSettings(
     methodEnabledOverrides = methodEnabledOverrides,
 )
 
-internal fun testHostSettings(
-    uiMode: HostUiId = HostUiId("geekplay"),
-): HostSettings = HostSettings(uiMode = uiMode)
+internal fun testHostSettings() = HostSettings()
 
 internal fun testProductSettings(
     projection: ProjectionSettings = testProjectionSettings(),

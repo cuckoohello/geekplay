@@ -71,7 +71,6 @@ internal fun findViolations(dependencies: Map<String, Set<String>>): List<String
                 ":host-ui-model",
                 ":ui-host",
                 ":ui-geekplay",
-                ":ui-xcertplay",
                 ":platform-android",
                 ":platform-gkui",
                 ":platform-byd",
@@ -85,7 +84,6 @@ internal fun findViolations(dependencies: Map<String, Set<String>>): List<String
                 ":app",
                 ":ui-host",
                 ":ui-geekplay",
-                ":ui-xcertplay",
                 ":platform-android",
                 ":platform-gkui",
                 ":platform-byd",
@@ -130,18 +128,6 @@ internal fun findViolations(dependencies: Map<String, Set<String>>): List<String
                 ":product-settings",
                 ":platform-gkui",
                 ":platform-byd",
-                ":ui-xcertplay",
-            ),
-    )
-    forbid(
-        ":ui-xcertplay",
-        protocolImplementations +
-            setOf(
-                ":app",
-                ":product-settings",
-                ":platform-gkui",
-                ":platform-byd",
-                ":ui-geekplay",
             ),
     )
     forbid(

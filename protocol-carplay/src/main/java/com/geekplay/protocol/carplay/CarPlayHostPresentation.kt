@@ -3,12 +3,10 @@ package com.geekplay.protocol.carplay
 import android.view.Surface
 import com.geekplay.airplay.AirPlayContact
 import com.geekplay.media.MediaMetricsMonitor
-import com.geekplay.media.host.HostDisplayUpdatePresentation
 import com.geekplay.media.host.HostNightModePresentation
 import com.geekplay.media.host.HostPointerFrame
 import com.geekplay.media.host.HostProtocolPresentation
 import com.geekplay.projection.ProtocolId
-import com.geekplay.vehicle.DisplaySize
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -19,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class CarPlayHostPresentation(
     private val delegate: CarPlayPresentation,
-) : HostProtocolPresentation, HostNightModePresentation, HostDisplayUpdatePresentation {
+) : HostProtocolPresentation, HostNightModePresentation {
     override val protocolId: ProtocolId = CARPLAY_PROTOCOL_ID
     private val closed = AtomicBoolean(false)
 
@@ -50,9 +48,6 @@ class CarPlayHostPresentation(
     override fun setNightMode(night: Boolean) {
         if (!closed.get()) delegate.setNightMode(night)
     }
-
-    override fun updateDisplay(size: DisplaySize): Boolean =
-        !closed.get() && delegate.updateDisplay(size)
 
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
         if (!closed.get()) delegate.setMediaMetricsMonitor(monitor)

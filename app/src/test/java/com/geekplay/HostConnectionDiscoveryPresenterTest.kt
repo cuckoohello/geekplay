@@ -1,6 +1,9 @@
 package com.geekplay
 
 import com.geekplay.application.ConnectionDiscoveryController
+import com.geekplay.application.ConnectionDiscoveryFailureKind
+import com.geekplay.application.ConnectionDiscoveryFailure
+import com.geekplay.application.ConnectionDiscoveryOutcome
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.application.ConnectionDiscoveryTarget
 import com.geekplay.application.ConnectionTargetOrigin
@@ -110,6 +113,75 @@ class HostConnectionDiscoveryPresenterTest {
         assertTrue(presenter.state.refreshingMethods.isEmpty())
     }
 
+    @Test
+    fun refreshFailureIsPresentedPerMethodAndClearsAfterSuccess() {
+        val provider = FakeProvider(method, cached, discovered)
+        val controller = ConnectionDiscoveryController(
+            providers = listOf(provider),
+            worker = Executor(Runnable::run),
+        )
+        val presenter = HostConnectionDiscoveryPresenter(controller) { "" }
+
+        provider.discoveryFailure = ConnectionDiscoveryFailure(
+            kind = ConnectionDiscoveryFailureKind.DISCOVERY,
+            code = "BluetoothUnavailable",
+        )
+        assertTrue(presenter.refreshCandidates(method))
+        assertTrue(presenter.state.hasFailed(method))
+        assertFalse(presenter.state.isRefreshing(method))
+        assertEquals(listOf("cached"), presenter.state.candidates.map { it.id })
+
+        provider.discoveryFailure = null
+        assertTrue(presenter.refreshCandidates(method))
+        assertFalse(presenter.state.hasFailed(method))
+        assertEquals(listOf("discovered"), presenter.state.candidates.map { it.id })
+    }
+
+    @Test
+    fun selectionPersistenceFailureIsNotPresentedAsRefreshFailure() {
+        val provider = FakeProvider(method, cached, discovered).apply {
+            persistenceFailure = IllegalStateException("storage unavailable")
+        }
+        val controller = ConnectionDiscoveryController(
+            providers = listOf(provider),
+            worker = Executor(Runnable::run),
+        )
+        val presenter = HostConnectionDiscoveryPresenter(controller) { "" }
+
+        val snapshot = requireNotNull(presenter.snapshot(method))
+        assertEquals(
+            ConnectionDiscoveryFailureKind.SELECTION_PERSISTENCE,
+            snapshot.failure?.kind,
+        )
+        assertFalse(presenter.state.hasFailed(method))
+    }
+
+    @Test
+    fun bluetoothReadinessFailuresRemainTypedForTheHomeExperience() {
+        val provider = FakeProvider(method, cached, discovered)
+        val controller = ConnectionDiscoveryController(
+            providers = listOf(provider),
+            worker = Executor(Runnable::run),
+        )
+        val presenter = HostConnectionDiscoveryPresenter(controller) { "" }
+
+        provider.discoveryFailure = ConnectionDiscoveryFailure(
+            kind = ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+            code = "bluetooth-disabled",
+        )
+        presenter.refreshCandidates(method)
+        assertTrue(presenter.state.requiresSetup(method))
+        assertTrue(presenter.state.hasFailed(method))
+
+        provider.discoveryFailure = ConnectionDiscoveryFailure(
+            kind = ConnectionDiscoveryFailureKind.UNAVAILABLE,
+            code = "bluetooth-unavailable",
+        )
+        presenter.refreshCandidates(method)
+        assertTrue(presenter.state.isUnavailable(method))
+        assertFalse(presenter.state.hasFailed(method))
+    }
+
     private fun target(
         id: String,
         origin: ConnectionTargetOrigin,
@@ -125,15 +197,24 @@ class HostConnectionDiscoveryPresenterTest {
         private val discovered: ConnectionDiscoveryTarget,
     ) : ConnectionDiscoveryProvider {
         private var selected: ConnectionTargetId? = null
+        var discoveryFailure: ConnectionDiscoveryFailure? = null
+        var persistenceFailure: Throwable? = null
 
         override fun cachedTargets(): List<ConnectionDiscoveryTarget> = listOf(cached)
         override fun selectedTarget(): ConnectionTargetId? = selected
         override fun discover(
             isCancelled: () -> Boolean,
-        ): List<ConnectionDiscoveryTarget> =
-            if (isCancelled()) emptyList() else listOf(discovered)
+        ): ConnectionDiscoveryOutcome {
+            discoveryFailure?.let { return ConnectionDiscoveryOutcome.Failed(it) }
+            return if (isCancelled()) {
+                ConnectionDiscoveryOutcome.Cancelled
+            } else {
+                ConnectionDiscoveryOutcome.Completed(listOf(discovered))
+            }
+        }
 
         override fun persistSelection(target: ConnectionTargetId?) {
+            persistenceFailure?.let { throw it }
             selected = target
         }
     }

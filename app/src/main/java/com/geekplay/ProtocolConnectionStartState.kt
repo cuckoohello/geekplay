@@ -18,6 +18,8 @@ internal class ProtocolConnectionStartState(
 ) {
     private var gate = StartGate.READY
     private var transientMethod: ConnectionMethodKey? = null
+    var startRequested: Boolean = false
+        private set
 
     init {
         require(usbMethod.protocol == protocolId) {
@@ -54,6 +56,10 @@ internal class ProtocolConnectionStartState(
         kind: ConnectionMethodKind,
         trigger: ProjectionLaunchTrigger?,
     ) {
+        startRequested = trigger in setOf(
+            ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH,
+            ProjectionLaunchTrigger.WIRELESS_AUTO_START, ProjectionLaunchTrigger.RECOVERY_RESUME,
+        )
         gate = when {
             waitsForExplicitUserStart(kind, trigger) -> StartGate.PAUSED
             requestsImmediateWirelessStart(kind, trigger) ->
@@ -63,6 +69,7 @@ internal class ProtocolConnectionStartState(
     }
 
     fun pause() {
+        startRequested = false
         gate = StartGate.PAUSED
     }
 
@@ -70,6 +77,7 @@ internal class ProtocolConnectionStartState(
         kind: ConnectionMethodKind,
         startsOwnedProtocol: Boolean,
     ) {
+        startRequested = startsOwnedProtocol
         transientMethod = null
         gate =
             if (startsOwnedProtocol && kind == ConnectionMethodKind.WIRELESS) {
@@ -80,6 +88,7 @@ internal class ProtocolConnectionStartState(
     }
 
     fun retry(kind: ConnectionMethodKind) {
+        startRequested = true
         gate =
             if (kind == ConnectionMethodKind.WIRELESS) {
                 StartGate.WIRELESS_REQUESTED
@@ -89,6 +98,7 @@ internal class ProtocolConnectionStartState(
     }
 
     fun markStartConsumed() {
+        startRequested = false
         if (gate == StartGate.WIRELESS_REQUESTED) gate = StartGate.READY
     }
 

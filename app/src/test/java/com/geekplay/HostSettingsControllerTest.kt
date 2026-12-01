@@ -1,5 +1,6 @@
 package com.geekplay
 
+import com.geekplay.configuration.SettingsDocument
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.configuration.HostAppearance
@@ -21,12 +22,9 @@ class HostSettingsControllerTest {
         )
         val key = ProtocolSettingsKey(ProtocolId("carplay"), FakeProtocolSettings::class.java)
         val protocol = ProtocolSettingsSnapshot.EMPTY.with(key, FakeProtocolSettings())
-        val productPersistence = FakePersistence(product)
-        val protocolPersistence = FakeProtocolPersistence(protocol)
+        val persistence = FakePersistence(SettingsDocument(product, protocol))
         val controller = HostSettingsController(
-            productPersistence = productPersistence,
-            protocolPersistence = protocolPersistence,
-            protocolDefaults = protocol,
+            persistence = persistence,
         )
         val nextProduct = product.copy(
             projection = product.projection.copy(
@@ -48,8 +46,8 @@ class HostSettingsControllerTest {
         assertEquals(nextProtocol, controller.currentProtocol)
         assertEquals(nextProduct, controller.currentProduct)
         assertEquals(nextProtocol, controller.currentProtocol)
-        assertEquals(nextProduct, productPersistence.value)
-        assertEquals(nextProtocol, protocolPersistence.value)
+        assertEquals(nextProduct, persistence.value.product)
+        assertEquals(nextProtocol, persistence.value.protocol)
     }
 
     @Test
@@ -58,9 +56,7 @@ class HostSettingsControllerTest {
         val key = ProtocolSettingsKey(ProtocolId("carplay"), FakeProtocolSettings::class.java)
         val protocol = ProtocolSettingsSnapshot.EMPTY.with(key, FakeProtocolSettings())
         val controller = HostSettingsController(
-            productPersistence = FakePersistence(product),
-            protocolPersistence = FakeProtocolPersistence(protocol),
-            protocolDefaults = protocol,
+            persistence = FakePersistence(SettingsDocument(product, protocol)),
         )
         val changedProduct = product.copy(
             host = product.host.copy(appearance = HostAppearance.DARK),
@@ -93,12 +89,9 @@ class HostSettingsControllerTest {
         val product = testProductSettings()
         val key = ProtocolSettingsKey(ProtocolId("carplay"), FakeProtocolSettings::class.java)
         val protocol = ProtocolSettingsSnapshot.EMPTY.with(key, FakeProtocolSettings())
-        val productPersistence = FakePersistence(product)
-        val protocolPersistence = FakeProtocolPersistence(protocol)
+        val persistence = FakePersistence(SettingsDocument(product, protocol))
         val controller = HostSettingsController(
-            productPersistence = productPersistence,
-            protocolPersistence = protocolPersistence,
-            protocolDefaults = protocol,
+            persistence = persistence,
         )
         val changedProduct = product.copy(
             host = product.host.copy(appearance = HostAppearance.DARK),
@@ -108,12 +101,14 @@ class HostSettingsControllerTest {
         controller.beginEdit()
         controller.setDraft(changedProduct, changedProtocol)
         controller.persistDraft()
+        controller.persistDraft()
 
         assertTrue(controller.isEditing)
         assertEquals(changedProduct, controller.draftProduct)
         assertEquals(changedProtocol, controller.draftProtocol)
-        assertEquals(changedProduct, productPersistence.value)
-        assertEquals(changedProtocol, protocolPersistence.value)
+        assertEquals(changedProduct, persistence.value.product)
+        assertEquals(changedProtocol, persistence.value.protocol)
+        assertEquals(1, persistence.writes)
 
         val saved = controller.saveDraft()
 
@@ -122,6 +117,19 @@ class HostSettingsControllerTest {
         assertTrue(saved.impact.remountHostUi)
         assertTrue(saved.impact.restartProjection)
         assertFalse(controller.isEditing)
+        assertEquals(1, persistence.writes)
+    }
+
+    @Test
+    fun closingAnUnchangedSettingsPageDoesNotWrite() {
+        val persistence = FakePersistence(SettingsDocument(testProductSettings(), ProtocolSettingsSnapshot.EMPTY))
+        val controller = HostSettingsController(persistence)
+
+        controller.beginEdit()
+        controller.saveDraft()
+
+        assertEquals(0, persistence.writes)
+        assertFalse(controller.isEditing)
     }
 
     @Test
@@ -129,9 +137,7 @@ class HostSettingsControllerTest {
         val product = testProductSettings()
         val protocol = ProtocolSettingsSnapshot.EMPTY
         val controller = HostSettingsController(
-            productPersistence = FakePersistence(product),
-            protocolPersistence = FakeProtocolPersistence(protocol),
-            protocolDefaults = protocol,
+            persistence = FakePersistence(SettingsDocument(product, protocol)),
         )
         val changed = product.copy(
             host = product.host.copy(debugLogsEnabled = true),
@@ -153,12 +159,9 @@ class HostSettingsControllerTest {
         val product = testProductSettings()
         val key = ProtocolSettingsKey(ProtocolId("carplay"), FakeProtocolSettings::class.java)
         val protocol = ProtocolSettingsSnapshot.EMPTY.with(key, FakeProtocolSettings())
-        val productPersistence = FakePersistence(product)
-        val protocolPersistence = FakeProtocolPersistence(protocol)
+        val persistence = FakePersistence(SettingsDocument(product, protocol))
         val controller = HostSettingsController(
-            productPersistence = productPersistence,
-            protocolPersistence = protocolPersistence,
-            protocolDefaults = protocol,
+            persistence = persistence,
         )
         val productDraft = product.copy(
             host = product.host.copy(debugLogsEnabled = true),
@@ -169,8 +172,8 @@ class HostSettingsControllerTest {
         controller.setDraft(productDraft, correctedProtocol)
         controller.persistProtocolDraft()
 
-        assertEquals(product, productPersistence.value)
-        assertEquals(correctedProtocol, protocolPersistence.value)
+        assertEquals(product, persistence.value.product)
+        assertEquals(correctedProtocol, persistence.value.protocol)
         assertEquals(productDraft, controller.draftProduct)
         assertEquals(correctedProtocol, controller.draftProtocol)
         assertTrue(controller.isEditing)
@@ -181,9 +184,7 @@ class HostSettingsControllerTest {
         val product = testProductSettings()
         val protocol = ProtocolSettingsSnapshot.EMPTY
         val controller = HostSettingsController(
-            productPersistence = FakePersistence(product),
-            protocolPersistence = FakeProtocolPersistence(protocol),
-            protocolDefaults = protocol,
+            persistence = FakePersistence(SettingsDocument(product, protocol)),
         )
 
         assertThrows(IllegalStateException::class.java) { controller.cancelDraft() }
@@ -199,9 +200,7 @@ class HostSettingsControllerTest {
         val product = testProductSettings()
         val protocol = ProtocolSettingsSnapshot.EMPTY
         val controller = HostSettingsController(
-            productPersistence = FakePersistence(product),
-            protocolPersistence = FakeProtocolPersistence(protocol),
-            protocolDefaults = protocol,
+            persistence = FakePersistence(SettingsDocument(product, protocol)),
         )
 
         assertFalse(controller.discardDraftIfEditing())
@@ -215,26 +214,14 @@ class HostSettingsControllerTest {
         assertFalse(controller.discardDraftIfEditing())
     }
 
-    private class FakePersistence(
-        var value: ProductSettings,
-    ) : ProductSettingsPersistence {
-        override fun load(): ProductSettings = value
-        override fun save(settings: ProductSettings) {
-            value = settings
+    private class FakePersistence(var value: SettingsDocument) : SettingsPersistence {
+        var writes = 0
+        override fun load() = value
+        override fun save(value: SettingsDocument) {
+            writes++
+            this.value = value
         }
     }
 
-    private data class FakeProtocolSettings(
-        val enabled: Boolean = false,
-    ) : ProtocolSettingsValue
-
-    private class FakeProtocolPersistence(
-        var value: ProtocolSettingsSnapshot,
-    ) : ProtocolSettingsPersistence {
-        override fun load(defaults: ProtocolSettingsSnapshot): ProtocolSettingsSnapshot = value
-
-        override fun save(settings: ProtocolSettingsSnapshot) {
-            value = settings
-        }
-    }
+    private data class FakeProtocolSettings(val enabled: Boolean = false) : ProtocolSettingsValue
 }

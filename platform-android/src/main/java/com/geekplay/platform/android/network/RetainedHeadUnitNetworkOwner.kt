@@ -1,7 +1,6 @@
 package com.geekplay.platform.android.network
 
 import android.content.Context
-import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -37,7 +36,7 @@ class RetainedHeadUnitNetworkOwner internal constructor(
 
     private var active: Borrowed? = null
     private var retained: Retained? = null
-    private var releaseFailure: IOException? = null
+    private var releaseFailure: HeadUnitNetworkException? = null
 
     @Synchronized
     fun acquire(
@@ -103,19 +102,31 @@ class RetainedHeadUnitNetworkOwner internal constructor(
         try {
             releaseRetained()
         } catch (error: Exception) {
-            releaseFailure = IOException("Could not release retained head-unit network", error)
+            if (releaseFailure == null) {
+                releaseFailure = HeadUnitNetworkException(
+                    HeadUnitNetworkFailureReason.RELEASE_FAILED,
+                    "Could not release retained head-unit network",
+                    error,
+                )
+            }
         }
     }
 
     private fun requireReleased(outcome: HeadUnitNetworkRestoreOutcome) {
         if (!outcome.completed) {
-            val error = IOException(
-                outcome.failures.joinToString { "${it.resource}: ${it.detail}" },
-            )
+            val error = networkReleaseFailure(outcome)
             releaseFailure = error
             throw error
         }
     }
+
+    private fun networkReleaseFailure(outcome: HeadUnitNetworkRestoreOutcome) =
+        HeadUnitNetworkException(
+            HeadUnitNetworkFailureReason.RELEASE_FAILED,
+            outcome.failures.joinToString(prefix = "Could not release head-unit network: ") {
+                "${it.resource}: ${it.detail}"
+            },
+        )
 
     private inner class Borrowed(
         val request: HeadUnitNetworkRequest,
@@ -132,9 +143,7 @@ class RetainedHeadUnitNetworkOwner internal constructor(
                 outcome = it
                 if (it.completed) active = null
                 else {
-                    releaseFailure = IOException(
-                        "Could not release active head-unit network: ${it.failures}",
-                    )
+                    releaseFailure = networkReleaseFailure(it)
                 }
             }
         }

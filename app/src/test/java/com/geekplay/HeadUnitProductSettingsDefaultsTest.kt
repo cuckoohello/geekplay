@@ -2,6 +2,7 @@ package com.geekplay
 
 import com.geekplay.airplay.AirPlayIcon
 import com.geekplay.configuration.ProductIdentity
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ProtocolId
@@ -17,6 +18,21 @@ import org.junit.Test
 
 class HeadUnitProductSettingsDefaultsTest {
     private val identity = ProductIdentity("Test Product", "test-product")
+
+    @Test
+    fun standardAndroidUsesStableWirelessAudioBufferDefault() {
+        val defaults = compileHeadUnitProductSettingsDefaults(
+            profile = HeadUnitProfiles.STANDARD_ANDROID,
+            projection = testProjectionSettings(),
+
+        )
+
+        assertEquals(
+            com.geekplay.configuration.ProjectionPerformanceSettings
+                .DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+            defaults.performance.mainMediaAudioBufferDurationMs,
+        )
+    }
 
     @Test
     fun standardAndroidUsesComposedProductIdentityDefaults() {
@@ -75,7 +91,7 @@ class HeadUnitProductSettingsDefaultsTest {
         val defaults = compileHeadUnitProductSettingsDefaults(
             profile = profile,
             projection = testProjectionSettings(),
-            hostUi = com.geekplay.configuration.HostUiId("geekplay"),
+
         )
 
         assertEquals(
@@ -91,5 +107,23 @@ class HeadUnitProductSettingsDefaultsTest {
             ConnectionMethodId("wifi-direct"),
             defaults.projection.methodFor(ProtocolId("carlife")),
         )
+    }
+
+    @Test
+    fun profileCanSelectTheDarkWideScreenDefaultWithoutBindingAUiImplementation() {
+        val profile = HeadUnitProfiles.STANDARD_ANDROID.copy(
+            presentation = HeadUnitPresentationProfile(
+                defaultVehicleName = "Vehicle",
+                defaultDarkAppearance = true,
+            ),
+        )
+
+        val defaults = compileHeadUnitProductSettingsDefaults(
+            profile = profile,
+            projection = testProjectionSettings(),
+
+        )
+
+        assertEquals(HostAppearance.DARK, defaults.host.appearance)
     }
 }

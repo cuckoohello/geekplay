@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import com.geekplay.application.ConnectionDiscoveryController
 import com.geekplay.application.ProjectionApplication
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.media.host.HostProtocolPresentationCatalog
@@ -19,9 +18,6 @@ import com.geekplay.platform.host.HeadUnitPlatformRouter
 import com.geekplay.platform.host.ResolvedHeadUnitRegistration
 import com.geekplay.platform.host.compileHeadUnitPlatformPlan
 import com.geekplay.platform.host.standardHeadUnitPlatformComposition
-import com.geekplay.ui.xcertplay.XcertPlayHostUiProvider
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
-import com.geekplay.ui.host.HostUiCatalog
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
 import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
 import com.geekplay.vehicle.input.VehicleInputSource
@@ -54,20 +50,6 @@ class ProjectionHostApplication : Application() {
         compileHeadUnitProductSettingsDefaults(
             profile = resolvedHeadUnitProfile.profile,
             projection = protocolRegistrations.freshInstallProjection(),
-            hostUi = hostUiCatalog.freshInstallId,
-        )
-    }
-    internal val productSettingsStore: ProductSettingsPersistence by lazy {
-        AndroidProductSettingsStore(
-            context = this,
-            defaults = productSettingsDefaults,
-            accepts = { settings ->
-                isRegisteredProductSettings(
-                    settings = settings,
-                    protocols = protocolCatalog,
-                    hostUis = hostUiCatalog,
-                )
-            },
         )
     }
     internal val protocolSettingsDefaults by lazy {
@@ -76,11 +58,19 @@ class ProjectionHostApplication : Application() {
             productIdentity = productIdentity,
         )
     }
-    internal val protocolSettingsStore: ProtocolSettingsPersistence by lazy {
-        AndroidProtocolSettingsStore(
-            context = this,
-            registrations = protocolRegistrations.settingsRegistrations,
-        )
+    internal val settingsStore by lazy {
+        AndroidSettingsStore(
+            this,
+            com.geekplay.configuration.SettingsDocument(productSettingsDefaults, protocolSettingsDefaults),
+            protocolRegistrations.settingsRegistrations,
+            migrateLegacy = { document ->
+                document.copy(protocol = protocolRegistrations.migrateLegacySettings(this, document.protocol))
+            },
+        ) { document ->
+            document.copy(product = repairRegisteredProductSettings(
+                document.product, productSettingsDefaults, protocolCatalog,
+            ))
+        }
     }
     private val protocolRecoverySupports by lazy {
         protocolRegistrations.recoverySupportCatalog(applicationContext)
@@ -164,17 +154,11 @@ class ProjectionHostApplication : Application() {
     internal val hostProtocolPresentationCatalog = HostProtocolPresentationCatalog(
         protocolRegistrations.integrations.map { it.protocolId },
     )
-    internal val hostUiCatalog = HostUiCatalog(
-        providers = listOf(
-            GeekPlayHostUiProvider,
-            XcertPlayHostUiProvider,
-        ),
-    )
     internal val wirelessProjectionAutoStartCoordinator by lazy {
         WirelessProjectionAutoStartCoordinator(
             context = this,
             projectionApplication = projectionApplication,
-            settings = productSettingsStore::load,
+            settings = { settingsStore.load().product },
             registrations = protocolRegistrations,
             bluetoothFactory = wirelessBluetoothFactory,
             worker = Executors.newSingleThreadExecutor { task ->
@@ -186,12 +170,9 @@ class ProjectionHostApplication : Application() {
     internal fun hostComposition(): HostComposition = HostComposition(
         productIdentity = productIdentity,
         projectionApplication = projectionApplication,
-        productSettingsStore = productSettingsStore,
-        protocolSettingsStore = protocolSettingsStore,
-        protocolSettingsDefaults = protocolSettingsDefaults,
+        settingsStore = settingsStore,
         connectionDiscoveryController = connectionDiscoveryController,
         hostProtocolPresentationCatalog = hostProtocolPresentationCatalog,
-        hostUiCatalog = hostUiCatalog,
         protocolRegistrations = protocolRegistrations,
         protocolCatalog = protocolCatalog,
         daytimeRunningLightCoordinator = daytimeRunningLightCoordinator,

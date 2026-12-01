@@ -62,7 +62,7 @@ class HostSettingsDraftControllerTest {
                     false,
                 ),
             ),
-            commands,
+            commands.filterNot { it == HostSettingsCommand.Persist },
         )
     }
 
@@ -75,7 +75,7 @@ class HostSettingsDraftControllerTest {
         assertFalse(state.draft.projection.isProtocolEnabled(protocol))
         assertEquals(
             HostSettingsCommand.SetProtocolEnabled(protocol, false),
-            commands.single(),
+            commands.first(),
         )
     }
 
@@ -99,7 +99,7 @@ class HostSettingsDraftControllerTest {
         assertEquals(manual, state.draft.networkFor(method))
         assertEquals(
             HostSettingsCommand.ChangeConnectionPreferences(method, manual),
-            commands.last(),
+            commands.last { it != HostSettingsCommand.Persist },
         )
     }
 
@@ -138,7 +138,6 @@ class HostSettingsDraftControllerTest {
                 vehicle = immediateCommands::add,
                 maintenance = immediateCommands::add,
             ),
-            persistChanges = true,
         )
         val performance = state.draft.performance.copy(targetVideoFrameRate = 45)
 

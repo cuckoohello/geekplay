@@ -3,6 +3,8 @@ package com.geekplay.protocol.carplay.settings
 import com.geekplay.protocol.carplay.CARPLAY_PROTOCOL_ID
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsValue
+import com.geekplay.vehicle.DisplayArea
+import com.geekplay.vehicle.DisplaySize
 
 enum class PhysicalSizeBasis {
     WIDTH,
@@ -30,7 +32,7 @@ data class CarPlaySettings(
     val dock: CarPlayDock = CarPlayDock.AUTOMATIC,
     val rightHandDrive: Boolean = false,
     val safeAreaDrawOutside: Boolean = true,
-    val locationReportingEnabled: Boolean = false,
+    val safeAreas: Map<DisplaySize, DisplayArea> = emptyMap(),
 ) : ProtocolSettingsValue {
     fun normalized(): CarPlaySettings = copy(
         displayScaleTenths =

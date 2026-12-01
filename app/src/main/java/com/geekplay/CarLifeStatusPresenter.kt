@@ -20,6 +20,9 @@ internal data class CarLifeStatusPresentation(
 internal class CarLifeStatusPresenter(
     private val context: Context,
 ) {
+    fun sessionEnded(): String =
+        context.getString(R.string.carlife_status_session_ended)
+
     fun present(status: CarLifeStatus): CarLifeStatusPresentation? =
         when (status) {
             CarLifeStatus.PreparingWirelessNetwork ->

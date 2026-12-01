@@ -77,6 +77,61 @@ class ProjectionApplication(
     private val recoveryPlans =
         mutableMapOf<ProjectionRecoveryCaseId, ProjectionRecoveryPlan>()
     private val recoveryObservers = linkedSetOf<ProjectionRecoveryObserver>()
+    private val disconnectObservers = linkedSetOf<() -> Unit>()
+    @Volatile var userDisconnected: Boolean = false
+        private set
+    @Volatile var userDisconnectInProgress: Boolean = false
+        private set
+
+    fun allowExplicitConnection(): Boolean = synchronized(lifecycleLock) {
+        if (userDisconnectInProgress || phase == ProjectionPhase.STOPPING ||
+            phase == ProjectionPhase.RECOVERING) return@synchronized false
+        userDisconnected = false
+        true
+    }
+
+    fun observeUserDisconnect(observer: () -> Unit): Closeable {
+        synchronized(lifecycleLock) { disconnectObservers += observer }
+        if (userDisconnected) observer()
+        return Closeable { synchronized(lifecycleLock) { disconnectObservers -= observer } }
+    }
+
+    /** Revokes pending starts before asynchronous teardown, irrespective of the UI entry point. */
+    fun disconnectByUser(warningTimeoutMillis: Long = 4_000L) {
+        val protocol = synchronized(lifecycleLock) {
+            userDisconnected = true
+            if (userDisconnectInProgress) return
+            userDisconnectInProgress = true
+            activeMethod?.protocol
+        }
+        publishUserDisconnect()
+        stopCompletionExecutor.execute {
+            try {
+                if (protocol != null) stopProtocol(protocol, warningTimeoutMillis)
+                val state = recoveryMachine.state
+                when (state) {
+                    is ProjectionRecoveryState.AwaitConfirmation -> declineRecovery(state.caseId)
+                    is ProjectionRecoveryState.Reconnect -> cancelRecoveryReconnect(state.caseId)
+                    else -> Unit // Never interrupt an in-flight firmware write.
+                }
+            } finally {
+                userDisconnectInProgress = false
+                publishUserDisconnect()
+            }
+        }
+    }
+
+    private fun publishUserDisconnect() {
+        val observers = synchronized(lifecycleLock) { disconnectObservers.toList() }
+        observers.forEach { runCatching { it() } }
+    }
+
+    fun updateNavigationAudioPolicy(policy: com.geekplay.vehicle.audio.NavigationAudioPolicy): Boolean =
+        synchronized(lifecycleLock) {
+            val session = (owner.current() as? OwnedProjectionSession)?.session ?: return@synchronized false
+            (session as? com.geekplay.projection.runtime.NavigationAudioPolicySession)
+                ?.updateNavigationAudioPolicy(policy) == true
+        }
 
     val phase: ProjectionPhase
         get() = when (owner.phase) {
@@ -130,6 +185,7 @@ class ProjectionApplication(
         observer: ProjectionSessionLifecycleObserver = object :
             ProjectionSessionLifecycleObserver {},
     ): StartProjectionResult = synchronized(lifecycleLock) {
+        if (userDisconnected || userDisconnectInProgress) return@synchronized StartProjectionResult.Busy
         val reservation = OwnedSessionReservation(request.protocolId)
         if (!owner.installIfIdle(reservation)) {
             return@synchronized StartProjectionResult.Busy
@@ -157,6 +213,7 @@ class ProjectionApplication(
             lifecycleObserver: ProjectionSessionLifecycleObserver,
         ) -> ProjectionSessionPreparation<Value>,
     ): PreparedProjectionStartResult<Value> = synchronized(lifecycleLock) {
+        if (userDisconnected || userDisconnectInProgress) return@synchronized PreparedProjectionStartResult.Busy
         val reservation = OwnedSessionReservation(protocolId)
         if (!owner.installIfIdle(reservation)) {
             return@synchronized PreparedProjectionStartResult.Busy
@@ -305,6 +362,7 @@ class ProjectionApplication(
     ): ConfirmProjectionRecoveryResult {
         require(warningTimeoutMillis >= 0) { "warningTimeoutMillis must not be negative" }
         val effects = synchronized(lifecycleLock) {
+            if (userDisconnected) return ConfirmProjectionRecoveryResult.SourceSessionChanged
             val awaiting =
                 recoveryMachine.state as? ProjectionRecoveryState.AwaitConfirmation
                     ?: return ConfirmProjectionRecoveryResult.NotAwaitingConfirmation
@@ -379,6 +437,7 @@ class ProjectionApplication(
         ) -> ProjectionSessionPreparation<Value>,
     ): PreparedProjectionStartResult<Value> {
         val recovery = synchronized(lifecycleLock) {
+            if (userDisconnected) return PreparedProjectionStartResult.Busy
             val reconnect = recoveryMachine.state as? ProjectionRecoveryState.Reconnect
                 ?: return PreparedProjectionStartResult.Busy
             if (reconnect.caseId != caseId) return PreparedProjectionStartResult.Busy
@@ -387,6 +446,7 @@ class ProjectionApplication(
             if (
                 operation.caseId != caseId ||
                 operation.plan.sourceMethod != request.connectionMethod ||
+                operation.reconnectEnding ||
                 operation.reconnectingSession != null
             ) {
                 return PreparedProjectionStartResult.Busy
@@ -405,12 +465,16 @@ class ProjectionApplication(
         return try {
             preparation = prepare(session, lifecycleObserver)
             synchronized(lifecycleLock) {
-                check(owner.current() === recovery && recovery.reconnectingSession == null) {
-                    "Recovery ownership changed during reconnect construction"
+                if (userDisconnected || owner.current() !== recovery || recovery.reconnectEnding ||
+                    recovery.reconnectingSession != null
+                ) {
+                    preparation.discard()
+                    owned.closeAndAwait(0)
+                    return PreparedProjectionStartResult.Busy
                 }
                 recovery.reconnectingSession = owned
+                session.start(lifecycleObserver)
             }
-            session.start(lifecycleObserver)
             PreparedProjectionStartResult.Started(
                 handle = ProjectionSessionHandle(session.connectionMethod, session.identity),
                 value = preparation.value,
@@ -457,7 +521,7 @@ class ProjectionApplication(
         reconnecting: OwnedProjectionSession,
     ) {
         val transferred = synchronized(lifecycleLock) {
-            if (owner.current() !== recovery ||
+            if (userDisconnected || owner.current() !== recovery ||
                 recovery.reconnectingSession !== reconnecting
             ) {
                 false
@@ -538,7 +602,8 @@ class ProjectionApplication(
     ) {
         val reconnecting = synchronized(lifecycleLock) {
             val recovery = owner.current() as? OwnedRecoveryOperation
-            if (recovery?.caseId != caseId) return
+            if (recovery?.caseId != caseId || recovery.reconnectEnding) return
+            recovery.reconnectEnding = true
             recovery.reconnectingSession.also {
                 recovery.reconnectingSession = null
             }
@@ -564,12 +629,16 @@ class ProjectionApplication(
         }
     }
 
+    private fun cancelRecoveryReconnect(caseId: ProjectionRecoveryCaseId) {
+        failRecoveryReconnect(caseId, IllegalStateException("Projection reconnect cancelled by the user"))
+    }
+
     private fun observeRecoveryFailure(
         source: OwnedProjectionSession,
         failure: ProjectionControllerFailure,
     ) {
         val effects = synchronized(lifecycleLock) {
-            if (owner.current() !== source) return
+            if (userDisconnected || owner.current() !== source) return
             when (val state = recoveryMachine.state) {
                 is ProjectionRecoveryState.Ineligible,
                 is ProjectionRecoveryState.Complete,
@@ -697,7 +766,8 @@ class ProjectionApplication(
                         recoveryBackend.resume(effect.plan)
                     }
                 }
-                is ProjectionRecoveryEffect.Reconnect -> Unit
+                is ProjectionRecoveryEffect.Reconnect ->
+                    if (userDisconnected) cancelRecoveryReconnect(effect.caseId) else Unit
                 is ProjectionRecoveryEffect.Rollback -> {
                     recoveryExecutor.execute {
                         when (
@@ -880,6 +950,7 @@ class ProjectionApplication(
                 }
             runCatching { recoveryBackend.release(plan, outcome) }
         }
+        if (userDisconnected && !userDisconnectInProgress) publishUserDisconnect()
     }
 
     private fun dispatchRecovery(event: ProjectionRecoveryEvent) {
@@ -991,6 +1062,7 @@ class ProjectionApplication(
         check(synchronized(lifecycleLock) { owner.finishStop(lease) }) {
             "Matching Projection Session stop lease was rejected"
         }
+        if (userDisconnected && !userDisconnectInProgress) publishUserDisconnect()
     }
 
     companion object {
@@ -1039,6 +1111,7 @@ private class OwnedRecoveryOperation(
     val plan: ProjectionRecoveryPlan,
 ) : OwnedApplicationOperation {
     var reconnectingSession: OwnedProjectionSession? = null
+    var reconnectEnding = false
 }
 
 private data class RecoverySource(

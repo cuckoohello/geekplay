@@ -113,10 +113,11 @@ internal data class HeadUnitProfileSchema(
 
     data class Presentation(
         val defaultVehicleName: String? = null,
+        val defaultDarkAppearance: Boolean = false,
     )
 
     data class Performance(
-        val mainMediaAudioBufferDurationMs: Int = 100,
+        val mainMediaAudioBufferDurationMs: Int = 300,
         val targetVideoFrameRate: Int = 60,
     )
 
@@ -361,12 +362,16 @@ internal object HeadUnitProfileSchemaParser {
         path: String,
     ): HeadUnitProfileSchema.Presentation {
         val node = value.objectValue(path)
-        node.requireOnly(path, "defaultVehicleName")
+        node.requireOnly(path, "defaultVehicleName", "defaultDarkAppearance")
         val name = node.optionalString("defaultVehicleName", path)
         if (name != null && (name.isBlank() || name != name.trim())) {
             throw GradleException("$path.defaultVehicleName must be non-blank and trimmed")
         }
-        return HeadUnitProfileSchema.Presentation(name)
+        return HeadUnitProfileSchema.Presentation(
+            defaultVehicleName = name,
+            defaultDarkAppearance =
+                node.optionalBoolean("defaultDarkAppearance", path) ?: false,
+        )
     }
 
     private fun parsePerformance(
@@ -375,7 +380,7 @@ internal object HeadUnitProfileSchemaParser {
     ): HeadUnitProfileSchema.Performance {
         val node = value.objectValue(path)
         node.requireOnly(path, "mainMediaAudioBufferDurationMs", "targetVideoFrameRate")
-        val audioBuffer = node.optionalInt("mainMediaAudioBufferDurationMs", path) ?: 100
+        val audioBuffer = node.optionalInt("mainMediaAudioBufferDurationMs", path) ?: 300
         val frameRate = node.optionalInt("targetVideoFrameRate", path) ?: 60
         if (audioBuffer <= 0 || frameRate <= 0) {
             throw GradleException("$path performance values must be positive")
@@ -602,6 +607,9 @@ internal object HeadUnitProfileSchemaParser {
     private fun Map<String, JsonValue>.optionalInt(name: String, path: String): Int? =
         this[name]?.intValue("$path.$name")
 
+    private fun Map<String, JsonValue>.optionalBoolean(name: String, path: String): Boolean? =
+        this[name]?.booleanValue("$path.$name")
+
     private fun Map<String, JsonValue>.array(name: String, path: String): List<JsonValue> =
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
@@ -816,7 +824,8 @@ internal object HeadUnitProfileKotlinGenerator {
             appendLine("${indent}    presentation = HeadUnitFact.Override(")
             appendLine(
                 "${indent}        HeadUnitPresentationProfile(" +
-                    "defaultVehicleName = ${presentation.defaultVehicleName.kotlinNullableString()}),",
+                    "defaultVehicleName = ${presentation.defaultVehicleName.kotlinNullableString()}, " +
+                    "defaultDarkAppearance = ${presentation.defaultDarkAppearance}),",
             )
             appendLine("${indent}    ),")
         }
@@ -900,6 +909,10 @@ private sealed interface JsonValue {
     fun intValue(path: String): Int =
         (this as? NumberValue)?.value
             ?: throw GradleException("$path must be an integer")
+
+    fun booleanValue(path: String): Boolean =
+        (this as? BooleanValue)?.value
+            ?: throw GradleException("$path must be a boolean")
 }
 
 private class JsonParser(private val source: String) {

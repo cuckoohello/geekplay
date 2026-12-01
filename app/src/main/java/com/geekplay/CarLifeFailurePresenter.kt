@@ -36,7 +36,11 @@ internal class CarLifeFailurePresenter(
             ?: context.getString(R.string.carlife_failure_unknown)
         return CarLifeFailurePresentation(
             failure = failure,
-            stage = context.getString(R.string.carlife_status_failed, failure.code),
+            stage = if (failure.kind == CarLifeFailureKind.NETWORK_RELEASE_FAILED) {
+                context.getString(R.string.projection_failure_network_release)
+            } else {
+                context.getString(R.string.carlife_status_failed, failure.code)
+            },
             logMessage = "CarLife failure ${failure.code}: $detail",
             problem = failure.toProjectionProblem(),
             clearUsbTransitionTimeout =

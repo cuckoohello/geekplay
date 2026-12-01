@@ -3,6 +3,7 @@ package com.geekplay
 import android.content.Context
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.configuration.ProjectionNetworkSettings
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
@@ -15,6 +16,7 @@ import com.geekplay.protocol.carlife.CarLifeWirelessDeviceStore
 import com.geekplay.protocol.carlife.toCarLifeWirelessRecords
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.location.VehicleLocationSource
 
 /**
  * Builds one CarLife wireless launch request from host facts.
@@ -41,6 +43,9 @@ internal class CarLifeWirelessLaunchRequestFactory(
         navigationAudioPolicy: NavigationAudioPolicy,
         mainMediaAudioBufferDurationMs: Int,
         targetVideoFrameRate: Int,
+        locationReportingEnabled: Boolean = false,
+        locationSource: VehicleLocationSource? = null,
+        appearance: HostAppearance = HostAppearance.AUTO,
         networkSettings: ProjectionNetworkSettings,
         selectedCandidateId: String?,
         discovery: ConnectionDiscoverySnapshot?,
@@ -93,6 +98,9 @@ internal class CarLifeWirelessLaunchRequestFactory(
             navigationAudioPolicy = navigationAudioPolicy,
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = targetVideoFrameRate,
+            locationReportingEnabled = locationReportingEnabled,
+            locationSource = locationSource,
+            appearance = appearance,
             wirelessEndpointProvider = endpointProvider,
         )
     }

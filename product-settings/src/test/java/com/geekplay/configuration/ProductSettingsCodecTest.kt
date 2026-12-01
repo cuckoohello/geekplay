@@ -4,6 +4,7 @@ import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.input.VehicleInputCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,10 +16,9 @@ class ProductSettingsCodecTest {
         val defaults = testProductSettings()
         val decoded = ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults)
 
-        assertTrue(decoded is ProductSettingsDecodeResult.Reset)
-        val settings = (decoded as ProductSettingsDecodeResult.Reset).settings
+        assertTrue(decoded is ProductSettingsDecodeResult.Current)
+        val settings = (decoded as ProductSettingsDecodeResult.Current).settings
         assertEquals(defaults, settings)
-        assertEquals(HostUiId("geekplay"), settings.host.uiMode)
         assertEquals(
             ConnectionMethodId("bluetooth-bootstrap"),
             settings.projection.methodFor(ProtocolId("carplay")),
@@ -46,7 +46,6 @@ class ProductSettingsCodecTest {
                 protocolEnabledOverrides = mapOf(disabledProtocol to false),
             ),
             host = HostSettings(
-                uiMode = HostUiId("third-dashboard"),
                 appearance = HostAppearance.DARK,
                 debugLogsEnabled = true,
                 mediaMetricsEnabled = true,
@@ -56,6 +55,13 @@ class ProductSettingsCodecTest {
                 hideBottomBar = false,
             ),
             audio = ProjectionAudioSettings(NavigationAudioPolicy.DUCK),
+            location = ProjectionLocationSettings(reportingEnabled = true),
+            steeringWheel = SteeringWheelSettings(
+                listOf(
+                    SteeringWheelBinding(321, VehicleInputCommand.MEDIA_NEXT),
+                    SteeringWheelBinding(654, VehicleInputCommand.VOICE_ASSISTANT),
+                ),
+            ),
             performance = ProjectionPerformanceSettings(
                 mainMediaAudioBufferDurationMs = 600,
                 targetVideoFrameRate = 55,
@@ -95,6 +101,9 @@ class ProductSettingsCodecTest {
             settings.normalized(),
             (decoded as ProductSettingsDecodeResult.Current).settings,
         )
+        assertTrue(encoded["location_reporting_enabled"] == true)
+        assertEquals("MEDIA_NEXT", encoded["steering_wheel_mapping.321"])
+        assertEquals("VOICE_ASSISTANT", encoded["steering_wheel_mapping.654"])
         assertEquals(
             "wifi-aware",
             encoded["selected_method.android-auto"],
@@ -123,50 +132,41 @@ class ProductSettingsCodecTest {
     }
 
     @Test
-    fun differentSchemaIsDiscardedAsAWhole() {
-        val defaults = testProductSettings(
-            host = HostSettings(uiMode = HostUiId("xcertplay")),
-        )
-        val decoded = ProductSettingsCodec.decode(
-            mapOf(
-                ProductSettingsCodec.KEY_SCHEMA_VERSION to 99,
-                ProductSettingsCodec.KEY_UI_ID to "malicious-dashboard",
-                ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "hicar",
-                "selected_method.hicar" to "wifi-direct",
-            ),
-            defaults,
+    fun anExplicitlyEmptySteeringMappingRoundTrips() {
+        val settings = testProductSettings(
+            steeringWheel = SteeringWheelSettings(emptyList()),
         )
 
-        assertTrue(decoded is ProductSettingsDecodeResult.Reset)
-        assertEquals(
-            defaults.normalized(),
-            (decoded as ProductSettingsDecodeResult.Reset).settings,
-        )
+        val decoded = ProductSettingsCodec.decode(
+            ProductSettingsCodec.encode(settings),
+            testProductSettings(),
+        ) as ProductSettingsDecodeResult.Current
+
+        assertTrue(decoded.settings.steeringWheel.keyMappings.isEmpty())
     }
 
     @Test
-    fun malformedPersistedIdentityResetsTheCurrentInstallAtomically() {
+    fun schemaVersionsPreserveCompatibleFieldsAndDiscardOnlyIncompatibleFields() {
         val defaults = testProductSettings()
-        val decoded = ProductSettingsCodec.decode(
-            mapOf(
-                ProductSettingsCodec.KEY_SCHEMA_VERSION to
-                    ProductSettings.CURRENT_SCHEMA_VERSION,
-                ProductSettingsCodec.KEY_UI_ID to "INVALID UI",
-                ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "INVALID PROTOCOL",
-                "selected_method.carplay" to "INVALID METHOD",
-                "host_appearance" to "missing",
-                "wireless_hotspot_mode" to "missing",
-                "manual_hotspot_channel" to -1,
-                "display_fps" to 48,
-            ),
-            defaults,
-        )
-
-        assertTrue(decoded is ProductSettingsDecodeResult.Reset)
-        assertEquals(
-            defaults.normalized(),
-            (decoded as ProductSettingsDecodeResult.Reset).settings,
-        )
+        for (version in listOf(1, 99)) {
+            val decoded = ProductSettingsCodec.decode(
+                mapOf(
+                    ProductSettingsCodec.KEY_SCHEMA_VERSION to version,
+                    "host_ui_id" to "xcertplay",
+                    ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "INVALID PROTOCOL",
+                    "selected_method.carplay" to "usb",
+                    "host_appearance" to "DARK",
+                    "display_fps" to 48,
+                    "location_reporting_enabled" to true,
+                ),
+                defaults,
+            ) as ProductSettingsDecodeResult.Current
+            assertEquals(HostAppearance.DARK, decoded.settings.host.appearance)
+            assertEquals(defaults.performance, decoded.settings.performance)
+            assertEquals(defaults.projection.selectedProtocol, decoded.settings.projection.selectedProtocol)
+            assertEquals(ConnectionMethodId("usb"), decoded.settings.projection.methodFor(ProtocolId("carplay")))
+            assertTrue(decoded.settings.location.reportingEnabled)
+        }
     }
 
     @Test
@@ -176,7 +176,6 @@ class ProductSettingsCodecTest {
             mapOf(
                 ProductSettingsCodec.KEY_SCHEMA_VERSION to
                     ProductSettings.CURRENT_SCHEMA_VERSION,
-                ProductSettingsCodec.KEY_UI_ID to "geekplay",
                 ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "carplay",
                 "selected_method.carplay" to "usb",
             ),

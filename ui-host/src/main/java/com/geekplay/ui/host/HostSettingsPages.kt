@@ -11,10 +11,10 @@ import android.widget.Switch
 import android.widget.TextView
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ManualHotspotBand
 import com.geekplay.configuration.ManualHotspotSecurity
 import com.geekplay.configuration.ProjectionAudioSettings
+import com.geekplay.configuration.ProjectionLocationSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.WirelessHotspotMode
@@ -23,6 +23,7 @@ import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsChange
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.input.VehicleInputCommand
 
 enum class HostSettingsDynamicView {
     CONNECTION_STATUS,
@@ -44,6 +45,8 @@ enum class HostSettingsDynamicView {
     PROJECTION_CONTROLLER_STATUS,
     PROJECTION_CONTROLLER_REFRESH,
     PROJECTION_CONTROLLER_RESTORE,
+    LOCATION_REPORTING,
+    STEERING_WHEEL_LEARNING,
 }
 
 private data class HostSettingsDynamicDiagnosticRow(
@@ -54,7 +57,6 @@ private data class HostSettingsDynamicDiagnosticRow(
 class HostSettingsPages(
     private val context: Context,
     private val controls: HostSettingsControls,
-    private val uiCatalog: HostUiCatalog,
     private val state: () -> HostSettingsUiState,
     private val onProtocolEnabledChanged: (
         ProtocolId,
@@ -68,6 +70,7 @@ class HostSettingsPages(
     ) -> Unit,
     private val onHostChanged: (HostSettings) -> Unit,
     private val onAudioChanged: (ProjectionAudioSettings) -> Unit,
+    private val onLocationChanged: (ProjectionLocationSettings) -> Unit,
     private val onPerformanceChanged: (ProjectionPerformanceSettings) -> Unit,
     private val onConnectionPreferencesChanged: (
         com.geekplay.projection.ConnectionMethodKey,
@@ -77,19 +80,30 @@ class HostSettingsPages(
     private val commands: HostCommandCallbacks,
 ) {
     fun addConnectionControl(parent: LinearLayout) {
-        if (state().connection.phase != HostConnectionPhase.IDLE) {
-            parent.addBlock(
-                controls.section(context.getString(R.string.host_settings_current_connection)) {
-                    addConnectionStatusAndActions(this)
-                },
-            )
+        addConnectionStatus(parent)
+        addProtocols(parent)
+        addSharedWireless(parent)
+    }
+
+    /** Current-session group; empty while the host is idle, so the group list hides it. */
+    fun addConnectionStatus(parent: LinearLayout) {
+        if (state().connection.phase == HostConnectionPhase.IDLE) return
+        parent.addBlock(
+            controls.section(context.getString(R.string.host_settings_current_connection)) {
+                addConnectionStatusAndActions(this)
+            },
+        )
+    }
+
+    /** One group per registered protocol. */
+    fun addProtocols(parent: LinearLayout) {
+        connectionProtocolChoices().forEach { choice ->
+            addProtocolConnectionSettings(parent = parent, choice = choice)
         }
-        state().connection.registeredProtocolChoices.forEach { choice ->
-            addProtocolConnectionSettings(
-                parent = parent,
-                choice = choice,
-            )
-        }
+    }
+
+    /** Wireless resources shared by every wireless protocol. */
+    fun addSharedWireless(parent: LinearLayout) {
         parent.addBlock(
             controls.section(
                 title = context.getString(R.string.host_settings_shared_wireless),
@@ -133,38 +147,28 @@ class HostSettingsPages(
                 row(top = 8),
             )
         }
-        val actions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
+        val actions = mutableListOf<View>()
         if (connection.returnToProjectionEnabled) {
-            actions.addView(
-                controls.action(
-                    context.getString(R.string.host_settings_return_to_projection),
-                    primary = true,
-                ) { commands.connection(HostConnectionCommand.ReturnToProjection) },
-                LinearLayout.LayoutParams(0, context.dp(46), 1f),
-            )
+            actions += controls.action(
+                context.getString(R.string.host_settings_return_to_projection),
+                primary = true,
+            ) { commands.connection(HostConnectionCommand.ReturnToProjection) }
         }
         if (connection.disconnectEnabled) {
-            actions.addView(
-                controls.action(
-                    context.getString(R.string.host_settings_disconnect),
-                    danger = true,
-                ) { commands.connection(HostConnectionCommand.Disconnect) },
-                LinearLayout.LayoutParams(0, context.dp(46), 1f).apply {
-                    if (actions.childCount > 0) marginStart = context.dp(8)
-                },
-            )
+            actions += controls.action(
+                context.getString(R.string.host_settings_disconnect),
+                danger = true,
+            ) { commands.connection(HostConnectionCommand.Disconnect) }
         }
-        if (actions.childCount > 0) {
+        if (actions.isNotEmpty()) {
             parent.addView(
-                actions,
+                controls.actionRow(actions),
                 row(top = 14),
             )
         }
     }
 
-    private fun addProtocolConnectionSettings(
+    internal fun addProtocolConnectionSettings(
         parent: LinearLayout,
         choice: HostProtocolChoice,
     ) {
@@ -228,7 +232,7 @@ class HostSettingsPages(
                         }
                     }
                 }
-            },
+            }.apply { if (connectionSelectionLocked()) disableSettingControls() },
         )
     }
 
@@ -310,6 +314,33 @@ class HostSettingsPages(
             connection.disconnectEnabled
     }
 
+    private fun View.disableSettingControls() {
+        if (isClickable || isFocusable || this is android.widget.CompoundButton ||
+            this is android.widget.SeekBar || this is android.widget.EditText || this is android.widget.Spinner
+        ) {
+            isEnabled = false
+            alpha = 0.55f
+        }
+        if (this is ViewGroup) {
+            for (index in 0 until childCount) getChildAt(index).disableSettingControls()
+        }
+    }
+
+    fun enforceTransientEditLock(root: View) {
+        if (state().connection.phase !in setOf(HostConnectionPhase.CONNECTING, HostConnectionPhase.STOPPING)) return
+        // Status and its disconnect action remain usable while a connection is pending.
+        fun visit(view: View) {
+            if (view.id == R.id.host_settings_section &&
+                view.findViewWithTag<View>(HostSettingsDynamicView.CONNECTION_STATUS) == null
+            ) {
+                view.disableSettingControls()
+            } else if (view is ViewGroup) {
+                for (index in 0 until view.childCount) visit(view.getChildAt(index))
+            }
+        }
+        visit(root)
+    }
+
     private fun wirelessSelection(protocol: ProtocolId): ConnectionMethodKey? {
         val projection = state().draft.projection
         val configured = projection.methodKeyOrNull(protocol)
@@ -344,15 +375,6 @@ class HostSettingsPages(
                 title = context.getString(R.string.host_settings_appearance),
                 description = context.getString(R.string.host_settings_appearance_description),
             ) {
-                addView(
-                    controls.dropdown(
-                        label = context.getString(R.string.settings_host_interface),
-                        options = uiCatalog.options(),
-                        selected = state().draft.host.uiMode,
-                    ) { value ->
-                        onHostChanged(state().draft.host.copy(uiMode = value))
-                    },
-                )
                 addView(
                     controls.segmented(
                         label = context.getString(R.string.host_settings_appearance_mode),
@@ -460,8 +482,21 @@ class HostSettingsPages(
     }
 
     fun addDriving(parent: LinearLayout) {
+        addGestures(parent)
+        addVehicleLighting(parent)
+        addSteeringWheelControls(parent)
+        addDrivingSide(parent)
+    }
+
+    /** Driving side group; owned by the active protocol because it is a negotiated contract. */
+    fun addDrivingSide(parent: LinearLayout) {
+        addProtocolContribution(HostProtocolSettingsSection.DRIVING, parent)
+    }
+
+    /** Host-side gestures group. */
+    fun addGestures(parent: LinearLayout) {
         parent.addBlock(
-            controls.section(context.getString(R.string.host_settings_driving_side)) {
+            controls.section(context.getString(R.string.host_settings_group_gestures)) {
                 addView(
                     controls.toggle(
                         label = context.getString(R.string.host_settings_more_gestures),
@@ -477,28 +512,105 @@ class HostSettingsPages(
                 )
             },
         )
-        if (state().daytimeRunningLight.supported) {
-            parent.addBlock(
-                controls.section(context.getString(R.string.host_settings_vehicle_lighting)) {
-                    addView(
-                        controls.toggle(
-                            label = context.getString(
-                                R.string.host_settings_daytime_running_lights,
-                            ),
-                            description = daytimeRunningLightDescription(),
-                            checked = state().daytimeRunningLight.checked,
-                        ) { enabled ->
-                            commands.vehicle(HostVehicleCommand.SetDaytimeRunningLight(enabled))
-                        }.apply {
-                            tag = HostSettingsDynamicView.DAYTIME_RUNNING_LIGHT
-                            bindDaytimeRunningLight(this as LinearLayout)
-                        },
-                    )
-                },
-            )
-        }
-        addProtocolContribution(HostProtocolSettingsSection.DRIVING, parent)
     }
+
+    /** Vehicle lighting group; absent when the resolved head unit proves no lighting control. */
+    fun addVehicleLighting(parent: LinearLayout) {
+        if (!state().daytimeRunningLight.supported) return
+        parent.addBlock(
+            controls.section(context.getString(R.string.host_settings_vehicle_lighting)) {
+                addView(
+                    controls.toggle(
+                        label = context.getString(
+                            R.string.host_settings_daytime_running_lights,
+                        ),
+                        description = daytimeRunningLightDescription(),
+                        checked = state().daytimeRunningLight.checked,
+                    ) { enabled ->
+                        commands.vehicle(HostVehicleCommand.SetDaytimeRunningLight(enabled))
+                    }.apply {
+                        tag = HostSettingsDynamicView.DAYTIME_RUNNING_LIGHT
+                        bindDaytimeRunningLight(this as LinearLayout)
+                    },
+                )
+            },
+        )
+    }
+
+    fun addSteeringWheelControls(parent: LinearLayout) {
+        parent.addBlock(
+            controls.section(
+                title = context.getString(R.string.host_settings_steering_wheel),
+                description = context.getString(
+                    R.string.host_settings_steering_wheel_description,
+                ),
+            ) {
+                VehicleInputCommand.entries.forEachIndexed { index, command ->
+                    val keys = state().draft.steeringWheel.keyMappings
+                        .filterValues { it == command }
+                        .keys
+                        .sorted()
+                    addView(
+                        controls.status(
+                            title = steeringWheelCommandLabel(command),
+                            value =
+                                if (state().steeringWheelLearningCommand == command) {
+                                    context.getString(R.string.host_settings_steering_wheel_press_key)
+                                } else if (keys.isEmpty()) {
+                                    context.getString(R.string.host_settings_steering_wheel_unassigned)
+                                } else {
+                                    keys.joinToString { "Key $it" }
+                                },
+                            attention = state().steeringWheelLearningCommand == command,
+                        ),
+                        row(top = if (index == 0) 0 else 10),
+                    )
+                    addView(
+                        controls.action(
+                            context.getString(
+                                if (state().steeringWheelLearningCommand == command) {
+                                    R.string.host_settings_steering_wheel_cancel_learning
+                                } else {
+                                    R.string.host_settings_steering_wheel_learn
+                                },
+                            ),
+                        ) {
+                            commands.vehicle(
+                                if (state().steeringWheelLearningCommand == command) {
+                                    HostVehicleCommand.CancelSteeringWheelLearning
+                                } else {
+                                    HostVehicleCommand.LearnSteeringWheelCommand(command)
+                                },
+                            )
+                        },
+                        row(top = 6),
+                    )
+                }
+                addView(
+                    controls.action(
+                        context.getString(R.string.host_settings_steering_wheel_reset),
+                    ) {
+                        commands.vehicle(HostVehicleCommand.ResetSteeringWheelMappings)
+                    },
+                    row(top = 12),
+                )
+            },
+        )
+    }
+
+    private fun steeringWheelCommandLabel(command: VehicleInputCommand): String =
+        context.getString(
+            when (command) {
+                VehicleInputCommand.MEDIA_PREVIOUS ->
+                    R.string.host_settings_steering_wheel_previous
+                VehicleInputCommand.MEDIA_NEXT ->
+                    R.string.host_settings_steering_wheel_next
+                VehicleInputCommand.MEDIA_PLAY_PAUSE ->
+                    R.string.host_settings_steering_wheel_play_pause
+                VehicleInputCommand.VOICE_ASSISTANT ->
+                    R.string.host_settings_steering_wheel_voice
+            },
+        )
 
     fun refreshDaytimeRunningLight(root: View) {
         root.findViewWithTag<LinearLayout>(
@@ -666,8 +778,8 @@ class HostSettingsPages(
     ) {
         val container = root.findViewWithTag<LinearLayout>(tag) ?: return
         val selectedIndex = values.indexOf(selected).takeIf { it >= 0 } ?: return
-        val slider = container.getChildAt(1) as? android.widget.SeekBar ?: return
-        slider.progress = selectedIndex
+        val slider = container.getChildAt(1) as? HostSettingsSeekBar ?: return
+        if (slider.progressBeforeTouch == null) slider.progress = selectedIndex
     }
 
     private fun bindDaytimeRunningLight(control: LinearLayout) {
@@ -714,10 +826,49 @@ class HostSettingsPages(
         )
 
     fun addLocation(parent: LinearLayout) {
+        parent.addBlock(
+            controls.section(
+                title = context.getString(R.string.host_settings_location),
+                description = context.getString(R.string.host_settings_location_description),
+            ) {
+                addView(
+                    controls.toggle(
+                        label = context.getString(R.string.host_settings_location_reporting),
+                        description = context.getString(
+                            R.string.host_settings_location_reporting_description,
+                        ),
+                        checked = state().draft.location.reportingEnabled,
+                    ) { enabled ->
+                        onLocationChanged(
+                            state().draft.location.copy(reportingEnabled = enabled),
+                        )
+                    }.apply {
+                        tag = HostSettingsDynamicView.LOCATION_REPORTING
+                        if (connectionSelectionLocked()) disableSettingControls()
+                    },
+                )
+            },
+        )
         addProtocolContribution(HostProtocolSettingsSection.LOCATION, parent)
     }
 
     fun addDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
+        addProjectionQuality(parent)
+        addFullscreen(parent)
+        addProtocolDisplay(parent, includeAdvancedCodec)
+        addSafeArea(parent)
+    }
+
+    internal fun addProtocolDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
+        addProtocolContribution(
+            HostProtocolSettingsSection.DISPLAY,
+            parent,
+            HostProtocolSettingsOptions(includeAdvancedCodec = includeAdvancedCodec),
+        )
+    }
+
+    /** Host frame-rate group. */
+    fun addProjectionQuality(parent: LinearLayout) {
         parent.addBlock(
             controls.section(
                 title = context.getString(R.string.host_settings_display_geometry),
@@ -741,16 +892,17 @@ class HostSettingsPages(
                                 targetVideoFrameRate = value,
                             ),
                         )
-                    }.apply { tag = HostSettingsDynamicView.TARGET_FRAME_RATE },
+                    }.apply {
+                        tag = HostSettingsDynamicView.TARGET_FRAME_RATE
+                        if (connectionSelectionLocked()) disableSettingControls()
+                    },
                 )
             },
         )
-        addFullscreen(parent)
-        addProtocolContribution(
-            HostProtocolSettingsSection.DISPLAY,
-            parent,
-            HostProtocolSettingsOptions(includeAdvancedCodec = includeAdvancedCodec),
-        )
+    }
+
+    /** Protocol-owned safe-area group. */
+    fun addSafeArea(parent: LinearLayout) {
         addProtocolContribution(HostProtocolSettingsSection.SAFE_AREA, parent)
     }
 
@@ -766,7 +918,10 @@ class HostSettingsPages(
                         checked = state().draft.host.hideTopBar,
                     ) { checked ->
                         onHostChanged(state().draft.host.copy(hideTopBar = checked))
-                    }.apply { tag = HostSettingsDynamicView.HIDE_TOP_BAR },
+                    }.apply {
+                        tag = HostSettingsDynamicView.HIDE_TOP_BAR
+                        if (connectionSelectionLocked()) disableSettingControls()
+                    },
                 )
                 addView(
                     controls.toggle(
@@ -777,7 +932,10 @@ class HostSettingsPages(
                         checked = state().draft.host.hideBottomBar,
                     ) { checked ->
                         onHostChanged(state().draft.host.copy(hideBottomBar = checked))
-                    }.apply { tag = HostSettingsDynamicView.HIDE_BOTTOM_BAR },
+                    }.apply {
+                        tag = HostSettingsDynamicView.HIDE_BOTTOM_BAR
+                        if (connectionSelectionLocked()) disableSettingControls()
+                    },
                     row(top = 12),
                 )
             },
@@ -785,6 +943,12 @@ class HostSettingsPages(
     }
 
     fun addAudio(parent: LinearLayout, includeAdvancedMapping: Boolean) {
+        addAudioMixing(parent)
+        addAudioOutput(parent, includeAdvancedMapping)
+    }
+
+    /** Host buffering and navigation mixing group. */
+    fun addAudioMixing(parent: LinearLayout) {
         parent.addBlock(
             controls.section(
                 title = context.getString(R.string.host_settings_audio),
@@ -813,7 +977,10 @@ class HostSettingsPages(
                                 mainMediaAudioBufferDurationMs = value,
                             ),
                         )
-                    }.apply { tag = HostSettingsDynamicView.MAIN_AUDIO_BUFFER },
+                    }.apply {
+                        tag = HostSettingsDynamicView.MAIN_AUDIO_BUFFER
+                        if (connectionSelectionLocked()) disableSettingControls()
+                    },
                 )
                 addView(
                     controls.toggle(
@@ -837,6 +1004,10 @@ class HostSettingsPages(
                 )
             },
         )
+    }
+
+    /** Protocol audio controls, with optional advanced mapping in single-workspace settings. */
+    fun addAudioOutput(parent: LinearLayout, includeAdvancedMapping: Boolean) {
         addProtocolContribution(
             HostProtocolSettingsSection.AUDIO,
             parent,
@@ -846,11 +1017,21 @@ class HostSettingsPages(
         )
     }
 
+    internal fun addAudioChannelMapping(parent: LinearLayout) {
+        addProtocolContribution(HostProtocolSettingsSection.AUDIO_OUTPUT, parent)
+    }
+
     fun addIdentity(parent: LinearLayout) {
         addProtocolContribution(HostProtocolSettingsSection.IDENTITY, parent)
     }
 
     fun addDiagnostics(parent: LinearLayout) {
+        addHeadUnitStatus(parent)
+        addLocalTools(parent)
+    }
+
+    /** Read-only head-unit and projection-controller observations. */
+    fun addHeadUnitStatus(parent: LinearLayout) {
         val diagnostics = state().headUnitDiagnostics
         if (diagnostics.supported) {
             parent.addBlock(
@@ -953,6 +1134,21 @@ class HostSettingsPages(
                         },
                         row(top = 14),
                     )
+                    if (maintenance.canRepair) {
+                        addView(
+                            controls.action(
+                                context.getString(
+                                    R.string.host_settings_projection_controller_repair,
+                                ),
+                                danger = true,
+                            ) {
+                                commands.maintenance(
+                                    HostMaintenanceCommand.RepairProjectionController,
+                                )
+                            },
+                            row(top = 10),
+                        )
+                    }
                     if (maintenance.canRestoreOriginal) {
                         addView(
                             controls.action(
@@ -973,6 +1169,10 @@ class HostSettingsPages(
                 },
             )
         }
+    }
+
+    /** Local observation tools owned by the host. */
+    fun addLocalTools(parent: LinearLayout) {
         parent.addBlock(
             controls.section(
                 title = context.getString(R.string.host_settings_diagnostics),
@@ -1008,6 +1208,16 @@ class HostSettingsPages(
                     ) { commands.maintenance(HostMaintenanceCommand.OpenBluetoothSettings) },
                     row(top = 14),
                 )
+                if (state().canEnableMicrophone) {
+                    addView(controls.action(context.getString(R.string.host_settings_enable_microphone)) {
+                        commands.maintenance(HostMaintenanceCommand.EnableMicrophone)
+                    }.apply { isEnabled = !connectionSelectionLocked() }, row(top = 10))
+                }
+                if (state().canEnableNotificationControls) {
+                    addView(controls.action(context.getString(R.string.host_settings_enable_notification_controls)) {
+                        commands.maintenance(HostMaintenanceCommand.EnableNotificationControls)
+                    }.apply { isEnabled = !connectionSelectionLocked() }, row(top = 10))
+                }
             },
         )
         addProtocolContribution(HostProtocolSettingsSection.DIAGNOSTICS, parent)
@@ -1089,7 +1299,11 @@ class HostSettingsPages(
                 )
             },
         )
-        if (includeExit && state().canExitApplication) {
+        if (includeExit) addExit(parent)
+    }
+
+    internal fun addExit(parent: LinearLayout) {
+        if (exitPresent()) {
             parent.addBlock(
                 controls.section(
                     title = context.getString(R.string.host_settings_exit_section),
@@ -1175,6 +1389,57 @@ class HostSettingsPages(
             }
     }
 
+    // ---- group presence and copy, used by the three-pane group list ----
+
+    internal fun connectionStatusPresent(): Boolean =
+        state().connection.phase != HostConnectionPhase.IDLE
+
+    internal fun sharedWirelessPresent(): Boolean =
+        state().connection.registeredProtocolChoices.any { choice ->
+            state().connection.capabilities.any {
+                it.protocol == choice.protocol &&
+                    it.kind == ConnectionMethodKind.WIRELESS
+            }
+        }
+
+    internal fun drivingSidePresent(): Boolean =
+        protocolSectionPresent(HostProtocolSettingsSection.DRIVING)
+
+    internal fun protocolSectionPresent(section: HostProtocolSettingsSection): Boolean =
+        protocolModel(section).groups.isNotEmpty()
+
+    internal fun headUnitStatusPresent(): Boolean =
+        state().headUnitDiagnostics.supported || state().projectionControllerMaintenance.supported
+
+    internal fun exitPresent(): Boolean = state().canExitApplication
+
+    internal fun vehicleLightingPresent(): Boolean =
+        state().daytimeRunningLight.supported
+
+    internal fun connectionProtocolChoices(): List<HostProtocolChoice> =
+        state().connection.registeredProtocolChoices
+
+    internal fun protocolGroupNote(protocol: ProtocolId): String {
+        val projection = state().draft.projection
+        if (!projection.isProtocolEnabled(protocol)) {
+            return context.getString(R.string.host_settings_group_protocol_note_disabled)
+        }
+        val kinds = state().connection.capabilities
+            .filter { it.protocol == protocol }
+            .map(HostConnectionCapability::kind)
+            .toSet()
+        val wired = ConnectionMethodKind.USB in kinds
+        val wireless = ConnectionMethodKind.WIRELESS in kinds
+        return context.getString(
+            when {
+                wired && wireless ->
+                    R.string.host_settings_group_protocol_note_wired_wireless
+                wireless -> R.string.host_settings_group_protocol_note_wireless
+                else -> R.string.host_settings_group_protocol_note_wired
+            },
+        )
+    }
+
     private fun addProtocolContribution(
         section: HostProtocolSettingsSection,
         parent: LinearLayout,
@@ -1189,7 +1454,7 @@ class HostSettingsPages(
         options: HostProtocolSettingsOptions = HostProtocolSettingsOptions(),
     ): HostProtocolSettingsScreenModel {
         val screenState = state()
-        val protocol = screenState.draft.projection.selectedProtocol
+        val protocol = screenState.settingsProtocol
         val contribution =
             screenState.protocolSettingsContributions.find(protocol)
                 ?: return HostProtocolSettingsScreenModel.EMPTY
@@ -1223,7 +1488,7 @@ class HostSettingsPages(
                             },
                         )
                     }
-                },
+                }.apply { if (connectionSelectionLocked()) disableSettingControls() },
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1290,31 +1555,24 @@ class HostSettingsPages(
         is HostProtocolSettingsItemModel.Action ->
             renderProtocolSettingsAction(item.model)
         is HostProtocolSettingsItemModel.ActionGroup ->
-            LinearLayout(context).apply {
-                orientation = when (item.orientation) {
-                    HostProtocolSettingsActionOrientation.HORIZONTAL_EQUAL ->
-                        LinearLayout.HORIZONTAL
-                    HostProtocolSettingsActionOrientation.VERTICAL ->
-                        LinearLayout.VERTICAL
-                }
-                item.actions.forEachIndexed { index, action ->
-                    addView(
-                        renderProtocolSettingsAction(action),
-                        when (item.orientation) {
-                            HostProtocolSettingsActionOrientation.HORIZONTAL_EQUAL ->
-                                LinearLayout.LayoutParams(0, context.dp(46), 1f).apply {
-                                    if (index > 0) marginStart = context.dp(10)
-                                }
-                            HostProtocolSettingsActionOrientation.VERTICAL ->
+            when (item.orientation) {
+                HostProtocolSettingsActionOrientation.HORIZONTAL_EQUAL ->
+                    controls.actionRow(item.actions.map(::renderProtocolSettingsAction))
+                HostProtocolSettingsActionOrientation.VERTICAL ->
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        item.actions.forEachIndexed { index, action ->
+                            addView(
+                                renderProtocolSettingsAction(action),
                                 LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
-                                    context.dp(46),
+                                    context.dp(controls.metrics.actionHeightDp),
                                 ).apply {
                                     if (index > 0) topMargin = context.dp(8)
-                                }
-                        },
-                    )
-                }
+                                },
+                            )
+                        }
+                    }
             }
         is HostProtocolSettingsItemModel.MicrophoneMeter ->
             controls.microphoneMeter(item.state).apply {
@@ -1365,7 +1623,7 @@ class HostSettingsPages(
                     ),
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        context.dp(46),
+                        context.dp(controls.metrics.actionHeightDp),
                     ).apply {
                         if (index > 0) topMargin = context.dp(8)
                     },
@@ -1399,6 +1657,7 @@ class HostSettingsPages(
             controls.input(
                 label = context.getString(R.string.host_settings_hotspot_ssid),
                 value = network.manualHotspotSsid,
+                maxLength = 32,
             ) { value ->
                 changeMethodNetwork(method) {
                     it.copy(manualHotspotSsid = value)
@@ -1444,6 +1703,7 @@ class HostSettingsPages(
             controls.input(
                 label = context.getString(R.string.host_settings_hotspot_password),
                 value = network.manualHotspotPassphrase,
+                maxLength = 63,
                 password = true,
             ) { value ->
                 changeMethodNetwork(method) {

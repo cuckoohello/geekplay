@@ -6,8 +6,6 @@ import com.geekplay.projection.ProtocolId
 
 internal val TEST_CARPLAY_PROTOCOL = ProtocolId("carplay")
 internal val TEST_CARLIFE_PROTOCOL = ProtocolId("carlife")
-internal val TEST_GEEKPLAY_UI = HostUiId("geekplay")
-internal val TEST_XCERTPLAY_UI = HostUiId("xcertplay")
 
 internal fun testProjectionSettings(
     selectedProtocol: ProtocolId = TEST_CARPLAY_PROTOCOL,
@@ -22,14 +20,18 @@ internal fun testProjectionSettings(
 
 internal fun testProductSettings(
     projection: ProjectionSettings = testProjectionSettings(),
-    host: HostSettings = HostSettings(uiMode = TEST_GEEKPLAY_UI),
+    host: HostSettings = HostSettings(),
     audio: ProjectionAudioSettings = ProjectionAudioSettings(),
     performance: ProjectionPerformanceSettings = ProjectionPerformanceSettings(),
+    location: ProjectionLocationSettings = ProjectionLocationSettings(),
+    steeringWheel: SteeringWheelSettings = SteeringWheelSettings(),
     networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> = emptyMap(),
 ): ProductSettings = ProductSettings(
     projection = projection,
     host = host,
     audio = audio,
     performance = performance,
+    location = location,
+    steeringWheel = steeringWheel,
     networkSettingsByMethod = networkSettingsByMethod,
 )

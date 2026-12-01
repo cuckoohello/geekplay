@@ -38,6 +38,11 @@ interface ProjectionSession {
     fun closeAndAwait(warningTimeoutMillis: Long): ProjectionSessionCloseResult
 }
 
+/** Optional, semantic live control; it does not renegotiate transport or media formats. */
+interface NavigationAudioPolicySession {
+    fun updateNavigationAudioPolicy(policy: com.geekplay.vehicle.audio.NavigationAudioPolicy): Boolean
+}
+
 interface ProjectionSessionView<
     Presentation,
     Observer,

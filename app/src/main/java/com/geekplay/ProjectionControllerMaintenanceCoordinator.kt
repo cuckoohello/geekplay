@@ -1,9 +1,11 @@
 package com.geekplay
 
 import com.geekplay.application.ProjectionPhase
+import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.recovery.ProjectionControllerInspectionResult
 import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
 import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.recovery.ProjectionControllerRepairResult
 import com.geekplay.recovery.ProjectionControllerRestoreResult
 import java.io.Closeable
 import java.util.concurrent.Executor
@@ -69,6 +71,38 @@ internal class ProjectionControllerMaintenanceCoordinator(
                     failureType = result.failure.code,
                 )
         }
+    }
+
+    fun repair(sourceMethod: ConnectionMethodKey): Boolean = startOperation { provider ->
+        when (val result = provider.repairController(sourceMethod)) {
+            is ProjectionControllerRepairResult.Repaired ->
+                ProjectionControllerMaintenanceState(
+                    supported = true,
+                    snapshot = result.snapshot,
+                )
+            is ProjectionControllerRepairResult.Failed ->
+                ProjectionControllerMaintenanceState(
+                    supported = true,
+                    failureType = result.failure.code,
+                )
+        }
+    }
+
+    fun canRepairProjectionController(projectionPhase: ProjectionPhase): Boolean {
+        val current = snapshot()
+        return projectionPhase == ProjectionPhase.IDLE &&
+            !current.loading &&
+            current.snapshot?.rootAvailable == true &&
+            current.snapshot.candidateSha256 != null &&
+            !current.snapshot.recoveryOperationPending
+    }
+
+    fun repairIfAllowed(
+        projectionPhase: ProjectionPhase,
+        sourceMethod: ConnectionMethodKey,
+    ): Boolean {
+        if (!canRepairProjectionController(projectionPhase)) return false
+        return repair(sourceMethod)
     }
 
     fun restoreOriginalIfAllowed(projectionPhase: ProjectionPhase): Boolean {

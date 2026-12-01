@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.res.Configuration
 import android.view.View
 import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
+import com.geekplay.vehicle.input.VehicleInputCommand
 import com.geekplay.projection.ProtocolSettingsChange
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.configuration.WirelessHotspotMode
@@ -45,6 +45,7 @@ data class HostSettingsUiState(
         HostProtocolSettingsContributionCatalog.EMPTY,
     val protocolUiState: HostProtocolSettingsUiState =
         EmptyHostProtocolSettingsUiState,
+    val settingsProtocol: com.geekplay.projection.ProtocolId = draft.projection.selectedProtocol,
     val availableHotspotModes: List<WirelessHotspotMode>,
     val hotspotSummary: String,
     val manualHotspotError: String?,
@@ -54,9 +55,12 @@ data class HostSettingsUiState(
         HostHeadUnitDiagnosticsUiState(),
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceUiState =
         HostProjectionControllerMaintenanceUiState(),
+    val steeringWheelLearningCommand: VehicleInputCommand? = null,
     val appVersionName: String,
     val canExitApplication: Boolean,
     val connection: HostConnectionUiState = HostConnectionUiState(),
+    val canEnableMicrophone: Boolean = false,
+    val canEnableNotificationControls: Boolean = false,
 )
 
 interface HostSettingsView : Closeable {
@@ -69,25 +73,6 @@ interface HostSettingsView : Closeable {
     fun navigationDestination(): String? = null
 
     fun restoreNavigationDestination(destination: String?) = Unit
-}
-
-object HostSettingsViewFactory {
-    fun create(
-        catalog: HostUiCatalog,
-        context: Context,
-        mode: HostUiId,
-        initialState: HostSettingsUiState,
-        navigationDestination: String? = null,
-        commands: HostCommandCallbacks,
-    ): HostSettingsView {
-        return catalog.require(mode).createSettingsView(
-            catalog = catalog,
-            context = context,
-            initialState = initialState,
-            navigationDestination = navigationDestination,
-            commands = commands,
-        )
-    }
 }
 
 internal fun Configuration.isSystemDarkMode(): Boolean =

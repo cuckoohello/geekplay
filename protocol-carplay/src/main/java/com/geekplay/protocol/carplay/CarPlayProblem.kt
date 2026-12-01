@@ -42,6 +42,14 @@ fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
                 RequiredUserAction.ENABLE_WIFI,
                 retryable = true,
             )
+        kind == CarPlayFailureKind.NETWORK_RELEASE ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.NETWORK,
+                "network.release-failed",
+                RequiredUserAction.RESTART_APP,
+                retryable = false,
+            )
         stage == CarPlayFailureStage.MFI_AUTHENTICATION ->
             ProjectionProblem(
                 CARPLAY_PROTOCOL_ID,

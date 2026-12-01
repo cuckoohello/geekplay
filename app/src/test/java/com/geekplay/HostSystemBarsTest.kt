@@ -10,39 +10,25 @@ import org.junit.Test
 @Suppress("DEPRECATION")
 class HostSystemBarsTest {
     @Test
-    fun settingsUseTheInterfaceSpecificFullscreenPolicy() {
-        val geekPlay = resolveHostSystemBarsVisibility(
-            settingsKeepSystemBarsVisible = true,
-            settingsOpen = true,
-            configuredHideTopBar = true,
-            configuredHideBottomBar = true,
-        )
-        val xcertPlay = resolveHostSystemBarsVisibility(
-            settingsKeepSystemBarsVisible = false,
-            settingsOpen = true,
-            configuredHideTopBar = false,
-            configuredHideBottomBar = false,
-        )
-
-        assertFalse(geekPlay.hideTopBar)
-        assertFalse(geekPlay.hideBottomBar)
-        assertTrue(xcertPlay.hideTopBar)
-        assertTrue(xcertPlay.hideBottomBar)
+    fun settingsKeepSystemBarsVisible() {
+        assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
+            settingsOpen = true, configuredHideTopBar = true, configuredHideBottomBar = true,
+        ))
     }
 
     @Test
-    fun projectionUsesTheConfiguredSystemBarsForBothInterfaces() {
-        listOf(true, false).forEach { keepVisible ->
-            val visibility = resolveHostSystemBarsVisibility(
-                settingsKeepSystemBarsVisible = keepVisible,
-                settingsOpen = false,
-                configuredHideTopBar = true,
-                configuredHideBottomBar = false,
-            )
+    fun projectingUsesTheConfiguredSystemBars() {
+        assertEquals(HostSystemBarsVisibility(true, false), resolveHostSystemBarsVisibility(
+            settingsOpen = false, configuredHideTopBar = true, configuredHideBottomBar = false,
+        ))
+    }
 
-            assertTrue(visibility.hideTopBar)
-            assertFalse(visibility.hideBottomBar)
-        }
+    @Test
+    fun theIdleConnectionHomeIsNotFullScreen() {
+        assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
+            settingsOpen = false, configuredHideTopBar = true, configuredHideBottomBar = true,
+            connectionActive = false,
+        ))
     }
 
     @Test

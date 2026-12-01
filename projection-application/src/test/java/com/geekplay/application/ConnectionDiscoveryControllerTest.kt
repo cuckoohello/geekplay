@@ -40,7 +40,8 @@ class ConnectionDiscoveryControllerTest {
         assertTrue(requireNotNull(controller.snapshot(carPlay)).refreshing)
         assertTrue(requireNotNull(controller.snapshot(carLife)).refreshing)
 
-        carPlayProvider.discovered = listOf(target("new-iphone"))
+        carPlayProvider.discovered =
+            ConnectionDiscoveryOutcome.Completed(listOf(target("new-iphone")))
         worker.runNext()
 
         assertEquals(
@@ -51,7 +52,8 @@ class ConnectionDiscoveryControllerTest {
         assertTrue(observed.any { it.method == carPlay && it.refreshing })
         assertTrue(observed.any { it.method == carLife && it.refreshing })
 
-        carLifeProvider.discovered = listOf(target("new-android"))
+        carLifeProvider.discovered =
+            ConnectionDiscoveryOutcome.Completed(listOf(target("new-android")))
         worker.runNext()
 
         assertFalse(requireNotNull(controller.snapshot(carLife)).refreshing)
@@ -69,7 +71,7 @@ class ConnectionDiscoveryControllerTest {
         val controller = ConnectionDiscoveryController(listOf(provider), worker)
 
         assertTrue(controller.refresh(carPlay))
-        provider.discovered = listOf(target("stale"))
+        provider.discovered = ConnectionDiscoveryOutcome.Completed(listOf(target("stale")))
         assertTrue(controller.cancel(carPlay))
         cached.clear()
         cached += target("current-cache")
@@ -127,7 +129,8 @@ class ConnectionDiscoveryControllerTest {
             ConnectionTargetId("selected"),
             requireNotNull(controller.snapshot(carPlay)).selectedTarget,
         )
-        provider.discovered = listOf(target("other"))
+        provider.discovered =
+            ConnectionDiscoveryOutcome.Completed(listOf(target("other")))
         controller.refresh(carPlay)
         worker.runNext()
 
@@ -189,7 +192,7 @@ class ConnectionDiscoveryControllerTest {
         controller.observe { observed += it }
         controller.refresh(carPlay)
         val countBeforeClose = observed.size
-        provider.discovered = listOf(target("late"))
+        provider.discovered = ConnectionDiscoveryOutcome.Completed(listOf(target("late")))
 
         controller.close()
         worker.runNext()
@@ -236,7 +239,55 @@ class ConnectionDiscoveryControllerTest {
 
         val snapshot = requireNotNull(controller.snapshot(carPlay))
         assertFalse(snapshot.refreshing)
+        assertEquals(ConnectionDiscoveryFailureKind.DISCOVERY, snapshot.failure?.kind)
         assertEquals("IllegalStateException", snapshot.failure?.code)
+    }
+
+    @Test
+    fun automaticSelectionPersistenceFailureIsDistinctFromDiscoveryFailure() {
+        val provider = FakeProvider(carPlay, mutableListOf(target("only"))).apply {
+            persistFailure = IllegalStateException("storage unavailable")
+        }
+        val controller = ConnectionDiscoveryController(
+            listOf(provider),
+            Executor(Runnable::run),
+        )
+
+        val snapshot = requireNotNull(controller.snapshot(carPlay))
+
+        assertNull(snapshot.selectedTarget)
+        assertEquals(
+            ConnectionDiscoveryFailureKind.SELECTION_PERSISTENCE,
+            snapshot.failure?.kind,
+        )
+        assertEquals("IllegalStateException", snapshot.failure?.code)
+    }
+
+    @Test
+    fun providerFailureOutcomeKeepsItsTypedCauseAndRetainedTargets() {
+        val provider = FakeProvider(carPlay, mutableListOf(target("cached"))).apply {
+            persistedSelection = ConnectionTargetId("cached")
+            discovered = ConnectionDiscoveryOutcome.Failed(
+                ConnectionDiscoveryFailure(
+                    kind = ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+                    code = "bluetooth-disabled",
+                ),
+            )
+        }
+        val controller = ConnectionDiscoveryController(
+            listOf(provider),
+            Executor(Runnable::run),
+        )
+
+        assertTrue(controller.refresh(carPlay))
+        val snapshot = requireNotNull(controller.snapshot(carPlay))
+
+        assertEquals(listOf("cached"), snapshot.targets.map { it.id.value })
+        assertEquals(ConnectionTargetId("cached"), snapshot.selectedTarget)
+        assertEquals(
+            ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+            snapshot.failure?.kind,
+        )
     }
 
     private fun target(id: String) = ConnectionDiscoveryTarget(
@@ -249,7 +300,8 @@ class ConnectionDiscoveryControllerTest {
         override val method: ConnectionMethodKey,
         private val cached: MutableList<ConnectionDiscoveryTarget>,
     ) : ConnectionDiscoveryProvider {
-        var discovered: List<ConnectionDiscoveryTarget> = cached.toList()
+        var discovered: ConnectionDiscoveryOutcome =
+            ConnectionDiscoveryOutcome.Completed(cached.toList())
         var persistedSelection: ConnectionTargetId? = null
         var persistFailure: Throwable? = null
 
@@ -259,8 +311,8 @@ class ConnectionDiscoveryControllerTest {
 
         override fun discover(
             isCancelled: () -> Boolean,
-        ): List<ConnectionDiscoveryTarget> =
-            if (isCancelled()) emptyList() else discovered
+        ): ConnectionDiscoveryOutcome =
+            if (isCancelled()) ConnectionDiscoveryOutcome.Cancelled else discovered
 
         override fun persistSelection(target: ConnectionTargetId?) {
             persistFailure?.let { throw it }

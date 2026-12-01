@@ -4,8 +4,12 @@ import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolId
+import com.geekplay.vehicle.input.VehicleInputCommand
 
 data class HostSettingsStructureKey(
+    val settingsProtocol: ProtocolId,
+    val canEnableMicrophone: Boolean,
+    val canEnableNotificationControls: Boolean,
     val protocolEnabledOverrides: Map<ProtocolId, Boolean>,
     val methodEnabledOverrides: Map<ConnectionMethodKey, Boolean>,
     val wirelessHotspotModes: Map<ProtocolId, WirelessHotspotMode>,
@@ -14,6 +18,8 @@ data class HostSettingsStructureKey(
     val daytimeRunningLightSupported: Boolean,
     val headUnitDiagnostics: HostHeadUnitDiagnosticsStructureKey,
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceStructureKey,
+    val steeringWheelMappings: Map<Int, VehicleInputCommand>,
+    val steeringWheelLearningCommand: VehicleInputCommand?,
     val appVersionName: String,
     val canExitApplication: Boolean,
     val connection: HostConnectionStructureKey,
@@ -29,6 +35,7 @@ data class HostProjectionControllerMaintenanceStructureKey(
     val supported: Boolean,
     val hasStatus: Boolean,
     val rowLabels: List<String>,
+    val canRepair: Boolean,
     val canRestoreOriginal: Boolean,
 )
 
@@ -50,6 +57,9 @@ data class HostConnectionDiscoveryStructureKey(
 fun HostSettingsUiState.hostSettingsStructureKey(): HostSettingsStructureKey =
     draft.projection.let { projection ->
         HostSettingsStructureKey(
+            settingsProtocol = settingsProtocol,
+            canEnableMicrophone = canEnableMicrophone,
+            canEnableNotificationControls = canEnableNotificationControls,
             protocolEnabledOverrides = projection.protocolEnabledOverrides,
             methodEnabledOverrides = projection.methodEnabledOverrides,
             wirelessHotspotModes =
@@ -87,9 +97,12 @@ fun HostSettingsUiState.hostSettingsStructureKey(): HostSettingsStructureKey =
                         projectionControllerMaintenance.rows.map(
                             HostDiagnosticRow::label,
                         ),
+                    canRepair = projectionControllerMaintenance.canRepair,
                     canRestoreOriginal =
                         projectionControllerMaintenance.canRestoreOriginal,
                 ),
+            steeringWheelMappings = draft.steeringWheel.keyMappings,
+            steeringWheelLearningCommand = steeringWheelLearningCommand,
             appVersionName = appVersionName,
             canExitApplication = canExitApplication,
             connection = HostConnectionStructureKey(

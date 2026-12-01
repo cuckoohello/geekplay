@@ -10,13 +10,16 @@ import android.view.MotionEvent
 import android.view.Surface
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
+import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.media.TouchDispatchMetrics
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputSink
+import com.geekplay.vehicle.location.VehicleLocationSource
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
 import java.io.Closeable
 import java.io.EOFException
@@ -81,6 +84,8 @@ interface CarLifeSession : VehicleInputSink {
     val displaySize: DisplaySize
 
     fun start()
+    fun updateAppearance(appearance: HostAppearance)
+    fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
     fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation
     fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult
 }
@@ -111,8 +116,11 @@ data class CarLifeLaunchRequest(
     val displaySize: DisplaySize,
     val microphoneEnabled: Boolean = true,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-    val mainMediaAudioBufferDurationMs: Int = DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+    val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
+    val locationReportingEnabled: Boolean = false,
+    val locationSource: VehicleLocationSource? = null,
+    val appearance: HostAppearance = HostAppearance.AUTO,
     val wirelessEndpointProvider: CarLifeWirelessEndpointProvider? = null,
 ) {
     val transportMode: CarLifeTransportMode = connectionMethod.carLifeTransportMode()
@@ -169,6 +177,7 @@ object CarLifeSessionFactory {
         }
         return DefaultCarLifeSession(
             request = request,
+            navigationAudioAdapter = navigationAudioAdapter,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             openStream = { device ->
                 beforeConnect()
@@ -187,6 +196,18 @@ object CarLifeSessionFactory {
                 )
             },
             navigationGuidanceSink = navigationGuidanceSink,
+            gpsPublisherFactory = { sender ->
+                if (request.locationReportingEnabled) {
+                    request.locationSource?.let { source ->
+                        DefaultCarLifeGpsPublisher(source, sender)
+                    } ?: NoOpCarLifeGpsPublisher
+                } else {
+                    NoOpCarLifeGpsPublisher
+                }
+            },
+            themePublisherFactory = { sender ->
+                AndroidCarLifeThemePublisher(appContext, sender, request.appearance)
+            },
         )
     }
 }
@@ -250,7 +271,18 @@ internal object CarLifeHandshakeConfigCompiler {
                 ),
                 huBtAudioSupport = false,
             ),
-            vehicleInfo = CarLifeVehicleInfoList(emptyList()),
+            vehicleInfo = CarLifeVehicleInfoList(
+                if (request.locationReportingEnabled && request.locationSource != null) {
+                    listOf(
+                        CarLifeVehicleInfo(
+                            moduleId = CarLifeVehicleModule.GPS,
+                            supportFlag = VEHICLE_INFO_SUPPORTED,
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+            ),
         )
     }
 
@@ -275,11 +307,13 @@ internal object CarLifeHandshakeConfigCompiler {
     private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
     private const val CONNECT_TYPE_WIFI_DIRECT = 9
     private const val AUDIO_TRANSMISSION_USB = 0
+    private const val VEHICLE_INFO_SUPPORTED = 1
     private const val MAX_VIDEO_WIDTH = 1920
     private const val MAX_VIDEO_HEIGHT = 1080
 }
 
 internal interface CarLifeSessionMedia : Closeable {
+    fun updateNavigationAudioOutputPlan(plan: com.geekplay.platform.android.audio.NavigationAudioOutputPlan): Boolean = false
     fun accept(frame: CarLifeFrame)
     fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
     fun attachSurface(surface: Surface)
@@ -347,12 +381,19 @@ private class ExecutorCarLifePresentationDispatcher : CarLifePresentationDispatc
 
 internal class DefaultCarLifeSession(
     private val request: CarLifeLaunchRequest,
+    private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
     private val handshake: CarLifeHandshake,
     private val openStream: (UsbDevice) -> BlockingDuplexByteStream,
     private val openTransport:
         (((CarLifeStatus) -> Unit) -> CarLifeFrameTransport)? = null,
     createMedia: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia,
     navigationGuidanceSink: NavigationGuidanceSink? = null,
+    gpsPublisherFactory: (CarLifeFrameSender) -> CarLifeGpsPublisher = {
+        NoOpCarLifeGpsPublisher
+    },
+    themePublisherFactory: (CarLifeFrameSender) -> CarLifeThemePublisher = {
+        NoOpCarLifeThemePublisher
+    },
     private val protocolTimeoutMillis: Long = PROTOCOL_TIMEOUT_MILLIS,
     private val mediaStartTimeoutMillis: Long = MEDIA_START_TIMEOUT_MILLIS,
     private val frameReadTimeoutMillis: Long = FRAME_READ_TIMEOUT_MILLIS,
@@ -383,6 +424,8 @@ internal class DefaultCarLifeSession(
         CarLifeFrameSender(::sendProjectionFrame),
         handshake.videoEncoderInfo,
     )
+    private val gpsPublisher = gpsPublisherFactory(CarLifeFrameSender(::sendProjectionFrame))
+    private val themePublisher = themePublisherFactory(CarLifeFrameSender(::sendProjectionFrame))
     private val navigationGuidance = navigationGuidanceSink?.let {
         CarLifeNavigationGuidanceController(
             sender = CarLifeFrameSender(::sendProjectionFrame),
@@ -415,6 +458,15 @@ internal class DefaultCarLifeSession(
 
     override val displaySize: DisplaySize
         get() = request.displaySize
+
+    override fun updateAppearance(appearance: HostAppearance) {
+        themePublisher.updateAppearance(appearance)
+    }
+
+    override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(operationLock) {
+        if (closeRequested.get() || !synchronized(stateLock) { sessionActive }) return@synchronized false
+        media.updateNavigationAudioOutputPlan(navigationAudioAdapter.apply(policy))
+    }
 
     override fun start() {
         check(!closeRequested.get()) { "CarLife Session is closed" }
@@ -554,9 +606,13 @@ internal class DefaultCarLifeSession(
                         ),
                     )
                 }
-                is CarLifeHandshakeEvent.GpsReportingChanged ->
-                    debug("Ignoring unsupported generic GPS subscription=${event.enabled}")
+                is CarLifeHandshakeEvent.GpsReportingChanged -> {
+                    gpsPublisher.setReportingEnabled(event.enabled)
+                    debug("GPS reporting ${if (event.enabled) "started" else "stopped"} by phone")
+                }
                 CarLifeHandshakeEvent.Established -> {
+                    themePublisher.onEstablished()
+                    gpsPublisher.start()
                     navigationGuidance?.onEstablished()
                     mediaStartDeadlineNanos = deadlineAfter(mediaStartTimeoutMillis)
                     reportSessionActive()
@@ -667,6 +723,8 @@ internal class DefaultCarLifeSession(
         runCatching { ownedTransport?.close() }
         request.wirelessEndpointProvider?.let { runCatching { it.close() } }
         presentationDispatcher.close()
+        runCatching { themePublisher.close() }
+        runCatching { gpsPublisher.close() }
         runCatching { navigationGuidance?.close() }
         runCatching { media.close() }
             .onFailure { error -> Log.w(TAG, "Could not close CarLife media", error) }
@@ -1025,5 +1083,4 @@ internal class DefaultCarLifeSession(
     }
 }
 
-private const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100
 private const val DEFAULT_TARGET_VIDEO_FRAME_RATE = 60

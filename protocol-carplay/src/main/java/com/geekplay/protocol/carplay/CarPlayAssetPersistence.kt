@@ -35,36 +35,19 @@ object CarPlayAssetPersistence {
             .apply()
     }
 
-    fun loadSafeArea(context: Context, displaySize: DisplaySize): DisplayArea? =
-        SafeAreaPreferenceCodec.decode(
-            currentPreferences(context).getString(safeAreaKey(displaySize), null),
-        )
-
-    fun saveSafeArea(
-        context: Context,
-        displaySize: DisplaySize,
-        area: DisplayArea,
-        commit: Boolean = false,
-    ) {
-        val editor = currentPreferences(context).edit()
-            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
-            .putString(
-                safeAreaKey(displaySize),
-                SafeAreaPreferenceCodec.encode(area.clampTo(displaySize)),
-            )
-        if (commit) editor.commit() else editor.apply()
-    }
-
-    fun clearSafeArea(
-        context: Context,
-        displaySize: DisplaySize,
-        commit: Boolean = false,
-    ) {
-        val editor = currentPreferences(context).edit()
-            .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
-            .remove(safeAreaKey(displaySize))
-        if (commit) editor.commit() else editor.apply()
-    }
+    /** Legacy user calibration is read without migrating or clearing its original file. */
+    fun legacySafeAreas(context: Context): Map<DisplaySize, DisplayArea> =
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .all.mapNotNull { (key, value) ->
+                if (!key.startsWith(SAFE_AREA_KEY_PREFIX)) return@mapNotNull null
+                val (width, height) = key.removePrefix(SAFE_AREA_KEY_PREFIX).split('x')
+                    .takeIf { it.size == 2 } ?: return@mapNotNull null
+                val size = runCatching { DisplaySize(width.toInt(), height.toInt()) }.getOrNull()
+                    ?: return@mapNotNull null
+                val area = SafeAreaPreferenceCodec.decode(value as? String) ?: return@mapNotNull null
+                if (area.right > size.widthPixels || area.bottom > size.heightPixels) return@mapNotNull null
+                size to area
+            }.toMap()
 
     fun loadCustomIconFile(context: Context): File? =
         File(context.filesDir, CUSTOM_ICON_FILE).takeIf { it.isFile }
@@ -92,16 +75,10 @@ object CarPlayAssetPersistence {
             PREFERENCES_NAME,
             Context.MODE_PRIVATE,
         )
-        if (preferences.getInt(KEY_SCHEMA_VERSION, 0) != CURRENT_SCHEMA_VERSION) {
-            preferences.edit().clear()
-                .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
-                .commit()
-        }
         return preferences
     }
 
-    private fun safeAreaKey(displaySize: DisplaySize): String =
-        "$SAFE_AREA_KEY_PREFIX${displaySize.widthPixels}x${displaySize.heightPixels}"
+
 }
 
 object SafeAreaPreferenceCodec {

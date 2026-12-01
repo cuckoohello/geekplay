@@ -8,6 +8,8 @@ import com.geekplay.vehicle.DisplaySize
 
 internal fun carPlayFailureMessageResource(failure: CarPlayFailure): Int =
     when {
+        failure.kind == CarPlayFailureKind.NETWORK_RELEASE ->
+            R.string.projection_failure_network_release
         failure.kind == CarPlayFailureKind.NETWORK_SETUP ->
             R.string.carplay_failure_wireless_network
         failure.kind == CarPlayFailureKind.BACKEND_UNAVAILABLE ->

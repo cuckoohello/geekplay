@@ -1,7 +1,5 @@
 package com.geekplay
 
-import com.geekplay.ui.xcertplay.XcertPlayHostUiProvider
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -84,7 +82,7 @@ class HostWindowConfigurationTest {
             sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
         ).associate { it.name to it.readText() }
         val owners = listOf(
-            "HostUiMountController" to Regex("""HostUiMountController\s*\("""),
+            "GeekPlayUiMountController" to Regex("""GeekPlayUiMountController\s*\("""),
             "HostProtocolPresentationMountController" to
                 Regex("""HostProtocolPresentationMountController\s*\("""),
             "AndroidVehicleInputAdapter" to Regex("""AndroidVehicleInputAdapter\s*\("""),
@@ -105,6 +103,44 @@ class HostWindowConfigurationTest {
     }
 
     @Test
+    fun hostStoreEncapsulatesTheHostUiMountOwner() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "private val uiMountController: GeekPlayUiMountController",
+            "val mountedHostUi: HostUiShell?",
+            "fun mountHostUi(",
+            "uiMountController.mount(",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing UI mount ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must mount the product UI through HostStore",
+                "activity.hostStore.mountHostUi(" in source,
+            )
+            assertTrue(
+                "${file.name} must read the mounted shell through HostStore",
+                "activity.hostStore.mountedHostUi" in source,
+            )
+            assertTrue(
+                "${file.name} still reaches through to the UI mount owner",
+                "activity.hostStore.uiMountController" !in source,
+            )
+        }
+    }
+
+    @Test
     fun canonicalActivityMountsOneProtocolNeutralHostStore() {
         val sourceDirectory =
             projectRoot().resolve("app/src/main/java/com/geekplay")
@@ -118,12 +154,17 @@ class HostWindowConfigurationTest {
             "private var delegate: HostProtocolCoordinator?" in store &&
                 "fun mount(delegate: HostProtocolCoordinator)" in store,
         )
+        assertTrue(
+            "Activity must resolve protocol delegates through HostStore",
+            "hostStore.protocolRegistration(" in canonical &&
+                "hostStore.protocolRegistrations" !in canonical,
+        )
         assertTrue(!store.contains("""ProtocolId("carplay")"""))
         assertTrue(!store.contains("""ProtocolId("carlife")"""))
     }
 
     @Test
-    fun protocolVerticalsOwnTheirStartupPrerequisiteContracts() {
+    fun protocolVerticalsOwnTheirProtocolSpecificPermissionContracts() {
         data class Ownership(
             val protocol: String,
             val coordinator: String,
@@ -142,7 +183,7 @@ class HostWindowConfigurationTest {
                     "RequestPermission()",
                     "RequestMultiplePermissions()",
                     "CarPlayVpnService.prepare(",
-                    "requiredCarPlayWirelessPermissions(",
+                    "private fun requestVpnConsent(",
                 ),
             ),
             Ownership(
@@ -152,8 +193,8 @@ class HostWindowConfigurationTest {
                     "protocol-carlife/src/main/java/com/geekplay/protocol/carlife/" +
                         "AndroidCarLifeStartupPrerequisiteController.kt",
                 markers = listOf(
-                    "RequestPermission()",
-                    "Manifest.permission.RECORD_AUDIO",
+                    "RequestMultiplePermissions()",
+                    "locationPermission.launch(",
                 ),
             ),
         ).forEach { ownership ->
@@ -625,7 +666,7 @@ class HostWindowConfigurationTest {
     @Test
     fun productSettingsStoreDefaultsAreInjectedWithoutApplicationFallback() {
         val store = projectFile(
-            "app/src/main/java/com/geekplay/AndroidProductSettingsStore.kt",
+            "app/src/main/java/com/geekplay/AndroidSettingsStore.kt",
         ).readText()
         val application = projectFile(
             "app/src/main/java/com/geekplay/ProjectionHostApplication.kt",
@@ -637,17 +678,17 @@ class HostWindowConfigurationTest {
         )
         assertTrue(
             "settings store must require explicit ProductSettings defaults",
-            "private val defaults: ProductSettings," in store,
+            "private val defaults: SettingsDocument," in store,
         )
         assertTrue(
             "composition root must construct the one settings store",
-            "AndroidProductSettingsStore(" in application &&
-                "defaults = productSettingsDefaults" in application &&
-                "isRegisteredProductSettings(" in application,
+            "AndroidSettingsStore(" in application &&
+                "SettingsDocument(productSettingsDefaults, protocolSettingsDefaults)" in application &&
+                "repairRegisteredProductSettings(" in application,
         )
         assertTrue(
             "composition root must expose one settings persistence owner",
-            "internal val productSettingsStore: ProductSettingsPersistence" in application,
+            "internal val settingsStore by lazy" in application,
         )
     }
 
@@ -705,6 +746,498 @@ class HostWindowConfigurationTest {
                     file.readText(),
             )
         }
+    }
+
+    @Test
+    fun hostStoreOwnsTheProductExitConfirmationLifetime() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        assertTrue(
+            "HostStore must own one application-exit confirmation controller",
+            "private val applicationExitConfirmationDelegate = lazy" in store &&
+                "ApplicationExitConfirmationController(" in store &&
+                "private val applicationExitConfirmation:" in store &&
+                "fun requestApplicationExit()" in store,
+        )
+        assertTrue(
+            "HostStore must close the application-exit confirmation before its delegate",
+            store.indexOf("applicationExitConfirmation.close()") in
+                0 until store.indexOf("delegate?.close()"),
+        )
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertEquals(
+                "${file.name} still constructs a product-wide exit confirmation",
+                0,
+                Regex("""ApplicationExitConfirmationController\(""")
+                    .findAll(source)
+                    .count(),
+            )
+            assertTrue(
+                "${file.name} must retain its protocol-specific exit eligibility",
+                "override fun canExitApplication(): Boolean" in source,
+            )
+            assertTrue(
+                "${file.name} must retain its concrete stop transaction",
+                "override fun exitApplication()" in source,
+            )
+        }
+    }
+
+    @Test
+    fun hostStoreOwnsProductVehicleCommandReduction() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun submitVehicleCommand(command: HostVehicleCommand): Boolean",
+            "settingsSupportController.setDaytimeRunningLightEnabled(command.enabled)",
+            "beginSteeringWheelLearning(command.command)",
+            "replaceSteeringWheelSettings(SteeringWheelSettings.defaults())",
+            "cancelSteeringWheelLearning()",
+            "settings.persistDraft()",
+            "fun persistSettingsDraftIfValid()",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing product vehicle-command ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        val learningCapture = store
+            .substringAfter("private fun captureSteeringWheelKey")
+            .substringBefore("private fun replaceSteeringWheelSettings")
+        assertTrue(
+            "HostStore must not bypass protocol validation when learned bindings persist",
+            "settings.persistDraft()" !in learningCapture,
+        )
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must submit product vehicle commands to HostStore",
+                "activity.hostStore.submitVehicleCommand(command)" in source,
+            )
+            assertTrue(
+                "${file.name} must preserve validated immediate persistence after learning",
+                Regex(
+                    """override fun onSteeringWheelLearningCompleted\([\s\S]*?""" +
+                        """activity\.hostStore\.persistSettingsDraftIfValid\(\)""",
+                ).containsMatchIn(source),
+            )
+            listOf(
+                "SteeringWheelSettings.defaults()",
+                "beginSteeringWheelLearning(command.command)",
+                "settingsSupportController.setDaytimeRunningLightEnabled(command.enabled)",
+                "private fun persistSettingsDraft(",
+            ).forEach { duplicatedProductPolicy ->
+                assertTrue(
+                    "${file.name} duplicates product vehicle policy $duplicatedProductPolicy",
+                    duplicatedProductPolicy !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreBuildsTheProductSettingsEnvelope() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun buildSettingsUiState(",
+            "productIdentity = productIdentity",
+            "draft = settings.draftProduct",
+            "protocolSettings = settings.draftProtocol",
+            "protocolSettingsContributions = protocolRegistrations.settingsContributions",
+            "availableHotspotModes = protocolRegistrations.availableNetworkModes()",
+            "val support = settingsSupportController.uiState()",
+            "steeringWheelLearningCommand = steeringWheelLearningCommand",
+            "appVersionName = appVersionName",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing settings-envelope ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must supply only its protocol settings presentation",
+                "activity.hostStore.buildSettingsUiState(" in source,
+            )
+            listOf(
+                "protocolSettingsContributions =",
+                "availableHotspotModes =",
+                "val support = settingsSupportController.uiState()",
+                "appVersionName =",
+                "canExitApplication = true",
+            ).forEach { duplicatedEnvelopeFact ->
+                assertTrue(
+                    "${file.name} duplicates settings-envelope fact $duplicatedEnvelopeFact",
+                    duplicatedEnvelopeFact !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreRoutesProductMaintenanceCommands() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun submitMaintenanceCommand(",
+            "settingsSupportController.submitMaintenance(",
+            "projectionControllerConfirmation.showRepair(onUnavailable)",
+            "projectionControllerConfirmation.show(onUnavailable)",
+            "onExitRequested = applicationExitConfirmation::show",
+            "private val applicationExitConfirmationDelegate = lazy",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing maintenance ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must submit product maintenance commands to HostStore",
+                "activity.hostStore.submitMaintenanceCommand(" in source,
+            )
+            assertEquals(
+                "${file.name} has unexpected direct exit-confirmation access",
+                0,
+                Regex("""activity\.hostStore\.applicationExitConfirmation""")
+                    .findAll(source)
+                    .count(),
+            )
+            if (file.name == "CarLifeProtocolCoordinator.kt") {
+                assertTrue(
+                    "CarLife back handling must request product exit through HostStore",
+                    "activity.hostStore.requestApplicationExit()" in source,
+                )
+            }
+            listOf(
+                "settingsSupportController.submitMaintenance(",
+                "projectionControllerConfirmation.showRepair(",
+                "projectionControllerConfirmation.show(",
+            ).forEach { duplicatedMaintenancePolicy ->
+                assertTrue(
+                    "${file.name} duplicates maintenance policy $duplicatedMaintenancePolicy",
+                    duplicatedMaintenancePolicy !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreOwnsProductObservationLifetime() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "private val protocolObservations = mutableListOf<Closeable>()",
+            "fun observeProductState(",
+            "connectionDiscoveryPresenter.observe(",
+            "settingsSupportController.observe(",
+            "protocolObservations.forEach(Closeable::close)",
+            "protocolObservations.clear()",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing product observation ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        assertTrue(
+            "HostStore must detach protocol callbacks before closing the protocol delegate",
+            store.indexOf("protocolObservations.forEach(Closeable::close)") in
+                0 until store.indexOf("delegate?.close()"),
+        )
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must bind product observations through HostStore",
+                "activity.hostStore.observeProductState(" in source,
+            )
+            listOf(
+                "connectionDiscoveryPresenter.observe {",
+                "settingsSupportController.observe {",
+                "hostObservations",
+            ).forEach { duplicatedObservationLifetime ->
+                assertTrue(
+                    "${file.name} duplicates observation lifetime $duplicatedObservationLifetime",
+                    duplicatedObservationLifetime !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreBuildsTheProductConnectionUiEnvelope() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun buildConnectionUiState(",
+            "snapshot: HostProtocolConnectionSnapshot",
+            "protocolRegistrations.capabilities(",
+            "context = activity",
+            "settings = settings.draftProduct",
+            "activity.getString(R.string.projection_wired_disabled_charge_only)",
+            "activity.getString(R.string.projection_wireless_disabled)",
+            "discovery = connectionDiscoveryPresenter.state",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing connection-envelope ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must consume the HostStore connection envelope",
+                "activity.hostStore.buildConnectionUiState(" in source,
+            )
+            assertTrue(
+                "${file.name} still assembles product connection inputs",
+                listOf(
+                    "activity.hostStore.protocolRegistrations.capabilities(",
+                    "capabilities = activity.hostStore.",
+                    "discovery = connectionDiscoveryPresenter.state",
+                ).none(source::contains),
+            )
+        }
+    }
+
+    @Test
+    fun hostStoreOwnsProductSystemBarPolicy() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun applySystemBars()",
+            "applySystemBars(force = false)",
+            "resolveHostSystemBarsVisibility(",
+            "settingsOpen = settings.isEditing",
+            "configuredHideTopBar = host.hideTopBar",
+            "configuredHideBottomBar = host.hideBottomBar",
+            "HostSystemBars.apply(",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing system-bar ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} must refresh system bars with the host render",
+                "activity.hostStore.renderHostUi {" in source,
+            )
+            assertTrue(
+                "${file.name} must consume the HostStore system-bar policy",
+                "activity.hostStore.applySystemBars()" in source,
+            )
+            listOf(
+                "resolveHostSystemBarsVisibility(",
+                "HostSystemBars.apply(",
+                "private fun applyFullscreenMode(",
+                "private fun applySystemBars(",
+            ).forEach { duplicate ->
+                assertTrue(
+                    "${file.name} duplicates system-bar policy $duplicate",
+                    duplicate !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreAppliesSharedProductReducerResults() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun applySettingsCommand(",
+            "settingsCommandController.prepare(",
+            "settings.setDraft(product = result.settings)",
+            "fun selectProtocol(",
+            "connectionCommandController.prepareProtocolSelection(",
+            "fun prepareConnectionStart(",
+            "connectionCommandController.prepareStart(",
+            "fun resolveConnectionDestination(",
+            "connectionCommandController.resolveDestination(",
+            "fun connectionMethodKind(",
+            "protocolCatalog.method(method)",
+            "fun persistSettingsDraftIfValid()",
+            "settings.persistDraft(",
+            "settings.setDraft(product = ready.settings)",
+            "settings.commitProduct(settings.draftProduct.normalized())",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing product reducer ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            listOf(
+                "activity.hostStore.applySettingsCommand(",
+                "activity.hostStore.selectProtocol(",
+                "activity.hostStore.prepareConnectionStart(",
+                "activity.hostStore.resolveConnectionDestination(",
+                "activity.hostStore.connectionMethodKind(",
+                "activity.hostStore.persistSettingsDraftIfValid()",
+            ).forEach { storeBoundary ->
+                assertTrue(
+                    "${file.name} must consume store reducer boundary $storeBoundary",
+                    storeBoundary in source,
+                )
+            }
+            listOf(
+                "settingsController.setDraft(product = result.settings)",
+                "settingsCommandController.prepare(",
+                "connectionCommandController.prepareProtocolSelection(",
+                "connectionCommandController.prepareStart(",
+                "connectionCommandController.resolveDestination(",
+                "activity.hostStore.protocolCatalog",
+                "private fun persistSettingsDraft(",
+                "settingsController.setDraft(product = prepared.settings)",
+            ).forEach { duplicatedReduction ->
+                assertTrue(
+                    "${file.name} duplicates product reduction $duplicatedReduction",
+                    duplicatedReduction !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreRoutesProductConnectionDiscoveryCommands() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "fun selectConnectionCandidate(",
+            "connectionDiscoveryPresenter.selectCandidate(",
+            "fun refreshConnectionCandidates(",
+            "connectionDiscoveryPresenter.refreshCandidates(method)",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing discovery command ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            listOf(
+                "activity.hostStore.selectConnectionCandidate(",
+                "activity.hostStore.refreshConnectionCandidates(",
+            ).forEach { storeBoundary ->
+                assertTrue(
+                    "${file.name} must consume discovery boundary $storeBoundary",
+                    storeBoundary in source,
+                )
+            }
+            listOf(
+                "connectionDiscoveryPresenter.selectCandidate(",
+                "connectionDiscoveryPresenter.refreshCandidates(",
+            ).forEach { duplicatedDiscoveryCommand ->
+                assertTrue(
+                    "${file.name} duplicates discovery command $duplicatedDiscoveryCommand",
+                    duplicatedDiscoveryCommand !in source,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun hostStoreEncapsulatesProductConnectionDiscoveryReads() {
+        val sourceDirectory =
+            projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        val coordinators = listOf(
+            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
+            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
+        )
+
+        listOf(
+            "private val connectionDiscoveryPresenter: HostConnectionDiscoveryPresenter",
+            "fun connectionDiscoverySnapshot(",
+            "fun selectedConnectionCandidateId(",
+            "fun reloadCachedConnectionCandidates(",
+        ).forEach { ownershipMarker ->
+            assertTrue(
+                "HostStore is missing discovery read ownership: $ownershipMarker",
+                ownershipMarker in store,
+            )
+        }
+        coordinators.forEach { file ->
+            val source = file.readText()
+            assertTrue(
+                "${file.name} still reaches through to the discovery presenter",
+                "activity.hostStore.connectionDiscoveryPresenter" !in source &&
+                    "connectionDiscoveryPresenter." !in source,
+            )
+            assertTrue(
+                "${file.name} must read discovery snapshots through HostStore",
+                "activity.hostStore.connectionDiscoverySnapshot(" in source,
+            )
+            assertTrue(
+                "${file.name} must read the selected candidate through HostStore",
+                "activity.hostStore.selectedConnectionCandidateId(" in source,
+            )
+        }
+        assertTrue(
+            "CarLife must reload remembered candidates through HostStore",
+            "activity.hostStore.reloadCachedConnectionCandidates(" in
+                sourceDirectory.resolve("CarLifeProtocolCoordinator.kt").readText(),
+        )
     }
 
     @Test
@@ -876,8 +1409,8 @@ class HostWindowConfigurationTest {
         ).forEach { file ->
             val source = file.readText()
             assertTrue(
-                "${file.name} must consume the store-owned settings-support controller",
-                "activity.hostStore.settingsSupportController" in source,
+                "${file.name} must not reach the store-owned settings-support controller",
+                "settingsSupportController" !in source,
             )
             listOf(
                 "DaytimeRunningLightControlObserver",
@@ -891,6 +1424,11 @@ class HostWindowConfigurationTest {
                 )
             }
         }
+        assertTrue(
+            "HostStore must refresh product support before delegating resume",
+            store.indexOf("settingsSupportController.refreshDaytimeRunningLight()") in
+                0 until store.indexOf("requireDelegate().onResume()"),
+        )
         listOf(
             "daytimeRunningLight.observe",
             "HeadUnitDiagnosticsUiStateMapper.map(",
@@ -908,14 +1446,24 @@ class HostWindowConfigurationTest {
     fun hostCoordinatorsDoNotReimplementManualHotspotConstraints() {
         val sourceDirectory =
             projectRoot().resolve("app/src/main/java/com/geekplay")
+        val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        assertTrue(
+            "HostStore must own the one shared manual-hotspot presenter",
+            "ManualHotspotErrorPresenter(activity)" in store &&
+                "fun manualHotspotError(): String?" in store,
+        )
         listOf(
             sourceDirectory.resolve("CarPlayProtocolCoordinator.kt"),
             sourceDirectory.resolve("CarLifeProtocolCoordinator.kt"),
         ).forEach { file ->
             val source = file.readText()
             assertTrue(
-                "${file.name} must consume the shared typed settings presenter",
-                "ManualHotspotErrorPresenter" in source,
+                "${file.name} must consume HostStore validation",
+                "activity.hostStore.manualHotspotError()" in source,
+            )
+            assertTrue(
+                "${file.name} still owns the shared typed settings presenter",
+                "ManualHotspotErrorPresenter" !in source,
             )
             listOf(
                 "manualHotspotSsid.isBlank()",
@@ -1065,12 +1613,9 @@ class HostWindowConfigurationTest {
     }
 
     @Test
-    fun wirelessDeviceSelectionUsesOneDropdownAcrossShippedUiPacks() {
+    fun wirelessDeviceSelectionUsesOneDropdown() {
         val genericHome = projectFile(
             "ui-host/src/main/java/com/geekplay/ui/host/HostConnectionHomeUi.kt",
-        ).readText()
-        val xcertPlayHome = projectFile(
-            "ui-xcertplay/src/main/java/com/geekplay/ui/xcertplay/XcertPlayHostUiShell.kt",
         ).readText()
         val settings = projectFile(
             "ui-host/src/main/java/com/geekplay/ui/host/HostSettingsPages.kt",
@@ -1079,7 +1624,7 @@ class HostWindowConfigurationTest {
             "ui-host/src/main/java/com/geekplay/ui/host/HostCandidateDropdown.kt",
         ).readText()
 
-        listOf(genericHome, xcertPlayHome).forEach { source ->
+        listOf(genericHome).forEach { source ->
             assertTrue(
                 "wireless candidates must render through the shared dropdown",
                 "hostCandidateDropdown(" in source,
@@ -1102,35 +1647,10 @@ class HostWindowConfigurationTest {
     }
 
     @Test
-    fun hostUiProvidersAreRegisteredOnlyInTheCompositionRoot() {
-        val uiSource = projectRoot().resolve("ui-host/src/main")
-        val registryReferences = uiSource.walkTopDown()
-            .filter(File::isFile)
-            .filter { it.extension in setOf("kt", "java") }
-            .filter { "HostUiRegistry" in it.readText() }
-            .map { it.relativeTo(projectRoot()).path }
-            .toList()
-
-        assertTrue("ui-host contains a global provider registry: $registryReferences", registryReferences.isEmpty())
-        val compositionRoot =
-            projectFile("app/src/main/java/com/geekplay/ProjectionHostApplication.kt")
-                .readText()
-        assertTrue("composition root must register the UI catalog", "HostUiCatalog(" in compositionRoot)
-        assertTrue("composition root must register GeekPlay", "GeekPlayHostUiProvider" in compositionRoot)
-        assertTrue("composition root must register xcertplay", "XcertPlayHostUiProvider" in compositionRoot)
-        assertTrue(
-            "composition root still chooses a UI-specific fallback",
-            "fallbackId" !in compositionRoot &&
-                "hostUi = GeekPlayHostUiProvider.id" !in compositionRoot,
-        )
-        assertTrue(
-            "GeekPlay provider must own the fresh-install UI decision",
-            "freshInstallDefault = true" in
-                projectFile(
-                    "ui-geekplay/src/main/java/com/geekplay/ui/geekplay/" +
-                        "GeekPlayHostUiProvider.kt",
-                ).readText(),
-        )
+    fun onlyGeekPlayUiIsPackaged() {
+        val modules = projectFile("settings.gradle.kts").readText()
+        assertTrue("include(\":ui-geekplay\")" in modules)
+        assertTrue(":ui-xcertplay" !in modules)
     }
 
     @Test
@@ -1179,7 +1699,7 @@ class HostWindowConfigurationTest {
         }
         assertTrue(
             "product settings schema must match the clean-install protocol enablement format",
-            "const val CURRENT_SCHEMA_VERSION = 2" in
+            "const val CURRENT_SCHEMA_VERSION = 3" in
                 projectFile(
                     "product-settings/src/main/java/com/geekplay/configuration/" +
                         "ProductSettings.kt",

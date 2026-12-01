@@ -39,12 +39,15 @@ import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothConnectException
 import com.geekplay.network.WirelessBluetoothDevice
+import com.geekplay.network.WirelessBluetoothDeviceLookup
 import com.geekplay.network.WirelessBluetoothFailureKind
 import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.network.WirelessBluetoothReadiness
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapter
 import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
+import com.geekplay.platform.android.network.HeadUnitNetworkException
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.platform.android.network.HeadUnitNetworkLease
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.android.network.HeadUnitNetworkReadiness
@@ -133,19 +136,24 @@ internal fun isWirelessHandoffInProgress(
 internal fun mayTryNextWirelessBluetoothDevice(error: Exception): Boolean =
     error !is WirelessBluetoothConnectException || error.mayTryNextDevice
 
-internal fun selectWirelessCarPlayDevices(
-    devices: List<WirelessBluetoothDevice>,
-    preferredAddress: String?,
-): List<WirelessBluetoothDevice> {
-    if (preferredAddress.isNullOrBlank()) return devices
-    return listOf(
-        devices.firstOrNull {
-            it.address.equals(preferredAddress, ignoreCase = true)
-        } ?: throw IOException(
-            "Selected wireless CarPlay device $preferredAddress is not paired",
-        ),
-    )
-}
+internal fun resolveSelectedWirelessCarPlayDevice(
+    address: String,
+    lookup: WirelessBluetoothDeviceLookup,
+    backend: WirelessBluetoothBackendType,
+): WirelessBluetoothDevice? =
+    when (lookup) {
+        is WirelessBluetoothDeviceLookup.Found -> lookup.device
+        WirelessBluetoothDeviceLookup.TransientlyUnavailable -> null
+        WirelessBluetoothDeviceLookup.NotPaired ->
+            throw CarPlayFailureException(
+                CarPlayFailure(
+                    stage = CarPlayFailureStage.WIRELESS_BLUETOOTH_DISCOVERY,
+                    kind = CarPlayFailureKind.DEVICE_DISCOVERY,
+                    detail = "Selected wireless CarPlay device $address is not paired",
+                    wirelessBackend = backend,
+                ),
+            )
+    }
 
 /**
  * Wires the complete wired or wireless CarPlay path: bundled MFi asset loading, iPhone bring-up,
@@ -693,6 +701,10 @@ class CarPlayController(
                 onStatus(CarPlayStatus.MfiReady)
                 startPhone()
             } catch (error: IOException) {
+                if ((error as? HeadUnitNetworkException)?.reason == HeadUnitNetworkFailureReason.RELEASE_FAILED) {
+                    fail(error, CarPlayFailureStage.WIRELESS_NETWORK, CarPlayFailureKind.NETWORK_RELEASE)
+                    return@execute
+                }
                 fail(
                     CarPlayFailure(
                         stage = CarPlayFailureStage.MFI_AUTHENTICATION,
@@ -819,21 +831,36 @@ class CarPlayController(
                 )
             }
             onStatus(CarPlayStatus.WaitingForPairedIphone)
-            val devices = wirelessBluetoothAdapter.devices(
-                BLUETOOTH_DISCOVERY_TIMEOUT_MILLIS,
-                WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL,
-            )
-            if (devices.isEmpty()) {
+            val preferredAddress = config.preferredWirelessDeviceAddress
+            val selectedDevices =
+                if (preferredAddress.isNullOrBlank()) {
+                    wirelessBluetoothAdapter.devices(
+                        BLUETOOTH_DISCOVERY_TIMEOUT_MILLIS,
+                        WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL,
+                    )
+                } else {
+                    val selected = resolveSelectedWirelessCarPlayDevice(
+                        address = preferredAddress,
+                        lookup = wirelessBluetoothAdapter.findDevice(
+                            address = preferredAddress,
+                            timeoutMillis = BLUETOOTH_DISCOVERY_TIMEOUT_MILLIS,
+                            endpoint = WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL,
+                        ),
+                        backend = wirelessBluetoothAdapter.backend,
+                    )
+                    if (selected == null) {
+                        scheduleWirelessPrerequisiteCheck(generation)
+                        return
+                    }
+                    listOf(selected)
+                }
+            if (selectedDevices.isEmpty()) {
                 scheduleWirelessPrerequisiteCheck(generation)
                 return
             }
-            val selectedDevices = selectWirelessCarPlayDevices(
-                devices,
-                config.preferredWirelessDeviceAddress,
-            )
             debugLog(
                 "wireless Bluetooth adapter=${wirelessBluetoothAdapter.label} " +
-                    "candidates=${devices.size}",
+                    "candidates=${selectedDevices.size}",
             )
             debugLog("wireless bring-up generation=$generation starting")
 
@@ -1566,13 +1593,14 @@ class CarPlayController(
             )
         } catch (failure: Exception) {
             if (isStaleWirelessRun(generation)) throw failure
+            val releaseFailed =
+                (failure as? HeadUnitNetworkException)?.reason == HeadUnitNetworkFailureReason.RELEASE_FAILED
+            val detail = failure.message ?: failure.javaClass.simpleName
             throw CarPlayFailureException(
                 failure = CarPlayFailure(
                     stage = CarPlayFailureStage.WIRELESS_NETWORK,
-                    kind = CarPlayFailureKind.NETWORK_SETUP,
-                    detail =
-                        "Could not establish ${hotspotMode.name} hotspot: " +
-                            (failure.message ?: failure.javaClass.simpleName),
+                    kind = if (releaseFailed) CarPlayFailureKind.NETWORK_RELEASE else CarPlayFailureKind.NETWORK_SETUP,
+                    detail = if (releaseFailed) detail else "Could not establish ${hotspotMode.name} hotspot: $detail",
                     wirelessBackend = wirelessBluetoothAdapter.backend,
                     causeType = failure.javaClass.name,
                 ),

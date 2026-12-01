@@ -42,6 +42,7 @@ class GkuiPlatformAdapterFactoryTest {
         assertNull(adapters.diagnosticsProvider)
         assertNull(adapters.vehicleStatusSourceFactory)
         assertNull(adapters.daytimeRunningLightController)
+        assertNull(adapters.recoveryBackend)
         assertTrue(adapters.vehicleInputSources.single() is
             com.geekplay.platform.gkui.input.GeelyVoiceInputSource)
     }
@@ -66,6 +67,7 @@ class GkuiPlatformAdapterFactoryTest {
         assertNull(adapters.vehicleStatusProfile)
         assertNull(adapters.vehicleStatusSourceFactory)
         assertNull(adapters.daytimeRunningLightController)
+        assertNull(adapters.recoveryBackend)
         assertTrue(adapters.vehicleInputSources.size == 2)
     }
 
@@ -86,6 +88,8 @@ class GkuiPlatformAdapterFactoryTest {
         assertNotNull(adapters.vehicleStatusProfile)
         assertNotNull(adapters.vehicleStatusSourceFactory)
         assertNotNull(adapters.daytimeRunningLightController)
+        assertNotNull(adapters.recoveryBackend)
+        assertNotNull(adapters.projectionControllerMaintenanceBackend)
         assertTrue(
             adapters.vehicleInputSources.any {
                 it is com.geekplay.platform.gkui.input.GeelyVoiceInputSource

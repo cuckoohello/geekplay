@@ -5,8 +5,12 @@ import com.geekplay.recovery.ProjectionControllerFirmwareKind
 import com.geekplay.recovery.ProjectionControllerInspectionResult
 import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
 import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.recovery.ProjectionControllerRepairResult
 import com.geekplay.recovery.ProjectionControllerRestoreResult
 import com.geekplay.recovery.ProjectionControllerServiceState
+import com.geekplay.projection.ConnectionMethodId
+import com.geekplay.projection.ConnectionMethodKey
+import com.geekplay.projection.ProtocolId
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
@@ -88,6 +92,30 @@ class ProjectionControllerMaintenanceCoordinatorTest {
         assertEquals(listOf("inspect", "restore"), backend.calls)
     }
 
+    @Test
+    fun guardedRepairRequiresIdleProjectionAndAnInspectedCandidate() {
+        val worker = ManualExecutor()
+        val backend = FakeBackend()
+        val coordinator = ProjectionControllerMaintenanceCoordinator(
+            backend = backend,
+            worker = worker,
+            callbackExecutor = Executor(Runnable::run),
+        )
+        val method = ConnectionMethodKey(
+            ProtocolId("carplay"),
+            ConnectionMethodId("wireless"),
+        )
+
+        assertFalse(coordinator.repairIfAllowed(ProjectionPhase.IDLE, method))
+        assertTrue(coordinator.inspect())
+        worker.runNext()
+        assertFalse(coordinator.repairIfAllowed(ProjectionPhase.RUNNING, method))
+        assertTrue(coordinator.repairIfAllowed(ProjectionPhase.IDLE, method))
+        worker.runNext()
+
+        assertEquals(listOf("inspect", "repair"), backend.calls)
+    }
+
     private class FakeBackend(
         private val restoreFails: Boolean = false,
     ) : ProjectionControllerMaintenanceBackend {
@@ -97,6 +125,13 @@ class ProjectionControllerMaintenanceCoordinatorTest {
         override fun inspectController(): ProjectionControllerInspectionResult {
             calls += "inspect"
             return ProjectionControllerInspectionResult.Ready(snapshot())
+        }
+
+        override fun repairController(
+            sourceMethod: ConnectionMethodKey,
+        ): ProjectionControllerRepairResult {
+            calls += "repair"
+            return ProjectionControllerRepairResult.Repaired(snapshot())
         }
 
         override fun restoreOriginalController(): ProjectionControllerRestoreResult {

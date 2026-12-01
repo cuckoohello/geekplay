@@ -28,7 +28,7 @@ class UsbProjectionRouterActivity : Activity() {
         if (source.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
         val device = source.usbDevice() ?: return
         val app = application as ProjectionHostApplication
-        val projection = app.productSettingsStore.load().projection
+        val projection = app.settingsStore.load().product.projection
         val target =
             ProjectionDestinationResolver.usb(
                 projection = projection,

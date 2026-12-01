@@ -14,11 +14,81 @@ data class HostLayoutKey(
     val usesVerticalNavigation: Boolean,
     val usesIconOnlyNavigation: Boolean,
     val usesTwoColumnContent: Boolean,
+    val usesThreePaneContent: Boolean,
     val isCompact: Boolean,
     val isShortLandscape: Boolean,
     val isShortPortrait: Boolean,
+    val isUltraWide720Landscape: Boolean,
     val railWidthDp: Int,
+    val listPaneWidthDp: Int,
 )
+
+/**
+ * The shared row, type and action ladder for the settings surface.
+ *
+ * Every value is derived from the width the content actually owns, anchored on the reference
+ * head-unit window (1920dp wide, 160dp rail, 1054dp content). A window that owns less width gets a
+ * proportionally smaller ladder instead of a second, unrelated compact style, so the same
+ * information architecture survives from a 1920x720 head unit down to a phone.
+ */
+data class HostSettingsMetrics(
+    /** Fraction of the reference content width this surface owns, clamped to a legible range. */
+    val scale: Float,
+    /** Two-line settings row (label + description). */
+    val rowHeightDp: Int,
+    /** Single-line settings row (label only). */
+    val slimRowHeightDp: Int,
+    /** Group-list row: title, right-aligned note, chevron. */
+    val listRowHeightDp: Int,
+    /** Row label and group-list title. */
+    val titleSizeSp: Float,
+    /** Row description and group-list note: one step below the title. */
+    val noteSizeSp: Float,
+    /** Section (group) heading. */
+    val sectionTitleSizeSp: Float,
+    /** Fixed-width action button. */
+    val actionWidthDp: Int,
+    val actionHeightDp: Int,
+    /** Rail category row; equal-height rows fill the rail like the reference weightSum. */
+    val railRowHeightDp: Int,
+    val railIconDp: Int,
+) {
+    companion object {
+        const val REFERENCE_CONTENT_WIDTH_DP = 1_054f
+        const val REFERENCE_ROW_HEIGHT_DP = 110
+        const val REFERENCE_SLIM_ROW_HEIGHT_DP = 90
+        const val REFERENCE_LIST_ROW_HEIGHT_DP = 90
+        const val REFERENCE_TITLE_SP = 28f
+        const val REFERENCE_NOTE_SP = 22f
+        const val REFERENCE_SECTION_TITLE_SP = 32f
+        const val REFERENCE_ACTION_WIDTH_DP = 258
+        const val REFERENCE_ACTION_HEIGHT_DP = 62
+        const val REFERENCE_RAIL_ROW_HEIGHT_DP = 144
+        const val REFERENCE_RAIL_ICON_DP = 40
+        const val MIN_SCALE = 0.5f
+
+        fun of(contentWidthDp: Float, heightDp: Float, railWidthDp: Int): HostSettingsMetrics {
+            val scale = (contentWidthDp / REFERENCE_CONTENT_WIDTH_DP)
+                .coerceIn(MIN_SCALE, 1f)
+            // A rail row only needs a floor: the rows then share the remaining rail height by
+            // weight, so five categories always fit without the last one scrolling out of reach.
+            val railRow = if (heightDp < 400f) 44 else 56
+            return HostSettingsMetrics(
+                scale = scale,
+                rowHeightDp = (REFERENCE_ROW_HEIGHT_DP * scale).toInt().coerceAtLeast(56),
+                slimRowHeightDp = (REFERENCE_SLIM_ROW_HEIGHT_DP * scale).toInt().coerceAtLeast(44),
+                listRowHeightDp = (REFERENCE_LIST_ROW_HEIGHT_DP * scale).toInt().coerceAtLeast(48),
+                titleSizeSp = (REFERENCE_TITLE_SP * scale).coerceAtLeast(14f),
+                noteSizeSp = (REFERENCE_NOTE_SP * scale).coerceAtLeast(11f),
+                sectionTitleSizeSp = (REFERENCE_SECTION_TITLE_SP * scale).coerceAtLeast(15f),
+                actionWidthDp = (REFERENCE_ACTION_WIDTH_DP * scale).toInt().coerceAtLeast(132),
+                actionHeightDp = (REFERENCE_ACTION_HEIGHT_DP * scale).toInt().coerceAtLeast(44),
+                railRowHeightDp = railRow,
+                railIconDp = (railWidthDp * 0.25f).toInt().coerceIn(24, REFERENCE_RAIL_ICON_DP),
+            )
+        }
+    }
+}
 
 data class HostWaitingTypography(
     val brandSizeSp: Float,
@@ -34,6 +104,14 @@ data class HostLayoutSpec(
     val orientation: HostOrientation,
     val widthDp: Float,
     val heightDp: Float,
+    /**
+     * Set when this spec describes the detail pane of the three-pane layout.
+     *
+     * The detail pane is a bounded region inside a wider window, so it must not re-derive a
+     * multi-column layout from the window width: its rows would then be laid out for a width they
+     * do not own and would overflow their parent.
+     */
+    val isDetailPane: Boolean = false,
 ) {
     val isPortrait: Boolean
         get() = orientation == HostOrientation.PORTRAIT
@@ -41,13 +119,23 @@ data class HostLayoutSpec(
     val isLandscape: Boolean
         get() = orientation == HostOrientation.LANDSCAPE
 
+    /**
+     * The settings surface always keeps one persistent vertical category rail.
+     *
+     * The reference head-unit settings screen is a fixed rail plus a workspace; a second,
+     * horizontally scrolling tab layout would be a different information architecture rather than
+     * the same screen at another size. Narrow windows therefore shrink the rail and drop its
+     * labels instead of replacing it.
+     */
     val usesVerticalNavigation: Boolean
-        get() = isLandscape || widthDp >= MEDIUM_WIDTH_DP
+        get() = true
 
+    /**
+     * Icon-only rail. True whenever the scaled rail is too narrow to hold a category label, which
+     * covers phones, short landscapes and any window below roughly 1160dp.
+     */
     val usesIconOnlyNavigation: Boolean
-        get() =
-            isLandscape &&
-                (isShortLandscape || widthDp < ICON_ONLY_LANDSCAPE_WIDTH_DP)
+        get() = railWidthDp < RAIL_TEXT_MIN_WIDTH_DP
 
     val isCompact: Boolean
         get() = widthDp < MEDIUM_WIDTH_DP || heightDp < MEDIUM_HEIGHT_DP
@@ -58,27 +146,105 @@ data class HostLayoutSpec(
     val isShortPortrait: Boolean
         get() = isPortrait && heightDp < SHORT_PORTRAIT_HEIGHT_DP
 
+    /**
+     * Rail width scaled from the reference 160dp rail at a 1920dp window, with a touch-safe floor.
+     *
+     * 8.3% of the window keeps the rail visually proportional on every head unit, while the floor
+     * keeps it usable on a phone. The cap prevents an ultra-wide display from wasting space.
+     */
     val railWidthDp: Int
-        get() = when {
-            !usesVerticalNavigation -> 0
-            usesIconOnlyNavigation -> ICON_ONLY_RAIL_WIDTH_DP
-            isShortLandscape ->
-                (widthDp * 0.21f).roundToInt().coerceIn(120, 136)
-            else ->
-                (widthDp * 0.14f).roundToInt().coerceIn(160, 200)
+        get() {
+            // Tablets and head units keep a labelled rail; only phone-width windows fall back to
+            // icons, because a labelled 72dp rail would truncate every category name.
+            val minimum = if (widthDp >= MEDIUM_WIDTH_DP) {
+                RAIL_TEXT_MIN_WIDTH_DP
+            } else {
+                ICON_ONLY_RAIL_WIDTH_DP
+            }
+            return (widthDp * RAIL_WIDTH_FRACTION)
+                .roundToInt()
+                .coerceIn(minimum, MAX_RAIL_WIDTH_DP)
         }
 
     private val expandedContentWidthDp: Float
         get() = widthDp - railWidthDp - EXPANDED_CONTENT_PADDING_DP * 2
 
     val usesTwoColumnContent: Boolean
-        get() = expandedContentWidthDp >= TWO_COLUMN_CONTENT_WIDTH_DP
+        get() = !isDetailPane && expandedContentWidthDp >= TWO_COLUMN_CONTENT_WIDTH_DP
+
+    private val maxFittingGroupListWidthDp: Int
+        get() = (widthDp - railWidthDp - PANE_DIVIDERS_WIDTH_DP - DETAIL_MIN_PANE_WIDTH_DP).toInt()
+
+    /**
+     * Three-pane content appears only when the detail pane can still hold a full settings row.
+     *
+     * The threshold is derived from the detail pane's own requirement instead of a magic window
+     * width: a narrower window falls back to a single workspace rather than squeezing both panes.
+     */
+    val usesThreePaneContent: Boolean
+        get() =
+            !isDetailPane && maxFittingGroupListWidthDp >= GROUP_LIST_MIN_WIDTH_DP
+
+    /** Group list width, scaled from the 560dp reference and capped for very wide displays. */
+    val listPaneWidthDp: Int
+        get() =
+            when {
+                !usesThreePaneContent -> 0
+                else -> (widthDp * GROUP_LIST_WIDTH_FRACTION)
+                    .roundToInt()
+                    .coerceIn(
+                        GROUP_LIST_MIN_WIDTH_DP,
+                        minOf(GROUP_LIST_MAX_WIDTH_DP, maxFittingGroupListWidthDp),
+                    )
+            }
+
+    /** Detail pane width after the rail and the group list. */
+    val detailPaneWidthDp: Int
+        get() = if (usesThreePaneContent) {
+            (widthDp - railWidthDp - listPaneWidthDp - PANE_DIVIDERS_WIDTH_DP).roundToInt()
+        } else {
+            0
+        }
+
+    val settingsWorkspaceWidthDp: Float
+        get() = widthDp - if (isDetailPane) 0 else railWidthDp
+
+    /**
+     * The same window facts, narrowed to the detail pane of the three-pane layout.
+     *
+     * Content rendered with this spec sizes itself to the pane it actually lives in. The pane keeps
+     * the window orientation and system-bar policy but always lays its own rows out in one column.
+     */
+    fun detailPane(): HostLayoutSpec =
+        HostLayoutSpec(
+            orientation = orientation,
+            widthDp = detailPaneWidthDp.toFloat(),
+            heightDp = heightDp,
+            isDetailPane = true,
+        )
+
+    /**
+     * Row, type and action ladder for this surface.
+     *
+     * A detail pane owns only its own column, so it derives the ladder from that column rather than
+     * from the whole window.
+     */
+    val settingsMetrics: HostSettingsMetrics
+        get() = HostSettingsMetrics.of(
+            contentWidthDp = settingsWorkspaceWidthDp - contentHorizontalPaddingDp * 2,
+            heightDp = heightDp,
+            railWidthDp = railWidthDp,
+        )
 
     val navigationRowHeightDp: Int
-        get() = if (isShortLandscape) 48 else 54
+        get() = when {
+            isUltraWide720Landscape -> 56
+            isShortLandscape -> 48
+            else -> 54
+        }
 
     val navigationGapDp: Int
-        get() = if (isShortLandscape) 2 else 6
+        get() = if (isUltraWide720Landscape) 0 else if (isShortLandscape) 2 else 6
 
     val toolbarHeightDp: Int
         get() = if (isCompact) 56 else 68
@@ -95,15 +261,14 @@ data class HostLayoutSpec(
         }
 
     val contentVerticalPaddingDp: Int
-        get() = if (isCompact) 12 else 18
+        get() = if (isUltraWide720Landscape) 14 else if (isCompact) 12 else 18
 
-    val pageTitleSizeSp: Float
-        get() = when {
-            isShortLandscape -> 24f
-            isCompact -> 26f
-            usesTwoColumnContent -> 30f
-            else -> 28f
-        }
+    /** Usable window geometry, including the space lost to visible system bars. */
+    val isUltraWide720Landscape: Boolean
+        get() =
+            isLandscape &&
+                widthDp >= 1_800f &&
+                heightDp in 640f..760f
 
     fun waitingTypography(requiresAttention: Boolean): HostWaitingTypography =
         when {
@@ -152,20 +317,37 @@ data class HostLayoutSpec(
             usesVerticalNavigation = usesVerticalNavigation,
             usesIconOnlyNavigation = usesIconOnlyNavigation,
             usesTwoColumnContent = usesTwoColumnContent,
+            usesThreePaneContent = usesThreePaneContent,
             isCompact = isCompact,
             isShortLandscape = isShortLandscape,
             isShortPortrait = isShortPortrait,
+            isUltraWide720Landscape = isUltraWide720Landscape,
             railWidthDp = railWidthDp,
+            listPaneWidthDp = listPaneWidthDp,
         )
 
     companion object {
         private const val MEDIUM_WIDTH_DP = 600f
         private const val MEDIUM_HEIGHT_DP = 480f
         private const val SHORT_PORTRAIT_HEIGHT_DP = 560f
-        private const val ICON_ONLY_LANDSCAPE_WIDTH_DP = 520f
+        /** Below this rail width a category label cannot be shown without truncation. */
+        private const val RAIL_TEXT_MIN_WIDTH_DP = 96
+        /** Reference rail is 160dp of a 1920dp window. */
+        private const val RAIL_WIDTH_FRACTION = 0.0833f
         private const val ICON_ONLY_RAIL_WIDTH_DP = 72
+        private const val MAX_RAIL_WIDTH_DP = 160
         private const val EXPANDED_CONTENT_PADDING_DP = 28
         private const val TWO_COLUMN_CONTENT_WIDTH_DP = 976f
+
+        /** Reference content width: 1054dp of a 1920dp window. */
+        private const val DETAIL_MIN_PANE_WIDTH_DP =
+            HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP + 2 * EXPANDED_CONTENT_PADDING_DP
+        private const val PANE_DIVIDERS_WIDTH_DP = 2
+        /** 560dp of 1920dp, matching the accepted three-pane design. */
+        private const val GROUP_LIST_WIDTH_FRACTION = 0.2917f
+        private const val GROUP_LIST_MIN_WIDTH_DP = 320
+        private const val GROUP_LIST_MAX_WIDTH_DP = 560
+
 
         fun resolve(
             widthPixels: Int,
@@ -181,12 +363,19 @@ data class HostLayoutSpec(
                 } else {
                     HostOrientation.LANDSCAPE
                 }
-            return HostLayoutSpec(orientation, widthDp, heightDp)
+            return HostLayoutSpec(
+                orientation = orientation,
+                widthDp = widthDp,
+                heightDp = heightDp,
+            )
         }
     }
 }
 
-fun Context.hostLayoutSpec(widthPixels: Int, heightPixels: Int): HostLayoutSpec =
+fun Context.hostLayoutSpec(
+    widthPixels: Int,
+    heightPixels: Int,
+): HostLayoutSpec =
     HostLayoutSpec.resolve(
         widthPixels = widthPixels,
         heightPixels = heightPixels,

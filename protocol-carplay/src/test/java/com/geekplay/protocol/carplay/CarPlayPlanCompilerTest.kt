@@ -149,13 +149,7 @@ class CarPlayPlanCompilerTest {
     }
 
     @Test
-    fun supportedRotationUsesSquareCanvasAndOrientationViewAreas() {
-        val rotation = CarPlayRotationLayout(
-            canvasSide = 1_920,
-            landscapeArea = DisplaySize(1_920, 1_008),
-            portraitArea = DisplaySize(1_122, 1_920),
-            initialViewArea = CarPlayRotationLayout.LANDSCAPE_INDEX,
-        )
+    fun displayNegotiationAlwaysUsesTheCurrentRectangularWindow() {
         val plan = CarPlayPlanCompiler.compile(
             productIdentity = productIdentity,
             settings = baseCarPlaySettings(),
@@ -163,23 +157,15 @@ class CarPlayPlanCompilerTest {
             display = CarPlayDisplayFacts(
                 displaySize = DisplaySize(1_920, 1_008),
                 maximumWidthPixels = 1_920,
-                maximumHeightPixels = 1_008,
+                maximumHeightPixels = 1_920,
                 safeArea = null,
                 icon = icon(),
-                rotationLayout = rotation,
             ),
         )
 
         assertEquals(1_920, plan.airPlayConfig.main.widthPixels)
-        assertEquals(1_920, plan.airPlayConfig.main.heightPixels)
-        assertEquals(
-            plan.airPlayConfig.main.widthPhysicalMm,
-            plan.airPlayConfig.main.heightPhysicalMm,
-        )
-        assertEquals(
-            listOf(DisplaySize(1_920, 1_008), DisplaySize(1_122, 1_920)),
-            plan.airPlayConfig.main.viewAreas?.map { DisplaySize(it.width, it.height) },
-        )
+        assertEquals(1_008, plan.airPlayConfig.main.heightPixels)
+        assertEquals(null, plan.airPlayConfig.main.viewAreas)
     }
 
     @Test
@@ -194,12 +180,6 @@ class CarPlayPlanCompilerTest {
                 maximumHeightPixels = 1_008,
                 safeArea = DisplayArea(10, 10, 1_900, 998),
                 icon = icon(),
-                rotationLayout = CarPlayRotationLayout(
-                    canvasSide = 1_920,
-                    landscapeArea = DisplaySize(1_920, 1_008),
-                    portraitArea = DisplaySize(1_122, 1_920),
-                    initialViewArea = 0,
-                ),
             ),
         )
 

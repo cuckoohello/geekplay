@@ -28,19 +28,6 @@ class SettingsChangeImpactTest {
     }
 
     @Test
-    fun uiModeChangeRemountsWithoutRestartingProjection() {
-        val previous = testProductSettings()
-        val next = previous.copy(
-            host = previous.host.copy(uiMode = HostUiId("xcertplay")),
-        )
-
-        val impact = evaluateSettingsChange(previous, next)
-
-        assertTrue(impact.remountHostUi)
-        assertFalse(impact.restartProjection)
-    }
-
-    @Test
     fun appearanceChangeRemountsWithoutRestartingProjection() {
         val previous = testProductSettings()
         val next = previous.copy(
@@ -187,13 +174,14 @@ class SettingsChangeImpactTest {
     }
 
     @Test
-    fun sharedNavigationAudioPolicyRestartsEitherProjectionSession() {
+    fun sharedNavigationAudioPolicyUsesALiveUpdateInsteadOfRestart() {
         val previous = testProductSettings()
         val next = previous.copy(
             audio = ProjectionAudioSettings(NavigationAudioPolicy.DUCK),
         )
 
-        assertTrue(evaluateSettingsChange(previous, next).restartProjection)
+        assertFalse(evaluateSettingsChange(previous, next).restartProjection)
+        assertTrue(evaluateSettingsChange(previous, next).updateNavigationAudio)
     }
 
     @Test

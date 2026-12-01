@@ -16,7 +16,6 @@ class ProjectionHostActivity : ComponentActivity() {
     internal lateinit var hostStore: HostStore
         private set
     private var pendingLaunchTarget: ProjectionLaunchTarget? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hostStore = HostStore(
@@ -27,9 +26,12 @@ class ProjectionHostActivity : ComponentActivity() {
         val launchTarget =
             savedInstanceState?.projectionLaunchTarget()
                 ?: intent.projectionLaunchTarget()
+        if (savedInstanceState == null && launchTarget?.trigger in setOf(
+            ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH,
+        )) hostStore.projectionApplication.allowExplicitConnection()
         val protocolId = launchTarget?.methodKey?.protocol
             ?: hostStore.settings.currentProduct.projection.selectedProtocol
-        val registration = hostStore.protocolRegistrations.registration(protocolId)
+        val registration = hostStore.protocolRegistration(protocolId)
             ?: run {
                 finish()
                 return
@@ -44,6 +46,12 @@ class ProjectionHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val trigger = intent.projectionLaunchTarget()?.trigger
+        if (trigger == ProjectionLaunchTrigger.WIRELESS_AUTO_START &&
+            hostStore.projectionApplication.userDisconnected) return
+        if (trigger in setOf(ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH)) {
+            hostStore.projectionApplication.allowExplicitConnection()
+        }
         setIntent(intent)
         val returnTarget = activeProjectionReturnTarget(
             phase = hostStore.projectionApplication.phase,
@@ -58,7 +66,8 @@ class ProjectionHostActivity : ComponentActivity() {
         }
         val targetProtocol = intent.projectionLaunchTarget()?.methodKey?.protocol
         if (targetProtocol != null && targetProtocol != hostStore.protocolId) {
-            if (hostStore.protocolRegistrations.registration(targetProtocol) == null) return
+            if (hostStore.protocolRegistration(targetProtocol) == null) return
+            pendingLaunchTarget = intent.projectionLaunchTarget()
             recreate()
             return
         }
@@ -89,9 +98,13 @@ class ProjectionHostActivity : ComponentActivity() {
         (::hostStore.isInitialized && hostStore.onKeyDown(keyCode, event)) ||
             super.onKeyDown(keyCode, event)
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        (::hostStore.isInitialized && hostStore.onKeyUp(keyCode, event)) ||
-            super.onKeyUp(keyCode, event)
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val handled =
+            (::hostStore.isInitialized && hostStore.onKeyUp(keyCode, event)) ||
+                super.onKeyUp(keyCode, event)
+        if (::hostStore.isInitialized) hostStore.refreshHostUiAfterVolumeKey(keyCode)
+        return handled
+    }
 
     override fun onDestroy() {
         if (::hostStore.isInitialized) hostStore.close()
@@ -108,7 +121,7 @@ class ProjectionHostActivity : ComponentActivity() {
 
     internal fun switchProtocol(target: ProjectionLaunchTarget) {
         requireNotNull(
-            hostStore.protocolRegistrations.registration(target.methodKey.protocol),
+            hostStore.protocolRegistration(target.methodKey.protocol),
         ) {
             "Unregistered host protocol: ${target.methodKey.protocol.value}"
         }
@@ -120,4 +133,5 @@ class ProjectionHostActivity : ComponentActivity() {
         pendingLaunchTarget = target
         recreate()
     }
+
 }

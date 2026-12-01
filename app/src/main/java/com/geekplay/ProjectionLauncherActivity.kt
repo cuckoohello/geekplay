@@ -8,7 +8,7 @@ class ProjectionLauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as ProjectionHostApplication
-        val settings = app.productSettingsStore.load()
+        val settings = app.settingsStore.load().product
         val target =
             activeProjectionReturnTarget(
                 phase = app.projectionApplication.phase,

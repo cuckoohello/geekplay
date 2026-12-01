@@ -2,6 +2,9 @@ package com.geekplay.protocol.carlife
 
 import android.content.Context
 import com.geekplay.application.ConnectionDiscoveryProvider
+import com.geekplay.application.ConnectionDiscoveryFailure
+import com.geekplay.application.ConnectionDiscoveryFailureKind
+import com.geekplay.application.ConnectionDiscoveryOutcome
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.application.ConnectionDiscoveryTarget
 import com.geekplay.application.ConnectionTargetOrigin
@@ -357,19 +360,27 @@ class AndroidCarLifeConnectionDiscoveryProvider(
 
     override fun discover(
         isCancelled: () -> Boolean,
-    ): List<ConnectionDiscoveryTarget> {
-        if (isCancelled()) return emptyList()
-        val devices = bluetoothFactory.create(appContext).use { adapter ->
-            if (adapter.readiness() != WirelessBluetoothReadiness.READY) {
-                return@use emptyList()
-            }
-            adapter.devices(
-                DEVICE_LOOKUP_TIMEOUT_MILLIS,
-                WirelessBluetoothServiceEndpoints.SERIAL_PORT,
+    ): ConnectionDiscoveryOutcome {
+        if (isCancelled()) return ConnectionDiscoveryOutcome.Cancelled
+        val outcome = bluetoothFactory.create(appContext).use { adapter ->
+            val readiness = adapter.readiness()
+            val devices =
+                if (readiness == WirelessBluetoothReadiness.READY) {
+                    adapter.devices(
+                        DEVICE_LOOKUP_TIMEOUT_MILLIS,
+                        WirelessBluetoothServiceEndpoints.SERIAL_PORT,
+                    )
+                } else {
+                    emptyList()
+                }
+            carLifeBluetoothDiscoveryOutcome(
+                readiness = readiness,
+                records = store.candidates(devices)
+                    .map(CarLifeWirelessDeviceRecord::toDiscoveryTarget),
             )
         }
-        if (isCancelled()) return emptyList()
-        return store.candidates(devices).map(CarLifeWirelessDeviceRecord::toDiscoveryTarget)
+        if (isCancelled()) return ConnectionDiscoveryOutcome.Cancelled
+        return outcome
     }
 
     override fun persistSelection(target: ConnectionTargetId?) {
@@ -380,6 +391,29 @@ class AndroidCarLifeConnectionDiscoveryProvider(
         const val DEVICE_LOOKUP_TIMEOUT_MILLIS = 5_000L
     }
 }
+
+internal fun carLifeBluetoothDiscoveryOutcome(
+    readiness: WirelessBluetoothReadiness,
+    records: List<ConnectionDiscoveryTarget>,
+): ConnectionDiscoveryOutcome =
+    when (readiness) {
+        WirelessBluetoothReadiness.READY ->
+            ConnectionDiscoveryOutcome.Completed(records)
+        WirelessBluetoothReadiness.DISABLED ->
+            ConnectionDiscoveryOutcome.Failed(
+                ConnectionDiscoveryFailure(
+                    kind = ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+                    code = "bluetooth-disabled",
+                ),
+            )
+        WirelessBluetoothReadiness.UNAVAILABLE ->
+            ConnectionDiscoveryOutcome.Failed(
+                ConnectionDiscoveryFailure(
+                    kind = ConnectionDiscoveryFailureKind.UNAVAILABLE,
+                    code = "bluetooth-unavailable",
+                ),
+            )
+    }
 
 private fun CarLifeWirelessDeviceRecord.toDiscoveryTarget(): ConnectionDiscoveryTarget =
     ConnectionDiscoveryTarget(

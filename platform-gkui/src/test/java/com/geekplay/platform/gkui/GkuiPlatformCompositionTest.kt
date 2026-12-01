@@ -50,6 +50,7 @@ class GkuiPlatformCompositionTest {
                     HeadUnitCapability.OEM_NAVIGATION_MIXING,
                     HeadUnitCapability.VEHICLE_STATUS,
                     HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
+                    HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
                 ),
             ),
             GkuiHeadUnitPlatformRegistration,
@@ -62,7 +63,7 @@ class GkuiPlatformCompositionTest {
     }
 
     @Test
-    fun e01DoesNotDeclareControllerReplacementWithoutARedistributablePayload() {
+    fun e01WithoutRuntimeRootEvidenceKeepsRecoveryUnavailable() {
         val plan = compileHeadUnitPlatformPlan(
             ResolvedHeadUnitProfile(
                 profile = GkuiHeadUnitProfiles.GEELY_E01,
@@ -79,11 +80,6 @@ class GkuiPlatformCompositionTest {
                 HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
             ),
             plan.enabledCapabilities,
-        )
-        assertEquals(
-            false,
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
-                GkuiHeadUnitProfiles.GEELY_E01.declaredCapabilities,
         )
     }
 

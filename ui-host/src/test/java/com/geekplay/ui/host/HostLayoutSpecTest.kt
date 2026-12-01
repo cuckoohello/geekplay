@@ -9,32 +9,40 @@ import org.junit.Test
 class HostLayoutSpecTest {
     @Test
     fun representativeWindowsUseAvailableSpaceRatherThanDeviceIdentity() {
+        // GKUI head unit: 1920x720 at density 1 keeps the reference 160dp rail.
         val e01Landscape = spec(1_920, 720, 1f)
         assertEquals(HostOrientation.LANDSCAPE, e01Landscape.orientation)
         assertTrue(e01Landscape.usesVerticalNavigation)
-        assertTrue(e01Landscape.usesTwoColumnContent)
-        assertEquals(200, e01Landscape.railWidthDp)
+        assertTrue(e01Landscape.usesThreePaneContent)
+        assertEquals(160, e01Landscape.railWidthDp)
+        assertFalse(e01Landscape.usesIconOnlyNavigation)
 
+        // Compact head unit keeps the same rail + workspace structure at the labelled minimum.
         val compactHeadUnit = spec(800, 480, 1f)
         assertTrue(compactHeadUnit.usesVerticalNavigation)
-        assertFalse(compactHeadUnit.usesTwoColumnContent)
-        assertEquals(160, compactHeadUnit.railWidthDp)
+        assertEquals(96, compactHeadUnit.railWidthDp)
+        assertFalse(compactHeadUnit.usesIconOnlyNavigation)
 
+        // 1920x1080 at 3x is a 640x360dp window: still wide enough for a labelled 96dp rail.
         val highDensityPhoneLandscape = spec(1_920, 1_080, 3f)
         assertTrue(highDensityPhoneLandscape.isShortLandscape)
         assertTrue(highDensityPhoneLandscape.usesVerticalNavigation)
-        assertTrue(highDensityPhoneLandscape.usesIconOnlyNavigation)
-        assertEquals(72, highDensityPhoneLandscape.railWidthDp)
+        assertEquals(96, highDensityPhoneLandscape.railWidthDp)
+        assertFalse(highDensityPhoneLandscape.usesIconOnlyNavigation)
 
+        // 1860x2480 at 1.875x is a 992x1323dp tablet: proportional rail, labelled.
         val wideTabletPortrait = spec(1_860, 2_480, 1.875f)
         assertEquals(HostOrientation.PORTRAIT, wideTabletPortrait.orientation)
         assertTrue(wideTabletPortrait.usesVerticalNavigation)
-        assertEquals(160, wideTabletPortrait.railWidthDp)
+        assertEquals(96, wideTabletPortrait.railWidthDp)
+        assertFalse(wideTabletPortrait.usesIconOnlyNavigation)
 
+        // A phone keeps the rail too: the settings screen is one structure at every size.
         val phonePortrait = spec(1_080, 1_920, 3f)
         assertEquals(HostOrientation.PORTRAIT, phonePortrait.orientation)
-        assertFalse(phonePortrait.usesVerticalNavigation)
-        assertEquals(0, phonePortrait.railWidthDp)
+        assertTrue(phonePortrait.usesVerticalNavigation)
+        assertTrue(phonePortrait.usesIconOnlyNavigation)
+        assertEquals(72, phonePortrait.railWidthDp)
 
         val shortPhonePortrait = spec(320, 432, 1f)
         assertTrue(shortPhonePortrait.isShortPortrait)
@@ -52,13 +60,55 @@ class HostLayoutSpecTest {
     }
 
     @Test
-    fun twoColumnsDependOnRemainingContentWidthInEitherOrientation() {
-        val justBelow = spec(1_199, 900, 1f)
-        val atBoundary = spec(1_200, 900, 1f)
-        val widePortrait = spec(1_200, 1_600, 1f)
+    fun everyWindowKeepsTheRailAndOnlyTheLabelsDisappear() {
+        listOf(
+            spec(320, 480, 1f),
+            spec(360, 640, 1f),
+            spec(600, 960, 1f),
+            spec(800, 480, 1f),
+            spec(1_920, 720, 1f),
+        ).forEach { window ->
+            assertTrue(
+                "vertical navigation must be unconditional at ${window.widthDp}x${window.heightDp}",
+                window.usesVerticalNavigation,
+            )
+            assertTrue(window.railWidthDp >= 72)
+            assertEquals(
+                window.railWidthDp < 96,
+                window.usesIconOnlyNavigation,
+            )
+        }
+    }
 
-        assertFalse(justBelow.usesTwoColumnContent)
-        assertTrue(atBoundary.usesTwoColumnContent)
+    @Test
+    fun threePaneContentRequiresRoomForAFullDetailRow() {
+        val narrow = spec(1_323, 925, 1f)
+        val wide = spec(1_920, 720, 1f)
+
+        assertFalse(narrow.usesThreePaneContent)
+        assertTrue(wide.usesThreePaneContent)
+        assertTrue(
+            "detail pane ${wide.detailPaneWidthDp}dp must hold a full GKUI row",
+            wide.detailPaneWidthDp >= 1_054,
+        )
+        val boundary = (1_400..1_920).first { spec(it, 720, 1f).usesThreePaneContent }
+        assertFalse(spec(boundary - 1, 720, 1f).usesThreePaneContent)
+        (boundary..1_920).forEach { width ->
+            val detail = spec(width, 720, 1f).detailPane()
+            assertTrue(detail.settingsWorkspaceWidthDp - 2 * detail.contentHorizontalPaddingDp >= 1_054)
+        }
+    }
+
+    @Test
+    fun twoColumnsDependOnRemainingContentWidthInEitherOrientation() {
+        // The two-column decision follows the remaining width after the rail, so the boundary
+        // moves with the rail width rather than sitting at a fixed window size.
+        val narrow = spec(1_120, 900, 1f)
+        val wide = spec(1_300, 900, 1f)
+        val widePortrait = spec(1_300, 1_600, 1f)
+
+        assertFalse(narrow.usesTwoColumnContent)
+        assertTrue(wide.usesTwoColumnContent)
         assertTrue(widePortrait.usesTwoColumnContent)
     }
 
@@ -78,7 +128,8 @@ class HostLayoutSpecTest {
         val tabletPortrait = specFromDp(992, 1_323, 1f)
         val ultraWideLandscape = specFromDp(1_920, 720, 1f)
 
-        assertFalse(phonePortrait.usesVerticalNavigation)
+        assertTrue(phonePortrait.usesVerticalNavigation)
+        assertTrue(phonePortrait.usesIconOnlyNavigation)
         assertTrue(phoneLandscape.usesVerticalNavigation)
         assertTrue(phoneLandscape.isShortLandscape)
         assertTrue(tabletPortrait.usesVerticalNavigation)
@@ -132,24 +183,17 @@ class HostLayoutSpecTest {
                     assertTrue(spec.actionBarHeightDp >= 44)
 
                     if (spec.usesVerticalNavigation) {
-                        assertTrue(spec.railWidthDp in 72..200)
+                        assertTrue(spec.railWidthDp in 72..160)
                         assertTrue(
                             spec.widthDp -
                                 spec.railWidthDp -
                                 spec.contentHorizontalPaddingDp * 2 > 0f,
                         )
-                    } else {
-                        assertEquals(0, spec.railWidthDp)
-                        assertTrue(spec.isPortrait)
-                        assertTrue(spec.widthDp < 600f)
                     }
 
                     if (spec.usesIconOnlyNavigation) {
-                        assertTrue(spec.isLandscape)
-                        assertTrue(
-                            spec.widthDp < 520f || spec.isShortLandscape,
-                        )
                         assertEquals(72, spec.railWidthDp)
+                        assertTrue(spec.widthDp < 600f)
                     }
 
                     if (spec.usesTwoColumnContent) {

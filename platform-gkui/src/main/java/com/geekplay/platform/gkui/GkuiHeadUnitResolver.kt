@@ -18,6 +18,7 @@ internal data class GkuiHeadUnitEvidence(
     val softApReflectionAvailable: Boolean,
     val systemSettingsWritable: Boolean,
     val rpcServiceAvailable: Boolean,
+    val extraUtilsServiceAvailable: Boolean = false,
 )
 
 object GkuiHeadUnitResolver {
@@ -55,6 +56,9 @@ object GkuiHeadUnitResolver {
                 rpcServiceAvailable =
                     e01 &&
                         E01RpcService.serviceAvailable(),
+                extraUtilsServiceAvailable =
+                    e01 &&
+                        E01RootBridge.serviceAvailable(),
             ),
         )
     }
@@ -93,6 +97,13 @@ object GkuiHeadUnitResolver {
                 profile.declaredCapabilities
             ) {
                 add(HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL)
+            }
+            if (
+                evidence.extraUtilsServiceAvailable &&
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
+                profile.declaredCapabilities
+            ) {
+                add(HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY)
             }
         }
         return ResolvedHeadUnitProfile(

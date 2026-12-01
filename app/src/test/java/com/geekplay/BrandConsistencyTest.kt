@@ -23,9 +23,6 @@ class BrandConsistencyTest {
             "ui-geekplay/src/main/java/com/geekplay/ui/geekplay/" +
                 "GeekPlayHostUiShell.kt",
         ).readText()
-        val xcertPlaySource = projectFile(
-            "ui-xcertplay/src/main/java/com/geekplay/ui/xcertplay/XcertPlayHostUiShell.kt",
-        ).readText()
         val connectionHomeSource = projectFile(
             "ui-host/src/main/java/com/geekplay/ui/host/HostConnectionHomeUi.kt",
         ).readText()
@@ -34,7 +31,6 @@ class BrandConsistencyTest {
         assertFalse(hostStrings.containsKey("host_ui_geekplay_brand"))
         assertFalse(hostStrings.containsKey("host_ui_xcertplay_brand"))
         assertTrue(geekPlaySource.contains("HostConnectionHomeUi("))
-        assertTrue(xcertPlaySource.contains("XcertPlayWaitingUi("))
         assertTrue(connectionHomeSource.contains("productDisplayName"))
         assertTrue(connectionHomeSource.contains("hostProductLogo(context, productDisplayName)"))
     }

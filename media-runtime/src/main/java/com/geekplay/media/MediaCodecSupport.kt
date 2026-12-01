@@ -226,7 +226,7 @@ object MediaCodecSupport {
         target.put(source, offset, length)
     }
 
-    /** Extracts one RFC 3640 AAC access unit from an RTP payload. */
+    /** Extracts one RFC 3640 AAC access unit for callers that need an owned byte array. */
     fun aacAccessUnit(rtpPayload: ByteArray): ByteArray {
         if (rtpPayload.size < 4) return ByteArray(0)
         val headerBits = readU16Be(rtpPayload, 0)

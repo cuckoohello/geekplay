@@ -1,6 +1,7 @@
 package com.geekplay
 
 import com.geekplay.application.ConnectionDiscoveryController
+import com.geekplay.application.ConnectionDiscoveryFailureKind
 import com.geekplay.application.ConnectionDiscoveryObserver
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.application.ConnectionDiscoveryTarget
@@ -57,6 +58,26 @@ internal class HostConnectionDiscoveryPresenter(
             }.toMap(),
             refreshingMethods = snapshots.values
                 .filter(ConnectionDiscoverySnapshot::refreshing)
+                .mapTo(linkedSetOf(), ConnectionDiscoverySnapshot::method),
+            failedMethods = snapshots.values
+                .filter {
+                    it.failure?.kind in setOf(
+                        ConnectionDiscoveryFailureKind.DISCOVERY,
+                        ConnectionDiscoveryFailureKind.SETUP_REQUIRED,
+                    )
+                }
+                .mapTo(linkedSetOf(), ConnectionDiscoverySnapshot::method),
+            setupRequiredMethods = snapshots.values
+                .filter {
+                    it.failure?.kind ==
+                        ConnectionDiscoveryFailureKind.SETUP_REQUIRED
+                }
+                .mapTo(linkedSetOf(), ConnectionDiscoverySnapshot::method),
+            unavailableMethods = snapshots.values
+                .filter {
+                    it.failure?.kind ==
+                        ConnectionDiscoveryFailureKind.UNAVAILABLE
+                }
                 .mapTo(linkedSetOf(), ConnectionDiscoverySnapshot::method),
         )
 

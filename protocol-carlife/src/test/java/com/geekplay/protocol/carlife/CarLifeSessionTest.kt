@@ -3,6 +3,7 @@ package com.geekplay.protocol.carlife
 import android.hardware.usb.UsbDevice
 import android.os.Process
 import android.view.MotionEvent
+import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.vehicle.DisplaySize
@@ -24,6 +25,26 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarLifeSessionTest {
+    @Test
+    fun launchRequestUsesTheSharedFreshInstallAudioBufferDefault() {
+        val request = CarLifeLaunchRequest(
+            connectionMethod = CarLifeConnectionMethods.WIFI_DIRECT,
+            displaySize = DisplaySize(1_280, 720),
+            wirelessEndpointProvider = object : CarLifeWirelessEndpointProvider {
+                override fun awaitPhoneAddress(
+                    onStatus: (CarLifeStatus) -> Unit,
+                ): String = "192.168.49.2"
+
+                override fun close() = Unit
+            },
+        )
+
+        assertEquals(
+            MainMediaAudioBuffer.DEFAULT_DURATION_MS,
+            request.mainMediaAudioBufferDurationMs,
+        )
+    }
+
     @Test
     fun latencySensitiveRuntimeThreadsUseDisplayPriority() {
         assertEquals(
@@ -128,6 +149,63 @@ class CarLifeSessionTest {
         first.close()
         second.close()
         assertTrue(session.closeAndAwait(1_000).completed)
+    }
+
+    @Test
+    fun establishedSessionStartsThemeAndGpsWhilePhoneControlsGpsSubscription() {
+        val incoming = listOf(
+            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
+            command(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
+                hex("080010011800"),
+            ),
+            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
+            command(
+                CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP,
+                hex("080010011800"),
+            ),
+        ).map(CarLifeFrameCodec::encode).reduce(ByteArray::plus)
+        val gps = RecordingGpsPublisher()
+        val theme = RecordingThemePublisher()
+        val observer = RecordingObserver()
+        val stream = BlockingScriptedStream(incoming)
+        val request = CarLifeLaunchRequest(
+            usbDevice = usbDevice(),
+            connectionMethod = CarLifeConnectionMethods.USB,
+            displaySize = DisplaySize(1920, 720),
+            microphoneEnabled = false,
+            locationReportingEnabled = true,
+            locationSource = com.geekplay.vehicle.location.VehicleLocationSource { null },
+        )
+        val session = DefaultCarLifeSession(
+            request = request,
+            handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+            openStream = { stream },
+            createMedia = { sender, _ -> RecordingMedia(sender) },
+            presentationDispatcher = DirectPresentationDispatcher(),
+            gpsPublisherFactory = { gps },
+            themePublisherFactory = { theme },
+        )
+        session.attachPresentation(observer)
+
+        session.start()
+
+        assertTrue(observer.active.await(2, TimeUnit.SECONDS))
+        assertTrue(gps.reportingChanged.await(2, TimeUnit.SECONDS))
+        assertEquals(1, gps.startCount)
+        assertEquals(
+            listOf(true, false),
+            synchronized(gps.reportingChanges) { gps.reportingChanges.toList() },
+        )
+        assertEquals(1, theme.establishedCount)
+        session.updateAppearance(com.geekplay.configuration.HostAppearance.DARK)
+        assertEquals(
+            listOf(com.geekplay.configuration.HostAppearance.DARK),
+            theme.appearanceUpdates,
+        )
+        assertTrue(session.closeAndAwait(1_000).completed)
+        assertEquals(1, gps.closeCount)
+        assertEquals(1, theme.closeCount)
     }
 
     @Test
@@ -353,6 +431,10 @@ class CarLifeSessionTest {
         frameReadTimeoutMillis: Long = DefaultCarLifeSession.FRAME_READ_TIMEOUT_MILLIS,
         presentationDispatcher: CarLifePresentationDispatcher =
             DirectPresentationDispatcher(),
+        gpsPublisherFactory: (CarLifeFrameSender) -> CarLifeGpsPublisher =
+            { NoOpCarLifeGpsPublisher },
+        themePublisherFactory: (CarLifeFrameSender) -> CarLifeThemePublisher =
+            { NoOpCarLifeThemePublisher },
         createMedia: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia =
             { sender, _ -> RecordingMedia(sender) },
     ): DefaultCarLifeSession {
@@ -374,6 +456,8 @@ class CarLifeSessionTest {
             mediaStartTimeoutMillis = mediaStartTimeoutMillis,
             frameReadTimeoutMillis = frameReadTimeoutMillis,
             presentationDispatcher = presentationDispatcher,
+            gpsPublisherFactory = gpsPublisherFactory,
+            themePublisherFactory = themePublisherFactory,
         )
     }
 
@@ -419,6 +503,48 @@ class CarLifeSessionTest {
                 failures += error
             }
             failed.countDown()
+        }
+    }
+
+    private class RecordingGpsPublisher : CarLifeGpsPublisher {
+        var startCount = 0
+        var closeCount = 0
+        val reportingChanges = mutableListOf<Boolean>()
+        val reportingChanged = CountDownLatch(2)
+
+        override fun start() {
+            startCount += 1
+        }
+
+        override fun setReportingEnabled(enabled: Boolean) {
+            synchronized(reportingChanges) {
+                reportingChanges += enabled
+            }
+            reportingChanged.countDown()
+        }
+
+        override fun close() {
+            closeCount += 1
+        }
+    }
+
+    private class RecordingThemePublisher : CarLifeThemePublisher {
+        var establishedCount = 0
+        var closeCount = 0
+        val appearanceUpdates = mutableListOf<com.geekplay.configuration.HostAppearance>()
+
+        override fun onEstablished() {
+            establishedCount += 1
+        }
+
+        override fun updateAppearance(
+            appearance: com.geekplay.configuration.HostAppearance,
+        ) {
+            appearanceUpdates += appearance
+        }
+
+        override fun close() {
+            closeCount += 1
         }
     }
 

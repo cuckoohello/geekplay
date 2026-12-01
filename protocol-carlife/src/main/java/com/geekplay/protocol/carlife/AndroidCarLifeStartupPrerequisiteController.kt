@@ -6,19 +6,17 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 
-/** Immutable Android prerequisite facts consumed by CarLife session orchestration. */
+/** Android capability facts. Neither microphone nor GPS grants are a transport prerequisite. */
 data class CarLifeStartupPrerequisiteState(
     val microphoneAvailable: Boolean,
-    val microphonePermissionResolved: Boolean,
-    val awaitingMicrophonePermission: Boolean = false,
-) {
-    val readyToStart: Boolean
-        get() = microphonePermissionResolved
-}
+    val preciseLocationAvailable: Boolean,
+    val awaitingLocationPermission: Boolean = false,
+)
 
 sealed interface CarLifeStartupPrerequisiteEvent {
-    data class MicrophonePermissionResolved(
-        val granted: Boolean,
+    data class LocationPermissionResolved(
+        val preciseLocationGranted: Boolean,
+        val approximateLocationGranted: Boolean,
     ) : CarLifeStartupPrerequisiteEvent
 }
 
@@ -33,66 +31,48 @@ class AndroidCarLifeStartupPrerequisiteController(
     private val activity: ComponentActivity,
     private val onEvent: (CarLifeStartupPrerequisiteEvent) -> Unit,
 ) {
-    var state: CarLifeStartupPrerequisiteState = currentState(
-        microphonePermissionResolved = false,
-    )
+    var state = CarLifeStartupPrerequisiteState(hasMicrophonePermission(), hasPreciseLocationPermission())
         private set
 
-    private val microphonePermission =
+    private val locationPermission =
         activity.registerForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { granted ->
+            ActivityResultContracts.RequestMultiplePermissions(),
+        ) { result ->
             state = state.copy(
-                microphoneAvailable = granted,
-                microphonePermissionResolved = true,
-                awaitingMicrophonePermission = false,
+                preciseLocationAvailable =
+                    result[Manifest.permission.ACCESS_FINE_LOCATION] == true,
+                awaitingLocationPermission = false,
             )
             onEvent(
-                CarLifeStartupPrerequisiteEvent.MicrophonePermissionResolved(granted),
+                CarLifeStartupPrerequisiteEvent.LocationPermissionResolved(
+                    preciseLocationGranted = state.preciseLocationAvailable,
+                    approximateLocationGranted =
+                        result[Manifest.permission.ACCESS_COARSE_LOCATION] == true,
+                ),
             )
         }
 
     fun refresh() {
-        val microphoneAvailable = hasMicrophonePermission()
-        state = currentState(
-            microphonePermissionResolved =
-                state.microphonePermissionResolved || microphoneAvailable,
-        ).copy(
-            awaitingMicrophonePermission = state.awaitingMicrophonePermission,
+        state = state.copy(
+            microphoneAvailable = hasMicrophonePermission(),
+            preciseLocationAvailable = hasPreciseLocationPermission(),
         )
     }
 
-    /**
-     * Resolves the microphone capability exactly once per Activity lifetime.
-     *
-     * Permission denial is a resolved optional capability, not a permanent startup blocker:
-     * CarLife may continue without microphone uplink.
-     */
-    fun requestStartupPrerequisites() {
+    fun requestLocationPermission() {
         refresh()
-        if (
-            state.microphonePermissionResolved ||
-            state.awaitingMicrophonePermission
-        ) {
-            return
-        }
-        state = state.copy(awaitingMicrophonePermission = true)
-        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    private fun currentState(
-        microphonePermissionResolved: Boolean,
-    ): CarLifeStartupPrerequisiteState {
-        val microphoneAvailable = hasMicrophonePermission()
-        return CarLifeStartupPrerequisiteState(
-            microphoneAvailable = microphoneAvailable,
-            microphonePermissionResolved =
-                microphonePermissionResolved || microphoneAvailable,
-        )
+        if (state.preciseLocationAvailable || state.awaitingLocationPermission) return
+        state = state.copy(awaitingLocationPermission = true)
+        locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
     private fun hasMicrophonePermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasPreciseLocationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 }

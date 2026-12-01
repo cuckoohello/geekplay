@@ -98,6 +98,200 @@ class HostConnectionHomeModelTest {
     }
 
     @Test
+    fun failedDeviceRefreshExplainsTheFailureAndKeepsRetryAvailable() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        capabilities = defaultCapabilities(),
+                        discovery = HostConnectionDiscoveryUiState(
+                            failedMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(HostConnectionPrimaryAction.REFRESH_DEVICES, model.primaryAction)
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_wireless_device_refresh_failed),
+            model.stage,
+        )
+        assertEquals(
+            HostConnectionText.Resource(
+                R.string.host_ui_wireless_device_refresh_failed_help,
+            ),
+            model.help,
+        )
+        assertTrue(model.primaryEnabled)
+        assertTrue(model.needsAttention)
+    }
+
+    @Test
+    fun disabledBluetoothOffersTheTypedSettingsAction() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        capabilities = defaultCapabilities().map { capability ->
+                            if (capability.methodKey == method) {
+                                capability.copy(
+                                    setupAction =
+                                        HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+                                )
+                            } else {
+                                capability
+                            }
+                        },
+                        discovery = HostConnectionDiscoveryUiState(
+                            failedMethods = setOf(method),
+                            setupRequiredMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(HostConnectionPrimaryAction.OPEN_SETUP, model.primaryAction)
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_action_enable_bluetooth),
+            model.help,
+        )
+        assertEquals(HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS, model.setupAction)
+        assertTrue(model.primaryEnabled)
+        assertTrue(model.needsAttention)
+    }
+
+    @Test
+    fun unavailableBluetoothDisablesTheWirelessAction() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        capabilities = defaultCapabilities(),
+                        discovery = HostConnectionDiscoveryUiState(
+                            unavailableMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(HostConnectionPrimaryAction.UNAVAILABLE, model.primaryAction)
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_wireless_device_unavailable),
+            model.stage,
+        )
+        assertFalse(model.primaryEnabled)
+        assertFalse(model.needsAttention)
+    }
+
+    @Test
+    fun failedRefreshWithRetainedCandidateKeepsConnectionAvailable() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val candidate = HostWirelessProjectionCandidate(
+            id = "iphone",
+            name = "iPhone",
+            detail = "Paired",
+            methodKey = method,
+        )
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        capabilities = defaultCapabilities(),
+                        discovery = HostConnectionDiscoveryUiState(
+                            candidates = listOf(candidate),
+                            selectedCandidateIds = mapOf(method to candidate.id),
+                            failedMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE,
+            model.primaryAction,
+        )
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_wireless_device_refresh_failed),
+            model.stage,
+        )
+        assertEquals(candidate.id, model.selectedCandidateId)
+        assertTrue(model.candidateSelectionVisible)
+        assertFalse(model.candidateSelectionEnabled)
+        assertTrue(model.primaryEnabled)
+        assertTrue(model.needsAttention)
+    }
+
+    @Test
+    fun staleDiscoveryFailureDoesNotOverrideAnActiveSession() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        phase = HostConnectionPhase.CONNECTED,
+                        activeMethod = method,
+                        capabilities = defaultCapabilities(),
+                        disconnectEnabled = true,
+                        returnToProjectionEnabled = true,
+                        discovery = HostConnectionDiscoveryUiState(
+                            failedMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            HostConnectionPrimaryAction.RETURN_TO_PROJECTION,
+            model.primaryAction,
+        )
+        assertFalse(model.needsAttention)
+    }
+
+    @Test
+    fun staleDiscoveryFailureDoesNotOverrideAnUnavailableMethod() {
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val unavailableReason = "Wireless projection is disabled"
+        val model = requireNotNull(
+            resolve(
+                state(
+                    connection = HostConnectionUiState(
+                        capabilities = listOf(
+                            testHostConnectionCapability(
+                                protocol = method.protocol,
+                                kind = ConnectionMethodKind.WIRELESS,
+                                available = false,
+                                unavailableReason = unavailableReason,
+                                methodKey = method,
+                                initiation = ConnectionInitiation.SELECT_DEVICE,
+                            ),
+                        ),
+                        discovery = HostConnectionDiscoveryUiState(
+                            failedMethods = setOf(method),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(HostConnectionPrimaryAction.UNAVAILABLE, model.primaryAction)
+        assertEquals(HostConnectionText.Text(unavailableReason), model.stage)
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_connection_help),
+            model.help,
+        )
+        assertFalse(model.primaryEnabled)
+        assertFalse(model.needsAttention)
+    }
+
+    @Test
     fun carLifeWifiDirectAutomaticallySelectsItsOnlyDevice() {
         val candidate = HostWirelessProjectionCandidate(
             id = "bt:AA:BB:CC:DD:EE:FF",

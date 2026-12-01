@@ -26,7 +26,6 @@ dependencies {
     implementation(project(":product-settings"))
     implementation(project(":vehicle-domain"))
     implementation(libs.androidx.core)
-    testImplementation(project(":ui-xcertplay"))
     testImplementation(project(":ui-geekplay"))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")

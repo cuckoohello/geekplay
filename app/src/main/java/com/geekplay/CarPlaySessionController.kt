@@ -11,7 +11,6 @@ import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.protocol.carplay.AttachCarPlayResult
 import com.geekplay.protocol.carplay.CarPlayConnection
 import com.geekplay.protocol.carplay.CarPlayLaunchRequest
-import com.geekplay.protocol.carplay.CarPlayRotationLayout
 import com.geekplay.protocol.carplay.CarPlaySessionObserver
 import com.geekplay.protocol.carplay.ReconcileCarPlayResult
 import com.geekplay.protocol.carplay.StartCarPlayResult
@@ -27,7 +26,6 @@ import java.util.concurrent.Executor
 
 internal data class CarPlaySessionAttachment(
     val displaySize: DisplaySize,
-    val rotationLayout: CarPlayRotationLayout?,
     val reusedAirPlayService: Boolean,
 )
 
@@ -94,9 +92,6 @@ internal class CarPlaySessionController(
 
     val screenStreamActive: Boolean
         get() = synchronized(stateLock) { screenStreamTypes.isNotEmpty() }
-
-    val rotationLayout: CarPlayRotationLayout?
-        get() = synchronized(stateLock) { connection?.rotationLayout }
 
     val displaySize: DisplaySize?
         get() = synchronized(stateLock) { connection?.displaySize }
@@ -265,7 +260,7 @@ internal class CarPlaySessionController(
         return next.attachment()
     }
 
-    private fun detachHostConnection(): CarPlayConnection? {
+    internal fun detachHostConnection(): CarPlayConnection? {
         val (previous, streamWasActive) = synchronized(stateLock) {
             generation += 1
             activeGeneration = null
@@ -363,7 +358,6 @@ internal class CarPlaySessionController(
     private fun CarPlayConnection.attachment(): CarPlaySessionAttachment =
         CarPlaySessionAttachment(
             displaySize = displaySize,
-            rotationLayout = rotationLayout,
             reusedAirPlayService = reusedAirPlayService,
         )
 }

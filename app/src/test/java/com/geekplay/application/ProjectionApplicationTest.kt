@@ -474,6 +474,54 @@ class ProjectionApplicationTest {
     }
 
     @Test
+    fun explicitDisconnectAtRecoveryReconnectRollsBackWithoutOpeningAnotherSession() {
+        val backend = FakeRecoveryBackend()
+        val application = testApplication(recoveryBackend = backend)
+        val failed = FakeSession()
+        application.start(failed)
+        failed.observer.onStatus(recoverableFailure())
+        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
+        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 4_000)
+        assertEquals(ProjectionPhase.RECOVERING, application.phase)
+
+        application.disconnectByUser()
+
+        assertTrue(application.userDisconnected)
+        assertEquals(ProjectionPhase.IDLE, application.phase)
+        assertTrue(backend.calls.contains("rollback"))
+        assertEquals(StartCarPlayResult.Busy, application.startRecoveryCarPlay(awaiting.caseId, launchRequest(), observer))
+        assertTrue(application.allowExplicitConnection())
+    }
+
+    @Test
+    fun recoveryCannotInstallASecondSessionWhileTheFirstFailureIsWaitingForRollback() {
+        val pending = ManualExecutor()
+        var defer = false
+        var created = 0
+        val reconnecting = FakeSession()
+        val application = testApplication(
+            recoveryBackend = FakeRecoveryBackend(),
+            recoveryExecutor = Executor { if (defer) pending.execute(it) else it.run() },
+            createCarPlaySession = { created++; reconnecting },
+        )
+        val failed = FakeSession()
+        application.start(failed)
+        failed.observer.onStatus(recoverableFailure())
+        val caseId = (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
+        application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
+        assertTrue(application.startRecoveryCarPlay(caseId, launchRequest(), observer) is StartCarPlayResult.Started)
+
+        defer = true
+        reconnecting.observer.onSessionEnded()
+        assertTrue(application.recoveryState is ProjectionRecoveryState.Reconnect)
+        assertEquals(StartCarPlayResult.Busy, application.startRecoveryCarPlay(caseId, launchRequest(), observer))
+        assertEquals(1, created)
+        defer = false
+        pending.runNext()
+        assertEquals(ProjectionPhase.IDLE, application.phase)
+    }
+
+    @Test
     fun failedRecoveryReconnectClosesProjectionBeforeFirmwareRollback() {
         val events = mutableListOf<String>()
         val backend = FakeRecoveryBackend(
@@ -779,7 +827,6 @@ class ProjectionApplicationTest {
     ) : CarPlaySession {
         override val connectionMethod = CarPlayConnectionMethods.WIRELESS
         override val displaySize = DisplaySize(1_280, 720)
-        override val rotationLayout = null
         override var hasActiveAirPlayAttachment = false
         var startCalls = 0
         var attachCalls = 0
@@ -824,7 +871,6 @@ class ProjectionApplicationTest {
         override fun detachSurface(surface: Surface) = Unit
         override fun sendTouch(contacts: List<AirPlayContact>): Boolean = true
         override fun setNightMode(night: Boolean) = Unit
-        override fun updateDisplay(size: DisplaySize): Boolean = true
         override fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) = Unit
         override fun close() = Unit
     }
@@ -844,6 +890,10 @@ class ProjectionApplicationTest {
         override fun start() {
             startCalls++
         }
+
+        override fun updateAppearance(
+            appearance: com.geekplay.configuration.HostAppearance,
+        ) = Unit
 
         override fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation {
             attachCalls++

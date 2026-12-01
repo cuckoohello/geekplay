@@ -5,7 +5,8 @@
       "id": "geely",
       "facts": {
         "presentation": {
-          "defaultVehicleName": "GEELY"
+          "defaultVehicleName": "GEELY",
+          "defaultDarkAppearance": true
         },
         "capabilities": [
           "OEM_VOICE_INPUT"
@@ -42,7 +43,8 @@
           "READ_ONLY_PLATFORM_DIAGNOSTICS",
           "CENTER_CONSOLE_MEDIA_INPUT",
           "VEHICLE_STATUS",
-          "DAYTIME_RUNNING_LIGHT_CONTROL"
+          "DAYTIME_RUNNING_LIGHT_CONTROL",
+          "EXTERNAL_PROJECTION_CONTROLLER_RECOVERY"
         ],
         "vehicleStatus": {
           "chargingConnectors": [

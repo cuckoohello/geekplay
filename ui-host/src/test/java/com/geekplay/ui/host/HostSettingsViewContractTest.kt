@@ -1,6 +1,9 @@
 package com.geekplay.ui.host
 
 import android.content.Context
+import com.geekplay.ui.geekplay.geekPlayHostPalette
+import com.geekplay.ui.geekplay.GeekPlayHostUiShell
+import com.geekplay.ui.geekplay.GeekPlayHostUi
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
@@ -24,7 +27,6 @@ import android.widget.TextView
 import androidx.core.widget.TextViewCompat
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.HostSettings
-import com.geekplay.configuration.HostUiId
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
@@ -39,9 +41,6 @@ import com.geekplay.projection.ProtocolSettingsChange
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.projection.ProtocolSettingsValue
-import com.geekplay.ui.xcertplay.XcertPlayHostUiProvider
-import com.geekplay.ui.xcertplay.XcertPlayWaitingUi
-import com.geekplay.ui.geekplay.GeekPlayHostUiProvider
 import com.geekplay.ui.geekplay.GeekPlayWaitingUi
 import com.geekplay.ui.geekplay.HostSettingsScrollSnapshot
 import com.geekplay.ui.geekplay.HostSettingsScrollState
@@ -70,62 +69,36 @@ class HostSettingsViewContractTest {
     private val productIdentity = ProductIdentity("Test Product", "test-product")
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
-    private val uiCatalog = HostUiCatalog(
-        listOf(GeekPlayHostUiProvider, XcertPlayHostUiProvider),
-    )
 
     @Test
-    fun adaptersOwnDifferentInformationArchitecturesWithoutChangingSettingsSemantics() {
-        val geekPlay = createSettingsView(HostUiId("geekplay")).first
-        val xcertPlay = createSettingsView(HostUiId("xcertplay")).first
+    fun geekPlayKeepsItsFiveSettingsCategories() {
+        val geekPlay = createSettingsView().first
 
         assertEquals(
             setOf("CONNECTION", "DRIVING", "DISPLAY", "SOUND", "SYSTEM"),
             geekPlay.view.categoryTags(),
         )
-        assertEquals(null, xcertPlay.view.findViewById<View?>(R.id.host_settings_navigation))
-        assertEquals(null, xcertPlay.view.findViewById<View?>(R.id.host_settings_navigation_rail))
-        assertEquals(
-            "XCERTPLAY",
-            xcertPlay.view.findViewById<View>(R.id.host_settings_workspace).tag,
-        )
         assertTrue(geekPlay.view.findTagged("CONNECTION").isSelected)
-        assertTrue(
-            xcertPlay.view.visibleText().contains(
-                context.getString(R.string.host_settings_xcertplay_title),
-            ),
-        )
-        assertTrue(
-            xcertPlay.view.visibleText().contains(
-                context.getString(R.string.host_settings_save_and_reconnect),
-            ),
-        )
-
         geekPlay.close()
-        xcertPlay.close()
     }
 
     @Test
     @Config(sdk = [23])
-    fun bothSettingsInterfacesRenderOnTheOldestRobolectricSdk() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val settingsView = createSettingsView(mode).first
+    fun settingsRenderOnTheOldestRobolectricSdk() {
+        val settingsView = createSettingsView().first
+        settingsView.view.layoutAt(1_280, 720)
+        categoryNames().forEach { category ->
+            assertTrue(settingsView.view.findTagged(category).performClick())
             settingsView.view.layoutAt(1_280, 720)
-            if (mode == HostUiId("geekplay")) {
-                categoryNames(mode).forEach { category ->
-                    assertTrue(settingsView.view.findTagged(category).performClick())
-                    settingsView.view.layoutAt(1_280, 720)
-                }
-            }
-            assertWorkspaceHasMeasuredText(settingsView.view, "$mode on API 21")
-            settingsView.close()
         }
+        assertWorkspaceHasMeasuredText(settingsView.view, "GeekPlay on API 21")
+        settingsView.close()
     }
 
     @Test
     fun geekPlayCloseSavesTheCurrentDraftDirectly() {
         val (settingsView, intents) = createSettingsView(
-            HostUiId("geekplay"),
+
         )
 
         settingsView.view.findSwitch(
@@ -165,7 +138,7 @@ class HostSettingsViewContractTest {
 
     @Test
     fun connectionPagesPresentProtocolsInParallelWithoutAProtocolSelector() {
-        val (geekPlay, _) = createSettingsView(HostUiId("geekplay"))
+        val (geekPlay, _) = createSettingsView()
         val geekPlayLabels = geekPlay.view.descendants()
             .filterIsInstance<TextView>()
             .map { it.text.toString() }
@@ -183,23 +156,6 @@ class HostSettingsViewContractTest {
         )
         geekPlay.close()
 
-        val (xcertPlay, _) = createSettingsView(HostUiId("xcertplay"))
-        xcertPlay.view.findTagged("CONNECTION").performClick()
-        val labels = xcertPlay.view.descendants()
-            .filterIsInstance<TextView>()
-            .map { it.text.toString() }
-            .toList()
-        assertFalse(labels.contains(context.getString(R.string.host_settings_current_connection)))
-        assertTrue(labels.contains("CarPlay"))
-        assertTrue(labels.contains("CarLife"))
-        assertTrue(labels.contains("CarPlay wired connection"))
-        assertTrue(labels.contains("CarLife wireless connection"))
-        assertTrue(
-            xcertPlay.view.descendants()
-            .filterIsInstance<Button>()
-                .none { it.text == "CarPlay" || it.text == "CarLife" },
-        )
-        xcertPlay.close()
     }
 
     @Test
@@ -212,28 +168,23 @@ class HostSettingsViewContractTest {
                 disconnectEnabled = true,
             ),
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val settingsView = createSettingsView(mode, initialState = connected).first
-            if (mode == HostUiId("xcertplay")) {
-                settingsView.view.findTagged("CONNECTION").performClick()
-            }
+        val settingsView = createSettingsView( initialState = connected).first
 
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any {
-                        it.text == context.getString(R.string.host_settings_current_connection)
-                    },
-            )
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .any {
-                        it.text == context.getString(R.string.host_settings_disconnect)
-                    },
-            )
-            settingsView.close()
-        }
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<TextView>()
+                .any {
+                    it.text == context.getString(R.string.host_settings_current_connection)
+                },
+        )
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .any {
+                    it.text == context.getString(R.string.host_settings_disconnect)
+                },
+        )
+        settingsView.close()
     }
 
     @Test
@@ -243,7 +194,7 @@ class HostSettingsViewContractTest {
         val home = HostConnectionHomeUi(
             context = context,
             productDisplayName = productIdentity.displayName,
-            palette = GeekPlayHostUiProvider.palette(dark = true),
+            palette = geekPlayHostPalette(dark = true),
             onOpenSettings = {},
             onRetryConnection = {},
             onConnectionCommand = intents::add,
@@ -325,45 +276,40 @@ class HostSettingsViewContractTest {
             available = true,
             methodKey = futureMethod,
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val initial = state().copy(
-                draft = testProductSettings(
-                    projection = testProjectionSettings(
-                        selectedMethodByProtocol =
-                            testProjectionSettings().selectedMethodByProtocol +
-                                (future to futureMethod.method),
-                    ),
+        val initial = state().copy(
+            draft = testProductSettings(
+                projection = testProjectionSettings(
+                    selectedMethodByProtocol =
+                        testProjectionSettings().selectedMethodByProtocol +
+                            (future to futureMethod.method),
                 ),
-                connection = HostConnectionUiState(
-                    capabilities = allConnectionCapabilities() + futureCapability,
-                ),
-            )
-            val (settingsView, intents) = createSettingsView(mode, initialState = initial)
-            if (mode == HostUiId("xcertplay")) {
-                settingsView.view.findTagged("CONNECTION").performClick()
-            }
+            ),
+            connection = HostConnectionUiState(
+                capabilities = allConnectionCapabilities() + futureCapability,
+            ),
+        )
+        val (settingsView, intents) = createSettingsView( initialState = initial)
 
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any { it.text == "Android Auto" },
-            )
-            val toggle = settingsView.view.findSwitch(
-                context.getString(
-                    R.string.host_settings_protocol_enabled,
-                    "Android Auto",
-                ),
-            )
-            assertTrue(toggle.isEnabled)
-            toggle.performClick()
-            assertEquals(
-                HostSettingsCommand.SetProtocolEnabled(future, false),
-                intents.filterIsInstance<
-                    HostSettingsCommand.SetProtocolEnabled
-                    >().single(),
-            )
-            settingsView.close()
-        }
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<TextView>()
+                .any { it.text == "Android Auto" },
+        )
+        val toggle = settingsView.view.findSwitch(
+            context.getString(
+                R.string.host_settings_protocol_enabled,
+                "Android Auto",
+            ),
+        )
+        assertTrue(toggle.isEnabled)
+        toggle.performClick()
+        assertEquals(
+            HostSettingsCommand.SetProtocolEnabled(future, false),
+            intents.filterIsInstance<
+                HostSettingsCommand.SetProtocolEnabled
+                >().single(),
+        )
+        settingsView.close()
     }
 
     @Test
@@ -377,200 +323,187 @@ class HostSettingsViewContractTest {
             methodKey = futureUsb,
             initiation = ConnectionInitiation.USB_ATTACH,
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val initial = state().copy(
-                draft = testProductSettings(
-                    projection = testProjectionSettings(
-                        selectedProtocol = future,
-                        selectedMethodByProtocol =
-                            testProjectionSettings().selectedMethodByProtocol +
-                                (future to ConnectionMethodId("wireless")),
-                    ),
+        val initial = state().copy(
+            draft = testProductSettings(
+                projection = testProjectionSettings(
+                    selectedProtocol = future,
+                    selectedMethodByProtocol =
+                        testProjectionSettings().selectedMethodByProtocol +
+                            (future to ConnectionMethodId("wireless")),
                 ),
-                connection = HostConnectionUiState(
-                    capabilities = allConnectionCapabilities() +
-                        futureCapability +
-                        testHostConnectionCapability(
-                            protocol = future,
-                            kind = ConnectionMethodKind.WIRELESS,
-                            available = true,
-                            methodKey = ConnectionMethodKey(
-                                future,
-                                ConnectionMethodId("wireless"),
-                            ),
+            ),
+            connection = HostConnectionUiState(
+                capabilities = allConnectionCapabilities() +
+                    futureCapability +
+                    testHostConnectionCapability(
+                        protocol = future,
+                        kind = ConnectionMethodKind.WIRELESS,
+                        available = true,
+                        methodKey = ConnectionMethodKey(
+                            future,
+                            ConnectionMethodId("wireless"),
                         ),
-                ),
-            )
-            val (settingsView, intents) = createSettingsView(mode, initialState = initial)
-            if (mode == HostUiId("xcertplay")) {
-                settingsView.view.findTagged("CONNECTION").performClick()
-            }
+                    ),
+            ),
+        )
+        val (settingsView, intents) = createSettingsView( initialState = initial)
 
-            val toggle = settingsView.view.descendants()
-                .filterIsInstance<Switch>()
-                .single {
-                    it.contentDescription ==
-                        context.getString(
-                            R.string.host_settings_protocol_wired_enabled,
-                            "Android Auto",
-                        )
-                }
-            assertTrue(toggle.isEnabled)
-            toggle.performClick()
-            assertEquals(
-                HostSettingsCommand.SetConnectionKindEnabled(
-                    future,
-                    ConnectionMethodKind.USB,
-                    false,
-                ),
-                intents.filterIsInstance<
-                    HostSettingsCommand.SetConnectionKindEnabled
-                    >().last(),
-            )
-            settingsView.close()
-        }
+        val toggle = settingsView.view.descendants()
+            .filterIsInstance<Switch>()
+            .single {
+                it.contentDescription ==
+                    context.getString(
+                        R.string.host_settings_protocol_wired_enabled,
+                        "Android Auto",
+                    )
+            }
+        assertTrue(toggle.isEnabled)
+        toggle.performClick()
+        assertEquals(
+            HostSettingsCommand.SetConnectionKindEnabled(
+                future,
+                ConnectionMethodKind.USB,
+                false,
+            ),
+            intents.filterIsInstance<
+                HostSettingsCommand.SetConnectionKindEnabled
+                >().last(),
+        )
+        settingsView.close()
     }
 
     @Test
-    fun bothInterfacesRenderThirdProtocolDisplayAndAudioContributions() {
+    fun geekPlayRenderThirdProtocolDisplayAndAudioContributions() {
         val future = ProtocolId("future-projection")
         val key = ProtocolSettingsKey(future, FutureProtocolSettings::class.java)
         val initialSettings = FutureProtocolSettings()
         val contribution = FakeProtocolSettingsContribution(key)
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val initial = state().copy(
-                draft = testProductSettings(
-                    projection = testProjectionSettings(
-                        selectedProtocol = future,
-                        selectedMethodByProtocol =
-                            mapOf(future to ConnectionMethodId("usb")),
-                    ),
+        val initial = state().copy(
+            settingsProtocol = future,
+            draft = testProductSettings(
+                projection = testProjectionSettings(
+                    selectedProtocol = future,
+                    selectedMethodByProtocol =
+                        mapOf(future to ConnectionMethodId("usb")),
                 ),
-                protocolSettings =
-                    ProtocolSettingsSnapshot.EMPTY.with(key, initialSettings),
-                protocolSettingsContributions =
-                    HostProtocolSettingsContributionCatalog(listOf(contribution)),
-                connection = HostConnectionUiState(
-                    capabilities = listOf(
-                        testHostConnectionCapability(
-                            protocol = future,
-                            kind = ConnectionMethodKind.USB,
-                            available = true,
-                            methodKey = ConnectionMethodKey(
-                                future,
-                                ConnectionMethodId("usb"),
-                            ),
+            ),
+            protocolSettings =
+                ProtocolSettingsSnapshot.EMPTY.with(key, initialSettings),
+            protocolSettingsContributions =
+                HostProtocolSettingsContributionCatalog(listOf(contribution)),
+            connection = HostConnectionUiState(
+                capabilities = listOf(
+                    testHostConnectionCapability(
+                        protocol = future,
+                        kind = ConnectionMethodKind.USB,
+                        available = true,
+                        methodKey = ConnectionMethodKey(
+                            future,
+                            ConnectionMethodId("usb"),
                         ),
                     ),
                 ),
-            )
-            val (settingsView, intents) = createSettingsView(mode, initialState = initial)
+            ),
+        )
+        val (settingsView, intents) = createSettingsView( initialState = initial)
 
-            assertTrue(
-                "USB-only protocols must not expose a wireless Connect action",
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .none {
-                        it.text == context.getString(R.string.host_ui_connect_now)
-                    },
-            )
-            if (mode == HostUiId("geekplay")) {
-                settingsView.view.findTagged("DISPLAY").performClick()
-            }
-            val displayWorkspace = settingsView.view.findViewById<View>(
+        assertTrue(
+            "USB-only protocols must not expose a wireless Connect action",
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .none {
+                    it.text == context.getString(R.string.host_ui_connect_now)
+                },
+        )
+        settingsView.view.findTagged("DISPLAY").performClick()
+        val displayWorkspace = settingsView.view.findViewById<View>(
+            R.id.host_settings_workspace,
+        )
+        settingsView.view.findSwitch("Future display option").performClick()
+        assertEquals(
+            HostSettingsCommand.ChangeProtocolSettings(
+                ProtocolSettingsChange(
+                    key,
+                    FutureProtocolSettings(displayEnabled = true),
+                ),
+            ),
+            intents.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last(),
+        )
+        assertTrue(
+            displayWorkspace === settingsView.view.findViewById<View>(
                 R.id.host_settings_workspace,
-            )
-            settingsView.view.findSwitch("Future display option").performClick()
-            assertEquals(
-                HostSettingsCommand.ChangeProtocolSettings(
-                    ProtocolSettingsChange(
-                        key,
-                        FutureProtocolSettings(displayEnabled = true),
-                    ),
-                ),
-                intents.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last(),
-            )
-            assertTrue(
-                displayWorkspace === settingsView.view.findViewById<View>(
-                    R.id.host_settings_workspace,
-                ),
-            )
-            assertTrue(settingsView.view.findSwitch("Future display option").isChecked)
+            ),
+        )
+        assertTrue(settingsView.view.findSwitch("Future display option").isChecked)
 
-            if (mode == HostUiId("geekplay")) {
-                settingsView.view.findTagged("SOUND").performClick()
-            }
-            settingsView.view.findSwitch("Future audio option").performClick()
-            assertEquals(
-                HostSettingsCommand.ChangeProtocolSettings(
-                    ProtocolSettingsChange(
-                        key,
-                        FutureProtocolSettings(
-                            displayEnabled = true,
-                            audioEnabled = true,
-                        ),
+        settingsView.view.findTagged("SOUND").performClick()
+        settingsView.view.findSwitch("Future audio option").performClick()
+        assertEquals(
+            HostSettingsCommand.ChangeProtocolSettings(
+                ProtocolSettingsChange(
+                    key,
+                    FutureProtocolSettings(
+                        displayEnabled = true,
+                        audioEnabled = true,
                     ),
                 ),
-                intents.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last(),
-            )
-            settingsView.close()
-        }
+            ),
+            intents.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last(),
+        )
+        settingsView.close()
     }
 
     @Test
     fun dynamicProtocolStatusRefreshKeepsTheSettingsWorkspace() {
         val future = ProtocolId("future-projection")
         val contribution = DynamicStatusContribution(future)
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val initial = state().copy(
-                draft = testProductSettings(
-                    projection = testProjectionSettings(
-                        selectedProtocol = future,
-                        selectedMethodByProtocol =
-                            mapOf(future to ConnectionMethodId("usb")),
-                    ),
+        val initial = state().copy(
+            settingsProtocol = future,
+            draft = testProductSettings(
+                projection = testProjectionSettings(
+                    selectedProtocol = future,
+                    selectedMethodByProtocol =
+                        mapOf(future to ConnectionMethodId("usb")),
                 ),
-                protocolSettingsContributions =
-                    HostProtocolSettingsContributionCatalog(listOf(contribution)),
-                protocolUiState = DynamicStatusUiState("Waiting"),
-                connection = HostConnectionUiState(
-                    capabilities = listOf(
-                        testHostConnectionCapability(
-                            protocol = future,
-                            kind = ConnectionMethodKind.USB,
-                            available = true,
-                            methodKey = ConnectionMethodKey(
-                                future,
-                                ConnectionMethodId("usb"),
-                            ),
+            ),
+            protocolSettingsContributions =
+                HostProtocolSettingsContributionCatalog(listOf(contribution)),
+            protocolUiState = DynamicStatusUiState("Waiting"),
+            connection = HostConnectionUiState(
+                capabilities = listOf(
+                    testHostConnectionCapability(
+                        protocol = future,
+                        kind = ConnectionMethodKind.USB,
+                        available = true,
+                        methodKey = ConnectionMethodKey(
+                            future,
+                            ConnectionMethodId("usb"),
                         ),
                     ),
                 ),
-            )
-            val (settingsView, _) = createSettingsView(mode, initialState = initial)
-            if (mode == HostUiId("geekplay")) {
-                settingsView.view.findTagged("DISPLAY").performClick()
-            }
-            val workspace = settingsView.view.findViewById<View>(
+            ),
+        )
+        val (settingsView, _) = createSettingsView( initialState = initial)
+        settingsView.view.findTagged("DISPLAY").performClick()
+        val workspace = settingsView.view.findViewById<View>(
+            R.id.host_settings_workspace,
+        )
+
+        settingsView.render(
+            initial.copy(protocolUiState = DynamicStatusUiState("Ready")),
+        )
+
+        assertTrue(
+            workspace === settingsView.view.findViewById<View>(
                 R.id.host_settings_workspace,
-            )
-
-            settingsView.render(
-                initial.copy(protocolUiState = DynamicStatusUiState("Ready")),
-            )
-
-            assertTrue(
-                workspace === settingsView.view.findViewById<View>(
-                    R.id.host_settings_workspace,
-                ),
-            )
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any { it.text == "Ready" },
-            )
-            settingsView.close()
-        }
+            ),
+        )
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<TextView>()
+                .any { it.text == "Ready" },
+        )
+        settingsView.close()
     }
 
     @Test
@@ -596,85 +529,79 @@ class HostSettingsViewContractTest {
         val wifiDirectCapability = allConnectionCapabilities()
             .single { it.methodKey == wifiDirect }
             .copy(networkModes = setOf(WirelessHotspotMode.WIFI_P2P))
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val initial = state().copy(
-                draft = testProductSettings(
-                    projection = testProjectionSettings(
-                        selectedProtocol = ProtocolId("carlife"),
-                    ),
+        val initial = state().copy(
+            draft = testProductSettings(
+                projection = testProjectionSettings(
+                    selectedProtocol = ProtocolId("carlife"),
                 ),
-                connection = HostConnectionUiState(
-                    capabilities = allConnectionCapabilities()
-                        .filterNot { it.methodKey == wifiDirect } +
-                        wifiDirectCapability +
-                        hotspotCapability,
-                ),
-            )
-            val (settingsView, intents) = createSettingsView(mode, initialState = initial)
-            if (mode == HostUiId("xcertplay")) {
-                settingsView.view.findTagged("CONNECTION").performClick()
-            }
+            ),
+            connection = HostConnectionUiState(
+                capabilities = allConnectionCapabilities()
+                    .filterNot { it.methodKey == wifiDirect } +
+                    wifiDirectCapability +
+                    hotspotCapability,
+            ),
+        )
+        val (settingsView, intents) = createSettingsView( initialState = initial)
 
-            val direct = settingsView.view.findButton(
-                context.getString(R.string.host_settings_wifi_p2p),
-            )
-            val hotspotButton = settingsView.view.findButton(
-                context.getString(R.string.host_settings_local_only_hotspot),
-            )
-            val manual = settingsView.view.findButton(
-                context.getString(R.string.host_settings_manual_hotspot),
-            )
-            assertEquals(direct.parent, hotspotButton.parent)
-            assertEquals(direct.parent, manual.parent)
-            assertTrue(direct.topIn(settingsView.view) == hotspotButton.topIn(settingsView.view))
-            assertTrue(direct.topIn(settingsView.view) == manual.topIn(settingsView.view))
-            hotspotButton.performClick()
+        val direct = settingsView.view.findButton(
+            context.getString(R.string.host_settings_wifi_p2p),
+        )
+        val hotspotButton = settingsView.view.findButton(
+            context.getString(R.string.host_settings_local_only_hotspot),
+        )
+        val manual = settingsView.view.findButton(
+            context.getString(R.string.host_settings_manual_hotspot),
+        )
+        assertEquals(direct.parent, hotspotButton.parent)
+        assertEquals(direct.parent, manual.parent)
+        assertTrue(direct.topIn(settingsView.view) == hotspotButton.topIn(settingsView.view))
+        assertTrue(direct.topIn(settingsView.view) == manual.topIn(settingsView.view))
+        hotspotButton.performClick()
 
-            val change = HostSettingsCommand.ChangeConnectionPreferences(
-                methodKey = hotspot,
-                network = ProjectionNetworkSettings(
-                    wirelessHotspotMode =
-                        WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                ),
-            )
-            assertEquals(
-                if (mode == HostUiId("geekplay")) {
-                    listOf(change, HostSettingsCommand.Persist)
-                } else {
-                    listOf(change)
-                },
-                intents,
-            )
-            settingsView.close()
-        }
+        val change = HostSettingsCommand.ChangeConnectionPreferences(
+            methodKey = hotspot,
+            network = ProjectionNetworkSettings(
+                wirelessHotspotMode =
+                    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+            ),
+        )
+        assertEquals(
+            listOf(change, HostSettingsCommand.Persist),
+            intents,
+        )
+        settingsView.close()
     }
 
     @Test
-    fun geekPlaySettingsLogoIsPortraitOnlyAndHasNoSettingsSubtitle() {
+    fun geekPlaySettingsLogoAppearsInTheRailHeaderAtEverySize() {
         val orientations = listOf(
+            // The rail is the persistent navigation chrome, so its header owns the product logo
+            // at every window size.
             LayoutCase(
                 widthPixels = 1_080,
                 heightPixels = 1_920,
                 densityDpi = DisplayMetrics.DENSITY_XXHIGH,
-                expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-                expectedRailWidthDp = null,
+                expectedNavigationOrientation = LinearLayout.VERTICAL,
+                expectedRailWidthDp = 72,
                 expectsColumns = false,
+                expectsIconOnlyNavigation = true,
             ) to 1,
             LayoutCase(
                 widthPixels = 1_920,
                 heightPixels = 1_080,
                 densityDpi = DisplayMetrics.DENSITY_XXHIGH,
                 expectedNavigationOrientation = LinearLayout.VERTICAL,
-                expectedRailWidthDp = 72,
+                expectedRailWidthDp = 96,
                 expectsColumns = false,
-                expectsIconOnlyNavigation = true,
-            ) to 0,
+                expectsIconOnlyNavigation = false,
+            ) to 1,
         )
 
         orientations.forEach { (profile, expectedLogoCount) ->
             val sizedContext = sizedContext(profile)
             val (settingsView, _) =
-                createSettingsView(HostUiId("geekplay"), sizedContext)
+                createSettingsView( sizedContext)
             val productLogoDescription = sizedContext.getString(
                 R.string.host_ui_product_logo,
                 productIdentity.displayName,
@@ -732,31 +659,29 @@ class HostSettingsViewContractTest {
 
     @Test
     fun safeAreaEditorOccupiesLayoutBetweenChrome() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val (settingsView, _) = createSettingsView(mode)
-            settingsView.render(
-                state().copy(
-                    protocolUiState = carPlayUiState(
-                        safeAreaEditor = HostSafeAreaEditorUiState(
-                            sourceSize = DisplaySize(1_920, 1_080),
-                            area = DisplayArea(100, 80, 1_800, 1_000),
-                        ),
+        val (settingsView, _) = createSettingsView()
+        settingsView.render(
+            state().copy(
+                protocolUiState = carPlayUiState(
+                    safeAreaEditor = HostSafeAreaEditorUiState(
+                        sourceSize = DisplaySize(1_920, 1_080),
+                        area = DisplayArea(100, 80, 1_800, 1_000),
                     ),
                 ),
-            )
+            ),
+        )
 
-            val editor = settingsView.view.descendants()
-                .filterIsInstance<HostSafeAreaEditorView>()
-                .single()
-            val parent = editor.parent as LinearLayout
-            val editorIndex = parent.indexOfChild(editor)
-            assertTrue(editorIndex > 0)
-            assertEquals(parent.childCount - 1, editorIndex)
-            assertEquals(0, (editor.layoutParams as LinearLayout.LayoutParams).height)
-            assertEquals(1f, (editor.layoutParams as LinearLayout.LayoutParams).weight)
+        val editor = settingsView.view.descendants()
+            .filterIsInstance<HostSafeAreaEditorView>()
+            .single()
+        val parent = editor.parent as LinearLayout
+        val editorIndex = parent.indexOfChild(editor)
+        assertTrue(editorIndex > 0)
+        assertEquals(parent.childCount - 1, editorIndex)
+        assertEquals(0, (editor.layoutParams as LinearLayout.LayoutParams).height)
+        assertEquals(1f, (editor.layoutParams as LinearLayout.LayoutParams).weight)
 
-            settingsView.close()
-        }
+        settingsView.close()
     }
 
     @Test
@@ -764,7 +689,7 @@ class HostSettingsViewContractTest {
         var changedArea: DisplayArea? = null
         var saveCount = 0
         var cancelCount = 0
-        val (settingsView, intents) = createSettingsView(HostUiId("geekplay"))
+        val (settingsView, intents) = createSettingsView()
         settingsView.render(
             state().copy(
                 protocolUiState = carPlayUiState(
@@ -804,68 +729,66 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun safeAreaDraftRefreshKeepsTheEditorInstanceInBothModes() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            lateinit var settingsView: HostSettingsView
-            val sourceSize = DisplaySize(1_000, 600)
-            val initialArea = DisplayArea(100, 60, 900, 540)
-            fun editorState(area: DisplayArea): HostSafeAreaEditorUiState =
-                HostSafeAreaEditorUiState(
-                    sourceSize = sourceSize,
-                    area = area,
-                    onChange = { changed ->
-                        settingsView.render(
-                            state().copy(
-                                protocolUiState = carPlayUiState(
-                                    safeAreaEditor = editorState(changed),
-                                ),
+    fun safeAreaDraftRefreshKeepsTheEditorInstance() {
+        lateinit var settingsView: HostSettingsView
+        val sourceSize = DisplaySize(1_000, 600)
+        val initialArea = DisplayArea(100, 60, 900, 540)
+        fun editorState(area: DisplayArea): HostSafeAreaEditorUiState =
+            HostSafeAreaEditorUiState(
+                sourceSize = sourceSize,
+                area = area,
+                onChange = { changed ->
+                    settingsView.render(
+                        state().copy(
+                            protocolUiState = carPlayUiState(
+                                safeAreaEditor = editorState(changed),
                             ),
-                        )
-                    },
-                )
+                        ),
+                    )
+                },
+            )
 
-            settingsView = createSettingsView(mode).first
-            settingsView.render(
-                state().copy(
-                    protocolUiState = carPlayUiState(
-                        safeAreaEditor = editorState(initialArea),
-                    ),
+        settingsView = createSettingsView().first
+        settingsView.render(
+            state().copy(
+                protocolUiState = carPlayUiState(
+                    safeAreaEditor = editorState(initialArea),
                 ),
-            )
-            settingsView.view.layoutAt(1_000, 600)
-            val editor = settingsView.view.descendants()
+            ),
+        )
+        settingsView.view.layoutAt(1_000, 600)
+        val editor = settingsView.view.descendants()
+            .filterIsInstance<HostSafeAreaEditorView>()
+            .single()
+        editor.setArea(initialArea, sourceSize)
+        val boundsBefore = Rect(editor.left, editor.top, editor.right, editor.bottom)
+        val startX = editor.width * 0.1f
+        val movedX = editor.width * 0.15f
+        val centerY = editor.height * 0.5f
+
+        editor.onTouchEvent(
+            MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, startX, centerY, 0),
+        )
+        editor.onTouchEvent(
+            MotionEvent.obtain(0, 1, MotionEvent.ACTION_MOVE, movedX, centerY, 0),
+        )
+        editor.onTouchEvent(
+            MotionEvent.obtain(0, 2, MotionEvent.ACTION_UP, movedX, centerY, 0),
+        )
+        settingsView.view.layoutAt(1_000, 600)
+
+        assertEquals(
+            editor,
+            settingsView.view.descendants()
                 .filterIsInstance<HostSafeAreaEditorView>()
-                .single()
-            editor.setArea(initialArea, sourceSize)
-            val boundsBefore = Rect(editor.left, editor.top, editor.right, editor.bottom)
-            val startX = editor.width * 0.1f
-            val movedX = editor.width * 0.15f
-            val centerY = editor.height * 0.5f
-
-            editor.onTouchEvent(
-                MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, startX, centerY, 0),
-            )
-            editor.onTouchEvent(
-                MotionEvent.obtain(0, 1, MotionEvent.ACTION_MOVE, movedX, centerY, 0),
-            )
-            editor.onTouchEvent(
-                MotionEvent.obtain(0, 2, MotionEvent.ACTION_UP, movedX, centerY, 0),
-            )
-            settingsView.view.layoutAt(1_000, 600)
-
-            assertEquals(
-                editor,
-                settingsView.view.descendants()
-                    .filterIsInstance<HostSafeAreaEditorView>()
-                    .single(),
-            )
-            assertEquals(
-                boundsBefore,
-                Rect(editor.left, editor.top, editor.right, editor.bottom),
-            )
-            assertTrue(requireNotNull(editor.currentAreaForSource()).left > initialArea.left)
-            settingsView.close()
-        }
+                .single(),
+        )
+        assertEquals(
+            boundsBefore,
+            Rect(editor.left, editor.top, editor.right, editor.bottom),
+        )
+        assertTrue(requireNotNull(editor.currentAreaForSource()).left > initialArea.left)
+        settingsView.close()
     }
 
     @Test
@@ -883,12 +806,12 @@ class HostSettingsViewContractTest {
             english.getString(
                 R.string.host_settings_screen,
                 productIdentity.displayName,
-                GeekPlayHostUiProvider.settingsAccessibilityLabel,
+                "GeekPlay",
             ),
             chinese.getString(
                 R.string.host_settings_screen,
                 productIdentity.displayName,
-                GeekPlayHostUiProvider.settingsAccessibilityLabel,
+                "GeekPlay",
             ),
         )
     }
@@ -897,7 +820,7 @@ class HostSettingsViewContractTest {
     fun targetDisplaysUseExpectedNavigationAndContentGeometry() {
         targetProfiles.forEach { profile ->
             val sizedContext = sizedContext(profile)
-            val (geekPlay, _) = createSettingsView(HostUiId("geekplay"), sizedContext)
+            val (geekPlay, _) = createSettingsView( sizedContext)
             geekPlay.view.layoutAt(profile.widthPixels, profile.heightPixels)
 
             val navigation = geekPlay.view.findViewById<LinearLayout>(
@@ -916,33 +839,70 @@ class HostSettingsViewContractTest {
                 assertNotNull(rail)
                 assertEquals((profile.expectedRailWidthDp * density + 0.5f).toInt(), rail!!.layoutParams.width)
             }
-            assertEquals(
-                profile.expectsColumns,
-                geekPlay.view.findViewById<View?>(R.id.host_settings_content_columns) != null,
-            )
-            assertWorkspaceWithinHorizontalBounds(geekPlay.view, "GeekPlay workspace at $profile")
+            // A window wide enough for the three-pane settings layout replaces the two-column
+            // content area with a group list plus one detail pane.
+            val expectedThreePane =
+                HostLayoutSpec.resolve(
+                    widthPixels = profile.widthPixels,
+                    heightPixels = profile.heightPixels,
+                    density = density,
+                ).usesThreePaneContent
+            if (expectedThreePane) {
+                val groupList = geekPlay.view.findViewById<View?>(R.id.host_settings_group_list)
+                val detailPane = geekPlay.view.findViewById<View?>(R.id.host_settings_detail_pane)
+                assertNotNull("GeekPlay group list at $profile", groupList)
+                assertNotNull("GeekPlay detail pane at $profile", detailPane)
+                val threePaneSpec =
+                    HostLayoutSpec.resolve(
+                        widthPixels = profile.widthPixels,
+                        heightPixels = profile.heightPixels,
+                        density = density,
+                    )
+                assertEquals(
+                    "GeekPlay group list width at $profile",
+                    (threePaneSpec.listPaneWidthDp * density + 0.5f).toInt(),
+                    groupList!!.layoutParams.width,
+                )
+                assertEquals(
+                    "GeekPlay detail pane takes the remaining width at $profile",
+                    1f,
+                    (detailPane!!.layoutParams as LinearLayout.LayoutParams).weight,
+                )
+                assertTrue(
+                    "GeekPlay group list has rows at $profile",
+                    groupList.descendants().any { it.id == R.id.host_settings_group_row },
+                )
+                assertEquals(
+                    "GeekPlay keeps one detail column at $profile",
+                    null,
+                    geekPlay.view.findViewById<View?>(R.id.host_settings_content_columns),
+                )
+                assertWorkspaceWithinHorizontalBounds(
+                    geekPlay.view,
+                    "GeekPlay detail workspace at $profile",
+                )
+            } else {
+                assertEquals(
+                    "GeekPlay two-column content at $profile",
+                    profile.expectsColumns,
+                    geekPlay.view.findViewById<View?>(R.id.host_settings_content_columns) != null,
+                )
+                assertWorkspaceWithinHorizontalBounds(
+                    geekPlay.view,
+                    "GeekPlay workspace at $profile",
+                )
+            }
             geekPlay.close()
 
-            val (xcertPlay, _) = createSettingsView(HostUiId("xcertplay"), sizedContext)
-            xcertPlay.view.layoutAt(profile.widthPixels, profile.heightPixels)
-            assertEquals(null, xcertPlay.view.findViewById<View?>(R.id.host_settings_navigation))
-            assertEquals(null, xcertPlay.view.findViewById<View?>(R.id.host_settings_navigation_rail))
-            assertEquals(null, xcertPlay.view.findViewById<View?>(R.id.host_settings_content_columns))
-            val workspace = xcertPlay.view.findViewById<View>(R.id.host_settings_workspace)
-            assertTrue(workspace.measuredWidth in 1..minOf(profile.widthPixels, 1200))
-            assertTrue(workspace.measuredHeight > 0)
-            assertWorkspaceWithinHorizontalBounds(xcertPlay.view, "xcertplay workspace at $profile")
-            assertTrue(workspace.descendants().count { it.id == R.id.host_settings_section } > 10)
-            xcertPlay.close()
         }
     }
 
     @Test
     fun everySettingsAreaRemainsReachableAtEveryTargetGeometry() {
         targetProfiles.forEach { profile ->
-            val (geekPlay, _) = createSettingsView(HostUiId("geekplay"), sizedContext(profile))
+            val (geekPlay, _) = createSettingsView( sizedContext(profile))
             geekPlay.view.layoutAt(profile.widthPixels, profile.heightPixels)
-            categoryNames(HostUiId("geekplay")).forEach { category ->
+            categoryNames().forEach { category ->
                 geekPlay.view.findTagged(category).performClick()
                 geekPlay.view.layoutAt(profile.widthPixels, profile.heightPixels)
                 assertTrue(geekPlay.view.findTagged(category).isSelected)
@@ -950,36 +910,7 @@ class HostSettingsViewContractTest {
             }
             geekPlay.close()
 
-            val (xcertPlay, _) = createSettingsView(HostUiId("xcertplay"), sizedContext(profile))
-            xcertPlay.view.layoutAt(profile.widthPixels, profile.heightPixels)
-            assertWorkspaceHasMeasuredText(xcertPlay.view, "xcertplay at $profile")
-            listOf(
-                "CONNECTION", "APPEARANCE", "DISPLAY", "AUDIO", "DRIVING",
-                "LOCATION", "IDENTITY", "LANGUAGE", "DIAGNOSTICS", "ADVANCED", "ABOUT",
-            ).forEach { anchor ->
-                assertNotNull("Missing xcertplay anchor $anchor at $profile", xcertPlay.view.findViewWithTag<View>(anchor))
-            }
-            xcertPlay.close()
         }
-    }
-
-    @Test
-    fun xcertPlayUsesFloatingCancelAndBottomSaveActions() {
-        val (settingsView, intents) = createSettingsView(HostUiId("xcertplay"))
-        val workspace = settingsView.view.findViewById<View>(R.id.host_settings_workspace)
-
-        assertEquals("XCERTPLAY", workspace.tag)
-        assertFalse(settingsView.navigateBack())
-        settingsView.view.descendants()
-            .single { it.contentDescription == context.getString(R.string.host_settings_cancel) }
-            .performClick()
-        assertTrue(intents.contains(HostSettingsCommand.Cancel))
-
-        settingsView.view.findButton(
-            context.getString(R.string.host_settings_save_and_reconnect),
-        ).performClick()
-        assertTrue(intents.contains(HostSettingsCommand.Save))
-        settingsView.close()
     }
 
     @Test
@@ -995,7 +926,7 @@ class HostSettingsViewContractTest {
             ),
         )
         val (settingsView, _) = createSettingsView(
-            mode = HostUiId("geekplay"),
+
             initialState = initial,
         )
 
@@ -1014,24 +945,11 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun hostShellLeavesSystemBackToCloseTheSinglePageXcertPlaySettings() {
-        val shell = HostUiShellFactory.create(
-            catalog = uiCatalog,
-            context = context,
-            mode = HostUiId("xcertplay"),
-            settingsState = state(),
-            callbacks = noOpCallbacks(),
-        )
-        assertFalse(shell.navigateSettingsBack())
-        shell.close()
-    }
-
-    @Test
     fun directVideoKeepsCanvasAndTouchBoundsAlignedAcrossRotation() {
-        val shell = HostUiShellFactory.create(
-            catalog = uiCatalog,
+        val shell = GeekPlayHostUi.createShell(
+
             context = context,
-            mode = HostUiId("geekplay"),
+
             settingsState = state(),
             videoOutput = HostVideoOutput.DIRECT_SURFACE,
             callbacks = noOpCallbacks(),
@@ -1058,10 +976,10 @@ class HostSettingsViewContractTest {
 
     @Test
     fun fitVideoLetterboxesLandscapeContentInsidePortraitViewport() {
-        val shell = HostUiShellFactory.create(
-            catalog = uiCatalog,
+        val shell = GeekPlayHostUi.createShell(
+
             context = context,
-            mode = HostUiId("geekplay"),
+
             settingsState = state(),
             videoOutput = HostVideoOutput.DIRECT_SURFACE,
             callbacks = noOpCallbacks(),
@@ -1091,10 +1009,10 @@ class HostSettingsViewContractTest {
 
     @Test
     fun geekPlayNavigationDestinationSurvivesHostUiRemount() {
-        val first = HostUiShellFactory.create(
-            catalog = uiCatalog,
+        val first = GeekPlayHostUi.createShell(
+
             context = context,
-            mode = HostUiId("geekplay"),
+
             settingsState = state(),
             callbacks = noOpCallbacks(),
         )
@@ -1112,10 +1030,10 @@ class HostSettingsViewContractTest {
         first.root.findTagged("SYSTEM").performClick()
         assertEquals("SYSTEM", first.settingsNavigationDestination())
 
-        val restored = HostUiShellFactory.create(
-            catalog = uiCatalog,
+        val restored = GeekPlayHostUi.createShell(
+
             context = context,
-            mode = HostUiId("geekplay"),
+
             settingsState = state(HostAppearance.DARK),
             settingsNavigationDestination = first.settingsNavigationDestination(),
             callbacks = noOpCallbacks(),
@@ -1167,9 +1085,10 @@ class HostSettingsViewContractTest {
             widthPixels = 1_080,
             heightPixels = 2_340,
             densityDpi = DisplayMetrics.DENSITY_XXHIGH,
-            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-            expectedRailWidthDp = null,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 72,
             expectsColumns = false,
+            expectsIconOnlyNavigation = true,
         )
         val viewContext = sizedContext(profile)
         val initial = state().let { baseline ->
@@ -1183,7 +1102,7 @@ class HostSettingsViewContractTest {
             )
         }
         val (settingsView, _) = createSettingsView(
-            mode = HostUiId("geekplay"),
+
             viewContext = viewContext,
             initialState = initial,
         )
@@ -1258,166 +1177,47 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun xcertPlayValueRefreshDoesNotReplaceScrollableSettingsTree() {
-        val profile = LayoutCase(
-            widthPixels = 1_080,
-            heightPixels = 2_340,
-            densityDpi = DisplayMetrics.DENSITY_XXHIGH,
-            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-            expectedRailWidthDp = null,
-            expectsColumns = false,
-        )
-        val viewContext = sizedContext(profile)
-        val initial = state().let { baseline ->
-            baseline.copy(
-                connection = baseline.connection.copy(
-                    phase = HostConnectionPhase.CONNECTED,
-                    activeMethod = wirelessMethod(ProtocolId("carplay")),
-                    connectEnabled = false,
-                    disconnectEnabled = true,
-                ),
-            )
-        }
-        val (settingsView, _) = createSettingsView(
-            mode = HostUiId("xcertplay"),
-            viewContext = viewContext,
-            initialState = initial,
-        )
-        settingsView.view.findTagged("CONNECTION").performClick()
-        settingsView.view.layoutAt(profile.widthPixels, profile.heightPixels)
-        val workspace = settingsView.view.findViewById<View>(
-            R.id.host_settings_workspace,
-        )
+    fun geekPlayExposeOneSharedAppearancePreference() {
+        val (settingsView, intents) = createSettingsView(
 
-        settingsView.render(
-            initial.copy(
-                connection = initial.connection.copy(
-                    status = "Updated connection status",
-                ),
-                hotspotSummary = "Updated hotspot status",
-            ),
+            initialState = state(HostAppearance.DARK),
         )
-
-        assertTrue(
-            workspace === settingsView.view.findViewById<View>(
-                R.id.host_settings_workspace,
-            ),
-        )
-        assertTrue(
-            settingsView.view.descendants()
-                .filterIsInstance<TextView>()
-                .any { it.text == "Updated connection status" },
-        )
-        assertTrue(
-            settingsView.view.descendants()
-                .filterIsInstance<TextView>()
-                .any { it.text == "Updated hotspot status" },
-        )
-
-        val autoStart = settingsView.view.findSwitch(
-            context.getString(R.string.host_settings_auto_start),
-        )
-        val autoStartBounds = Rect().also { autoStart.getDrawingRect(it) }
-        (settingsView.view as ViewGroup).offsetDescendantRectToMyCoords(
-            autoStart,
-            autoStartBounds,
-        )
-        settingsView.render(
-            initial.copy(
-                draft = initial.draft.copy(
-                    host = initial.draft.host.copy(
-                        autoStartOnBoot = !initial.draft.host.autoStartOnBoot,
-                    ),
-                ),
-            ),
-        )
-        assertTrue(
-            workspace === settingsView.view.findViewById<View>(
-                R.id.host_settings_workspace,
-            ),
-        )
-        val refreshedAutoStart = settingsView.view.findSwitch(
-            context.getString(R.string.host_settings_auto_start),
-        )
-        val refreshedBounds = Rect().also { refreshedAutoStart.getDrawingRect(it) }
-        (settingsView.view as ViewGroup).offsetDescendantRectToMyCoords(
-            refreshedAutoStart,
-            refreshedBounds,
-        )
-        assertTrue(refreshedAutoStart.isChecked)
-        assertEquals(autoStartBounds, refreshedBounds)
-        settingsView.close()
-    }
-
-    @Test
-    fun bothInterfacesExposeOneSharedAppearancePreference() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val (settingsView, intents) = createSettingsView(
-                mode = mode,
-                initialState = state(HostAppearance.DARK),
-            )
-            settingsView.view.findTagged(
-                if (mode == HostUiId("geekplay")) "SYSTEM" else "DISPLAY",
-            ).performClick()
-            val appearanceSection = settingsView.view.findSection(
-                context.getString(R.string.host_settings_appearance),
-            )
-
-            listOf(
-                R.string.host_settings_appearance_auto,
-                R.string.host_settings_appearance_light,
-                R.string.host_settings_appearance_dark,
-            ).forEach { label ->
-                assertNotNull(appearanceSection.findButton(context.getString(label)))
-            }
-            appearanceSection.findButton(
-                context.getString(R.string.host_settings_appearance_light),
-            ).performClick()
-
-            assertEquals(
-                HostAppearance.LIGHT,
-                intents.filterIsInstance<HostSettingsCommand.ChangeHost>()
-                    .last()
-                    .value
-                    .appearance,
-            )
-            settingsView.close()
-        }
-    }
-
-    @Test
-    fun interfaceChoiceUsesTheExtensibleProviderDropdown() {
-        val (settingsView, intents) = createSettingsView(HostUiId("geekplay"))
-        settingsView.view.findTagged("SYSTEM").performClick()
+        settingsView.view.findTagged(
+            "SYSTEM",
+        ).performClick()
         val appearanceSection = settingsView.view.findSection(
             context.getString(R.string.host_settings_appearance),
         )
-        val selector = appearanceSection.descendants()
-            .filterIsInstance<Spinner>()
-            .single()
+
+        listOf(
+            R.string.host_settings_appearance_auto,
+            R.string.host_settings_appearance_light,
+            R.string.host_settings_appearance_dark,
+        ).forEach { label ->
+            assertNotNull(appearanceSection.findButton(context.getString(label)))
+        }
+        appearanceSection.findButton(
+            context.getString(R.string.host_settings_appearance_light),
+        ).performClick()
 
         assertEquals(
-            uiCatalog.options().map(Pair<HostUiId, String>::second),
-            (0 until selector.adapter.count).map { selector.adapter.getItem(it).toString() },
-        )
-        selector.onItemSelectedListener!!.onItemSelected(selector, null, 0, 0L)
-        assertTrue(intents.filterIsInstance<HostSettingsCommand.ChangeHost>().isEmpty())
-        selector.onItemSelectedListener!!.onItemSelected(selector, null, 1, 1L)
-        assertEquals(
-            HostUiId("xcertplay"),
-            intents.filterIsInstance<HostSettingsCommand.ChangeHost>().last().value.uiMode,
+            HostAppearance.LIGHT,
+            intents.filterIsInstance<HostSettingsCommand.ChangeHost>()
+                .last()
+                .value
+                .appearance,
         )
         settingsView.close()
     }
 
     @Test
     fun firstDropdownCallbackMayAlreadyBeTheUsersNewSelection() {
-        val selected = mutableListOf<HostUiId>()
-        val controls = HostSettingsControls(context, GeekPlayHostUiProvider.palette(dark = true))
+        val selected = mutableListOf<String>()
+        val controls = HostSettingsControls(context, geekPlayHostPalette(dark = true))
         val dropdown = controls.dropdown(
             label = "Interface",
-            options = uiCatalog.options(),
-            selected = HostUiId("geekplay"),
+            options = listOf("first" to "First", "second" to "Second"),
+            selected = "first",
             onSelected = selected::add,
         )
         val spinner = dropdown.descendants().filterIsInstance<Spinner>().single()
@@ -1425,18 +1225,18 @@ class HostSettingsViewContractTest {
         listener.onItemSelected(spinner, null, 1, 1)
         listener.onItemSelected(spinner, null, 1, 1)
         listener.onItemSelected(spinner, null, 0, 0)
-        assertEquals(listOf(HostUiId("xcertplay"), HostUiId("geekplay")), selected)
+        assertEquals(listOf("second", "first"), selected)
         clearHostSettingsListeners(dropdown)
     }
 
     @Test
-    fun geekPlaySupportsThemesWhileXcertPlayPreservesItsOriginalDarkMenu() {
+    fun geekPlaySupportsLightAndDarkThemes() {
         val geekPlayDark = createSettingsView(
-            HostUiId("geekplay"),
+
             initialState = state(HostAppearance.DARK),
         ).first
         val geekPlayLight = createSettingsView(
-            HostUiId("geekplay"),
+
             initialState = state(HostAppearance.LIGHT),
         ).first
         assertNotEquals(
@@ -1444,40 +1244,21 @@ class HostSettingsViewContractTest {
             (geekPlayLight.view.background as ColorDrawable).color,
         )
 
-        val xcertPlayDark = createSettingsView(
-            HostUiId("xcertplay"),
-            initialState = state(HostAppearance.DARK),
-        ).first
-        val xcertPlayLight = createSettingsView(
-            HostUiId("xcertplay"),
-            initialState = state(HostAppearance.LIGHT),
-        ).first
-        assertEquals(Color.BLACK, (xcertPlayDark.view.background as ColorDrawable).color)
-        assertEquals(Color.BLACK, (xcertPlayLight.view.background as ColorDrawable).color)
-
         geekPlayDark.close()
         geekPlayLight.close()
-        xcertPlayDark.close()
-        xcertPlayLight.close()
     }
 
     @Test
     fun hostPalettesUseMaterial3RolesWithAccessibleCoreContrast() {
-        val geekPlayLight = GeekPlayHostUiProvider.palette(dark = false)
-        val geekPlayDark = GeekPlayHostUiProvider.palette(dark = true)
-        val xcertPlayLight = XcertPlayHostUiProvider.palette(dark = false)
-        val xcertPlayDark = XcertPlayHostUiProvider.palette(dark = true)
+        val geekPlayLight = geekPlayHostPalette(dark = false)
+        val geekPlayDark = geekPlayHostPalette(dark = true)
 
         assertEquals(0xFF006C4C.toInt(), geekPlayLight.accent)
-        assertEquals(0xFF6CDBAC.toInt(), geekPlayDark.accent)
-        assertEquals(0xFF7FCD9A.toInt(), xcertPlayLight.accent)
-        assertEquals(0xFF7FCD9A.toInt(), xcertPlayDark.accent)
+        assertEquals(0xFF5CD692.toInt(), geekPlayDark.accent)
         assertEquals(0xFFFBFDF9.toInt(), geekPlayLight.background)
-        assertEquals(0xFF101412.toInt(), geekPlayDark.background)
-        assertEquals(0xFF0C1013.toInt(), xcertPlayLight.background)
-        assertEquals(xcertPlayLight, xcertPlayDark)
+        assertEquals(0xFF0A0F0D.toInt(), geekPlayDark.background)
 
-        listOf(geekPlayLight, geekPlayDark, xcertPlayLight, xcertPlayDark).forEach { palette ->
+        listOf(geekPlayLight, geekPlayDark).forEach { palette ->
             assertContrastAtLeast(palette.primaryText, palette.background, 4.5)
             assertContrastAtLeast(palette.secondaryText, palette.background, 4.5)
             assertContrastAtLeast(palette.buttonText, palette.accent, 4.5)
@@ -1508,7 +1289,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun shippedHomesKeepIndependentVisualHierarchies() {
+    fun compactHomeKeepsItsProductLogo() {
         val shortProfile = LayoutCase(
             widthPixels = 320,
             heightPixels = 432,
@@ -1528,106 +1309,54 @@ class HostSettingsViewContractTest {
         assertEquals(shortContext.dp(28), geekPlayLogo.width)
         assertEquals(shortContext.dp(28), geekPlayLogo.height)
 
-        val regularProfile = shortProfile.copy(widthPixels = 720, heightPixels = 600)
-        val regularContext = sizedContext(regularProfile)
-        val xcertPlay = XcertPlayWaitingUi(regularContext, onOpenSettings = {})
-        xcertPlay.render(
+        geekPlay.close()
+    }
+
+    @Test
+    fun idleHomesChooseProtocolBeforePresentingItsConnectionPaths() {
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+            )
+        waiting.render(
             HostUiState(
                 settingsOpen = false,
                 safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
-                                connection = (HostConnectionUiState(
+                connection = HostConnectionUiState(
                     capabilities = allConnectionCapabilities(),
-                )).copy(status = "Ready"),
+                    status = "Ready",
+                ),
             ),
         )
-        xcertPlay.view.layoutAt(regularProfile.widthPixels, regularProfile.heightPixels)
-        assertFalse(
-            xcertPlay.view.descendants()
-                .filterIsInstance<ImageView>()
-                .any {
-                    it.contentDescription?.contains(productIdentity.displayName) == true
-                },
-        )
-        assertEquals(
-            1,
-            xcertPlay.view.descendants()
-                .filterIsInstance<Button>()
-                .count {
-                    it.contentDescription ==
-                        regularContext.getString(R.string.host_ui_open_connection_settings)
-                },
-        )
-        assertTrue(
-            xcertPlay.view.descendants()
-                .filterIsInstance<TextView>()
-                .any { it.text.toString() == "XcertPlay" },
-        )
-        assertTrue(
-            xcertPlay.view.descendants()
-                .filterIsInstance<Button>()
-                .any { it.tag == ProtocolId("carplay").value },
-        )
+        waiting.view.layoutAt(1_080, 1_920)
 
-        geekPlay.close()
-        xcertPlay.close()
-    }
-
-    @Test
-    fun idleHomesChooseProtocolBeforePresentingItsConnectionPaths() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
+        val action = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_settings_refresh_devices)
             }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(),
-                    connection = HostConnectionUiState(
-                        capabilities = allConnectionCapabilities(),
-                        status = "Ready",
-                    ),
-                ),
-            )
-            waiting.view.layoutAt(1_080, 1_920)
+        val firstProtocol = waiting.view.findTagged(ProtocolId("carplay").value)
 
-            val action = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.contentDescription ==
-                        context.getString(R.string.host_settings_refresh_devices)
-                }
-            val firstProtocol = waiting.view.findTagged(ProtocolId("carplay").value)
-
-            assertTrue(
-                "$mode must choose the protocol before presenting its connection paths",
-                firstProtocol.topIn(waiting.view) < action.topIn(waiting.view),
-            )
-            assertFalse(
-                "$mode should not repeat an idle-state eyebrow on the connection card",
-                waiting.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any {
-                        it.visibility == View.VISIBLE &&
-                            it.text.toString().equals(
-                                context.getString(R.string.host_settings_next_connection),
-                                ignoreCase = true,
-                            )
-                    },
-            )
-            waiting.close()
-        }
+        assertTrue(
+            "GeekPlay must choose the protocol before presenting its connection paths",
+            firstProtocol.topIn(waiting.view) < action.topIn(waiting.view),
+        )
+        assertFalse(
+            "GeekPlay should not repeat an idle-state eyebrow on the connection card",
+            waiting.view.descendants()
+                .filterIsInstance<TextView>()
+                .any {
+                    it.visibility == View.VISIBLE &&
+                        it.text.toString().equals(
+                            context.getString(R.string.host_settings_next_connection),
+                            ignoreCase = true,
+                        )
+                },
+        )
+        waiting.close()
     }
 
     @Test
@@ -1673,9 +1402,6 @@ class HostSettingsViewContractTest {
         val brand = waiting.view.descendants()
             .filterIsInstance<TextView>()
             .single { it.text == "GeekPlay" }
-        val settingsLabel = waiting.view.descendants()
-            .filterIsInstance<TextView>()
-            .single { it.text == viewContext.getString(R.string.host_settings_title) }
         val wiredCard = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
         val wirelessCard = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
         val settings = waiting.view.descendants()
@@ -1688,15 +1414,15 @@ class HostSettingsViewContractTest {
         assertEquals(View.VISIBLE, wired.visibility)
         assertEquals(View.VISIBLE, wireless.visibility)
         assertTrue(wired.leftIn(waiting.view) < wireless.leftIn(waiting.view))
-        assertTrue(brand.bottomIn(waiting.view) < selectedProtocol.topIn(waiting.view))
-        assertTrue(brand.rightIn(waiting.view) < wired.leftIn(waiting.view))
-        assertTrue(selectedProtocol.rightIn(waiting.view) < wired.leftIn(waiting.view))
-        assertTrue(settingsLabel.rightIn(waiting.view) < wiredCard.leftIn(waiting.view))
-        assertEquals(1, settingsLabel.lineCount)
-        assertTrue(settingsLabel.measuredHeight >= settingsLabel.layout.height)
+        // Brand, protocol and settings share one toolbar row, so the two paths get the whole
+        // remaining width instead of sharing it with a protocol rail.
+        assertTrue(brand.rightIn(waiting.view) < selectedProtocol.leftIn(waiting.view))
+        assertTrue(selectedProtocol.rightIn(waiting.view) < settings.leftIn(waiting.view))
+        assertTrue(selectedProtocol.topIn(waiting.view) < brand.bottomIn(waiting.view))
+        assertTrue(brand.topIn(waiting.view) < selectedProtocol.bottomIn(waiting.view))
         assertTrue(
-            "The protocol rail must not consume a quarter of an ultrawide home",
-            wiredCard.leftIn(waiting.view) <= profile.widthPixels * 0.24f,
+            "The toolbar must not consume a quarter of the ultrawide home",
+            wiredCard.leftIn(waiting.view) <= profile.widthPixels * 0.05f,
         )
         assertEquals(wiredCard.topIn(waiting.view), wirelessCard.topIn(waiting.view))
         assertEquals(wiredCard.bottomIn(waiting.view), wirelessCard.bottomIn(waiting.view))
@@ -1711,18 +1437,450 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun xcertPlayHonorLandscapeKeepsConnectionActionsInTheFirstViewport() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideHomeUsesToolbarAlignedPathsAndContentSizedActions() {
         val profile = LayoutCase(
-            widthPixels = 2_340,
-            heightPixels = 1_080,
-            densityDpi = DisplayMetrics.DENSITY_XXHIGH,
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 72,
-            expectsColumns = false,
-            expectsIconOnlyNavigation = true,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
         )
         val viewContext = sizedContext(profile)
-        val waiting = XcertPlayWaitingUi(
+        val commands = mutableListOf<HostConnectionCommand>()
+        var settingsOpened = false
+        var pairRequests = 0
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = { settingsOpened = true },
+            onConnectionCommand = commands::add,
+            onSetupAction = { action ->
+                assertEquals(
+                    HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+                    action,
+                )
+                pairRequests++
+            },
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    capabilities = allConnectionCapabilities(
+                        setupAction =
+                            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+                    ),
+                    status = "Ready",
+                ),
+            ),
+        )
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+
+        val wiredCard = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
+        val wirelessCard = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+        val primaryAction = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription ==
+                    viewContext.getString(R.string.host_settings_refresh_devices)
+            }
+        val protocol = waiting.view.findTagged(ProtocolId("carplay").value)
+        val settings = waiting.view.descendants().filterIsInstance<ImageButton>().single {
+            it.contentDescription == viewContext.getString(R.string.host_ui_open_connection_settings)
+        }
+        val wiredTitle = wiredCard.descendants().filterIsInstance<TextView>().single {
+            it.text == viewContext.getString(R.string.host_ui_wired_connection)
+        }
+        val wirelessTitle = wirelessCard.descendants().filterIsInstance<TextView>().single {
+            it.text == viewContext.getString(R.string.host_ui_wireless_connection)
+        }
+        val explanation = wirelessCard.descendants().filterIsInstance<TextView>().first {
+            it.text == viewContext.getString(R.string.host_ui_pair_phone_description) &&
+                it.visibility == View.VISIBLE
+        }
+        // Test useful relationships, not the arbitrary sizes of two empty boxes.
+        assertNotNull(wiredCard.background)
+        assertNotNull(wirelessCard.background)
+        assertEquals(wiredTitle.topIn(waiting.view), wirelessTitle.topIn(waiting.view))
+        assertTrue(protocol.bottomIn(waiting.view) < wiredTitle.topIn(waiting.view))
+        assertTrue(settings.bottomIn(waiting.view) < wirelessTitle.topIn(waiting.view))
+        assertTrue(kotlin.math.abs(
+            protocol.topIn(waiting.view) + protocol.height / 2 -
+                (settings.topIn(waiting.view) + settings.height / 2),
+        ) <= 4)
+        assertTrue(kotlin.math.abs(wirelessCard.width - wiredCard.width) <= 1)
+        assertEquals(wirelessCard.height, wiredCard.height)
+        assertTrue(wiredCard.bottomIn(waiting.view) in (profile.heightPixels - 32)..profile.heightPixels)
+        assertTrue(wirelessCard.leftIn(waiting.view) < wiredCard.leftIn(waiting.view))
+        assertEquals(180, primaryAction.measuredWidth)
+        assertEquals(68, primaryAction.measuredHeight)
+        assertTrue(explanation.bottomIn(waiting.view) <= primaryAction.topIn(waiting.view))
+        assertTrue(primaryAction.bottomIn(waiting.view) < profile.heightPixels - 48)
+        val pair = waiting.view.findButton(viewContext.getString(R.string.host_ui_pair_phone))
+        assertEquals(260, pair.measuredWidth)
+        assertEquals(68, pair.measuredHeight)
+        pair.performClick()
+        assertEquals(1, pairRequests)
+        assertTrue(commands.isEmpty())
+        assertEquals(pair.topIn(waiting.view), primaryAction.topIn(waiting.view))
+        assertTrue(pair.rightIn(waiting.view) < primaryAction.leftIn(waiting.view))
+        assertTrue(pair.bottomIn(waiting.view) >= wirelessCard.bottomIn(waiting.view) - 44)
+        assertTrue(primaryAction.bottomIn(waiting.view) >= wirelessCard.bottomIn(waiting.view) - 44)
+        primaryAction.performClick()
+        assertEquals(
+            HostConnectionCommand.RefreshCandidates(wirelessMethod(ProtocolId("carplay"))),
+            commands.single(),
+        )
+        settings.performClick()
+        assertTrue(settingsOpened)
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideHomeDoesNotAssumeEverySelectableDeviceUsesBluetoothPairing() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val protocol = ProtocolId("android-auto")
+        val method = ConnectionMethodKey(protocol, ConnectionMethodId("wireless"))
+        val commands = mutableListOf<HostConnectionCommand>()
+        val setupActions = mutableListOf<HostConnectionSetupAction>()
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = {},
+            onConnectionCommand = commands::add,
+            onSetupAction = setupActions::add,
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = ProjectionSettings(
+                    selectedProtocol = protocol,
+                    selectedMethodByProtocol = mapOf(protocol to method.method),
+                ),
+                connection = HostConnectionUiState(
+                    capabilities = listOf(
+                        testHostConnectionCapability(
+                            protocol = protocol,
+                            kind = ConnectionMethodKind.WIRELESS,
+                            available = true,
+                            methodKey = method,
+                            initiation = ConnectionInitiation.SELECT_DEVICE,
+                            protocolDisplayName = "Android Auto",
+                            connectionDisplayName = "Wireless Android Auto",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+
+        assertTrue(
+            waiting.view.descendants().filterIsInstance<Button>().none {
+                it.visibility == View.VISIBLE &&
+                    it.text == viewContext.getString(R.string.host_ui_pair_phone)
+            },
+        )
+        waiting.view.findButton(
+            viewContext.getString(R.string.host_settings_refresh_devices),
+        ).performClick()
+        assertEquals(listOf(HostConnectionCommand.RefreshCandidates(method)), commands)
+        assertTrue(setupActions.isEmpty())
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideFailureKeepsItsFailureCopyInsteadOfOfferingPairing() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val setupActions = mutableListOf<HostConnectionSetupAction>()
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = {},
+            onSetupAction = setupActions::add,
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.FAILED,
+                    status = "This phone is unsupported",
+                    problem = com.geekplay.projection.ProjectionProblem(
+                        protocolId = ProtocolId("carplay"),
+                        category = com.geekplay.projection.ProjectionProblemCategory.PROTOCOL,
+                        diagnosticCode = "protocol.phone-unsupported",
+                        retryable = false,
+                    ),
+                    capabilities = allConnectionCapabilities(
+                        setupAction =
+                            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+                    ),
+                ),
+            ),
+        )
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+
+        assertTrue(waiting.view.visibleText().contains("This phone is unsupported"))
+        assertTrue(
+            waiting.view.descendants().filterIsInstance<Button>().none {
+                it.visibility == View.VISIBLE &&
+                    it.text == viewContext.getString(R.string.host_ui_pair_phone)
+            },
+        )
+        assertTrue(setupActions.isEmpty())
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideDiscoveryFailureKeepsRetryCopyInsteadOfOfferingPairing() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val commands = mutableListOf<HostConnectionCommand>()
+        val setupActions = mutableListOf<HostConnectionSetupAction>()
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = {},
+            onConnectionCommand = commands::add,
+            onSetupAction = setupActions::add,
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    capabilities = allConnectionCapabilities(
+                        setupAction =
+                            HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS,
+                    ),
+                    discovery = HostConnectionDiscoveryUiState(
+                        failedMethods = setOf(method),
+                    ),
+                    status = "Ready",
+                ),
+            ),
+        )
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+
+        assertTrue(
+            waiting.view.visibleText().contains(
+                viewContext.getString(R.string.host_ui_wireless_device_refresh_failed),
+            ),
+        )
+        assertTrue(
+            waiting.view.visibleText().contains(
+                viewContext.getString(R.string.host_ui_wireless_device_refresh_failed_help),
+            ),
+        )
+        assertTrue(
+            waiting.view.descendants().filterIsInstance<Button>().none {
+                it.visibility == View.VISIBLE &&
+                    it.text == viewContext.getString(R.string.host_ui_pair_phone)
+            },
+        )
+        waiting.view.findButton(
+            viewContext.getString(R.string.host_settings_refresh_devices),
+        ).performClick()
+        assertEquals(listOf(HostConnectionCommand.RefreshCandidates(method)), commands)
+        assertTrue(setupActions.isEmpty())
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideRetainedDeviceStillShowsDiscoveryFailureCopy() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val method = wirelessMethod(ProtocolId("carplay"))
+        val candidate = HostWirelessProjectionCandidate(
+            id = "phone",
+            name = "Driver phone",
+            detail = "Paired",
+            methodKey = method,
+        )
+        val commands = mutableListOf<HostConnectionCommand>()
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = {},
+            onConnectionCommand = commands::add,
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    capabilities = allConnectionCapabilities(),
+                    discovery = HostConnectionDiscoveryUiState(
+                        candidates = listOf(candidate),
+                        selectedCandidateIds = mapOf(method to candidate.id),
+                        failedMethods = setOf(method),
+                    ),
+                    status = "Ready",
+                ),
+            ),
+        )
+        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
+
+        val visible = waiting.view.visibleText()
+        assertTrue(
+            visible.contains(
+                viewContext.getString(R.string.host_ui_wireless_device_refresh_failed),
+            ),
+        )
+        waiting.view.findButton(
+            viewContext.getString(R.string.host_ui_connect_selected_device),
+        ).performClick()
+        assertEquals(
+            listOf(HostConnectionCommand.Start(method, candidate.id)),
+            commands,
+        )
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideHomeSurvivesPhaseAndViewportChangesWithoutLosingActionsOrHelp() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
+            expectedRailWidthDp = null,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val commands = mutableListOf<HostConnectionCommand>()
+        var retries = 0
+        val waiting = GeekPlayWaitingUi(
+            context = viewContext,
+            onOpenSettings = {},
+            onRetryConnection = { retries++ },
+            onConnectionCommand = commands::add,
+        )
+        for (protocol in listOf(ProtocolId("carplay"), ProtocolId("carlife"))) {
+            val method = wirelessMethod(protocol)
+            val candidate = HostWirelessProjectionCandidate("phone", "Driver phone", "Paired", method)
+            val ready = HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(selectedProtocol = protocol),
+                connection = HostConnectionUiState(
+                    capabilities = allConnectionCapabilities(),
+                    discovery = HostConnectionDiscoveryUiState(candidates = listOf(candidate)),
+                ),
+            )
+            for ((width, height) in listOf(1_920 to 720, 720 to 1_920, 800 to 400, 1_920 to 720)) {
+                waiting.render(ready)
+                waiting.view.layoutAt(width, height)
+                val connect = waiting.view.findButton(
+                    viewContext.getString(R.string.host_ui_connect_selected_device),
+                )
+                assertTrue(connect.isEnabled)
+                assertTrue(connect.width > 0)
+                connect.performClick()
+                assertEquals(HostConnectionCommand.Start(method, candidate.id), commands.last())
+
+                val failed = ready.copy(connection = ready.connection.copy(
+                    phase = HostConnectionPhase.FAILED,
+                    activeMethod = method,
+                    status = "Phone unavailable",
+                    retryAvailable = true,
+                    disconnectEnabled = true,
+                ))
+                waiting.render(failed)
+                waiting.view.layoutAt(width, height)
+                waiting.view.findButton(viewContext.getString(R.string.host_ui_retry_connection))
+                    .performClick()
+                waiting.view.findButton(viewContext.getString(R.string.host_settings_disconnect))
+                    .performClick()
+                assertEquals(HostConnectionCommand.Disconnect, commands.last())
+                assertTrue(waiting.view.visibleText().contains("Phone unavailable"))
+                if (width == 1_920) {
+                    val retry = waiting.view.findButton(
+                        viewContext.getString(R.string.host_ui_retry_connection),
+                    )
+                    assertEquals(
+                        "protocol=$protocol viewport=${waiting.view.width}x${waiting.view.height} " +
+                            "density=${viewContext.resources.displayMetrics.density} " +
+                            "params=${retry.layoutParams.width}",
+                        260,
+                        retry.width,
+                    )
+                    assertTrue(retry.bottomIn(waiting.view) < height)
+                    val help = waiting.view.descendants().filterIsInstance<TextView>().first {
+                        it.text == viewContext.getString(R.string.host_ui_manual_retry_help) &&
+                            it.visibility == View.VISIBLE
+                    }
+                    assertTrue(help.bottomIn(waiting.view) <= retry.topIn(waiting.view))
+                }
+            }
+        }
+        assertEquals(8, retries)
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ultraWideActiveUsbPathDoesNotClaimToBeWireless() {
+        val profile = LayoutCase(
+            widthPixels = 1_920,
+            heightPixels = 720,
+            densityDpi = DisplayMetrics.DENSITY_DEFAULT,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 160,
+            expectsColumns = true,
+        )
+        val viewContext = sizedContext(profile)
+        val usb = ConnectionMethodKey(
+            ProtocolId("carplay"),
+            ConnectionMethodId("usb"),
+        )
+        val waiting = GeekPlayWaitingUi(
             context = viewContext,
             onOpenSettings = {},
         )
@@ -1733,73 +1891,36 @@ class HostSettingsViewContractTest {
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.CONNECTING,
+                    activeMethod = usb,
+                    status = "Connecting by USB",
+                    connectEnabled = false,
+                    disconnectEnabled = true,
                     capabilities = allConnectionCapabilities(),
-                    status = "Ready",
                 ),
             ),
         )
         waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
-        waiting.view.layoutAt(profile.widthPixels, profile.heightPixels)
 
-        val visibleText = waiting.view.descendants()
-            .filterIsInstance<TextView>()
-            .filter { it.visibility == View.VISIBLE }
-            .toList()
-        val wired = visibleText.firstOrNull {
-            it.text.toString().equals(
-                viewContext.getString(R.string.host_ui_wired_connection),
-                ignoreCase = true,
-            )
-        }
-        val wireless = visibleText.firstOrNull {
-            it.text.toString().equals(
-                viewContext.getString(R.string.host_ui_wireless_connection),
-                ignoreCase = true,
-            )
-        }
-        val primaryActions = waiting.view.descendants()
-            .filterIsInstance<Button>()
-            .filter { it.visibility == View.VISIBLE }
-            .filter {
-                it.contentDescription !=
-                    viewContext.getString(R.string.host_ui_open_connection_settings)
-            }
-            .toList()
-        val selectedProtocol = waiting.view.findTagged(ProtocolId("carplay").value)
-        val masthead = visibleText.single { it.text == "XcertPlay" }
-
-        assertNotNull(wired)
-        assertNotNull(wireless)
-        assertTrue(wired!!.leftIn(waiting.view) < wireless!!.leftIn(waiting.view))
-        assertEquals(masthead.parent, selectedProtocol.parent.parent)
-        assertTrue(primaryActions.isNotEmpty())
         assertTrue(
-            primaryActions.any {
-                it.bottomIn(waiting.view) <= profile.heightPixels
+            waiting.view.descendants().filterIsInstance<TextView>().any {
+                it.visibility == View.VISIBLE &&
+                    it.text == "Wired CarPlay" &&
+                    it.contentDescription == "Wired CarPlay"
             },
         )
-        waiting.close()
-    }
-
-    @Test
-    fun xcertPlayUsesItsOwnTextSettingsActionAndPalette() {
-        listOf(false, true).forEach { dark ->
-            val palette = XcertPlayHostUiProvider.palette(dark)
-            val waiting = XcertPlayWaitingUi(
-                context = context,
-                palette = palette,
-                onOpenSettings = {},
-            )
-            val settings = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
+        assertTrue(
+            waiting.view.descendants().filterIsInstance<TextView>().none {
+                it.visibility == View.VISIBLE &&
                     it.contentDescription ==
-                        context.getString(R.string.host_ui_open_connection_settings)
-                }
-            assertEquals("SETTINGS", settings.text.toString())
-            assertEquals(palette.primaryText, settings.currentTextColor)
-            waiting.close()
-        }
+                    viewContext.getString(R.string.host_ui_wireless_connection)
+            },
+        )
+        assertEquals(
+            View.GONE,
+            waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).visibility,
+        )
+        waiting.close()
     }
 
     @Test
@@ -1817,167 +1938,212 @@ class HostSettingsViewContractTest {
 
     @Test
     fun manualConnectionFailureShowsOneExplicitRetryActionOnGeekPlayHome() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            var retries = 0
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onRetryConnection = { retries += 1 },
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onRetryConnection = { retries += 1 },
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    connection = HostConnectionUiState(
-                        phase = HostConnectionPhase.FAILED,
-                        status = "Wi-Fi P2P is busy",
-                        retryAvailable = true,
-                        capabilities = allConnectionCapabilities(),
-                    ),
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(),
-                ),
+        var retries = 0
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onRetryConnection = { retries += 1 },
             )
+        waiting.render(
+            HostUiState(
+                connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.FAILED,
+                    status = "Wi-Fi P2P is busy",
+                    retryAvailable = true,
+                    capabilities = allConnectionCapabilities(),
+                ),
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+            ),
+        )
 
-            val retry = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.contentDescription ==
-                        context.getString(R.string.host_ui_retry_connection)
-                }
-            assertEquals(View.VISIBLE, retry.visibility)
-            retry.performClick()
-            assertEquals(1, retries)
-            waiting.close()
-        }
+        val retry = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_ui_retry_connection)
+            }
+        assertEquals(View.VISIBLE, retry.visibility)
+        retry.performClick()
+        assertEquals(1, retries)
+        waiting.close()
     }
 
     @Test
     fun shippedShellsKeepSettingsDiscoverableDuringProjection() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            var settingsRequests = 0
-            val settingsView = createSettingsView(mode).first
-            val callbacks = HostUiCallbacks(
+        var settingsRequests = 0
+        val settingsView = createSettingsView().first
+        val callbacks = HostUiCallbacks(
+            onTouch = { _, _ -> false },
+            onOpenSettings = { settingsRequests += 1 },
+            onRetryConnection = {},
+            onLayoutSizeChanged = { _, _ -> },
+            commands = collectingCommands(mutableListOf()),
+        )
+        val shell = GeekPlayHostUiShell(
+            context = context,
+            productIdentity = productIdentity,
+            settingsView = settingsView,
+            callbacks = callbacks,
+            palette = geekPlayHostPalette(dark = true),
+            videoOutput = HostVideoOutput.TEXTURE,
+        )
+        shell.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.CONNECTED,
+                    status = "Projected",
+                    capabilities = allConnectionCapabilities(),
+                ),
+            ),
+        )
+
+        val visibleSettings = shell.root.descendants()
+            .filterIsInstance<ImageButton>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_ui_open_settings) &&
+                    it.visibility == View.VISIBLE
+            }
+        visibleSettings.performClick()
+
+        assertEquals(1, settingsRequests)
+        shell.close()
+    }
+
+    @Test
+    fun shippedShellsExplainMutedAndroidMediaWithoutChangingIt() {
+        val settingsView = createSettingsView().first
+        val shell = GeekPlayHostUiShell(
+            context = context,
+            productIdentity = productIdentity,
+            settingsView = settingsView,
+            callbacks = HostUiCallbacks(
                 onTouch = { _, _ -> false },
-                onOpenSettings = { settingsRequests += 1 },
+                onOpenSettings = {},
                 onRetryConnection = {},
                 onLayoutSizeChanged = { _, _ -> },
                 commands = collectingCommands(mutableListOf()),
-            )
-            val shell = uiCatalog.require(mode).createShell(
-                context = context,
-                productIdentity = productIdentity,
-                settingsView = settingsView,
-                callbacks = callbacks,
-                palette = uiCatalog.require(mode).palette(dark = true),
-                videoOutput = HostVideoOutput.TEXTURE,
-            )
-            shell.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(),
-                    connection = HostConnectionUiState(
-                        phase = HostConnectionPhase.CONNECTED,
-                        status = "Projected",
-                        capabilities = allConnectionCapabilities(),
-                    ),
+            ),
+            palette = geekPlayHostPalette(dark = true),
+            videoOutput = HostVideoOutput.TEXTURE,
+        )
+        shell.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.CONNECTED,
+                    status = "Projected",
+                    capabilities = allConnectionCapabilities(),
                 ),
-            )
+                mediaMuted = true,
+            ),
+        )
+        shell.root.layoutAt(360, 640)
 
-            val visibleSettings = shell.root.descendants()
-                .filterIsInstance<ImageButton>()
-                .single {
-                    it.contentDescription ==
-                        context.getString(R.string.host_ui_open_settings) &&
-                        it.visibility == View.VISIBLE
-                }
-            visibleSettings.performClick()
+        val notice = shell.root.descendants()
+            .filterIsInstance<TextView>()
+            .single {
+                it.text.contains(context.getString(R.string.host_ui_media_muted)) &&
+                    it.visibility == View.VISIBLE
+            }
+        assertTrue(
+            notice.text.contains(
+                context.getString(R.string.host_ui_media_muted_description),
+            ),
+        )
+        val settingsButton = shell.root.descendants()
+            .filterIsInstance<ImageButton>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_ui_open_settings) &&
+                    it.visibility == View.VISIBLE
+            }
+        assertTrue(notice.rightIn(shell.root) <= settingsButton.leftIn(shell.root))
+        assertTrue(notice.leftIn(shell.root) >= 0)
 
-            assertEquals(1, settingsRequests)
-            shell.close()
-        }
+        shell.render(
+            HostUiState(
+                settingsOpen = true,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                mediaMuted = true,
+            ),
+        )
+        assertEquals(View.GONE, notice.visibility)
+        shell.close()
     }
 
     @Test
     fun geekPlayHomeEmitsOneAtomicProjectionStartCommand() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val intents = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            val projection = testProjectionSettings(
-                selectedProtocol = ProtocolId("carlife"),
-                selectedMethodByProtocol = mapOf(
-                    ProtocolId("carplay") to ConnectionMethodId("bluetooth-bootstrap"),
-                    ProtocolId("carlife") to ConnectionMethodId("wifi-direct"),
-                ),
+        val intents = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = intents::add,
             )
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = projection,
-                    connection = (HostConnectionUiState(
-                        discovery = HostConnectionDiscoveryUiState(
-                            candidates = listOf(
-                                HostWirelessProjectionCandidate(
-                                    "phone",
-                                    "Phone",
-                                    "Paired",
-                                    wirelessMethod(ProtocolId("carlife")),
-                                ),
-                            ),
-                            selectedCandidateIds = mapOf(
-                                wirelessMethod(ProtocolId("carlife")) to "phone",
+        val projection = testProjectionSettings(
+            selectedProtocol = ProtocolId("carlife"),
+            selectedMethodByProtocol = mapOf(
+                ProtocolId("carplay") to ConnectionMethodId("bluetooth-bootstrap"),
+                ProtocolId("carlife") to ConnectionMethodId("wifi-direct"),
+            ),
+        )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = projection,
+                connection = (HostConnectionUiState(
+                    discovery = HostConnectionDiscoveryUiState(
+                        candidates = listOf(
+                            HostWirelessProjectionCandidate(
+                                "phone",
+                                "Phone",
+                                "Paired",
+                                wirelessMethod(ProtocolId("carlife")),
                             ),
                         ),
-                        capabilities = allConnectionCapabilities(),
-                    )).copy(status = "Ready"),
-                ),
-            )
-
-            waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.contentDescription == context.getString(
-                        R.string.host_ui_start_connection,
-                        "Wireless CarLife",
-                    )
-                }
-                .performClick()
-
-            assertEquals(
-                listOf(
-                    HostConnectionCommand.Start(
-                        wirelessMethod(ProtocolId("carlife")),
-                        "phone",
+                        selectedCandidateIds = mapOf(
+                            wirelessMethod(ProtocolId("carlife")) to "phone",
+                        ),
                     ),
+                    capabilities = allConnectionCapabilities(),
+                )).copy(status = "Ready"),
+            ),
+        )
+
+        waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription == context.getString(
+                    R.string.host_ui_start_connection,
+                    "Wireless CarLife",
+                )
+            }
+            .performClick()
+
+        assertEquals(
+            listOf(
+                HostConnectionCommand.Start(
+                    wirelessMethod(ProtocolId("carlife")),
+                    "phone",
                 ),
-                intents,
-            )
-            waiting.close()
-        }
+            ),
+            intents,
+        )
+        waiting.close()
     }
 
     @Test
@@ -1987,75 +2153,65 @@ class HostSettingsViewContractTest {
             ProtocolId("carlife"),
             ConnectionMethodId("hotspot"),
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val intents = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(
-                        selectedProtocol = ProtocolId("carlife"),
-                        selectedMethodByProtocol = mapOf(
-                            ProtocolId("carplay") to
-                                ConnectionMethodId("bluetooth-bootstrap"),
-                            ProtocolId("carlife") to ConnectionMethodId("wifi-direct"),
+        val intents = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = intents::add,
+            )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(
+                    selectedProtocol = ProtocolId("carlife"),
+                    selectedMethodByProtocol = mapOf(
+                        ProtocolId("carplay") to
+                            ConnectionMethodId("bluetooth-bootstrap"),
+                        ProtocolId("carlife") to ConnectionMethodId("wifi-direct"),
+                    ),
+                ),
+                connection = (HostConnectionUiState(
+                    discovery = HostConnectionDiscoveryUiState(
+                        candidates = listOf(
+                            HostWirelessProjectionCandidate(
+                                "phone",
+                                "Phone",
+                                "Paired",
+                                wifiDirect,
+                            ),
                         ),
                     ),
-                    connection = (HostConnectionUiState(
-                        discovery = HostConnectionDiscoveryUiState(
-                            candidates = listOf(
-                                HostWirelessProjectionCandidate(
-                                    "phone",
-                                    "Phone",
-                                    "Paired",
-                                    wifiDirect,
-                                ),
-                            ),
+                    capabilities = allConnectionCapabilities() +
+                        testHostConnectionCapability(
+                            protocol = ProtocolId("carlife"),
+                            kind = ConnectionMethodKind.WIRELESS,
+                            available = true,
+                            methodKey = hotspot,
+                            initiation = ConnectionInitiation.WAIT_FOR_PHONE,
+                            protocolDisplayName = "CarLife",
                         ),
-                        capabilities = allConnectionCapabilities() +
-                            testHostConnectionCapability(
-                                protocol = ProtocolId("carlife"),
-                                kind = ConnectionMethodKind.WIRELESS,
-                                available = true,
-                                methodKey = hotspot,
-                                initiation = ConnectionInitiation.WAIT_FOR_PHONE,
-                                protocolDisplayName = "CarLife",
-                            ),
-                    )).copy(status = "Ready"),
-                ),
-            )
+                )).copy(status = "Ready"),
+            ),
+        )
 
-            val selector = waiting.view.descendants()
-                .filterIsInstance<Spinner>()
-                .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG }
-            assertFalse(selector.isEnabled)
-            assertEquals("Phone · Paired", selector.selectedItem.toString())
-            assertEquals(
-                emptyList<HostConnectionCommand>(),
-                intents,
-            )
+        val selector = waiting.view.descendants()
+            .filterIsInstance<Spinner>()
+            .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG }
+        assertFalse(selector.isEnabled)
+        assertEquals("Phone · Paired", selector.selectedItem.toString())
+        assertEquals(
+            emptyList<HostConnectionCommand>(),
+            intents,
+        )
 
-            assertTrue(
-                waiting.view.descendants()
-                    .none { it.visibility == View.VISIBLE && it.tag == hotspot },
-            )
-            assertTrue(intents.isEmpty())
-            waiting.close()
-        }
+        assertTrue(
+            waiting.view.descendants()
+                .none { it.visibility == View.VISIBLE && it.tag == hotspot },
+        )
+        assertTrue(intents.isEmpty())
+        waiting.close()
     }
 
     @Test
@@ -2080,138 +2236,118 @@ class HostSettingsViewContractTest {
             detail = "Remembered",
             methodKey = method,
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val commands = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            val initial = HostUiState(
-                settingsOpen = false,
-                safeAreaEditorOpen = false,
-                debugLogsEnabled = false,
-                projection = projection,
-                connection = HostConnectionUiState(
-                    status = "Ready",
-                    capabilities = allConnectionCapabilities(),
+        val commands = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = commands::add,
+            )
+        val initial = HostUiState(
+            settingsOpen = false,
+            safeAreaEditorOpen = false,
+            debugLogsEnabled = false,
+            projection = projection,
+            connection = HostConnectionUiState(
+                status = "Ready",
+                capabilities = allConnectionCapabilities(),
+                discovery = HostConnectionDiscoveryUiState(
+                    candidates = listOf(first, second),
+                    selectedCandidateIds = mapOf(method to first.id),
+                ),
+            ),
+        )
+        waiting.render(initial)
+        val protocolButton = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single { it.tag == method.protocol.value }
+        val selector = waiting.view.descendants()
+            .filterIsInstance<Spinner>()
+            .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG }
+
+        waiting.render(
+            initial.copy(
+                connection = initial.connection.copy(
                     discovery = HostConnectionDiscoveryUiState(
-                        candidates = listOf(first, second),
-                        selectedCandidateIds = mapOf(method to first.id),
-                    ),
-                ),
-            )
-            waiting.render(initial)
-            val protocolButton = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single { it.tag == method.protocol.value }
-            val selector = waiting.view.descendants()
-                .filterIsInstance<Spinner>()
-                .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG }
-
-            waiting.render(
-                initial.copy(
-                    connection = initial.connection.copy(
-                        discovery = HostConnectionDiscoveryUiState(
-                            candidates = listOf(
-                                first.copy(name = "Renamed first"),
-                                second.copy(name = "Selected second", detail = "Nearby"),
-                            ),
-                            selectedCandidateIds = mapOf(method to second.id),
+                        candidates = listOf(
+                            first.copy(name = "Renamed first"),
+                            second.copy(name = "Selected second", detail = "Nearby"),
                         ),
+                        selectedCandidateIds = mapOf(method to second.id),
                     ),
                 ),
-            )
+            ),
+        )
 
-            assertEquals(
-                selector,
-                waiting.view.descendants()
-                    .filterIsInstance<Spinner>()
-                    .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
-            )
-            assertEquals(
-                protocolButton,
-                waiting.view.descendants()
-                    .filterIsInstance<Button>()
-                    .single { it.tag == method.protocol.value },
-            )
-            assertEquals("Selected second · Nearby", selector.selectedItem.toString())
-            selector.onItemSelectedListener!!.onItemSelected(selector, null, 0, 0L)
-            assertEquals(
-                HostConnectionCommand.SelectCandidate(method, first.id),
-                commands.single(),
-            )
-            waiting.close()
-        }
+        assertEquals(
+            selector,
+            waiting.view.descendants()
+                .filterIsInstance<Spinner>()
+                .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
+        )
+        assertEquals(
+            protocolButton,
+            waiting.view.descendants()
+                .filterIsInstance<Button>()
+                .single { it.tag == method.protocol.value },
+        )
+        assertEquals("Selected second · Nearby", selector.selectedItem.toString())
+        selector.onItemSelectedListener!!.onItemSelected(selector, null, 0, 0L)
+        assertEquals(
+            HostConnectionCommand.SelectCandidate(method, first.id),
+            commands.single(),
+        )
+        waiting.close()
     }
 
     @Test
     fun shippedHomesOfferDeviceRefreshWhenNoPhoneIsAvailable() {
         val method = wirelessMethod(ProtocolId("carplay"))
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val commands = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(),
-                    connection = HostConnectionUiState(
-                        status = "Waiting",
-                        capabilities = allConnectionCapabilities(),
-                    ),
+        val commands = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = commands::add,
+            )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                connection = HostConnectionUiState(
+                    status = "Waiting",
+                    capabilities = allConnectionCapabilities(),
                 ),
-            )
-            val refresh = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.contentDescription ==
-                        context.getString(R.string.host_settings_refresh_devices)
-                }
+            ),
+        )
+        val refresh = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_settings_refresh_devices)
+            }
 
-            assertTrue(
-                waiting.view.descendants()
-                    .filterIsInstance<Spinner>()
-                    .none { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
-            )
-            assertTrue(
-                waiting.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .none {
-                        it.visibility == View.VISIBLE &&
-                            it.text ==
-                            context.getString(R.string.host_ui_choose_wireless_device)
-                    },
-            )
-            assertTrue(refresh.isEnabled)
-            refresh.performClick()
-            assertEquals(
-                HostConnectionCommand.RefreshCandidates(method),
-                commands.single(),
-            )
-            waiting.close()
-        }
+        assertTrue(
+            waiting.view.descendants()
+                .filterIsInstance<Spinner>()
+                .none { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
+        )
+        assertTrue(
+            waiting.view.descendants()
+                .filterIsInstance<TextView>()
+                .none {
+                    it.visibility == View.VISIBLE &&
+                        it.text ==
+                        context.getString(R.string.host_ui_choose_wireless_device)
+                },
+        )
+        assertTrue(refresh.isEnabled)
+        refresh.performClick()
+        assertEquals(
+            HostConnectionCommand.RefreshCandidates(method),
+            commands.single(),
+        )
+        waiting.close()
     }
 
     @Test
@@ -2233,43 +2369,33 @@ class HostSettingsViewContractTest {
                 unavailableReason = "HiCar is not available on this head unit.",
                 methodKey = unavailableMethod,
             )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val commands = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = commands::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = projection,
-                    connection = HostConnectionUiState(
-                        status = "Ready",
-                        capabilities = capabilities,
-                    ),
-                ),
+        val commands = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = commands::add,
             )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = projection,
+                connection = HostConnectionUiState(
+                    status = "Ready",
+                    capabilities = capabilities,
+                ),
+            ),
+        )
 
-            val unavailableButton = waiting.view.descendants()
-                .filterIsInstance<Button>()
-                .single { it.tag == unavailable.value }
-            assertFalse(unavailableButton.isEnabled)
-            commands.clear()
-            unavailableButton.performClick()
-            assertTrue(commands.isEmpty())
-            waiting.close()
-        }
+        val unavailableButton = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single { it.tag == unavailable.value }
+        assertFalse(unavailableButton.isEnabled)
+        commands.clear()
+        unavailableButton.performClick()
+        assertTrue(commands.isEmpty())
+        waiting.close()
     }
 
     @Test
@@ -2289,35 +2415,30 @@ class HostSettingsViewContractTest {
                 },
             ),
         )
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val (settingsView, intents) = createSettingsView(
-                mode = mode,
-                initialState = initial,
-            )
-            if (mode == HostUiId("xcertplay")) {
-                settingsView.view.findTagged("CONNECTION").performClick()
-            }
+        val (settingsView, intents) = createSettingsView(
 
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<Spinner>()
-                    .none { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
-            )
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .none { it.text == context.getString(R.string.host_settings_refresh_devices) },
-            )
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .none {
-                        it.text == context.getString(R.string.host_ui_connect_now)
-                    },
-            )
-            assertTrue(intents.isEmpty())
-            settingsView.close()
-        }
+            initialState = initial,
+        )
+
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<Spinner>()
+                .none { it.tag == HOST_CANDIDATE_DROPDOWN_TAG },
+        )
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .none { it.text == context.getString(R.string.host_settings_refresh_devices) },
+        )
+        assertTrue(
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .none {
+                    it.text == context.getString(R.string.host_ui_connect_now)
+                },
+        )
+        assertTrue(intents.isEmpty())
+        settingsView.close()
     }
 
     @Test
@@ -2325,139 +2446,119 @@ class HostSettingsViewContractTest {
         val protocol = ProtocolId("android-auto")
         val usb = ConnectionMethodKey(protocol, ConnectionMethodId("usb"))
         val wireless = ConnectionMethodKey(protocol, ConnectionMethodId("wireless"))
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val intents = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = ProjectionSettings(
-                        selectedProtocol = protocol,
-                        selectedMethodByProtocol = mapOf(protocol to usb.method),
-                    ),
-                    connection = HostConnectionUiState(
-                        status = "Waiting",
-                        capabilities = listOf(
-                            testHostConnectionCapability(
-                                protocol = protocol,
-                                kind = ConnectionMethodKind.USB,
-                                available = true,
-                                methodKey = usb,
-                                initiation = ConnectionInitiation.USB_ATTACH,
-                                protocolDisplayName = "Android Auto",
-                                methodDisplayName = "USB",
-                                connectionDisplayName = "Wired Android Auto",
-                            ),
-                            testHostConnectionCapability(
-                                protocol = protocol,
-                                kind = ConnectionMethodKind.WIRELESS,
-                                available = true,
-                                methodKey = wireless,
-                                initiation = ConnectionInitiation.SELECT_DEVICE,
-                                protocolDisplayName = "Android Auto",
-                                methodDisplayName = "Wireless",
-                                connectionDisplayName = "Wireless Android Auto",
-                            ),
+        val intents = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = intents::add,
+            )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = ProjectionSettings(
+                    selectedProtocol = protocol,
+                    selectedMethodByProtocol = mapOf(protocol to usb.method),
+                ),
+                connection = HostConnectionUiState(
+                    status = "Waiting",
+                    capabilities = listOf(
+                        testHostConnectionCapability(
+                            protocol = protocol,
+                            kind = ConnectionMethodKind.USB,
+                            available = true,
+                            methodKey = usb,
+                            initiation = ConnectionInitiation.USB_ATTACH,
+                            protocolDisplayName = "Android Auto",
+                            methodDisplayName = "USB",
+                            connectionDisplayName = "Wired Android Auto",
+                        ),
+                        testHostConnectionCapability(
+                            protocol = protocol,
+                            kind = ConnectionMethodKind.WIRELESS,
+                            available = true,
+                            methodKey = wireless,
+                            initiation = ConnectionInitiation.SELECT_DEVICE,
+                            protocolDisplayName = "Android Auto",
+                            methodDisplayName = "Wireless",
+                            connectionDisplayName = "Wireless Android Auto",
                         ),
                     ),
                 ),
-            )
+            ),
+        )
 
-            assertFalse(
-                waiting.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any {
-                        it.visibility == View.VISIBLE &&
-                        it.text.toString() == "Connection method"
-                    },
-            )
-            assertTrue(
-                waiting.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any { it.text == context.getString(R.string.host_ui_no_wireless_devices) },
-            )
-            assertTrue(intents.isEmpty())
-            waiting.close()
-        }
+        assertFalse(
+            waiting.view.descendants()
+                .filterIsInstance<TextView>()
+                .any {
+                    it.visibility == View.VISIBLE &&
+                    it.text.toString() == "Connection method"
+                },
+        )
+        assertTrue(
+            waiting.view.descendants()
+                .filterIsInstance<TextView>()
+                .any { it.text == context.getString(R.string.host_ui_no_wireless_devices) },
+        )
+        assertTrue(intents.isEmpty())
+        waiting.close()
     }
 
     @Test
     fun geekPlayHomeLocksConnectionChoicesWhileRuntimeIsOwned() {
-        listOf(HostUiId("geekplay"), HostUiId("xcertplay")).forEach { mode ->
-            val intents = mutableListOf<HostConnectionCommand>()
-            val waiting: HostWaitingUi = when (mode) {
-                HostUiId("geekplay") -> GeekPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                HostUiId("xcertplay") -> XcertPlayWaitingUi(
-                    context = context,
-                    onOpenSettings = {},
-                    onConnectionCommand = intents::add,
-                )
-                else -> error("Provider is not part of this shipped-UI contract test")
-            }
-            waiting.render(
-                HostUiState(
-                    settingsOpen = false,
-                    safeAreaEditorOpen = false,
-                    debugLogsEnabled = false,
-                    projection = testProjectionSettings(),
-                                        connection = (HostConnectionUiState(
-                        phase = HostConnectionPhase.CONNECTING,
-                        connectEnabled = false,
-                        disconnectEnabled = true,
-                        capabilities = allConnectionCapabilities(),
-                    )).copy(status = "Connecting"),
-                ),
+        val intents = mutableListOf<HostConnectionCommand>()
+        val waiting: HostWaitingUi = GeekPlayWaitingUi(
+                context = context,
+                onOpenSettings = {},
+                onConnectionCommand = intents::add,
             )
+        waiting.render(
+            HostUiState(
+                settingsOpen = false,
+                safeAreaEditorOpen = false,
+                debugLogsEnabled = false,
+                projection = testProjectionSettings(),
+                                    connection = (HostConnectionUiState(
+                    phase = HostConnectionPhase.CONNECTING,
+                    connectEnabled = false,
+                    disconnectEnabled = true,
+                    capabilities = allConnectionCapabilities(),
+                )).copy(status = "Connecting"),
+            ),
+        )
 
-            assertFalse(
-                waiting.view.findTagged(ProtocolId("carplay").value).isEnabled,
-            )
-            assertFalse(
-                waiting.view.descendants()
-                    .filterIsInstance<Button>()
-                    .single {
-                        it.contentDescription ==
-                            context.getString(R.string.host_ui_connecting)
-                    }
-                    .isEnabled,
-            )
-            assertTrue(
-                waiting.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .any {
-                        it.contentDescription ==
-                            context.getString(R.string.host_ui_wired_connection)
-                    },
-            )
-            val disconnect = waiting.view.descendants()
+        assertFalse(
+            waiting.view.findTagged(ProtocolId("carplay").value).isEnabled,
+        )
+        assertFalse(
+            waiting.view.descendants()
                 .filterIsInstance<Button>()
                 .single {
                     it.contentDescription ==
-                        context.getString(R.string.host_settings_disconnect)
+                        context.getString(R.string.host_ui_connecting)
                 }
-            assertEquals(View.VISIBLE, disconnect.visibility)
-            disconnect.performClick()
-            assertEquals(listOf(HostConnectionCommand.Disconnect), intents)
-            waiting.close()
-        }
+                .isEnabled,
+        )
+        assertTrue(
+            waiting.view.descendants()
+                .filterIsInstance<TextView>()
+                .any {
+                    it.contentDescription ==
+                        context.getString(R.string.host_ui_wired_connection)
+                },
+        )
+        val disconnect = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.contentDescription ==
+                    context.getString(R.string.host_settings_disconnect)
+            }
+        assertEquals(View.VISIBLE, disconnect.visibility)
+        disconnect.performClick()
+        assertEquals(listOf(HostConnectionCommand.Disconnect), intents)
+        waiting.close()
     }
 
     @Test
@@ -2467,9 +2568,9 @@ class HostSettingsViewContractTest {
             heightPixels = 1_080,
             densityDpi = DisplayMetrics.DENSITY_XXHIGH,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 72,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
-            expectsIconOnlyNavigation = true,
+            expectsIconOnlyNavigation = false,
         )
         val viewContext = sizedContext(profile)
         val waiting = GeekPlayWaitingUi(
@@ -2657,15 +2758,15 @@ class HostSettingsViewContractTest {
     }
 
     private fun createSettingsView(
-        mode: HostUiId,
+
         viewContext: Context = context,
         initialState: HostSettingsUiState = state(),
     ): Pair<HostSettingsView, MutableList<HostUiCommand>> {
         val intents = mutableListOf<HostUiCommand>()
-        return HostSettingsViewFactory.create(
-            catalog = uiCatalog,
+        return GeekPlayHostUi.createSettingsView(
+
             context = viewContext,
-            mode = mode,
+
             initialState = initialState,
             commands = collectingCommands(intents),
         ) to intents
@@ -2690,7 +2791,9 @@ class HostSettingsViewContractTest {
             commands = collectingCommands(mutableListOf()),
         )
 
-    private fun allConnectionCapabilities(): List<HostConnectionCapability> =
+    private fun allConnectionCapabilities(
+        setupAction: HostConnectionSetupAction? = null,
+    ): List<HostConnectionCapability> =
         listOf(
             testHostConnectionCapability(
                 ProtocolId("carplay"),
@@ -2716,6 +2819,7 @@ class HostSettingsViewContractTest {
                 methodDisplayName = "Bluetooth",
                 connectionDisplayName =
                     "Wireless CarPlay",
+                setupAction = setupAction,
             ),
             testHostConnectionCapability(
                 ProtocolId("carlife"),
@@ -2741,6 +2845,7 @@ class HostSettingsViewContractTest {
                 methodDisplayName = "Wi-Fi Direct",
                 connectionDisplayName =
                     "Wireless CarLife",
+                setupAction = setupAction,
             ),
         )
 
@@ -2958,7 +3063,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun supportedHeadUnitDiagnosticsAreVisibleAndRefreshableInBothModes() {
+    fun supportedHeadUnitDiagnosticsAreVisibleAndRefreshable() {
         val diagnosticState = state().copy(
             headUnitDiagnostics = HostHeadUnitDiagnosticsUiState(
                 supported = true,
@@ -2969,117 +3074,107 @@ class HostSettingsViewContractTest {
                 ),
             ),
         )
-        listOf(
-            HostUiId("geekplay") to "SYSTEM",
-            HostUiId("xcertplay") to "DIAGNOSTICS",
-        ).forEach { (mode, category) ->
-            val (settingsView, intents) = createSettingsView(
-                mode = mode,
-                initialState = diagnosticState,
-            )
-            settingsView.view.findTagged(category).performClick()
+        val (settingsView, intents) = createSettingsView(
 
-            val text = settingsView.view.visibleText()
-            assertTrue(text.contains("Projection controller service"))
-            assertTrue(text.contains("Running"))
-            settingsView.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.text == context.getString(
-                        R.string.host_settings_head_unit_diagnostics_refresh,
-                    )
-                }
-                .performClick()
-            assertEquals(
-                HostMaintenanceCommand.RefreshHeadUnitDiagnostics,
-                intents.last(),
-            )
-            settingsView.close()
-        }
+            initialState = diagnosticState,
+        )
+        settingsView.view.findTagged("SYSTEM").performClick()
+
+        val text = settingsView.view.visibleText()
+        assertTrue(text.contains("Projection controller service"))
+        assertTrue(text.contains("Running"))
+        settingsView.view.descendants()
+            .filterIsInstance<Button>()
+            .single {
+                it.text == context.getString(
+                    R.string.host_settings_head_unit_diagnostics_refresh,
+                )
+            }
+            .performClick()
+        assertEquals(
+            HostMaintenanceCommand.RefreshHeadUnitDiagnostics,
+            intents.last(),
+        )
+        settingsView.close()
     }
 
     @Test
     fun diagnosticValueAndLoadingChangesRefreshWithoutReplacingWorkspace() {
-        listOf(
-            HostUiId("geekplay") to "SYSTEM",
-            HostUiId("xcertplay") to "DIAGNOSTICS",
-        ).forEach { (mode, category) ->
-            val initial = state().copy(
-                headUnitDiagnostics = HostHeadUnitDiagnosticsUiState(
+        val initial = state().copy(
+            headUnitDiagnostics = HostHeadUnitDiagnosticsUiState(
+                supported = true,
+                status = "Before refresh",
+                rows = listOf(HostDiagnosticRow("Controller", "Starting")),
+            ),
+            projectionControllerMaintenance =
+                HostProjectionControllerMaintenanceUiState(
                     supported = true,
-                    status = "Before refresh",
-                    rows = listOf(HostDiagnosticRow("Controller", "Starting")),
+                    status = "Before maintenance refresh",
+                    rows = listOf(HostDiagnosticRow("Firmware", "Unknown")),
+                    canRestoreOriginal = true,
+                ),
+        )
+        val (settingsView, _) = createSettingsView(
+
+            initialState = initial,
+        )
+        settingsView.view.findTagged("SYSTEM").performClick()
+        val workspace = settingsView.view.findViewById<View>(
+            R.id.host_settings_workspace,
+        )
+
+        settingsView.render(
+            initial.copy(
+                headUnitDiagnostics = initial.headUnitDiagnostics.copy(
+                    loading = true,
+                    status = "Reading controller",
+                    rows = listOf(HostDiagnosticRow("Controller", "Running")),
                 ),
                 projectionControllerMaintenance =
-                    HostProjectionControllerMaintenanceUiState(
-                        supported = true,
-                        status = "Before maintenance refresh",
-                        rows = listOf(HostDiagnosticRow("Firmware", "Unknown")),
-                        canRestoreOriginal = true,
-                    ),
-            )
-            val (settingsView, _) = createSettingsView(
-                mode = mode,
-                initialState = initial,
-            )
-            settingsView.view.findTagged(category).performClick()
-            val workspace = settingsView.view.findViewById<View>(
-                R.id.host_settings_workspace,
-            )
-
-            settingsView.render(
-                initial.copy(
-                    headUnitDiagnostics = initial.headUnitDiagnostics.copy(
+                    initial.projectionControllerMaintenance.copy(
                         loading = true,
-                        status = "Reading controller",
-                        rows = listOf(HostDiagnosticRow("Controller", "Running")),
+                        status = "Reading firmware",
+                        rows = listOf(HostDiagnosticRow("Firmware", "Managed")),
                     ),
-                    projectionControllerMaintenance =
-                        initial.projectionControllerMaintenance.copy(
-                            loading = true,
-                            status = "Reading firmware",
-                            rows = listOf(HostDiagnosticRow("Firmware", "Managed")),
-                        ),
-                ),
-            )
+            ),
+        )
 
-            assertEquals(
-                workspace,
-                settingsView.view.findViewById<View>(R.id.host_settings_workspace),
-            )
-            val text = settingsView.view.visibleText()
-            assertTrue(text.contains("Reading controller"))
-            assertTrue(text.contains("Running"))
-            assertTrue(text.contains("Reading firmware"))
-            assertTrue(text.contains("Managed"))
-            assertFalse(
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .single {
-                        it.text == context.getString(
-                            R.string.host_settings_head_unit_diagnostics_refreshing,
-                        )
-                    }
-                    .isEnabled,
-            )
-            assertFalse(
-                settingsView.view.descendants()
-                    .filterIsInstance<Button>()
-                    .single {
-                        it.text == context.getString(
-                            R.string.host_settings_projection_controller_refreshing,
-                        )
-                    }
-                    .isEnabled,
-            )
-            settingsView.close()
-        }
+        assertEquals(
+            workspace,
+            settingsView.view.findViewById<View>(R.id.host_settings_workspace),
+        )
+        val text = settingsView.view.visibleText()
+        assertTrue(text.contains("Reading controller"))
+        assertTrue(text.contains("Running"))
+        assertTrue(text.contains("Reading firmware"))
+        assertTrue(text.contains("Managed"))
+        assertFalse(
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .single {
+                    it.text == context.getString(
+                        R.string.host_settings_head_unit_diagnostics_refreshing,
+                    )
+                }
+                .isEnabled,
+        )
+        assertFalse(
+            settingsView.view.descendants()
+                .filterIsInstance<Button>()
+                .single {
+                    it.text == context.getString(
+                        R.string.host_settings_projection_controller_refreshing,
+                    )
+                }
+                .isEnabled,
+        )
+        settingsView.close()
     }
 
     @Test
     fun unsupportedHeadUnitDiagnosticsRemainHidden() {
-        val (settingsView, _) = createSettingsView(HostUiId("xcertplay"))
-        settingsView.view.findTagged("DIAGNOSTICS").performClick()
+        val (settingsView, _) = createSettingsView()
+        settingsView.view.findTagged("SYSTEM").performClick()
 
         assertFalse(
             settingsView.view.visibleText().contains(
@@ -3090,7 +3185,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun controllerMaintenanceIsVisibleAndActionableInBothModes() {
+    fun controllerMaintenanceIsVisibleAndActionable() {
         val maintenanceState = state().copy(
             projectionControllerMaintenance =
                 HostProjectionControllerMaintenanceUiState(
@@ -3102,58 +3197,35 @@ class HostSettingsViewContractTest {
                     canRestoreOriginal = true,
                 ),
         )
-        listOf(
-            HostUiId("geekplay") to "SYSTEM",
-            HostUiId("xcertplay") to "DIAGNOSTICS",
-        ).forEach { (mode, category) ->
-            val (settingsView, intents) = createSettingsView(
-                mode = mode,
-                initialState = maintenanceState,
-            )
-            settingsView.view.findTagged(category).performClick()
-            val buttons = settingsView.view.descendants().filterIsInstance<Button>()
+        val (settingsView, intents) = createSettingsView(
 
-            buttons.single {
-                it.text == context.getString(
-                    R.string.host_settings_projection_controller_refresh,
-                )
-            }.performClick()
-            buttons.single {
-                it.text == context.getString(
-                    R.string.host_settings_projection_controller_restore,
-                )
-            }.performClick()
+            initialState = maintenanceState,
+        )
+        settingsView.view.findTagged("SYSTEM").performClick()
+        val buttons = settingsView.view.descendants().filterIsInstance<Button>()
 
-            assertEquals(
-                listOf(
-                    HostMaintenanceCommand.RefreshProjectionControllerMaintenance,
-                    HostMaintenanceCommand.RestoreOriginalProjectionController,
-                ),
-                intents.takeLast(2),
+        buttons.single {
+            it.text == context.getString(
+                R.string.host_settings_projection_controller_refresh,
             )
-            settingsView.close()
-        }
+        }.performClick()
+        buttons.single {
+            it.text == context.getString(
+                R.string.host_settings_projection_controller_restore,
+            )
+        }.performClick()
+
+        assertEquals(
+            listOf(
+                HostMaintenanceCommand.RefreshProjectionControllerMaintenance,
+                HostMaintenanceCommand.RestoreOriginalProjectionController,
+            ),
+            intents.takeLast(2),
+        )
+        settingsView.close()
     }
 
-    private fun categoryNames(mode: HostUiId): List<String> =
-        when (mode) {
-            HostUiId("geekplay") ->
-                listOf("CONNECTION", "DRIVING", "DISPLAY", "SOUND", "SYSTEM")
-            HostUiId("xcertplay") ->
-                listOf(
-                    "OVERVIEW",
-                    "CONNECTION",
-                    "DISPLAY",
-                    "AUDIO",
-                    "NAVIGATION",
-                    "VEHICLE",
-                    "LANGUAGE",
-                    "ABOUT",
-                    "DIAGNOSTICS",
-                    "ADVANCED",
-                )
-            else -> error("Provider is not part of this shipped-UI contract test")
-        }
+    private fun categoryNames() = listOf("CONNECTION", "DRIVING", "DISPLAY", "SOUND", "SYSTEM")
 
     private fun View.categoryTags(): Set<String> =
         descendants()
@@ -3298,9 +3370,10 @@ class HostSettingsViewContractTest {
             widthPixels = 320,
             heightPixels = 480,
             densityDpi = DisplayMetrics.DENSITY_DEFAULT,
-            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-            expectedRailWidthDp = null,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 72,
             expectsColumns = false,
+            expectsIconOnlyNavigation = true,
         ),
         LayoutCase(
             widthPixels = 480,
@@ -3316,7 +3389,7 @@ class HostSettingsViewContractTest {
             heightPixels = 960,
             densityDpi = DisplayMetrics.DENSITY_DEFAULT,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 160,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
         ),
         LayoutCase(
@@ -3324,16 +3397,16 @@ class HostSettingsViewContractTest {
             heightPixels = 400,
             densityDpi = DisplayMetrics.DENSITY_DEFAULT,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 72,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
-            expectsIconOnlyNavigation = true,
+            expectsIconOnlyNavigation = false,
         ),
         LayoutCase(
             widthPixels = 1_920,
             heightPixels = 720,
             densityDpi = DisplayMetrics.DENSITY_DEFAULT,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 200,
+            expectedRailWidthDp = 160,
             expectsColumns = true,
         ),
         LayoutCase(
@@ -3341,7 +3414,7 @@ class HostSettingsViewContractTest {
             heightPixels = 480,
             densityDpi = DisplayMetrics.DENSITY_DEFAULT,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 160,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
         ),
         LayoutCase(
@@ -3349,16 +3422,16 @@ class HostSettingsViewContractTest {
             heightPixels = 1_080,
             densityDpi = DisplayMetrics.DENSITY_XXHIGH,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 72,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
-            expectsIconOnlyNavigation = true,
+            expectsIconOnlyNavigation = false,
         ),
         LayoutCase(
             widthPixels = 1_860,
             heightPixels = 2_480,
             densityDpi = 300,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 160,
+            expectedRailWidthDp = 96,
             expectsColumns = false,
         ),
         LayoutCase(
@@ -3366,24 +3439,26 @@ class HostSettingsViewContractTest {
             heightPixels = 1_734,
             densityDpi = 300,
             expectedNavigationOrientation = LinearLayout.VERTICAL,
-            expectedRailWidthDp = 185,
+            expectedRailWidthDp = 110,
             expectsColumns = true,
         ),
         LayoutCase(
             widthPixels = 1_080,
             heightPixels = 1_920,
             densityDpi = DisplayMetrics.DENSITY_XXHIGH,
-            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-            expectedRailWidthDp = null,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 72,
             expectsColumns = false,
+            expectsIconOnlyNavigation = true,
         ),
         LayoutCase(
             widthPixels = 1_080,
             heightPixels = 2_340,
             densityDpi = DisplayMetrics.DENSITY_XXXHIGH,
-            expectedNavigationOrientation = LinearLayout.HORIZONTAL,
-            expectedRailWidthDp = null,
+            expectedNavigationOrientation = LinearLayout.VERTICAL,
+            expectedRailWidthDp = 72,
             expectsColumns = false,
+            expectsIconOnlyNavigation = true,
         ),
         LayoutCase(
             widthPixels = 2_340,

@@ -17,23 +17,12 @@ import com.geekplay.network.CarPlayVpnService
  */
 data class CarPlayStartupPrerequisiteState(
     val microphoneAvailable: Boolean,
-    val microphonePermissionResolved: Boolean,
     val preciseLocationAvailable: Boolean,
-    val wirelessPermissionsAvailable: Boolean,
     val vpnConsentAvailable: Boolean,
     val awaitingMicrophonePermission: Boolean = false,
     val awaitingLocationPermission: Boolean = false,
-    val awaitingWirelessPermissions: Boolean = false,
     val awaitingVpnConsent: Boolean = false,
-) {
-    fun readyFor(
-        wireless: Boolean,
-        locationReportingEnabled: Boolean,
-    ): Boolean =
-        microphonePermissionResolved &&
-            (!locationReportingEnabled || preciseLocationAvailable) &&
-            if (wireless) wirelessPermissionsAvailable else vpnConsentAvailable
-}
+)
 
 /** Typed outcomes that require protocol-presentation or settings decisions by the host. */
 sealed interface CarPlayStartupPrerequisiteEvent {
@@ -47,17 +36,13 @@ sealed interface CarPlayStartupPrerequisiteEvent {
         val approximateLocationGranted: Boolean,
     ) : CarPlayStartupPrerequisiteEvent
 
-    data class WirelessPermissionsResolved(
-        val granted: Boolean,
-    ) : CarPlayStartupPrerequisiteEvent
-
     data class VpnConsentResolved(
         val granted: Boolean,
     ) : CarPlayStartupPrerequisiteEvent
 }
 
 /**
- * Owns every Android Activity Result contract required before CarPlay can start.
+ * Owns wired VPN consent and optional CarPlay feature permissions.
  *
  * This type must be constructed while the host Activity is being created, before it reaches
  * STARTED. Keeping contract registration and its state in the CarPlay vertical prevents the
@@ -68,7 +53,6 @@ class AndroidCarPlayStartupPrerequisiteController(
     private val onEvent: (CarPlayStartupPrerequisiteEvent) -> Unit,
 ) {
     var state: CarPlayStartupPrerequisiteState = currentState(
-        microphonePermissionResolved = false,
         vpnConsentAvailable = false,
     )
         private set
@@ -90,21 +74,6 @@ class AndroidCarPlayStartupPrerequisiteController(
             )
         }
 
-    private val wirelessPermissions =
-        activity.registerForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions(),
-        ) {
-            state = state.copy(
-                wirelessPermissionsAvailable = hasRequiredWirelessPermissions(),
-                awaitingWirelessPermissions = false,
-            )
-            onEvent(
-                CarPlayStartupPrerequisiteEvent.WirelessPermissionsResolved(
-                    granted = state.wirelessPermissionsAvailable,
-                ),
-            )
-        }
-
     private val microphonePermission =
         activity.registerForActivityResult(
             ActivityResultContracts.RequestPermission(),
@@ -113,7 +82,6 @@ class AndroidCarPlayStartupPrerequisiteController(
             microphoneRequestedForGainTest = false
             state = state.copy(
                 microphoneAvailable = granted,
-                microphonePermissionResolved = true,
                 awaitingMicrophonePermission = false,
             )
             onEvent(
@@ -141,45 +109,16 @@ class AndroidCarPlayStartupPrerequisiteController(
             )
         }
 
-    /**
-     * Re-reads permissions that may have changed in system settings while preserving whether the
-     * user has already answered the microphone request in this host lifetime.
-     */
     fun refresh() {
-        val microphoneAvailable = hasPermission(Manifest.permission.RECORD_AUDIO)
-        state = currentState(
-            microphonePermissionResolved =
-                state.microphonePermissionResolved || microphoneAvailable,
-            vpnConsentAvailable = state.vpnConsentAvailable,
-        ).copy(
-            awaitingMicrophonePermission = state.awaitingMicrophonePermission,
-            awaitingLocationPermission = state.awaitingLocationPermission,
-            awaitingWirelessPermissions = state.awaitingWirelessPermissions,
-            awaitingVpnConsent = state.awaitingVpnConsent,
+        state = state.copy(
+            microphoneAvailable = hasPermission(Manifest.permission.RECORD_AUDIO),
+            preciseLocationAvailable = hasFineLocationPermission(),
         )
     }
 
-    /**
-     * Advances the ordered startup sequence by at most one external request.
-     *
-     * Calling this repeatedly is safe: an in-flight contract is never launched twice. The host
-     * should call it again after receiving an event so it can apply typed settings consequences
-     * (for example disabling location reporting after a denial) before the next request.
-     */
-    fun requestStartupPrerequisites(
-        wireless: Boolean,
-        locationReportingEnabled: Boolean,
-    ) {
+    fun requestWiredTransportConsent() {
         refresh()
-        when {
-            !state.microphonePermissionResolved -> requestMicrophonePermission(
-                forGainTest = false,
-            )
-            locationReportingEnabled && !state.preciseLocationAvailable ->
-                requestLocationPermission()
-            wireless -> requestWirelessPermissions()
-            else -> requestVpnConsent()
-        }
+        requestVpnConsent()
     }
 
     fun requestLocationPermission() {
@@ -219,64 +158,26 @@ class AndroidCarPlayStartupPrerequisiteController(
     }
 
     private fun requestVpnConsent() {
-        if (state.vpnConsentAvailable || state.awaitingVpnConsent) return
+        if (state.awaitingVpnConsent) return
         val consent = CarPlayVpnService.prepare(activity)
         if (consent == null) {
             state = state.copy(vpnConsentAvailable = true)
             return
         }
-        state = state.copy(awaitingVpnConsent = true)
+        state = state.copy(vpnConsentAvailable = false, awaitingVpnConsent = true)
         vpnConsent.launch(consent)
     }
 
-    private fun requestWirelessPermissions() {
-        if (state.wirelessPermissionsAvailable || state.awaitingWirelessPermissions) return
-        state = state.copy(awaitingWirelessPermissions = true)
-        wirelessPermissions.launch(requiredWirelessPermissions().toTypedArray())
-    }
-
-    private fun currentState(
-        microphonePermissionResolved: Boolean,
-        vpnConsentAvailable: Boolean,
-    ): CarPlayStartupPrerequisiteState {
-        val microphoneAvailable = hasPermission(Manifest.permission.RECORD_AUDIO)
-        return CarPlayStartupPrerequisiteState(
-            microphoneAvailable = microphoneAvailable,
-            microphonePermissionResolved =
-                microphonePermissionResolved || microphoneAvailable,
-            preciseLocationAvailable = hasFineLocationPermission(),
-            wirelessPermissionsAvailable = hasRequiredWirelessPermissions(),
-            vpnConsentAvailable = vpnConsentAvailable,
-        )
-    }
+    private fun currentState(vpnConsentAvailable: Boolean) = CarPlayStartupPrerequisiteState(
+        microphoneAvailable = hasPermission(Manifest.permission.RECORD_AUDIO),
+        preciseLocationAvailable = hasFineLocationPermission(),
+        vpnConsentAvailable = vpnConsentAvailable,
+    )
 
     private fun hasFineLocationPermission(): Boolean =
         hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    private fun hasRequiredWirelessPermissions(): Boolean =
-        requiredWirelessPermissions().all(::hasPermission)
-
     private fun hasPermission(permission: String): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-
-    private fun requiredWirelessPermissions(): List<String> =
-        requiredCarPlayWirelessPermissions(Build.VERSION.SDK_INT)
-}
-
-internal fun requiredCarPlayWirelessPermissions(apiLevel: Int): List<String> = when {
-    apiLevel >= Build.VERSION_CODES.TIRAMISU -> listOf(
-        Manifest.permission.BLUETOOTH_CONNECT,
-        Manifest.permission.NEARBY_WIFI_DEVICES,
-    )
-    apiLevel >= Build.VERSION_CODES.S -> listOf(
-        Manifest.permission.BLUETOOTH_CONNECT,
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.ACCESS_FINE_LOCATION,
-    )
-    apiLevel >= Build.VERSION_CODES.M -> listOf(
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.ACCESS_FINE_LOCATION,
-    )
-    else -> emptyList()
 }

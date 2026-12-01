@@ -147,6 +147,10 @@ internal data class CarLifeCarGps(
     val timestampMillis: Long,
 )
 
+internal data class CarLifeThemeChange(
+    val state: CarLifeThemeState,
+)
+
 internal object CarLifeProtoCodec {
     fun encode(message: CarLifeProtocolVersion): ByteArray =
         ProtoWriter()
@@ -367,6 +371,11 @@ internal object CarLifeProtoCodec {
             .signedInt32(23, message.eastSpeed)
             .signedInt32(24, message.verticalSpeed)
             .uint64(25, message.timestampMillis)
+            .toByteArray()
+
+    fun encode(message: CarLifeThemeChange): ByteArray =
+        ProtoWriter()
+            .int32(1, message.state.protocolValue)
             .toByteArray()
 
     fun encode(message: CarLifeSubscriptionList): ByteArray =

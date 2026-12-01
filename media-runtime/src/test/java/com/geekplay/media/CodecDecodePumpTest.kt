@@ -26,8 +26,10 @@ class CodecDecodePumpTest {
 
         assertFalse(pump.hasPending)
         assertEquals(1, port.accepted.size)
-        assertSame(bytes, port.accepted.single().first)
-        assertEquals(123_456L, port.accepted.single().second)
+        assertSame(bytes, port.accepted.single().bytes)
+        assertEquals(0, port.accepted.single().offset)
+        assertEquals(bytes.size, port.accepted.single().length)
+        assertEquals(123_456L, port.accepted.single().presentationTimeUs)
     }
 
     @Test
@@ -44,7 +46,12 @@ class CodecDecodePumpTest {
                 }
             }
 
-            override fun queue(bytes: ByteArray, presentationTimeUs: Long): Boolean {
+            override fun queue(
+                bytes: ByteArray,
+                offset: Int,
+                length: Int,
+                presentationTimeUs: Long,
+            ): Boolean {
                 assertTrue(inputAvailable)
                 return true
             }
@@ -68,8 +75,14 @@ class CodecDecodePumpTest {
             pump.submit(byteArrayOf(it.toByte()), it)
             pump.tick()
         }
-        assertEquals(listOf(20L, 40L, 60L), port.accepted.map { it.second })
-        assertEquals(listOf(20, 40, 60), port.accepted.map { it.first.single().toInt() })
+        assertEquals(
+            listOf(20L, 40L, 60L),
+            port.accepted.map { it.presentationTimeUs },
+        )
+        assertEquals(
+            listOf(20, 40, 60),
+            port.accepted.map { it.bytes[it.offset].toInt() },
+        )
     }
 
     @Test
@@ -96,13 +109,43 @@ class CodecDecodePumpTest {
         assertEquals(2, releases)
     }
 
+    @Test
+    fun sliceIsRetriedWithoutCopyingOrExpandingItsBounds() {
+        val port = RecordingPort()
+        val pump = CodecDecodePump(port)
+        val bytes = byteArrayOf(9, 1, 2, 3, 8)
+        pump.submit(bytes, offset = 1, length = 3, presentationTimeUs = 77)
+
+        pump.tick()
+        assertTrue(pump.hasPending)
+        port.available = true
+        pump.tick()
+
+        assertSame(bytes, port.accepted.single().bytes)
+        assertEquals(1, port.accepted.single().offset)
+        assertEquals(3, port.accepted.single().length)
+        assertEquals(77L, port.accepted.single().presentationTimeUs)
+    }
+
     private class RecordingPort : CodecDecodePump.Port {
+        data class Accepted(
+            val bytes: ByteArray,
+            val offset: Int,
+            val length: Int,
+            val presentationTimeUs: Long,
+        )
+
         var available = false
-        val accepted = mutableListOf<Pair<ByteArray, Long>>()
+        val accepted = mutableListOf<Accepted>()
         override fun drain() = Unit
-        override fun queue(bytes: ByteArray, presentationTimeUs: Long): Boolean {
+        override fun queue(
+            bytes: ByteArray,
+            offset: Int,
+            length: Int,
+            presentationTimeUs: Long,
+        ): Boolean {
             if (!available) return false
-            accepted += bytes to presentationTimeUs
+            accepted += Accepted(bytes, offset, length, presentationTimeUs)
             return true
         }
     }

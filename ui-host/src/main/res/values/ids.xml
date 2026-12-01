@@ -7,4 +7,8 @@
     <item name="host_settings_bottom_actions" type="id" />
     <item name="host_settings_content_columns" type="id" />
     <item name="host_settings_section" type="id" />
+    <item name="host_settings_group_list" type="id" />
+    <item name="host_settings_group_row" type="id" />
+    <item name="host_settings_group_note" type="id" />
+    <item name="host_settings_detail_pane" type="id" />
 </resources>

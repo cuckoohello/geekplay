@@ -21,18 +21,23 @@ internal data class HostSystemBarsVisibility(
 )
 
 internal fun resolveHostSystemBarsVisibility(
-    settingsKeepSystemBarsVisible: Boolean,
     settingsOpen: Boolean,
     configuredHideTopBar: Boolean,
     configuredHideBottomBar: Boolean,
+    /**
+     * Whether a projection attempt or session currently owns the screen.
+     *
+     * Only the connecting and projecting experiences are full-screen. The idle connection home is
+     * a normal window, so the system bars stay visible even when the configured policy hides them
+     * for projection; that keeps the home usable next to the vehicle's own system UI.
+     */
+    connectionActive: Boolean = true,
 ): HostSystemBarsVisibility =
     when {
-        !settingsOpen ->
-            HostSystemBarsVisibility(configuredHideTopBar, configuredHideBottomBar)
-        settingsKeepSystemBarsVisible ->
+        !connectionActive || settingsOpen ->
             HostSystemBarsVisibility(hideTopBar = false, hideBottomBar = false)
         else ->
-            HostSystemBarsVisibility(hideTopBar = true, hideBottomBar = true)
+            HostSystemBarsVisibility(configuredHideTopBar, configuredHideBottomBar)
     }
 
 @Suppress("DEPRECATION")

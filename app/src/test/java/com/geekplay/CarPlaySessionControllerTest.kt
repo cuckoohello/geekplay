@@ -19,7 +19,6 @@ import com.geekplay.protocol.carplay.CarPlayDisplayFacts
 import com.geekplay.protocol.carplay.CarPlayLaunchRequest
 import com.geekplay.protocol.carplay.CarPlayPlatformCapabilities
 import com.geekplay.protocol.carplay.CarPlayPresentation
-import com.geekplay.protocol.carplay.CarPlayRotationLayout
 import com.geekplay.protocol.carplay.CarPlaySession
 import com.geekplay.protocol.carplay.CarPlaySessionObserver
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
@@ -220,7 +219,6 @@ class CarPlaySessionControllerTest {
     private class FakeCarPlaySession : CarPlaySession {
         override val connectionMethod = CarPlayConnectionMethods.WIRELESS
         override val displaySize = DisplaySize(1_280, 720)
-        override val rotationLayout: CarPlayRotationLayout? = null
         override val hasActiveAirPlayAttachment = false
         var startCalls = 0
         var attachCalls = 0
@@ -239,7 +237,6 @@ class CarPlaySessionControllerTest {
                 override fun detachSurface(surface: Surface) = Unit
                 override fun sendTouch(contacts: List<AirPlayContact>): Boolean = true
                 override fun setNightMode(night: Boolean) = Unit
-                override fun updateDisplay(size: DisplaySize): Boolean = true
                 override fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) = Unit
                 override fun close() = Unit
             }

@@ -65,6 +65,35 @@ private class AndroidWirelessBluetoothAdapter(
         )
     }
 
+    override fun findDevice(
+        address: String,
+        timeoutMillis: Long,
+        endpoint: WirelessBluetoothEndpoint,
+    ): WirelessBluetoothDeviceLookup {
+        require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        val activeAdapter = requireReadyAdapter()
+        val normalizedAddress = normalizeWirelessBluetoothAddress(address)
+            ?: return WirelessBluetoothDeviceLookup.NotPaired
+        val device = activeAdapter.bondedDevices.orEmpty().firstOrNull {
+            it.address.equals(normalizedAddress, ignoreCase = true)
+        } ?: return WirelessBluetoothDeviceLookup.NotPaired
+        val selected = selectExactAndroidBluetoothPhoneCandidate(
+            address = normalizedAddress,
+            device = AndroidBluetoothDeviceSnapshot(
+                address = device.address,
+                name = device.name.orEmpty(),
+                deviceClass = device.bluetoothClass?.deviceClass,
+                bonded = device.bondState == BluetoothDevice.BOND_BONDED,
+                connected = false,
+            ),
+        )
+        return if (selected == null) {
+            WirelessBluetoothDeviceLookup.NotPaired
+        } else {
+            WirelessBluetoothDeviceLookup.Found(selected)
+        }
+    }
+
     override fun connect(
         device: WirelessBluetoothDevice,
         endpoint: WirelessBluetoothEndpoint,
@@ -88,6 +117,11 @@ private class AndroidWirelessBluetoothAdapter(
         val socket = bondedDevice.createRfcommSocketToServiceRecord(endpoint.serviceUuid)
         try {
             pendingConnections.register(socket)
+            // Android Bluetooth discovery time-slices the baseband and can add seconds to RFCOMM
+            // establishment. The user already selected an exact bonded phone.
+            runCatching {
+                if (activeAdapter.isDiscovering) activeAdapter.cancelDiscovery()
+            }
             connectBluetoothSocket(socket::connect, socket::close, normalizedAddress)
             pendingConnections.transfer(socket)
             return WirelessBluetoothConnection(
@@ -188,6 +222,28 @@ internal data class AndroidBluetoothDeviceSnapshot(
     val bonded: Boolean,
     val connected: Boolean,
 )
+
+internal fun selectExactAndroidBluetoothPhoneCandidate(
+    address: String,
+    device: AndroidBluetoothDeviceSnapshot?,
+): WirelessBluetoothDevice? {
+    val normalizedAddress = normalizeWirelessBluetoothAddress(address) ?: return null
+    return device
+        ?.takeIf {
+            it.bonded &&
+                it.deviceClass == BluetoothClass.Device.PHONE_SMART &&
+                normalizeWirelessBluetoothAddress(it.address) == normalizedAddress
+        }
+        ?.let {
+            WirelessBluetoothDevice(
+                address = normalizedAddress,
+                name = it.name,
+                // The exact selection removes the need for HFP/A2DP proxy lookup. RFCOMM connect
+                // is the authoritative liveness check.
+                connected = false,
+            )
+        }
+}
 
 internal fun selectAndroidBluetoothPhoneCandidates(
     devices: List<AndroidBluetoothDeviceSnapshot>,

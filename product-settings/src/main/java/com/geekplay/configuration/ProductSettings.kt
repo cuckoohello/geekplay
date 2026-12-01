@@ -4,14 +4,8 @@ import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.Collections
-
-@JvmInline
-value class HostUiId(val value: String) {
-    init {
-        require(value.matches(Regex("[a-z][a-z0-9-]*"))) { "Invalid host UI ID" }
-    }
-}
 
 enum class HostAppearance {
     AUTO,
@@ -204,6 +198,63 @@ data class ProjectionAudioSettings(
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
 )
 
+data class ProjectionLocationSettings(
+    val reportingEnabled: Boolean = false,
+)
+
+data class SteeringWheelBinding(
+    val keyCode: Int,
+    val command: VehicleInputCommand,
+) {
+    init {
+        require(keyCode in SteeringWheelSettings.MIN_KEY_CODE..SteeringWheelSettings.MAX_KEY_CODE) {
+            "Invalid Android key code"
+        }
+    }
+}
+
+data class SteeringWheelSettings(
+    val bindings: List<SteeringWheelBinding> = DEFAULT_BINDINGS,
+) {
+    val keyMappings: Map<Int, VehicleInputCommand>
+        get() = bindings.associate { it.keyCode to it.command }
+
+    fun learn(keyCode: Int, command: VehicleInputCommand): SteeringWheelSettings {
+        require(keyCode in MIN_KEY_CODE..MAX_KEY_CODE) { "Invalid Android key code" }
+        return SteeringWheelSettings(
+            bindings
+                .filterNot { it.command == command || it.keyCode == keyCode } +
+                SteeringWheelBinding(keyCode, command),
+        )
+    }
+
+    fun without(command: VehicleInputCommand): SteeringWheelSettings =
+        SteeringWheelSettings(bindings.filterNot { it.command == command })
+
+    fun withMappings(keyMappings: Map<Int, VehicleInputCommand>): SteeringWheelSettings =
+        SteeringWheelSettings(
+            keyMappings.entries
+                .sortedBy(Map.Entry<Int, VehicleInputCommand>::key)
+                .map { SteeringWheelBinding(it.key, it.value) },
+        )
+
+    companion object {
+        const val MIN_KEY_CODE = 1
+        const val MAX_KEY_CODE = 1_000
+
+        val DEFAULT_BINDINGS: List<SteeringWheelBinding> = listOf(
+            SteeringWheelBinding(85, VehicleInputCommand.MEDIA_PLAY_PAUSE),
+            SteeringWheelBinding(87, VehicleInputCommand.MEDIA_NEXT),
+            SteeringWheelBinding(88, VehicleInputCommand.MEDIA_PREVIOUS),
+            SteeringWheelBinding(89, VehicleInputCommand.MEDIA_PREVIOUS),
+            SteeringWheelBinding(219, VehicleInputCommand.VOICE_ASSISTANT),
+            SteeringWheelBinding(231, VehicleInputCommand.VOICE_ASSISTANT),
+        )
+
+        fun defaults(): SteeringWheelSettings = SteeringWheelSettings(DEFAULT_BINDINGS)
+    }
+}
+
 data class ProjectionPerformanceSettings(
     val mainMediaAudioBufferDurationMs: Int = DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
     val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
@@ -227,7 +278,7 @@ data class ProjectionPerformanceSettings(
         const val MIN_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100
         const val MAX_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 1_000
         const val MAIN_MEDIA_AUDIO_BUFFER_DURATION_STEP_MS = 100
-        const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100
+        const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 300
         const val MIN_TARGET_VIDEO_FRAME_RATE = 30
         const val MAX_TARGET_VIDEO_FRAME_RATE = 60
         const val TARGET_VIDEO_FRAME_RATE_STEP = 5
@@ -264,7 +315,6 @@ enum class ManualHotspotValidationError {
 }
 
 data class HostSettings(
-    val uiMode: HostUiId,
     val appearance: HostAppearance = HostAppearance.AUTO,
     val debugLogsEnabled: Boolean = false,
     val mediaMetricsEnabled: Boolean = false,
@@ -320,6 +370,8 @@ class ProductSettings(
     val host: HostSettings,
     val audio: ProjectionAudioSettings = ProjectionAudioSettings(),
     val performance: ProjectionPerformanceSettings = ProjectionPerformanceSettings(),
+    val location: ProjectionLocationSettings = ProjectionLocationSettings(),
+    val steeringWheel: SteeringWheelSettings = SteeringWheelSettings(),
     networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> = emptyMap(),
 ) {
     val networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> =
@@ -348,6 +400,8 @@ class ProductSettings(
         host: HostSettings = this.host,
         audio: ProjectionAudioSettings = this.audio,
         performance: ProjectionPerformanceSettings = this.performance,
+        location: ProjectionLocationSettings = this.location,
+        steeringWheel: SteeringWheelSettings = this.steeringWheel,
         networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> =
             this.networkSettingsByMethod,
     ): ProductSettings =
@@ -356,6 +410,8 @@ class ProductSettings(
             host = host,
             audio = audio,
             performance = performance,
+            location = location,
+            steeringWheel = steeringWheel,
             networkSettingsByMethod = networkSettingsByMethod,
         )
 
@@ -365,6 +421,8 @@ class ProductSettings(
             host == other.host &&
             audio == other.audio &&
             performance == other.performance &&
+            location == other.location &&
+            steeringWheel == other.steeringWheel &&
             networkSettingsByMethod == other.networkSettingsByMethod
 
     override fun hashCode(): Int {
@@ -372,17 +430,20 @@ class ProductSettings(
         result = 31 * result + host.hashCode()
         result = 31 * result + audio.hashCode()
         result = 31 * result + performance.hashCode()
+        result = 31 * result + location.hashCode()
+        result = 31 * result + steeringWheel.hashCode()
         result = 31 * result + networkSettingsByMethod.hashCode()
         return result
     }
 
     override fun toString(): String =
         "ProductSettings(projection=$projection, host=$host, " +
-            "audio=$audio, performance=$performance, " +
+            "audio=$audio, performance=$performance, location=$location, " +
+            "steeringWheel=$steeringWheel, " +
             "networkSettingsByMethod=$networkSettingsByMethod)"
 
     companion object {
         /** First clean-install storage format of the current architecture. */
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }

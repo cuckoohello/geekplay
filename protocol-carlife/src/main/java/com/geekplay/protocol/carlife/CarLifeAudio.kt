@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import java.io.Closeable
 import java.util.ArrayDeque
@@ -237,10 +238,10 @@ internal fun carLifeAudioFocusGain(
 internal class AndroidCarLifeAudioRenderer(
     private val context: Context,
     private val mainMediaAudioBufferDurationMs: Int =
-        DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
+        MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     private val mediaStreamType: Int = AudioManager.STREAM_MUSIC,
     private val assistantStreamType: Int = AudioManager.STREAM_MUSIC,
-    private val navigationAudioOutputPlan: NavigationAudioOutputPlan =
+    private var navigationAudioOutputPlan: NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
             streamType = AudioManager.STREAM_MUSIC,
             focusGain = null,
@@ -248,6 +249,15 @@ internal class AndroidCarLifeAudioRenderer(
 ) : CarLifeAudioRenderer {
     private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
 
+    @Synchronized
+    fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
+        require(plan.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
+        if (plan == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = plan
+        outputs[CarLifeAudioStream.TTS]?.updateFocus(plan.focusGain?.platformValue)
+    }
+
+    @Synchronized
     override fun configure(stream: CarLifeAudioStream, config: CarLifeAudioConfig) {
         require(config.sampleRate in MIN_SAMPLE_RATE..MAX_SAMPLE_RATE) {
             "Unsupported CarLife sample rate ${config.sampleRate}"
@@ -298,13 +308,14 @@ internal class AndroidCarLifeAudioRenderer(
         context: Context,
         private val name: String,
         private val streamType: Int,
-        private val focusGain: Int?,
+        private var focusGain: Int?,
         config: CarLifeAudioConfig,
         prebufferDurationMs: Int,
     ) : Closeable {
         private val audioManager =
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private val focusListener = AudioManager.OnAudioFocusChangeListener {}
+        private var focusHeld = false
         private val running = AtomicBoolean(true)
         private val paused = AtomicBoolean(false)
         private val playbackReady = AtomicBoolean(false)
@@ -521,15 +532,27 @@ internal class AndroidCarLifeAudioRenderer(
             return AudioStats(now, underruns)
         }
 
+        @Synchronized
+        fun updateFocus(gain: Int?) {
+            if (focusGain == gain) return
+            abandonFocus()
+            focusGain = gain
+            if (running.get()) requestFocus()
+        }
+
+        @Synchronized
         @Suppress("DEPRECATION")
         private fun requestFocus() {
             val gain = focusGain ?: return
-            audioManager.requestAudioFocus(focusListener, streamType, gain)
+            if (focusHeld || !running.get()) return
+            focusHeld = audioManager.requestAudioFocus(focusListener, streamType, gain) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
 
+        @Synchronized
         @Suppress("DEPRECATION")
         private fun abandonFocus() {
-            if (focusGain != null) audioManager.abandonAudioFocus(focusListener)
+            if (focusHeld) audioManager.abandonAudioFocus(focusListener)
+            focusHeld = false
         }
 
         private data class AudioStats(
@@ -552,4 +575,3 @@ internal class AndroidCarLifeAudioRenderer(
 }
 
 private const val EMPTY_POLL_REBUFFER_LIMIT = 3
-private const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 100
