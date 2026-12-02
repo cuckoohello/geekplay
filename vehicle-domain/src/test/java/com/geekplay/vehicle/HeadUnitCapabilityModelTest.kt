@@ -10,13 +10,13 @@ class HeadUnitCapabilityModelTest {
     fun staticCapabilitiesComposeWithoutCrossingOwnershipScopes() {
         val profile = profile(
             capabilities = HeadUnitCapabilityProfile(
-                manufacturer = setOf(HeadUnitCapability.OEM_VOICE_INPUT),
+                manufacturer = setOf(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE),
                 platform = setOf(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH),
                 model = setOf(HeadUnitCapability.VEHICLE_STATUS),
             ),
         )
 
-        assertTrue(HeadUnitCapability.OEM_VOICE_INPUT in profile.declaredCapabilities)
+        assertTrue(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in profile.declaredCapabilities)
         assertTrue(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH in profile.declaredCapabilities)
         assertTrue(HeadUnitCapability.VEHICLE_STATUS in profile.declaredCapabilities)
         assertFalse(
@@ -30,7 +30,7 @@ class HeadUnitCapabilityModelTest {
         val resolved = ResolvedHeadUnitProfile(
             profile = profile(
                 capabilities = HeadUnitCapabilityProfile(
-                    manufacturer = setOf(HeadUnitCapability.OEM_VOICE_INPUT),
+                    manufacturer = setOf(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE),
                     platform = setOf(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH),
                 ),
             ),
@@ -42,7 +42,7 @@ class HeadUnitCapabilityModelTest {
         )
 
         resolved.requireRuntimeEvidenceDeclared()
-        assertTrue(resolved.isAvailable(HeadUnitCapability.OEM_VOICE_INPUT))
+        assertTrue(resolved.isAvailable(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE))
         assertTrue(resolved.isAvailable(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH))
         assertFalse(resolved.isAvailable(HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL))
     }
@@ -67,8 +67,8 @@ class HeadUnitCapabilityModelTest {
     fun duplicateOwnershipIsRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             HeadUnitCapabilityProfile(
-                manufacturer = setOf(HeadUnitCapability.OEM_VOICE_INPUT),
-                platform = setOf(HeadUnitCapability.OEM_VOICE_INPUT),
+                manufacturer = setOf(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE),
+                platform = setOf(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE),
             )
         }
     }

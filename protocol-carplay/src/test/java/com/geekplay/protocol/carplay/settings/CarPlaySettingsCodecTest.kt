@@ -13,6 +13,7 @@ class CarPlaySettingsCodecTest {
             hevcEnabled = false,
             hevcSoftwareDecoderEnabled = true,
             advancedAudioChannelMapping = true,
+            carBluetoothAudioEnabled = true,
             audioPacketCaptureEnabled = true,
             microphoneGainPercent = 170,
             manufacturer = " Maker ",
@@ -23,6 +24,9 @@ class CarPlaySettingsCodecTest {
             dock = CarPlayDock.DRIVER_SIDE,
             rightHandDrive = true,
             safeAreaDrawOutside = false,
+            safeAreas = mapOf(
+                com.geekplay.vehicle.DisplaySize(1920, 720) to com.geekplay.vehicle.DisplayArea(10, 20, 1900, 700),
+            ),
         )
 
         val decoded = CarPlaySettingsCodec.decode(CarPlaySettingsCodec.encode(value))
@@ -32,20 +36,33 @@ class CarPlaySettingsCodecTest {
     }
 
     @Test
-    fun compatibleValuesSurviveMissingOrDifferentSchema() {
+    fun missingFieldsUseDefaultsWithoutDiscardingConfiguredValues() {
         val defaults = CarPlaySettings(oemLabel = "Profile Vehicle")
 
         listOf(
             emptyMap<String, Any>(),
             mapOf(
-                CarPlaySettingsCodec.KEY_SCHEMA_VERSION to 999,
                 "oem_label" to "Stale value",
             ),
         ).forEach { values ->
             val decoded = CarPlaySettingsCodec.decode(values, defaults)
             assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
             assertEquals(values["oem_label"] ?: defaults.oemLabel, decoded.value.oemLabel)
+            assertEquals(false, decoded.value.carBluetoothAudioEnabled)
         }
+    }
+
+    @Test
+    fun bluetoothModeAcceptsOnlyBooleanAndPreservesOtherCompatibleFields() {
+        val decoded = CarPlaySettingsCodec.decode(mapOf(
+            "car_bluetooth_audio_enabled" to "true",
+            "microphone_gain_percent" to 150,
+        ))
+        assertEquals(false, decoded.value.carBluetoothAudioEnabled)
+        assertEquals(150, decoded.value.microphoneGainPercent)
+        assertEquals(true, CarPlaySettingsCodec.decode(
+            mapOf("car_bluetooth_audio_enabled" to true),
+        ).value.carBluetoothAudioEnabled)
     }
 
     @Test
@@ -56,8 +73,6 @@ class CarPlaySettingsCodecTest {
         )
         val decoded = CarPlaySettingsCodec.decode(
             mapOf(
-                CarPlaySettingsCodec.KEY_SCHEMA_VERSION to
-                    CarPlaySettingsCodec.CURRENT_SCHEMA_VERSION,
                 "display_scale_tenths" to 99,
                 "microphone_gain_percent" to -1,
                 "model" to 7,

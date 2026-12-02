@@ -128,8 +128,6 @@ internal interface HostProtocolRegistration {
 
     fun setupAction(method: ConnectionMethodId): HostConnectionSetupAction? = null
 
-    fun availableNetworkModes(): List<WirelessHotspotMode> = emptyList()
-
     fun availability(
         context: Context,
         method: ConnectionMethodDescriptor,
@@ -137,6 +135,7 @@ internal interface HostProtocolRegistration {
         wiredDisabledReason: String,
         wirelessDisabledReason: String,
         runtimeEvidence: Map<ConnectionMethodKey, HostMethodAvailability>,
+        networkPolicy: HostNetworkPolicy,
     ): HostMethodAvailability {
         val key = ConnectionMethodKey(descriptor.id, method.id)
         if (!settings.projection.isProtocolEnabled(descriptor.id)) {
@@ -162,6 +161,10 @@ internal interface HostProtocolRegistration {
             )
         }
         runtimeEvidence[key]?.let { return it }
+        if (method.kind == ConnectionMethodKind.WIRELESS) {
+            val error = networkPolicy.validationError(settings.networkFor(key))
+            if (error != null) return HostMethodAvailability(false, ManualHotspotErrorPresenter(context).present(error))
+        }
         return HostMethodAvailability(available = true)
     }
 
@@ -171,6 +174,7 @@ internal interface HostProtocolRegistration {
         wiredDisabledReason: String,
         wirelessDisabledReason: String,
         runtimeEvidence: Map<ConnectionMethodKey, HostMethodAvailability> = emptyMap(),
+        networkPolicy: HostNetworkPolicy = HostNetworkPolicy(),
     ): List<HostConnectionCapability> =
         descriptor.methods.map { method ->
             val key = ConnectionMethodKey(descriptor.id, method.id)
@@ -181,6 +185,7 @@ internal interface HostProtocolRegistration {
                 wiredDisabledReason,
                 wirelessDisabledReason,
                 runtimeEvidence,
+                networkPolicy,
             )
             val protocolName = protocolDisplayName(context)
             val methodName = methodDisplayName(context, method.id)
@@ -261,7 +266,6 @@ internal class HostProtocolIntegration(
     val recovery: HostProtocolRecoverySupportFactory? = null,
     val settings: ProtocolSettingsRegistration<*>? = null,
     val settingsUi: HostProtocolSettingsContribution? = null,
-    val migrateLegacySettings: (Context, ProtocolSettingsSnapshot) -> ProtocolSettingsSnapshot = { _, settings -> settings },
 ) {
     val protocolId: ProtocolId
         get() = host.protocolId
@@ -318,8 +322,6 @@ internal class HostProtocolRegistrationCatalog(
             this.integrations.mapNotNull(HostProtocolIntegration::settings),
         )
 
-    fun migrateLegacySettings(context: Context, snapshot: ProtocolSettingsSnapshot): ProtocolSettingsSnapshot =
-        integrations.fold(snapshot) { settings, integration -> integration.migrateLegacySettings(context, settings) }
     private val freshInstallProtocolId: ProtocolId?
 
     init {
@@ -346,6 +348,7 @@ internal class HostProtocolRegistrationCatalog(
         wiredDisabledReason: String,
         wirelessDisabledReason: String,
         runtimeEvidence: Map<ConnectionMethodKey, HostMethodAvailability> = emptyMap(),
+        networkPolicy: HostNetworkPolicy = HostNetworkPolicy(),
     ): List<HostConnectionCapability> =
         registrations.flatMap {
             it.capabilities(
@@ -354,6 +357,7 @@ internal class HostProtocolRegistrationCatalog(
                 wiredDisabledReason = wiredDisabledReason,
                 wirelessDisabledReason = wirelessDisabledReason,
                 runtimeEvidence = runtimeEvidence,
+                networkPolicy = networkPolicy,
             )
         }
 
@@ -407,9 +411,6 @@ internal class HostProtocolRegistrationCatalog(
                 }
             },
         )
-
-    fun availableNetworkModes(): List<WirelessHotspotMode> =
-        registrations.flatMap(HostProtocolRegistration::availableNetworkModes).distinct()
 
     fun freshInstallProjection(): ProjectionSettings {
         val selectedProtocol = requireNotNull(freshInstallProtocolId) {

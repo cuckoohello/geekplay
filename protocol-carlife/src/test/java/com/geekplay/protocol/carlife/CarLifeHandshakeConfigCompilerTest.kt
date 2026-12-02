@@ -28,10 +28,7 @@ class CarLifeHandshakeConfigCompilerTest {
             ),
         )
 
-        assertEquals("20352101", config.statistics.channel)
-        assertEquals("12345678", config.statistics.cuid)
-        assertEquals("4.0.0", config.statistics.versionName)
-        assertEquals(16, config.statistics.versionCode)
+        assertEquals(config.receiverIdentifier, java.util.UUID.fromString(config.receiverIdentifier).toString())
         assertNull(config.deviceInfo.bluetoothAddress)
         assertEquals("4.0.0", config.deviceInfo.carlifeVersion)
         assertEquals(CarLifeVideoEncoderInfo(1920, 720, 60), config.videoEncoderInfo)
@@ -39,6 +36,7 @@ class CarLifeHandshakeConfigCompilerTest {
             listOf(
                 CarLifeFeatureConfig("CONNECT_TYPE", 2),
                 CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", 0),
+                CarLifeFeatureConfig("CONTENT_ENCRYPTION", 1),
             ),
             config.featureConfig.features,
         )

@@ -99,7 +99,7 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                 setOf(
                     WirelessHotspotMode.WIFI_P2P,
                     WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                    WirelessHotspotMode.MANUAL,
+                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 )
             } else {
                 emptySet()
@@ -110,15 +110,6 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         ): HostConnectionSetupAction? =
             HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS.takeIf {
                 method == CarPlayConnectionMethods.WIRELESS.method
-            }
-
-        override fun availableNetworkModes(): List<WirelessHotspotMode> =
-            buildList {
-                add(WirelessHotspotMode.WIFI_P2P)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    add(WirelessHotspotMode.LOCAL_ONLY_HOTSPOT)
-                }
-                add(WirelessHotspotMode.MANUAL)
             }
     }
     val autoStart = object : HostWirelessAutoStartPolicy {
@@ -148,10 +139,11 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                     environment.platform.projection.networkFactory,
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
+                speechAudioRoutes = environment.platform.projection.speechAudioRoutes,
                 navigationGuidanceSink =
                     environment.platform.projection.navigationGuidanceSink,
-                vehicleStatusProfile =
-                    environment.platform.vehicle.statusProfile,
+                vehicleProfile =
+                    environment.platform.vehicle.vehicleProfile,
                 vehicleStatusSourceFactory =
                     environment.platform.vehicle.statusSourceFactory,
                 networkOwner = environment.retainedNetworkOwner,
@@ -173,11 +165,5 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         recovery = recovery,
         settings = CarPlaySettingsRegistration,
         settingsUi = CarPlayProtocolSettingsContribution(),
-        migrateLegacySettings = { context, snapshot ->
-            val key = com.geekplay.protocol.carplay.settings.CarPlaySettings.KEY
-            snapshot.with(key, snapshot.require(key).copy(
-                safeAreas = com.geekplay.protocol.carplay.CarPlayAssetPersistence.legacySafeAreas(context),
-            ))
-        },
     )
 }

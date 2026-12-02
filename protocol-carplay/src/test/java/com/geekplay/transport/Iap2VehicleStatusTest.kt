@@ -2,8 +2,8 @@ package com.geekplay.transport
 
 import com.geekplay.iap2.wire.Iap2Frame
 import com.geekplay.iap2.wire.Iap2ParameterList
-import com.geekplay.vehicle.status.VehicleChargingConnector
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
+import com.geekplay.vehicle.VehicleType
 import com.geekplay.vehicle.status.VehicleStatusSnapshot
 import com.geekplay.vehicle.status.VehicleStatusSource
 import org.junit.Assert.assertEquals
@@ -20,11 +20,34 @@ class Iap2VehicleStatusTest {
     )
 
     @Test
-    fun vehicleIsNotDeclaredWithoutAUsableReading() {
-        val enabled = identification().copy(vehicleStatusProfile = vehicleProfile())
+    fun electricVehicleIdentificationDeclaresChineseInletsAndLiveCapabilities() {
+        val config = identification().copy(vehicleProfile = VehicleProfile(VehicleType.ELECTRIC))
+            .withVehicleStatusFrom(source(e01Reading))
+        val information = parameters(Iap2IdentificationClient.identificationInformation(config).payload)
+        val vehicle = parameters(information.single { it.id == 20 }.payload)
+        assertEquals(2, unsigned(vehicle.single { it.id == 2 }.payload.single()))
+        assertEquals(setOf(0, 1, 2, 6, 8, 11), vehicle.map { it.id }.toSet())
+        assertEquals(listOf(5, 6), vehicle.filter { it.id == 11 }.map { unsigned(it.payload.single()) })
+        assertTrue(information.any { it.id == 21 })
+    }
 
-        assertNull(enabled.withVehicleStatusFrom(null).vehicleStatusProfile)
-        assertNull(enabled.withVehicleStatusFrom(source(null)).vehicleStatusProfile)
+    @Test
+    fun combustionAndHybridTypesAreNotMisreportedAsElectricVehicles() {
+        for (type in listOf(VehicleType.COMBUSTION, VehicleType.HYBRID)) {
+            val config = identification().copy(vehicleProfile = VehicleProfile(type))
+            assertNull(config.withVehicleStatusFrom(source(e01Reading)).vehicleProfile)
+            val information = parameters(Iap2IdentificationClient.identificationInformation(config).payload)
+            assertTrue(information.none { it.id == 20 || it.id == 21 })
+            assertFalse(Iap2VehicleStatus.VEHICLE_STATUS_UPDATE in u16Values(information.single { it.id == 6 }.payload))
+        }
+    }
+
+    @Test
+    fun vehicleIsNotDeclaredWithoutAUsableReading() {
+        val enabled = identification().copy(vehicleProfile = vehicleProfile())
+
+        assertNull(enabled.withVehicleStatusFrom(null).vehicleProfile)
+        assertNull(enabled.withVehicleStatusFrom(source(null)).vehicleProfile)
 
         val parameters = parameters(
             Iap2IdentificationClient.identificationInformation(
@@ -46,7 +69,7 @@ class Iap2VehicleStatusTest {
     @Test
     fun e01IdentificationDeclaresOnlyAvailableVehicleCapabilities() {
         val config = identification()
-            .copy(vehicleStatusProfile = vehicleProfile())
+            .copy(vehicleProfile = vehicleProfile())
             .withVehicleStatusFrom(source(e01Reading))
         val parameters = parameters(
             Iap2IdentificationClient.identificationInformation(config).payload,
@@ -54,10 +77,7 @@ class Iap2VehicleStatusTest {
         val vehicle = parameters(parameters.single { it.id == 20 }.payload)
         val status = parameters(parameters.single { it.id == 21 }.payload)
 
-        assertEquals(
-            listOf(5, 6),
-            vehicle.filter { it.id == 11 }.map { unsigned(it.payload.single()) },
-        )
+        assertEquals(setOf(0, 1, 2, 6, 8, 11), vehicle.map { it.id }.toSet())
         assertEquals(setOf(0, 1, 3, 11, 21), status.map { it.id }.toSet())
         assertTrue(
             Iap2VehicleStatus.VEHICLE_STATUS_UPDATE in
@@ -162,8 +182,8 @@ class Iap2VehicleStatusTest {
         carPlayUsbInterfaceNumber = 9,
     )
 
-    private fun vehicleProfile() = VehicleStatusProfile(
-        chargingConnectors = setOf(VehicleChargingConnector.GB_T),
+    private fun vehicleProfile() = VehicleProfile(
+        type = VehicleType.ELECTRIC,
     )
 
     private fun source(snapshot: VehicleStatusSnapshot?) = object : VehicleStatusSource {

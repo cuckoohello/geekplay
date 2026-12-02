@@ -2,6 +2,7 @@ package com.geekplay.protocol.carplay
 
 import android.content.Context
 import android.media.AudioRecord
+import android.os.Process
 import android.util.Log
 import com.geekplay.airplay.MicrophonePacketizer
 import com.geekplay.media.MICROPHONE_CAPTURE_RATE_HZ
@@ -22,8 +23,15 @@ import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun microphoneCaptureFrameBytes(config: MicrophoneConfig, captureRate: Int): Int {
+    require(captureRate > 0)
+    val frames = (captureRate.toLong() * config.samplesPerPacket + config.sampleRate - 1) / config.sampleRate
+    require(frames in 1..(Int.MAX_VALUE / 2).toLong()) { "Microphone capture frame is too large" }
+    return frames.toInt() * 2
+}
+
 /**
- * Captures 16 kHz mono PCM from Android and sends it in the format negotiated by CarPlay.
+ * Captures mono PCM at the negotiated rate, retaining 16 kHz capture when that rate is unavailable.
  *
  * Wired sessions use PCM; wireless sessions use Opus. Both share the same recorder and socket
  * setup so the device-specific audio mode and address-family requirements stay consistent.
@@ -32,6 +40,9 @@ internal class CarPlayMicrophoneUplink(
     private val context: Context,
     private val config: MicrophoneConfig,
     microphoneGainPercent: Int,
+    private val openRecorder: (Int, Int) -> AudioRecord = { rate, bytes ->
+        openMicrophoneRecorder(context, bytes, rate)
+    },
 ) : Closeable {
     private val microphoneGainPercent = MicrophoneGain.sanitize(microphoneGainPercent)
     private val running = AtomicBoolean(false)
@@ -41,6 +52,7 @@ internal class CarPlayMicrophoneUplink(
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var opusEncoder: OpusEncoder? = null
     private var thread: Thread? = null
+    private var captureRate = config.sampleRate
 
     fun start(): Boolean {
         if (!running.compareAndSet(false, true)) return true
@@ -65,9 +77,16 @@ internal class CarPlayMicrophoneUplink(
             )
         }
 
-        val captureFrameBytes =
-            MICROPHONE_CAPTURE_RATE_HZ * config.frameMillis / 1000 * BYTES_PER_SAMPLE
-        val nextRecorder = openMicrophoneRecorder(context, captureFrameBytes * 4)
+        val nextRecorder = try {
+            openRecorder(captureRate, microphoneCaptureFrameBytes(config, captureRate) * 4)
+        } catch (error: Exception) {
+            if (captureRate == MICROPHONE_CAPTURE_RATE_HZ ||
+                error !is IllegalArgumentException && error !is IllegalStateException
+            ) throw error
+            Log.w(TAG, "microphone capture rate $captureRate unavailable; using $MICROPHONE_CAPTURE_RATE_HZ Hz", error)
+            captureRate = MICROPHONE_CAPTURE_RATE_HZ
+            openRecorder(captureRate, microphoneCaptureFrameBytes(config, captureRate) * 4)
+        }
         recorder = nextRecorder
 
         val nextSocket = DatagramSocket(null).apply {
@@ -84,19 +103,20 @@ internal class CarPlayMicrophoneUplink(
         Log.i(
             TAG,
             "microphone uplink started type=${config.audioType} codec=${config.codec} " +
-                "captureRate=$MICROPHONE_CAPTURE_RATE_HZ outputRate=${config.sampleRate} " +
+                "captureRate=$captureRate outputRate=${config.sampleRate} " +
                 "channels=${config.channels} gain=${microphoneGainPercent}% " +
                 "frameMs=${config.frameMillis} port=${config.port}",
         )
     }
 
     private fun capture(activeRecorder: AudioRecord, activeSocket: DatagramSocket) {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
         val frame = ByteArray(config.samplesPerPacket * BYTES_PER_SAMPLE)
-        val readBuffer = ByteArray(maxOf(CAPTURE_READ_BYTES, frame.size))
-        val resampler = if (config.sampleRate == MICROPHONE_CAPTURE_RATE_HZ) {
+        val readBuffer = ByteArray(microphoneCaptureFrameBytes(config, captureRate))
+        val resampler = if (config.sampleRate == captureRate) {
             null
         } else {
-            PcmMonoResampler(MICROPHONE_CAPTURE_RATE_HZ, config.sampleRate)
+            PcmMonoResampler(captureRate, config.sampleRate)
         }
         val counters = MicrophoneCounters()
         var filled = 0
@@ -237,7 +257,6 @@ internal class CarPlayMicrophoneUplink(
     private companion object {
         const val TAG = "geekplay-usb"
         const val BYTES_PER_SAMPLE = 2
-        const val CAPTURE_READ_BYTES = 2_048
         const val CLOSE_JOIN_MILLIS = 500L
     }
 }

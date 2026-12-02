@@ -1,6 +1,6 @@
 package com.geekplay.vehicle
 
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
 import java.util.Collections
 
 /**
@@ -15,8 +15,9 @@ class HeadUnitProfileFacts(
     val display: HeadUnitFact<HeadUnitDisplayProfile> = HeadUnitFact.Inherit,
     val presentation: HeadUnitFact<HeadUnitPresentationProfile> = HeadUnitFact.Inherit,
     val performance: HeadUnitFact<HeadUnitPerformanceProfile> = HeadUnitFact.Inherit,
-    val vehicleStatus: HeadUnitFact<VehicleStatusProfile?> = HeadUnitFact.Inherit,
+    val vehicle: HeadUnitFact<VehicleProfile?> = HeadUnitFact.Inherit,
     capabilities: Set<HeadUnitCapability> = emptySet(),
+    val audio: HeadUnitFact<HeadUnitAudioProfile> = HeadUnitFact.Inherit,
 ) {
     val capabilities: Set<HeadUnitCapability> =
         Collections.unmodifiableSet(LinkedHashSet(capabilities))
@@ -217,7 +218,8 @@ class ProductHeadUnitProfileCatalog(
                 model = model.facts.capabilities,
                 variant = variant.facts.capabilities,
             ),
-            vehicleStatus = layers.resolve(null, HeadUnitProfileFacts::vehicleStatus),
+            vehicle = layers.resolve(null, HeadUnitProfileFacts::vehicle),
+            audio = layers.resolve(HeadUnitAudioProfile(), HeadUnitProfileFacts::audio),
         )
     }
 }

@@ -93,11 +93,11 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
         getString(
             when (state) {
                 ProjectionControllerServiceState.RUNNING ->
-                    R.string.head_unit_diagnostics_running
+                    R.string.projection_controller_service_running
                 ProjectionControllerServiceState.STOPPED ->
-                    R.string.head_unit_diagnostics_stopped
+                    R.string.projection_controller_service_stopped
                 ProjectionControllerServiceState.UNKNOWN ->
-                    R.string.head_unit_diagnostics_unknown
+                    R.string.projection_controller_service_unknown
             },
         )
 }

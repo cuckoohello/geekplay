@@ -3,8 +3,6 @@ package com.geekplay
 import android.content.Context
 import com.geekplay.configuration.ManualHotspotValidationError
 import com.geekplay.configuration.ProductSettings
-import com.geekplay.configuration.WirelessHotspotMode
-import com.geekplay.configuration.manualHotspotValidationError
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolCatalog
@@ -18,6 +16,7 @@ import com.geekplay.projection.ProtocolCatalog
  */
 internal class ManualHotspotErrorPresenter(
     private val context: Context,
+    private val networkPolicy: HostNetworkPolicy = HostNetworkPolicy(),
 ) {
     fun present(
         method: ConnectionMethodKey,
@@ -25,14 +24,8 @@ internal class ManualHotspotErrorPresenter(
         catalog: ProtocolCatalog,
     ): String? {
         val descriptor = catalog.method(method) ?: return null
-        val settings = product.networkFor(method)
-        if (
-            descriptor.kind != ConnectionMethodKind.WIRELESS ||
-            settings.wirelessHotspotMode != WirelessHotspotMode.MANUAL
-        ) {
-            return null
-        }
-        return settings.manualHotspotValidationError()?.let(::present)
+        if (descriptor.kind != ConnectionMethodKind.WIRELESS) return null
+        return networkPolicy.validationError(product.networkFor(method))?.let(::present)
     }
 
     fun present(

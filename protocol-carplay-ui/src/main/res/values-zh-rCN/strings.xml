@@ -57,4 +57,6 @@
     <string name="image_crop_not_ready">图片尚未准备好</string>
     <string name="image_crop_encode_failed">无法编码图片</string>
     <string name="image_crop_save_failed">无法保存图片</string>
+    <string name="host_settings_car_bluetooth_audio">CarPlay 使用原车蓝牙出声（实验性）</string>
+    <string name="host_settings_car_bluetooth_audio_description">仅画面走 CarPlay，音乐、导航和通话应通过 iPhone 与原车的蓝牙连接播放。保持配对并选择原车蓝牙音源。本地麦克风、音频映射和导航压低不作用于此模式；媒体键留给原车，Siri 仍可使用。断开后保存，再重新连接。如从手机出声或无声，请关闭并重连。</string>
 </resources>

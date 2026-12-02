@@ -18,7 +18,6 @@ import com.geekplay.transport.NcmUsbBridge
 import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -41,7 +40,7 @@ class CarPlayVpnService : VpnService() {
     }
 
     private data class AirPlayAttachment(
-        val bindAddress: InetAddress,
+        val bindAddresses: List<InetAddress>,
         val config: AirPlayConfig,
         val identity: AirPlayIdentity,
         val pairings: PairingStore,
@@ -55,7 +54,7 @@ class CarPlayVpnService : VpnService() {
     private val sessionsLock = Any()
     private val sessions = mutableSetOf<AirPlaySession>()
     @Volatile private var attachment: AirPlayAttachment? = null
-    private var serverSocket: ServerSocket? = null
+    private var controlListeners: AirPlayControlListeners? = null
     private var bridge: Ipv6NcmBridge? = null
     private var tun: ParcelFileDescriptor? = null
     private var attachGeneration = 0
@@ -108,7 +107,7 @@ class CarPlayVpnService : VpnService() {
 
             startAirPlayServer(
                 generation,
-                AirPlayAttachment(address, config, identity, pairings, mfi, listener, media),
+                AirPlayAttachment(listOf(address), config, identity, pairings, mfi, listener, media),
             )
             AttachResult.Started
         } catch (error: Exception) {
@@ -123,6 +122,7 @@ class CarPlayVpnService : VpnService() {
      */
     @Synchronized
     fun attachWireless(
+        bindAddresses: List<InetAddress>,
         config: AirPlayConfig,
         identity: AirPlayIdentity,
         pairings: PairingStore,
@@ -140,7 +140,7 @@ class CarPlayVpnService : VpnService() {
             startAirPlayServer(
                 generation,
                 AirPlayAttachment(
-                    InetAddress.getByName("::"),
+                    bindAddresses.toList(),
                     config,
                     identity,
                     pairings,
@@ -173,17 +173,18 @@ class CarPlayVpnService : VpnService() {
         generation: Int,
         replacement: AirPlayAttachment,
     ) {
-        val server = ServerSocket()
-        server.bind(InetSocketAddress(replacement.bindAddress, replacement.config.port))
-        Log.i(TAG, "airplay listener bound=${server.localSocketAddress}")
+        val listeners = AirPlayControlListeners.bind(replacement.bindAddresses, replacement.config.port)
         attachment = replacement
-        serverSocket = server
-        Thread(
-            { acceptLoop(generation, server) },
-            "airplay-accept",
-        ).apply {
-            isDaemon = true
-            start()
+        controlListeners = listeners
+        listeners.servers.forEach { server ->
+            Log.i(TAG, "airplay listener bound=${server.localSocketAddress}")
+            Thread(
+                { acceptLoop(generation, server) },
+                "airplay-accept",
+            ).apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -199,7 +200,7 @@ class CarPlayVpnService : VpnService() {
                 socket.keepAlive = true
                 socket.setSoLinger(true, 0)
                 val session = synchronized(this) {
-                    if (!active.get()) {
+                    if (!active.get() || generation != attachGeneration) {
                         socket.close()
                         return
                     }
@@ -282,8 +283,8 @@ class CarPlayVpnService : VpnService() {
         attachGeneration += 1
         active.set(false)
         attachment = null
-        serverSocket?.close()
-        serverSocket = null
+        runCatching { controlListeners?.close() }.onFailure { Log.w(TAG, "AirPlay listeners close failed", it) }
+        controlListeners = null
         closeSessionsLocked()
         bridge?.close()
         bridge = null

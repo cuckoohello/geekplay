@@ -1,0 +1,12 @@
+CarNine
+Copyright 2026 xiaolu5hao
+
+This product includes CarLife authentication and content-encryption behavior adapted from
+the CarNine project (https://github.com/xiaolu5hao/CarNine-Ninebot), revision
+f97b9300d62a2737c098a58108057b3e25960b72, licensed under Apache License 2.0.
+
+GeekPlay implements the flow in its own protocol session. CarNine's motorcycle and BLE
+implementations are not included. The Apache License is provided in apache-2.0-LICENSE.txt.
+
+CarNine is unofficial and is not affiliated with, endorsed by, or sponsored by Ninebot,
+Segway, OPPO, or Baidu. Product names describe interoperability only.

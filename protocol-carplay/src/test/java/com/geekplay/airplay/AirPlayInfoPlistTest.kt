@@ -10,6 +10,41 @@ import org.junit.Test
 
 class AirPlayInfoPlistTest {
     @Test
+    fun displayOnlyModeRemovesAudioFeatureBitsWithoutChangingInputOrDisplayResources() {
+        val config = AirPlayConfig(
+            deviceName = "test",
+            deviceId = "02:00:00:00:00:02",
+            btMac = "02:00:00:00:00:02",
+            sourceVersion = "950.7.1",
+            main = AirPlayDisplayConfig(1920, 720),
+            microphone = true,
+        )
+        val normal = AirPlayInfoPlist.build(config)
+        val bluetooth = AirPlayInfoPlist.build(config.copy(disableAudioOutput = true))
+        assertEquals(0x615653aee2L and 0x10004540a00L.inv(), bluetooth["features"])
+        assertFalse(normal["features"] == bluetooth["features"])
+        assertFalse(bluetooth.containsKey("audioFormats"))
+        assertFalse(bluetooth.containsKey("audioLatencies"))
+        assertEquals(normal["modes"], bluetooth["modes"])
+        assertEquals(normal["displays"], bluetooth["displays"])
+        val normalInputs = normal["hidDevices"] as List<*>
+        val bluetoothInputs = bluetooth["hidDevices"] as List<*>
+        assertEquals(normalInputs.size, bluetoothInputs.size)
+        normalInputs.zip(bluetoothInputs).forEach { (before, after) ->
+            val original = before as Map<*, *>
+            val retained = after as Map<*, *>
+            assertEquals(original.keys, retained.keys)
+            original.forEach { (key, value) ->
+                if (value is ByteArray) {
+                    org.junit.Assert.assertArrayEquals(value, retained[key] as ByteArray)
+                } else {
+                    assertEquals(value, retained[key])
+                }
+            }
+        }
+    }
+
+    @Test
     fun defaultDisplayIncludesFullViewAndSafeAreas() {
         val info = AirPlayInfoPlist.build(
             AirPlayConfig(

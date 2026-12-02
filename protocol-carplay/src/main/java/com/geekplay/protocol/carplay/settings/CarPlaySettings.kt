@@ -22,6 +22,7 @@ data class CarPlaySettings(
     val hevcEnabled: Boolean = true,
     val hevcSoftwareDecoderEnabled: Boolean = false,
     val advancedAudioChannelMapping: Boolean = false,
+    val carBluetoothAudioEnabled: Boolean = false,
     val audioPacketCaptureEnabled: Boolean = false,
     val microphoneGainPercent: Int = DEFAULT_MICROPHONE_GAIN_PERCENT,
     val manufacturer: String = DEFAULT_MANUFACTURER,

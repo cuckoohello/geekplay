@@ -4,9 +4,17 @@ import com.geekplay.iap2.body.Iap2BodyReader
 import com.geekplay.iap2.wire.Iap2ParameterList
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Iap2WiredControlClientTest {
+    @Test
+    fun malformedAvailabilityIsReportedWithoutEscapingTheControlLoop() {
+        for (body in listOf(byteArrayOf(0), byteArrayOf(0, 8, 0, 0))) {
+            assertTrue(Iap2WiredControlClient.carPlayAvailabilitySummary(body).startsWith("iap2 4300 decode failed:"))
+        }
+    }
+
     @Test
     fun carPlayStartSessionNestsAddressesInsideWiredAttributes() {
         val frame = Iap2WiredControlClient.carPlayStartSession(

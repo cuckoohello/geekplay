@@ -36,6 +36,35 @@ class CarPlayProtocolSettingsContributionTest {
         get() = RuntimeEnvironment.getApplication()
 
     @Test
+    fun bluetoothAudioToggleEditsOnlyTheCarPlayDraftAndExplainsItsAudioBoundary() {
+        var state = state()
+        val product = state.draft
+        val contribution = CarPlayProtocolSettingsContribution()
+        val environment = HostProtocolSettingsEnvironment(
+            context = context,
+            stateProvider = { state },
+            onProtocolSettingsChanged = { change ->
+                state = state.copy(protocolSettings = state.protocolSettings.applying(change))
+            },
+            onCommand = {},
+            options = HostProtocolSettingsOptions(),
+        )
+        fun toggle() = contribution.build(HostProtocolSettingsSection.AUDIO_OUTPUT, environment)
+            .groups.single().items.filterIsInstance<HostProtocolSettingsItemModel.Toggle>()
+            .single { it.label == context.getString(R.string.host_settings_car_bluetooth_audio) }
+        assertFalse(toggle().checked)
+        assertTrue(toggle().description.contains("Media keys stay with the car"))
+        toggle().onChanged(true)
+        assertTrue(toggle().checked)
+        assertEquals(product, state.draft)
+        assertTrue(state.protocolSettings.require(CarPlaySettings.KEY).carBluetoothAudioEnabled)
+        toggle().onChanged(false)
+        assertFalse(state.protocolSettings.require(CarPlaySettings.KEY).carBluetoothAudioEnabled)
+        assertTrue(contribution.build(HostProtocolSettingsSection.AUDIO, environment).groups
+            .flatMap { it.items }.none { it is HostProtocolSettingsItemModel.Toggle })
+    }
+
+    @Test
     fun drivingControlEmitsTypedCarPlayValueWithoutGenericUiSchemaKnowledge() {
         var state = state()
         val intents = mutableListOf<HostUiCommand>()

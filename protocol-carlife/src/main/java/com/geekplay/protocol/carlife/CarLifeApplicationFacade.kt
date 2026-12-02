@@ -120,9 +120,10 @@ fun ProjectionApplication.startRecoveryCarLife(
 fun ProjectionApplication.stopCarLife(
     expected: CarLifeConnection? = null,
     warningTimeoutMillis: Long,
+    onDeferredCleanupFailure: ((Throwable) -> Unit)? = null,
 ): StopProjectionResult =
-    expected?.let { stop(it.handle, warningTimeoutMillis) }
-        ?: stopProtocol(CARLIFE_PROTOCOL_ID, warningTimeoutMillis)
+    expected?.let { stop(it.handle, warningTimeoutMillis, onDeferredCleanupFailure) }
+        ?: stopProtocol(CARLIFE_PROTOCOL_ID, warningTimeoutMillis, onDeferredCleanupFailure)
 
 private fun prepareConnection(
     observer: CarLifeSessionObserver,

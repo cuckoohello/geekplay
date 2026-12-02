@@ -1,4 +1,7 @@
 <resources>
+    <string name="projection_controller_service_running">Running</string>
+    <string name="projection_controller_service_stopped">Stopped</string>
+    <string name="projection_controller_service_unknown">Unknown</string>
     <string name="app_name" translatable="false">GeekPlay</string>
     <string name="projection_background_channel">Phone projection</string>
     <string name="projection_background_active">Projection is active</string>
@@ -20,27 +23,6 @@
     <string name="carplay_settings_category_display">Display &amp; video</string>
     <string name="carplay_settings_category_window">Window</string>
     <string name="carplay_settings_category_diagnostics">Diagnostics</string>
-    <string name="head_unit_diagnostics_not_collected">Status has not been read yet.</string>
-    <string name="head_unit_diagnostics_loading">Reading head-unit status…</string>
-    <string name="head_unit_diagnostics_collected">Latest read-only status</string>
-    <string name="head_unit_diagnostics_failed">Head-unit status could not be read.</string>
-    <string name="head_unit_diagnostics_controller_service">Projection controller service</string>
-    <string name="head_unit_diagnostics_secondary_bluetooth">Secondary Bluetooth service</string>
-    <string name="head_unit_diagnostics_bluetooth_stack">Bluetooth stack</string>
-    <string name="head_unit_diagnostics_controller_socket">Projection controller socket</string>
-    <string name="head_unit_diagnostics_running">Running</string>
-    <string name="head_unit_diagnostics_stopped">Stopped</string>
-    <string name="head_unit_diagnostics_restarting">Restarting</string>
-    <string name="head_unit_diagnostics_unknown">Unknown</string>
-    <string name="head_unit_diagnostics_unreadable">Unreadable</string>
-    <string name="head_unit_diagnostics_unreadable_detail">Unreadable (%1$s)</string>
-    <string name="head_unit_diagnostics_not_observed">Not observed</string>
-    <string name="head_unit_diagnostics_socket">socket</string>
-    <string name="head_unit_diagnostics_not_socket">not a socket</string>
-    <string name="head_unit_diagnostics_socket_metadata">%1$s · mode=%2$s · uid=%3$s · gid=%4$s</string>
-    <string name="head_unit_diagnostics_listener_observed">listener observed</string>
-    <string name="head_unit_diagnostics_listener_not_observed">listener not observed</string>
-    <string name="head_unit_diagnostics_listener_unknown">listener unknown</string>
     <string name="projection_controller_maintenance_not_inspected">Controller status has not been inspected.</string>
     <string name="projection_controller_maintenance_loading">Inspecting the projection controller…</string>
     <string name="projection_controller_maintenance_ready">Verified controller status</string>
@@ -152,6 +134,7 @@
     <string name="carplay_settings_security_wpa3_transition">WPA3 transition</string>
     <string name="carplay_settings_security_wpa3" translatable="false">WPA3</string>
     <string name="projection_settings_error_ssid_required">Hotspot SSID is required</string>
+    <string name="projection_settings_hotspot_draft_not_saved">Invalid hotspot changes were not saved. Other settings were kept.</string>
     <string name="projection_settings_error_ssid_too_long">Hotspot SSID must be at most 32 UTF-8 bytes</string>
     <string name="projection_settings_error_ssid_nul">Hotspot SSID contains U+0000</string>
     <string name="projection_settings_error_channel_range">Channel must be 0 or 1–196</string>

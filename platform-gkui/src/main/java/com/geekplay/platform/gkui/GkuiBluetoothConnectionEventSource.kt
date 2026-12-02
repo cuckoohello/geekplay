@@ -48,7 +48,7 @@ internal class GkuiBluetoothConnectionEventSource(
         }
         runCatching {
             val vendorContext = appContext.createPackageContext(
-                GkuiHeadUnitResolver.ECARX_BLUETOOTH_PACKAGE,
+                GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE,
                 Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY,
             )
             intent.setExtrasClassLoader(vendorContext.classLoader)

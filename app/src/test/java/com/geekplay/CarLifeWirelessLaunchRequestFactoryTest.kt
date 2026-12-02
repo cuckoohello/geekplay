@@ -7,6 +7,7 @@ import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.projection.ConnectionTargetId
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
 import com.geekplay.protocol.carlife.CarLifeTransportMode
@@ -34,11 +35,12 @@ class CarLifeWirelessLaunchRequestFactoryTest {
         bluetoothAdapterFactory = WirelessBluetoothAdapterFactory {
             error("Bluetooth acquisition is not part of request construction")
         },
+        networkPolicy = HostNetworkPolicy(HeadUnitNetworkMode.SYSTEM_HOTSPOT, apiLevel = 22),
         onRememberedDeviceChanged = {},
     )
 
     @Test
-    fun hotspotModeBuildsRequestWithoutASelectedDevice() {
+    fun systemHotspotBuildsRequestWithoutManualCredentialsOrASelectedDevice() {
         val request = factory.create(
             connectionMethod = CarLifeConnectionMethods.HOTSPOT,
             displaySize = DisplaySize(1_280, 720),
@@ -47,7 +49,7 @@ class CarLifeWirelessLaunchRequestFactoryTest {
             mainMediaAudioBufferDurationMs = 100,
             targetVideoFrameRate = 60,
             networkSettings = ProjectionNetworkSettings(
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ),
             selectedCandidateId = null,
             discovery = null,

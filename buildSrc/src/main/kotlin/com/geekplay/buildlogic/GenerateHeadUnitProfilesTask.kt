@@ -102,8 +102,17 @@ internal data class HeadUnitProfileSchema(
         val presentation: Presentation? = null,
         val performance: Performance? = null,
         val capabilities: List<String> = emptyList(),
-        val vehicleStatus: VehicleStatus? = null,
+        val vehicle: Vehicle? = null,
+        val audio: Audio? = null,
     )
+
+    data class Audio(
+        val assistantStreamType: Int?,
+        val phoneStreamType: Int?,
+        val navigation: NavigationAudio?,
+    )
+
+    data class NavigationAudio(val streamType: Int, val focusRequiredForMix: Boolean)
 
     data class Display(
         val widthPixels: Int? = null,
@@ -121,8 +130,8 @@ internal data class HeadUnitProfileSchema(
         val targetVideoFrameRate: Int = 60,
     )
 
-    data class VehicleStatus(
-        val chargingConnectors: List<String>,
+    data class Vehicle(
+        val type: String,
     )
 }
 
@@ -314,7 +323,8 @@ internal object HeadUnitProfileSchemaParser {
             "presentation",
             "performance",
             "capabilities",
-            "vehicleStatus",
+            "vehicle",
+            "audio",
         )
         return HeadUnitProfileSchema.Facts(
             display = node["display"]?.let { parseDisplay(it, "$path.display") },
@@ -332,10 +342,31 @@ internal object HeadUnitProfileSchemaParser {
                         }
                 }
                 ?: emptyList(),
-            vehicleStatus = node["vehicleStatus"]?.let {
-                parseVehicleStatus(it, "$path.vehicleStatus")
+            vehicle = node["vehicle"]?.let {
+                parseVehicle(it, "$path.vehicle")
             },
+            audio = node["audio"]?.let { parseAudio(it, "$path.audio") },
         )
+    }
+
+    private fun parseAudio(value: JsonValue, path: String): HeadUnitProfileSchema.Audio {
+        val node = value.objectValue(path)
+        node.requireOnly(path, "assistantStreamType", "phoneStreamType", "navigation")
+        val navigation = node["navigation"]?.let { value ->
+            val navPath = "$path.navigation"
+            val fields = value.objectValue(navPath)
+            fields.requireOnly(navPath, "streamType", "focusRequiredForMix")
+            HeadUnitProfileSchema.NavigationAudio(
+                fields.int("streamType", navPath),
+                fields.optionalBoolean("focusRequiredForMix", navPath) ?: false,
+            )
+        }
+        val assistant = node.optionalInt("assistantStreamType", path)
+        val phone = node.optionalInt("phoneStreamType", path)
+        if (listOfNotNull(assistant, phone, navigation?.streamType).any { it < 0 }) {
+            throw GradleException("$path stream types must be non-negative")
+        }
+        return HeadUnitProfileSchema.Audio(assistant, phone, navigation)
     }
 
     private fun parseDisplay(
@@ -388,28 +419,15 @@ internal object HeadUnitProfileSchemaParser {
         return HeadUnitProfileSchema.Performance(audioBuffer, frameRate)
     }
 
-    private fun parseVehicleStatus(
+    private fun parseVehicle(
         value: JsonValue,
         path: String,
-    ): HeadUnitProfileSchema.VehicleStatus {
+    ): HeadUnitProfileSchema.Vehicle {
         val node = value.objectValue(path)
-        node.requireOnly(path, "chargingConnectors")
-        val connectors = node.array("chargingConnectors", path).mapIndexed { index, item ->
-            item.stringValue("$path.chargingConnectors[$index]").also { connector ->
-                requireEnum(
-                    connector,
-                    CHARGING_CONNECTORS,
-                    "$path.chargingConnectors[$index]",
-                )
-            }
-        }
-        if (connectors.isEmpty()) {
-            throw GradleException("$path.chargingConnectors must not be empty")
-        }
-        if (connectors.distinct().size != connectors.size) {
-            throw GradleException("$path.chargingConnectors contains duplicates")
-        }
-        return HeadUnitProfileSchema.VehicleStatus(connectors)
+        node.requireOnly(path, "type")
+        val type = node.string("type", path)
+        requireEnum(type, setOf("COMBUSTION", "HYBRID", "ELECTRIC"), "$path.type")
+        return HeadUnitProfileSchema.Vehicle(type)
     }
 
     private fun validate(schema: HeadUnitProfileSchema) {
@@ -475,7 +493,12 @@ internal object HeadUnitProfileSchemaParser {
                 ).facts,
                 variant.facts,
             )
-            val duplicateCapabilities = facts.flatMap { it.capabilities }
+            val capabilities = facts.flatMap { it.capabilities }
+            val effectiveAudio = facts.asReversed().firstNotNullOfOrNull { it.audio }
+            if ("OEM_NAVIGATION_MIXING" in capabilities && effectiveAudio?.navigation == null) {
+                throw GradleException("Variant ${variant.profileId} needs audio.navigation for OEM_NAVIGATION_MIXING")
+            }
+            val duplicateCapabilities = capabilities
                 .groupingBy { it }
                 .eachCount()
                 .filterValues { it > 1 }
@@ -614,22 +637,21 @@ internal object HeadUnitProfileSchemaParser {
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
 
-    private const val CURRENT_SCHEMA_VERSION = 1
+    private const val CURRENT_SCHEMA_VERSION = 2
     private val ID = Regex("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?")
     private val PROFILE_ID = Regex("[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?")
     private val ORIENTATIONS = setOf("ADAPTIVE", "FIXED_LANDSCAPE", "FIXED_PORTRAIT")
     private val HEAD_UNIT_CAPABILITIES = setOf(
-        "OEM_VOICE_INPUT",
+        "PLATFORM_VOICE_INPUT_SOURCE",
         "EXTERNAL_WIRELESS_BLUETOOTH",
         "OEM_PRIVATE_SOFT_AP_CONTROL",
         "OEM_NAVIGATION_MIXING",
-        "READ_ONLY_PLATFORM_DIAGNOSTICS",
-        "CENTER_CONSOLE_MEDIA_INPUT",
+        "HUD_NAVIGATION",
+        "PLATFORM_MEDIA_INPUT_SOURCE",
         "VEHICLE_STATUS",
         "DAYTIME_RUNNING_LIGHT_CONTROL",
         "EXTERNAL_PROJECTION_CONTROLLER_RECOVERY",
     )
-    private val CHARGING_CONNECTORS = setOf("CCS2_TYPE2", "GB_T", "CCS1_J1772")
 }
 
 internal object HeadUnitProfileKotlinGenerator {
@@ -641,6 +663,8 @@ internal object HeadUnitProfileKotlinGenerator {
         appendLine("package $packageName")
         appendLine()
         appendLine("import com.geekplay.vehicle.DisplaySize")
+        appendLine("import com.geekplay.vehicle.HeadUnitAudioProfile")
+        appendLine("import com.geekplay.vehicle.HeadUnitNavigationAudioProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitCapability")
         appendLine("import com.geekplay.vehicle.HeadUnitDisplayProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitFact")
@@ -660,8 +684,8 @@ internal object HeadUnitProfileKotlinGenerator {
         appendLine("import com.geekplay.vehicle.HeadUnitVariantId")
         appendLine("import com.geekplay.vehicle.HeadUnitVariantRegistration")
         appendLine("import com.geekplay.vehicle.ProductHeadUnitProfileCatalog")
-        appendLine("import com.geekplay.vehicle.status.VehicleChargingConnector")
-        appendLine("import com.geekplay.vehicle.status.VehicleStatusProfile")
+        appendLine("import com.geekplay.vehicle.VehicleProfile")
+        appendLine("import com.geekplay.vehicle.VehicleType")
         appendLine("import com.geekplay.platform.host.HeadUnitBuildIdentity")
         appendLine("import com.geekplay.platform.host.HeadUnitBuildProfileMatch")
         appendLine()
@@ -843,16 +867,24 @@ internal object HeadUnitProfileKotlinGenerator {
             appendLine("${indent}        ),")
             appendLine("${indent}    ),")
         }
-        facts.vehicleStatus?.let { status ->
-            appendLine("${indent}    vehicleStatus = HeadUnitFact.Override(")
-            appendLine("${indent}        VehicleStatusProfile(")
-            appendLine("${indent}            chargingConnectors = setOf(")
-            status.chargingConnectors.forEach { connector ->
-                appendLine(
-                    "${indent}                VehicleChargingConnector.$connector,",
-                )
+        facts.audio?.let { audio ->
+            appendLine("${indent}    audio = HeadUnitFact.Override(")
+            appendLine("${indent}        HeadUnitAudioProfile(")
+            appendLine("${indent}            assistantStreamType = ${audio.assistantStreamType},")
+            appendLine("${indent}            phoneStreamType = ${audio.phoneStreamType},")
+            audio.navigation?.let { navigation ->
+                appendLine("${indent}            navigation = HeadUnitNavigationAudioProfile(")
+                appendLine("${indent}                streamType = ${navigation.streamType},")
+                appendLine("${indent}                focusRequiredForMix = ${navigation.focusRequiredForMix},")
+                appendLine("${indent}            ),")
             }
-            appendLine("${indent}            ),")
+            appendLine("${indent}        ),")
+            appendLine("${indent}    ),")
+        }
+        facts.vehicle?.let { status ->
+            appendLine("${indent}    vehicle = HeadUnitFact.Override(")
+            appendLine("${indent}        VehicleProfile(")
+            appendLine("${indent}            type = VehicleType.${status.type},")
             appendLine("${indent}        ),")
             appendLine("${indent}    ),")
         }

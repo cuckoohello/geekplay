@@ -2,10 +2,6 @@ package com.geekplay.protocol.carlife
 
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
 import android.content.Context
-import com.geekplay.configuration.ManualHotspotBand
-import com.geekplay.configuration.ManualHotspotSecurity
-import com.geekplay.configuration.ProjectionNetworkSettings
-import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothConnectException
@@ -17,7 +13,6 @@ import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
 import com.geekplay.platform.android.network.HeadUnitNetworkLease
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.android.network.HeadUnitNetworkRequest
-import com.geekplay.platform.android.network.HeadUnitWifiBand
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import com.geekplay.transport.BlockingDuplexByteStream
@@ -35,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AndroidCarLifeWirelessEndpointProvider(
     context: Context,
     private val transportMode: CarLifeTransportMode,
-    private val settings: ProjectionNetworkSettings,
+    private val network: HeadUnitNetworkRequest,
     private val productDisplayName: String,
     private val selectedCandidate: CarLifeWirelessDeviceRecord?,
     private val networkAdapterFactory: HeadUnitNetworkAdapterFactory,
@@ -54,6 +49,8 @@ class AndroidCarLifeWirelessEndpointProvider(
     private var bluetoothAdapter: WirelessBluetoothAdapter? = null
     private var sppStream: BlockingDuplexByteStream? = null
     private var discoverySocket: DatagramSocket? = null
+    @Volatile override var networkRestoreFailure: CarLifeConnectionException? = null
+        private set
 
     init {
         require(productDisplayName.isNotBlank() && productDisplayName == productDisplayName.trim())
@@ -66,8 +63,13 @@ class AndroidCarLifeWirelessEndpointProvider(
         ensureOpen()
         onStatus(CarLifeStatus.PreparingWirelessNetwork)
         val lease = try {
+            val request = if (network.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
+                network.copy(credentials = wirelessCarLifeP2pCredentials(appContext, productDisplayName))
+            } else {
+                network
+            }
             networkAdapterFactory.create(appContext).acquire(
-                request = networkRequest(appContext, settings, productDisplayName),
+                request = request,
                 deadline = HeadUnitNetworkDeadline.afterMillis(NETWORK_TIMEOUT_MILLIS),
             )
         } catch (error: Throwable) {
@@ -79,7 +81,7 @@ class AndroidCarLifeWirelessEndpointProvider(
         }
         synchronized(resourceLock) {
             if (closed.get()) {
-                lease.close()
+                restoreNetwork(lease)
                 throw IOException("Wireless CarLife was cancelled")
             }
             networkLease = lease
@@ -102,6 +104,7 @@ class AndroidCarLifeWirelessEndpointProvider(
         }
     }
 
+    @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         val resources = synchronized(resourceLock) {
@@ -115,7 +118,23 @@ class AndroidCarLifeWirelessEndpointProvider(
         runCatching { resources.discoverySocket?.close() }
         runCatching { resources.sppStream?.close() }
         runCatching { resources.bluetoothAdapter?.close() }
-        runCatching { resources.networkLease?.close() }
+        resources.networkLease?.let(::restoreNetwork)
+    }
+
+    private fun restoreNetwork(lease: HeadUnitNetworkLease) {
+        networkRestoreFailure = try {
+            val outcome = lease.close()
+            if (outcome.completed) null else CarLifeConnectionException(
+                CarLifeFailureKind.NETWORK_RELEASE_FAILED,
+                outcome.failures.joinToString("; ") { "${it.resource}: ${it.detail}" },
+            )
+        } catch (error: Exception) {
+            CarLifeConnectionException(
+                CarLifeFailureKind.NETWORK_RELEASE_FAILED,
+                error.message ?: "Could not restore the CarLife network",
+                error,
+            )
+        }
     }
 
     private fun awaitWifiDirectPhone(
@@ -312,28 +331,6 @@ class AndroidCarLifeWirelessEndpointProvider(
     }
 }
 
-private fun networkRequest(
-    context: Context,
-    settings: ProjectionNetworkSettings,
-    productDisplayName: String,
-): HeadUnitNetworkRequest =
-    HeadUnitNetworkRequest(
-        mode = settings.wirelessHotspotMode.toNetworkMode(),
-        credentials = when (settings.wirelessHotspotMode) {
-            WirelessHotspotMode.WIFI_P2P ->
-                wirelessCarLifeP2pCredentials(context, productDisplayName)
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> null
-            WirelessHotspotMode.MANUAL ->
-                HeadUnitWifiCredentials(
-                    ssid = settings.manualHotspotSsid,
-                    passphrase = settings.manualHotspotPassphrase,
-                    security = settings.manualHotspotSecurity.toNetworkSecurity(),
-                )
-        },
-        band = settings.manualHotspotBand.toNetworkBand(),
-        channel = settings.manualHotspotChannel,
-    )
-
 private fun wirelessCarLifeP2pCredentials(
     context: Context,
     productDisplayName: String,
@@ -362,25 +359,6 @@ private fun wirelessCarLifeP2pCredentials(
 internal fun carLifeWifiDirectSsid(productDisplayName: String): String {
     require(productDisplayName.isNotBlank() && productDisplayName == productDisplayName.trim())
     return "DIRECT-GP-$productDisplayName"
-}
-
-private fun WirelessHotspotMode.toNetworkMode(): HeadUnitNetworkMode = when (this) {
-    WirelessHotspotMode.WIFI_P2P -> HeadUnitNetworkMode.WIFI_DIRECT
-    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT
-    WirelessHotspotMode.MANUAL -> HeadUnitNetworkMode.MANUAL_HOTSPOT
-}
-
-private fun ManualHotspotBand.toNetworkBand(): HeadUnitWifiBand = when (this) {
-    ManualHotspotBand.AUTO -> HeadUnitWifiBand.AUTO
-    ManualHotspotBand.GHZ_2_4 -> HeadUnitWifiBand.GHZ_2_4
-    ManualHotspotBand.GHZ_5 -> HeadUnitWifiBand.GHZ_5
-}
-
-private fun ManualHotspotSecurity.toNetworkSecurity(): HeadUnitWifiSecurity = when (this) {
-    ManualHotspotSecurity.OPEN -> HeadUnitWifiSecurity.OPEN
-    ManualHotspotSecurity.WPA2 -> HeadUnitWifiSecurity.WPA2
-    ManualHotspotSecurity.WPA3_TRANSITION -> HeadUnitWifiSecurity.WPA3_TRANSITION
-    ManualHotspotSecurity.WPA3 -> HeadUnitWifiSecurity.WPA3
 }
 
 private const val PASSPHRASE_ALPHABET =

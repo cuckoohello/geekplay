@@ -4,6 +4,7 @@ import com.geekplay.application.StopProjectionResult
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -84,6 +85,18 @@ class CarLifeStopTransactionControllerTest {
             completions.single().operation,
         )
         assertTrue(controller.usbDetached())
+    }
+
+    @Test
+    fun restartDoesNotHaveACleanStopWhenNetworkRestorationFailed() {
+        val failure = IllegalStateException("Wi-Fi did not restore")
+        assertTrue(controller.restartSession(clearVideoGeometry = false))
+
+        requireNotNull(stopCallback)(StopProjectionResult.Stopped(false, cleanupFailure = failure))
+
+        assertFalse(controller.inProgress)
+        assertFalse(completions.single().clean)
+        assertSame(failure, completions.single().cleanupFailure)
     }
 
     @Test

@@ -27,7 +27,7 @@ class ManualHotspotErrorPresenterTest {
                 product = testProductSettings().withNetwork(
                     CarPlayConnectionMethods.USB,
                     ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                        wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                     ),
                 ),
                 catalog = HostProtocolCatalog.catalog,
@@ -56,7 +56,7 @@ class ManualHotspotErrorPresenterTest {
                 product = testProductSettings().withNetwork(
                     CarLifeConnectionMethods.HOTSPOT,
                     ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                        wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                     ),
                 ),
                 catalog = HostProtocolCatalog.catalog,
@@ -69,7 +69,7 @@ class ManualHotspotErrorPresenterTest {
                 product = testProductSettings().withNetwork(
                     CarLifeConnectionMethods.HOTSPOT,
                     ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                        wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                         manualHotspotSsid = "Head Unit",
                         manualHotspotSecurity = ManualHotspotSecurity.WPA2,
                         manualHotspotPassphrase = "short",
@@ -85,7 +85,7 @@ class ManualHotspotErrorPresenterTest {
         val settings = testProductSettings().withNetwork(
             CarLifeConnectionMethods.HOTSPOT,
             ProjectionNetworkSettings(
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ),
         )
 
@@ -99,7 +99,7 @@ class ManualHotspotErrorPresenterTest {
     }
 
     @Test
-    fun disabledManualWirelessPathDoesNotBlockSavingOtherSettings() {
+    fun disabledManualWirelessPathDoesNotShowAHotspotError() {
         val settings = testProductSettings(
             projection = testProjectionSettings().withMethodEnabled(
                 CarLifeConnectionMethods.HOTSPOT,
@@ -108,7 +108,7 @@ class ManualHotspotErrorPresenterTest {
         ).withNetwork(
             CarLifeConnectionMethods.HOTSPOT,
             ProjectionNetworkSettings(
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ),
         )
 

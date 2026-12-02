@@ -3,7 +3,6 @@ package com.geekplay.platform.gkui
 import android.content.Context
 import android.net.wifi.WifiManager
 import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
-import com.geekplay.platform.android.network.HeadUnitWifiBand
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import java.util.BitSet
@@ -14,16 +13,10 @@ internal enum class GkuiRadioState {
     UNKNOWN,
 }
 
-internal data class GkuiSoftApConfiguration(
-    val credentials: HeadUnitWifiCredentials,
-    val band: HeadUnitWifiBand,
-    val channel: Int,
-)
-
 internal interface GkuiRadioControl {
     fun wifiState(): GkuiRadioState
     fun softApState(): GkuiRadioState
-    fun readSoftApConfiguration(): GkuiSoftApConfiguration?
+    fun readSoftApCredentials(): HeadUnitWifiCredentials?
     fun setWifiEnabled(enabled: Boolean, deadline: HeadUnitNetworkDeadline): Boolean
     fun setSoftApEnabled(enabled: Boolean, deadline: HeadUnitNetworkDeadline): Boolean
 }
@@ -45,8 +38,8 @@ internal class ReflectiveGkuiRadioControl(context: Context) : GkuiRadioControl {
         else -> GkuiRadioState.UNKNOWN
     }
 
-    override fun readSoftApConfiguration(): GkuiSoftApConfiguration? =
-        readWifiApConfiguration()?.let(::readGkuiSoftApConfiguration)
+    override fun readSoftApCredentials(): HeadUnitWifiCredentials? =
+        readWifiApConfiguration()?.let(::readGkuiSoftApCredentials)
 
     @Suppress("DEPRECATION")
     override fun setWifiEnabled(
@@ -127,9 +120,9 @@ internal class ReflectiveGkuiRadioControl(context: Context) : GkuiRadioControl {
     }
 }
 
-internal fun readGkuiSoftApConfiguration(
+internal fun readGkuiSoftApCredentials(
     configuration: Any,
-): GkuiSoftApConfiguration? {
+): HeadUnitWifiCredentials? {
     val ssid = readStringField(configuration, "SSID")
         ?.trim()
         ?.removeSurrounding("\"")
@@ -149,25 +142,13 @@ internal fun readGkuiSoftApConfiguration(
             HeadUnitWifiSecurity.WPA3
         else -> HeadUnitWifiSecurity.WPA2
     }
-    val credentials = runCatching {
+    return runCatching {
         HeadUnitWifiCredentials(ssid, passphrase, security)
-    }.getOrNull() ?: return null
-    val band = when (readIntField(configuration, "apBand")) {
-        OEM_AP_BAND_2_GHZ -> HeadUnitWifiBand.GHZ_2_4
-        OEM_AP_BAND_5_GHZ -> HeadUnitWifiBand.GHZ_5
-        else -> HeadUnitWifiBand.AUTO
-    }
-    val channel = readIntField(configuration, "apChannel")
-        ?.takeIf { it in 0..196 }
-        ?: 0
-    return GkuiSoftApConfiguration(credentials, band, channel)
+    }.getOrNull()
 }
 
 private fun readStringField(configuration: Any, name: String): String? =
     readField(configuration, name) as? String
-
-private fun readIntField(configuration: Any, name: String): Int? =
-    (readField(configuration, name) as? Number)?.toInt()
 
 private fun readField(configuration: Any, name: String): Any? = runCatching {
     configuration.javaClass.getField(name).get(configuration)
@@ -175,7 +156,5 @@ private fun readField(configuration: Any, name: String): Any? = runCatching {
     configuration.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(configuration)
 }.getOrNull()
 
-private const val OEM_AP_BAND_2_GHZ = 0
-private const val OEM_AP_BAND_5_GHZ = 1
 private const val WPA_PSK_KEY_MANAGEMENT_BIT = 1
 private const val WPA3_SAE_KEY_MANAGEMENT_BIT = 4

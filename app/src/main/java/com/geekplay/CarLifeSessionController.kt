@@ -10,6 +10,7 @@ import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carlife.AttachCarLifeResult
 import com.geekplay.protocol.carlife.CarLifeConnection
+import com.geekplay.protocol.carlife.CarLifeConnectionException
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.CarLifeSessionObserver
@@ -194,11 +195,23 @@ internal class CarLifeSessionController(
         after?.let(stopCallbacks::add)
         if (stopInProgress) return
         stopInProgress = true
+        val stoppingGeneration = observerGeneration
         val expected = detach()
         worker.execute {
+            // A deferred result can arrive before the initial timeout reaches the UI queue.
+            var stopDelivered = false
+            var deferredFailure: Throwable? = null
+            fun reportDeferredFailure(failure: Throwable) {
+                if (!closed && observerGeneration == stoppingGeneration) reportCleanupFailure(failure)
+            }
             val result = application.stopCarLife(
                 expected = expected,
                 warningTimeoutMillis = warningTimeoutMillis,
+                onDeferredCleanupFailure = { failure ->
+                    mainHandler.post {
+                        if (stopDelivered) reportDeferredFailure(failure) else deferredFailure = failure
+                    }
+                },
             )
             mainHandler.post {
                 if (closed) {
@@ -209,7 +222,15 @@ internal class CarLifeSessionController(
                 val callbacks = stopCallbacks.toList()
                 stopCallbacks.clear()
                 callbacks.forEach { it(result) }
+                stopDelivered = true
+                deferredFailure?.let(::reportDeferredFailure)
             }
+        }
+    }
+
+    private fun reportCleanupFailure(error: Throwable) {
+        if (error is CarLifeConnectionException) {
+            observer.onTransportError(CarLifeFailure(error.failureKind, error.message))
         }
     }
 
@@ -273,7 +294,8 @@ internal class CarLifeSessionController(
                             CarLifeSessionEndDisposition.RECOVERY_HANDOFF,
                         )
                     } else {
-                        stop {
+                        stop { result ->
+                            (result as? StopProjectionResult.Stopped)?.cleanupFailure?.let(::reportCleanupFailure)
                             observer.onSessionEnded(
                                 CarLifeSessionEndDisposition.STOPPED,
                             )

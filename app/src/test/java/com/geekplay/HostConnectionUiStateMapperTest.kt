@@ -161,7 +161,7 @@ class HostConnectionUiStateMapperTest {
             ).withNetwork(
                 CarLifeConnectionMethods.HOTSPOT,
                 ProjectionNetworkSettings(
-                    wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                    wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                     manualHotspotSsid =
                         if (carLifeHotspotAvailable) "Head Unit" else "",
                     manualHotspotPassphrase =

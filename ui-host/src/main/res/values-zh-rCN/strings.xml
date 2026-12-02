@@ -1,10 +1,13 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="host_settings_voice_key_takeover">接管原车语音键</string>
+    <string name="host_settings_voice_key_takeover_description">仅投屏前台时接管；关闭后交给原车。普通按键和车型专用输入共用此设置。</string>
     <string name="host_ui_product_logo">%1$s 图标</string>
     <string name="host_settings_title">设置</string>
     <string name="host_settings_save">保存</string>
     <string name="host_settings_cancel">取消</string>
     <string name="host_settings_close">关闭设置</string>
+    <string name="host_settings_brand_return">%1$s，返回</string>
     <string name="host_settings_exit">退出%1$s</string>
     <string name="host_settings_exit_section">退出应用</string>
     <string name="host_settings_exit_description">结束当前投屏会话并完全停止%1$s。下次连接前需要重新打开应用。</string>
@@ -38,6 +41,9 @@
     <string name="host_settings_wifi_session">Wi-Fi 会话</string>
     <string name="host_settings_wifi_p2p">Wi-Fi 直连</string>
     <string name="host_settings_local_only_hotspot">仅本地热点</string>
+    <string name="host_settings_hud">HUD 导航</string>
+    <string name="host_settings_hud_description">车辆支持时，将投屏导航指引显示在 HUD 上。</string>
+    <string name="host_settings_system_hotspot">车机热点（自动）</string>
     <string name="host_settings_manual_hotspot">手动热点</string>
     <string name="host_settings_hotspot_status">热点状态</string>
     <string name="host_settings_hotspot_ssid">网络名称</string>
@@ -104,10 +110,6 @@
     <string name="host_settings_percent">%1$d%%</string>
     <string name="host_settings_diagnostics">诊断</string>
     <string name="host_settings_diagnostics_description">用于观察和排查投屏会话的本地工具。</string>
-    <string name="host_settings_head_unit_diagnostics">车机控制器状态</string>
-    <string name="host_settings_head_unit_diagnostics_description">读取此受支持车机的只读状态；刷新不会连接服务，也不会改变蓝牙或 Wi-Fi。</string>
-    <string name="host_settings_head_unit_diagnostics_refresh">刷新状态</string>
-    <string name="host_settings_head_unit_diagnostics_refreshing">正在刷新…</string>
     <string name="host_settings_projection_controller_maintenance">投屏控制器维护</string>
     <string name="host_settings_projection_controller_maintenance_description">检查特权投屏控制器，并在可用时恢复经校验的原厂固件。执行更改前请停止投屏。</string>
     <string name="host_settings_projection_controller_refresh">检查控制器</string>
@@ -247,7 +249,7 @@
     <string name="host_settings_group_identity">身份</string>
     <string name="host_settings_group_identity_note">手机中显示的名称</string>
     <string name="host_settings_group_diagnostics">诊断</string>
-    <string name="host_settings_group_diagnostics_note">只读工具与本地日志</string>
+    <string name="host_settings_group_diagnostics_note">控制器固件与恢复</string>
     <string name="host_settings_group_advanced">高级</string>
     <string name="host_settings_group_advanced_note">面向有经验用户的兼容性控制</string>
     <string name="host_settings_group_about">关于</string>
@@ -258,7 +260,7 @@
     <string name="host_settings_group_protocol_note_wired">仅支持有线</string>
     <string name="host_settings_group_protocol_note_wireless">仅支持无线</string>
     <string name="host_settings_group_protocol_note_disabled">已关闭</string>
-    <string name="host_settings_group_head_unit_status">车机状态</string>
+    <string name="host_settings_group_head_unit_status">控制器维护</string>
     <string name="host_settings_group_local_tools">本地工具</string>
     <string name="host_settings_enable_microphone">为投屏启用麦克风</string>
     <string name="host_settings_enable_notification_controls">启用投屏通知栏控制</string>

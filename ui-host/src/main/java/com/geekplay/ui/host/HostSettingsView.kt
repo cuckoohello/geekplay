@@ -51,8 +51,6 @@ data class HostSettingsUiState(
     val manualHotspotError: String?,
     val daytimeRunningLight: HostDaytimeRunningLightUiState =
         HostDaytimeRunningLightUiState(),
-    val headUnitDiagnostics: HostHeadUnitDiagnosticsUiState =
-        HostHeadUnitDiagnosticsUiState(),
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceUiState =
         HostProjectionControllerMaintenanceUiState(),
     val steeringWheelLearningCommand: VehicleInputCommand? = null,
@@ -60,6 +58,8 @@ data class HostSettingsUiState(
     val canExitApplication: Boolean,
     val connection: HostConnectionUiState = HostConnectionUiState(),
     val canEnableMicrophone: Boolean = false,
+    val headUnitHotspotNeedsCredentials: Boolean = true,
+    val hudSupported: Boolean = false,
     val canEnableNotificationControls: Boolean = false,
 )
 

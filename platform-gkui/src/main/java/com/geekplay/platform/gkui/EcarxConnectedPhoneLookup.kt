@@ -133,7 +133,7 @@ internal class EcarxConnectedPhoneLookup(
     }
 
     private companion object {
-        const val SERVICE_PACKAGE = GkuiHeadUnitResolver.ECARX_BLUETOOTH_PACKAGE
+        const val SERVICE_PACKAGE = GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE
         const val HFP_CLASS = "ecarx.bluetooth.service.hfp.HeadsetService"
         const val A2DP_CLASS = "ecarx.bluetooth.service.a2dp.A2dpService"
         const val ADAPTER_CLASS = "ecarx.bluetooth.service.btservice.AdapterService"

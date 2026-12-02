@@ -395,7 +395,7 @@ class Iap2LinkChannel private constructor(
         private const val MAX_WAIT_MILLIS = Long.MAX_VALUE / NANOS_PER_MILLISECOND
         private const val MAX_PENDING_COMMANDS = 64
         private const val MAX_PENDING_COMMAND_BYTES = 1_048_576
-        private const val MAX_PENDING_CONTROLS = 64
+        private const val MAX_PENDING_CONTROLS = 1_024
         private const val MAX_PENDING_CONTROL_BYTES = 1_048_576
         private const val MAX_PENDING_FILE_TRANSFERS = 256
         private const val MAX_PENDING_FILE_TRANSFER_BYTES = 16 * 1_048_576
@@ -404,10 +404,12 @@ class Iap2LinkChannel private constructor(
             maxOutgoing = 4,
             controlSessionVersion = 2,
             zeroAcknowledgements = true,
+            maximumPendingEvents = MAX_PENDING_CONTROLS + MAX_PENDING_FILE_TRANSFERS + 1,
         )
         private val WIRELESS_LINK_CONFIG = Iap2LinkConfig(
             maxOutgoing = 4,
             controlSessionVersion = 2,
+            maximumPendingEvents = MAX_PENDING_CONTROLS + MAX_PENDING_FILE_TRANSFERS + 1,
         )
 
         /** Opens and immediately starts a wired iAP2 link, taking ownership of the supplied stream. */

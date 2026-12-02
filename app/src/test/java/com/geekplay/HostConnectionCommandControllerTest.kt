@@ -206,7 +206,7 @@ class HostConnectionCommandControllerTest {
         val controller = HostConnectionCommandController(
             discovery = ConnectionDiscoveryController(emptyList(), Executor(Runnable::run)),
             registrations = HostProtocolCatalog.registrations,
-            availableNetworkModes = { listOf(WirelessHotspotMode.MANUAL) },
+            availableNetworkModes = { listOf(WirelessHotspotMode.HEAD_UNIT_HOTSPOT) },
         )
         val capability = testHostConnectionCapability(
             protocol = passive.protocol,
@@ -219,21 +219,19 @@ class HostConnectionCommandControllerTest {
         val result = controller.prepareStart(
             intent = HostConnectionCommand.Start(passive),
             state = HostConnectionUiState(capabilities = listOf(capability)),
-            settings = testProductSettings(
-                projection = testProjectionSettings(),
-                networkSettingsByMethod = mapOf(
-                    passive to ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
-                        manualHotspotSsid = "Head Unit",
-                        manualHotspotPassphrase = "password",
-                        manualHotspotSecurity = ManualHotspotSecurity.WPA2,
-                    ),
+            settings = testProductSettings().withNetwork(
+                passive,
+                ProjectionNetworkSettings(
+                    wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                    manualHotspotSsid = "Head Unit",
+                    manualHotspotPassphrase = "password",
+                    manualHotspotSecurity = ManualHotspotSecurity.WPA2,
                 ),
             ),
         ) as PrepareHostConnectionResult.Ready
 
         assertEquals(
-            WirelessHotspotMode.MANUAL,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             result.settings.networkFor(passive).wirelessHotspotMode,
         )
     }
@@ -259,7 +257,7 @@ class HostConnectionCommandControllerTest {
                 listOf(
                     WirelessHotspotMode.WIFI_P2P,
                     WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                    WirelessHotspotMode.MANUAL,
+                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 )
             },
         )

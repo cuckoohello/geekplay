@@ -1,9 +1,14 @@
 package com.geekplay
 
 import androidx.activity.ComponentActivity
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import com.geekplay.application.ProjectionApplication
+import com.geekplay.configuration.HostAppearance
+import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.SettingsDocument
+import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsSnapshot
@@ -17,11 +22,20 @@ import com.geekplay.projection.runtime.ProjectionSessionLifecycleObserver
 import com.geekplay.projection.runtime.ProjectionStartRequest
 import com.geekplay.projection.runtime.StartProjectionResult
 import com.geekplay.projection.runtime.TypedProjectionRuntimeRegistration
+import com.geekplay.protocol.carlife.CarLifeConnectionMethods
 import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostSettingsCommand
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.DisplaySize
+import com.geekplay.vehicle.HeadUnitDisplayProfile
+import com.geekplay.vehicle.HeadUnitOrientation
 import com.geekplay.vehicle.input.VehicleInputSink
+import com.geekplay.vehicle.input.VehicleInput
+import com.geekplay.vehicle.input.VehicleInputRouter
+import com.geekplay.vehicle.input.VehicleButtonPhase
+import android.view.KeyEvent
+import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,6 +49,146 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = ProjectionHostApplication::class)
 class HostSharedSettingsTest {
+    @Test
+    fun ordinaryAndPlatformVoiceKeysShareTheSettingAndForegroundPolicyWhileReleaseIsPreserved() {
+        val activity = Robolectric.buildActivity(FocusedActivity::class.java).create()
+        val product = testProductSettings()
+        val session = Session(product.projection.methodKeyFor(ProtocolId("carplay")))
+        val application = ProjectionApplication(
+            runtimeCatalog = ProjectionRuntimeCatalog(listOf(TypedProjectionRuntimeRegistration(
+                ProjectionRuntimeKey(session.protocolId, Request::class.java, Session::class.java),
+            ) { session })),
+            vehicleInputRouter = VehicleInputRouter(executor = Executor(Runnable::run)),
+        )
+        val persistence = object : SettingsPersistence {
+            var document = SettingsDocument(product, ProtocolSettingsSnapshot.EMPTY)
+            override fun load() = document
+            override fun save(value: SettingsDocument) { document = value }
+        }
+        val composition = (RuntimeEnvironment.getApplication() as ProjectionHostApplication).hostComposition()
+        HostStore(activity.get(), composition.copy(projectionApplication = application, settingsStore = persistence)).use { store ->
+            store.mount(object : HostProtocolCoordinator {
+                override val protocolId = session.protocolId
+                override val projectionScreenActive = true
+                override fun onCreate(intent: Intent) = Unit
+                override fun canExitApplication() = true
+                override fun exitApplication() = Unit
+                override fun close() = Unit
+            })
+            assertTrue(application.start(Request(session.connectionMethod)) is StartProjectionResult.Started)
+            session.observer.onActive()
+            val pressed = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOICE_ASSIST)
+            val released = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOICE_ASSIST)
+            assertTrue(store.onKeyDown(pressed.keyCode, pressed))
+            assertTrue(store.submitVehicleInput(VehicleInput.VoiceAssistant))
+            store.settings.beginEdit()
+            assertFalse(store.submitVehicleInput(VehicleInput.VoiceAssistant))
+            val connected = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)
+            assertTrue(store.applySettingsCommand(HostSettingsCommand.ChangeHost(
+                product.host.copy(voiceKeyTakeoverEnabled = false),
+            ), connected) { error("unexpected rejection: $it") })
+            store.saveSettingsDraft()
+            store.updateSteeringWheelBindings(store.settings.currentProduct.steeringWheel)
+            assertTrue(store.onKeyUp(released.keyCode, released))
+            assertFalse(store.onKeyDown(pressed.keyCode, pressed))
+            assertFalse(store.submitVehicleInput(VehicleInput.VoiceAssistant))
+            assertEquals(listOf(
+                VehicleInput.VoiceButton(VehicleButtonPhase.PRESSED),
+                VehicleInput.VoiceAssistant,
+                VehicleInput.VoiceButton(VehicleButtonPhase.RELEASED),
+            ), session.inputs)
+            store.settings.beginEdit()
+            store.settings.editProduct { it.copy(host = it.host.copy(voiceKeyTakeoverEnabled = true)) }
+            store.saveSettingsDraft()
+            activity.get().focused = false
+            assertFalse(store.onKeyDown(pressed.keyCode, pressed))
+            assertFalse(store.submitVehicleInput(VehicleInput.VoiceAssistant))
+            assertTrue(store.submitVehicleInput(VehicleInput.MediaPlayPause))
+            application.stopProtocol(session.protocolId, 0)
+            activity.get().focused = true
+            assertFalse(store.submitVehicleInput(VehicleInput.VoiceAssistant))
+        }
+        activity.destroy()
+    }
+
+    class FocusedActivity : ComponentActivity() {
+        var focused = true
+        override fun hasWindowFocus(): Boolean = focused
+    }
+
+    @Test
+    fun hostAppliesProfileOrientationBeforeEitherProtocolStartsWithoutUsingReferencePixels() {
+        val composition = (RuntimeEnvironment.getApplication() as ProjectionHostApplication).hostComposition()
+        val orientations = mapOf(
+            HeadUnitOrientation.ADAPTIVE to ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            HeadUnitOrientation.FIXED_LANDSCAPE to ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            HeadUnitOrientation.FIXED_PORTRAIT to ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+        )
+        for (protocol in listOf(ProtocolId("carplay"), ProtocolId("carlife"))) {
+            for ((orientation, expected) in orientations) {
+                for (reference in listOf(null, DisplaySize(1_920, 720))) {
+                    val activity = Robolectric.buildActivity(ComponentActivity::class.java).create()
+                    HostStore(
+                        activity.get(),
+                        composition.copy(displayProfile = HeadUnitDisplayProfile(reference, orientation)),
+                    ).use { store ->
+                        var started = false
+                        store.mount(object : HostProtocolCoordinator {
+                            override val protocolId = protocol
+                            override fun onCreate(intent: Intent) {
+                                assertEquals(expected, activity.get().requestedOrientation)
+                                started = true
+                            }
+                            override fun canExitApplication() = true
+                            override fun exitApplication() = Unit
+                            override fun close() = Unit
+                        })
+                        store.onCreate(Intent())
+                        assertTrue(started)
+                    }
+                    activity.destroy()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun incompleteInactiveHotspotDoesNotBlockSavingAppearanceOrClosingSettings() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).create()
+        val product = testProductSettings().withNetwork(
+            CarLifeConnectionMethods.HOTSPOT,
+            ProjectionNetworkSettings(
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                manualHotspotSsid = "Previously saved hotspot",
+            ),
+        )
+        val persistence = object : SettingsPersistence {
+            var document = SettingsDocument(product, ProtocolSettingsSnapshot.EMPTY)
+            override fun load() = document
+            override fun save(value: SettingsDocument) { document = value }
+        }
+        val composition = (RuntimeEnvironment.getApplication() as ProjectionHostApplication).hostComposition()
+        HostStore(activity.get(), composition.copy(settingsStore = persistence)).use { store ->
+            store.settings.beginEdit()
+            store.settings.editProduct { it.copy(manualHotspot = it.manualHotspot.copy(ssid = "")) }
+            val idle = HostConnectionUiState(phase = HostConnectionPhase.IDLE)
+            val appearance = HostSettingsCommand.ChangeHost(product.host.copy(appearance = HostAppearance.DARK))
+
+            assertTrue(store.manualHotspotError() != null)
+            assertTrue(store.applySettingsCommand(appearance, idle) { error("unexpected rejection: $it") })
+            assertTrue(store.applySettingsCommand(HostSettingsCommand.Persist, idle) { error("unexpected rejection: $it") })
+            assertEquals(HostAppearance.DARK, persistence.document.product.host.appearance)
+            assertEquals(product.manualHotspot, persistence.document.product.manualHotspot)
+            assertEquals("", store.settings.draftProduct.manualHotspot.ssid)
+
+            val commit = store.saveSettingsDraft()
+            assertFalse(store.settings.isEditing)
+            assertEquals(HostAppearance.DARK, commit.current.host.appearance)
+            assertEquals(product.manualHotspot, commit.current.manualHotspot)
+        }
+        activity.destroy()
+    }
+
     @Test
     fun oneNavigationPreferenceFollowsTheActiveProtocolAndRejectsFailedUpdates() {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).create()
@@ -62,7 +216,7 @@ class HostSharedSettingsTest {
             assertTrue(store.applySettingsCommand(duck, connected) { error("unexpected rejection: $it") })
             assertTrue(store.applySettingsCommand(duck, connected) { error("unexpected rejection: $it") })
             assertEquals(listOf(NavigationAudioPolicy.DUCK), carPlay.applied)
-            assertTrue(store.persistSettingsDraftIfValid())
+            assertTrue(store.persistSettingsDraft())
             assertEquals(NavigationAudioPolicy.DUCK, persistence.load().product.audio.navigationAudioPolicy)
             application.stopProtocol(carPlay.protocolId, 0)
 
@@ -73,7 +227,7 @@ class HostSharedSettingsTest {
             carLife.allowOverride = true
             assertTrue(store.applySettingsCommand(mix, connected) { error("unexpected rejection: $it") })
             assertEquals(listOf(NavigationAudioPolicy.MIX), carLife.applied)
-            assertTrue(store.persistSettingsDraftIfValid())
+            assertTrue(store.persistSettingsDraft())
             assertEquals(NavigationAudioPolicy.MIX, persistence.load().product.audio.navigationAudioPolicy)
             application.stopProtocol(carLife.protocolId, 0)
         }
@@ -84,11 +238,13 @@ class HostSharedSettingsTest {
 
     private class Session(override val connectionMethod: ConnectionMethodKey) : ProjectionSession, NavigationAudioPolicySession {
         override val identity = ProjectionSessionIdentity()
-        override val inputSink = VehicleInputSink { false }
+        val inputs = mutableListOf<VehicleInput>()
+        lateinit var observer: ProjectionSessionLifecycleObserver
+        override val inputSink = VehicleInputSink { inputs += it; true }
         val applied = mutableListOf<NavigationAudioPolicy>()
         var allowOverride = true
 
-        override fun start(observer: ProjectionSessionLifecycleObserver) = Unit
+        override fun start(observer: ProjectionSessionLifecycleObserver) { this.observer = observer }
         override fun closeAndAwait(warningTimeoutMillis: Long) = ProjectionSessionCloseResult(true, false)
         override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean {
             if (!allowOverride) return false

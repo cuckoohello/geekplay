@@ -20,7 +20,7 @@ class HostSettingsCommandControllerTest {
             listOf(
                 WirelessHotspotMode.WIFI_P2P,
                 WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                WirelessHotspotMode.MANUAL,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             )
         },
     )

@@ -12,12 +12,22 @@ import org.junit.Test
 
 class ProductSettingsCodecTest {
     @Test
+    fun voiceKeyTakeoverIsOnePublicSettingAndMissingValuesPreserveTheEnabledDefault() {
+        val defaults = testProductSettings()
+        assertEquals(true, ProductSettingsCodec.encode(defaults)["voice_key_takeover_enabled"])
+        val disabled = defaults.copy(host = defaults.host.copy(voiceKeyTakeoverEnabled = false))
+        val encoded = ProductSettingsCodec.encode(disabled)
+        assertEquals(false, encoded["voice_key_takeover_enabled"])
+        assertEquals(disabled, ProductSettingsCodec.decode(encoded, defaults))
+        assertEquals(true, ProductSettingsCodec.decode(encoded - "voice_key_takeover_enabled", defaults).host.voiceKeyTakeoverEnabled)
+    }
+
+    @Test
     fun emptyStorageProducesCurrentFreshInstallDefaults() {
         val defaults = testProductSettings()
         val decoded = ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults)
 
-        assertTrue(decoded is ProductSettingsDecodeResult.Current)
-        val settings = (decoded as ProductSettingsDecodeResult.Current).settings
+        val settings = decoded
         assertEquals(defaults, settings)
         assertEquals(
             ConnectionMethodId("bluetooth-bootstrap"),
@@ -66,40 +76,31 @@ class ProductSettingsCodecTest {
                 mainMediaAudioBufferDurationMs = 600,
                 targetVideoFrameRate = 55,
             ),
-            networkSettingsByMethod = mapOf(
-                ConnectionMethodKey(
-                    ProtocolId("carplay"),
-                    ConnectionMethodId("bluetooth-bootstrap"),
-                ) to ProjectionNetworkSettings(),
-                ConnectionMethodKey(
-                    ProtocolId("carlife"),
-                    ConnectionMethodId("wifi-direct"),
-                ) to ProjectionNetworkSettings(),
-                ConnectionMethodKey(
-                    ProtocolId("carlife"),
-                    ConnectionMethodId("hotspot"),
-                ) to ProjectionNetworkSettings(
-                    wirelessHotspotMode = WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                ),
+            networkModesByMethod = mapOf(
+                ConnectionMethodKey(ProtocolId("carplay"), ConnectionMethodId("bluetooth-bootstrap")) to
+                    WirelessHotspotMode.WIFI_P2P,
+                ConnectionMethodKey(ProtocolId("carlife"), ConnectionMethodId("wifi-direct")) to
+                    WirelessHotspotMode.WIFI_P2P,
+                ConnectionMethodKey(ProtocolId("carlife"), ConnectionMethodId("hotspot")) to
+                    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
                 ConnectionMethodKey(future, ConnectionMethodId("wifi-aware")) to
-                    ProjectionNetworkSettings(
-                        wirelessHotspotMode = WirelessHotspotMode.MANUAL,
-                        manualHotspotSsid = "Head Unit",
-                        manualHotspotPassphrase = "password",
-                        manualHotspotBand = ManualHotspotBand.GHZ_5,
-                        manualHotspotChannel = 149,
-                        manualHotspotSecurity = ManualHotspotSecurity.WPA2,
-                    ),
+                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+            ),
+            manualHotspot = ManualHotspotSettings(
+                ssid = "Head Unit",
+                passphrase = "password",
+                band = ManualHotspotBand.GHZ_5,
+                channel = 149,
+                security = ManualHotspotSecurity.WPA2,
             ),
         )
 
         val encoded = ProductSettingsCodec.encode(settings)
         val decoded = ProductSettingsCodec.decode(encoded, testProductSettings())
 
-        assertTrue(decoded is ProductSettingsDecodeResult.Current)
         assertEquals(
             settings.normalized(),
-            (decoded as ProductSettingsDecodeResult.Current).settings,
+            decoded,
         )
         assertTrue(encoded["location_reporting_enabled"] == true)
         assertEquals("MEDIA_NEXT", encoded["steering_wheel_mapping.321"])
@@ -118,13 +119,17 @@ class ProductSettingsCodecTest {
         )
         assertTrue(encoded.keys.none { it.startsWith("protocol_settings.") })
         assertEquals(
-            "MANUAL",
+            "HEAD_UNIT_HOTSPOT",
             encoded["method_network.android-auto.wifi-aware.mode"],
         )
         assertEquals(
             "Head Unit",
-            encoded["method_network.android-auto.wifi-aware.ssid"],
+            encoded["manual_hotspot.ssid"],
         )
+        assertFalse(encoded.keys.any { it.startsWith("method_network.") && it.endsWith(".ssid") })
+        assertEquals("Head Unit", decoded.networkFor(
+            ConnectionMethodKey(ProtocolId("carlife"), ConnectionMethodId("hotspot")),
+        ).manualHotspotSsid)
         assertFalse(encoded.keys.any { it == "wireless_hotspot_mode" })
         assertFalse(encoded.keys.any { it == "manual_hotspot_ssid" })
         assertFalse(encoded.keys.any { "transport" in it })
@@ -140,33 +145,29 @@ class ProductSettingsCodecTest {
         val decoded = ProductSettingsCodec.decode(
             ProductSettingsCodec.encode(settings),
             testProductSettings(),
-        ) as ProductSettingsDecodeResult.Current
+        )
 
-        assertTrue(decoded.settings.steeringWheel.keyMappings.isEmpty())
+        assertTrue(decoded.steeringWheel.keyMappings.isEmpty())
     }
 
     @Test
-    fun schemaVersionsPreserveCompatibleFieldsAndDiscardOnlyIncompatibleFields() {
+    fun incompatibleFieldsFallBackWithoutDiscardingValidSettings() {
         val defaults = testProductSettings()
-        for (version in listOf(1, 99)) {
-            val decoded = ProductSettingsCodec.decode(
-                mapOf(
-                    ProductSettingsCodec.KEY_SCHEMA_VERSION to version,
-                    "host_ui_id" to "xcertplay",
-                    ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "INVALID PROTOCOL",
-                    "selected_method.carplay" to "usb",
-                    "host_appearance" to "DARK",
-                    "display_fps" to 48,
-                    "location_reporting_enabled" to true,
-                ),
-                defaults,
-            ) as ProductSettingsDecodeResult.Current
-            assertEquals(HostAppearance.DARK, decoded.settings.host.appearance)
-            assertEquals(defaults.performance, decoded.settings.performance)
-            assertEquals(defaults.projection.selectedProtocol, decoded.settings.projection.selectedProtocol)
-            assertEquals(ConnectionMethodId("usb"), decoded.settings.projection.methodFor(ProtocolId("carplay")))
-            assertTrue(decoded.settings.location.reportingEnabled)
-        }
+        val decoded = ProductSettingsCodec.decode(
+            mapOf(
+                ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "INVALID PROTOCOL",
+                "selected_method.carplay" to "usb",
+                "host_appearance" to "DARK",
+                "display_fps" to 48,
+                "location_reporting_enabled" to true,
+            ),
+            defaults,
+        )
+        assertEquals(HostAppearance.DARK, decoded.host.appearance)
+        assertEquals(defaults.performance, decoded.performance)
+        assertEquals(defaults.projection.selectedProtocol, decoded.projection.selectedProtocol)
+        assertEquals(ConnectionMethodId("usb"), decoded.projection.methodFor(ProtocolId("carplay")))
+        assertTrue(decoded.location.reportingEnabled)
     }
 
     @Test
@@ -174,21 +175,19 @@ class ProductSettingsCodecTest {
         val defaults = testProductSettings()
         val decoded = ProductSettingsCodec.decode(
             mapOf(
-                ProductSettingsCodec.KEY_SCHEMA_VERSION to
-                    ProductSettings.CURRENT_SCHEMA_VERSION,
                 ProductSettingsCodec.KEY_SELECTED_PROTOCOL to "carplay",
                 "selected_method.carplay" to "usb",
             ),
             defaults,
-        ) as ProductSettingsDecodeResult.Current
+        )
 
         assertEquals(
             ConnectionMethodId("usb"),
-            decoded.settings.projection.methodFor(ProtocolId("carplay")),
+            decoded.projection.methodFor(ProtocolId("carplay")),
         )
         assertEquals(
             ConnectionMethodId("wifi-direct"),
-            decoded.settings.projection.methodFor(ProtocolId("carlife")),
+            decoded.projection.methodFor(ProtocolId("carlife")),
         )
     }
 
@@ -241,8 +240,8 @@ class ProductSettingsCodecTest {
         val decoded = ProductSettingsCodec.decode(
             encoded,
             testProductSettings(),
-        ) as ProductSettingsDecodeResult.Current
-        assertFalse(decoded.settings.projection.isProtocolEnabled(protocol))
+        )
+        assertFalse(decoded.projection.isProtocolEnabled(protocol))
 
         val enabled = disabled.withProtocolEnabled(protocol, true)
         assertTrue(enabled.isProtocolEnabled(protocol))

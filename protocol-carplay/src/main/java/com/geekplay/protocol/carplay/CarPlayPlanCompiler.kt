@@ -9,26 +9,20 @@ import com.geekplay.airplay.AirPlayInfoPlist
 import com.geekplay.airplay.AirPlaySafeArea
 import com.geekplay.airplay.AirPlayViewArea
 import com.geekplay.airplay.CarPlayDisplayScale
-import com.geekplay.configuration.ManualHotspotBand as SettingsManualHotspotBand
-import com.geekplay.configuration.ManualHotspotSecurity as SettingsManualHotspotSecurity
 import com.geekplay.configuration.ProductIdentity
-import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.settings.PhysicalSizeBasis
-import com.geekplay.configuration.WirelessHotspotMode as SettingsWirelessHotspotMode
 import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayTransport
-import com.geekplay.orchestration.ManualHotspotBand
-import com.geekplay.orchestration.ManualHotspotSecurity
-import com.geekplay.orchestration.WirelessHotspotMode
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.transport.Iap2IdentificationConfig
 import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
-import com.geekplay.vehicle.audio.NavigationAudioPolicy
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
 
 data class CarPlayPlatformCapabilities(
     val apiLevel: Int,
@@ -61,7 +55,6 @@ data class CarPlayMediaPlan(
     val preferSoftwareHevcDecoder: Boolean,
     val advancedAudioChannelMapping: Boolean,
     val mainMediaAudioBufferDurationMs: Int,
-    val navigationAudioPolicy: NavigationAudioPolicy,
     val microphoneGainPercent: Int,
     val audioPacketCaptureEnabled: Boolean,
 )
@@ -76,16 +69,15 @@ object CarPlayPlanCompiler {
     fun compile(
         productIdentity: ProductIdentity,
         settings: CarPlaySettings,
-        network: ProjectionNetworkSettings = ProjectionNetworkSettings(),
+        network: HeadUnitNetworkRequest = HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT),
         connectionMethod: ConnectionMethodKey = CarPlayConnectionMethods.WIRELESS,
         capabilities: CarPlayPlatformCapabilities,
         display: CarPlayDisplayFacts,
-        navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
         mainMediaAudioBufferDurationMs: Int =
             com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
         targetVideoFrameRate: Int = 60,
         locationReportingEnabled: Boolean = false,
-        vehicleStatusProfile: VehicleStatusProfile? = null,
+        vehicleProfile: VehicleProfile? = null,
         diagnosticLoggingEnabled: Boolean = false,
         preferredWirelessDeviceAddress: String? = null,
     ): CarPlayEffectivePlan {
@@ -143,21 +135,6 @@ object CarPlayPlanCompiler {
                     if (carPlay.dock == CarPlayDock.DRIVER_SIDE) 0 else 1,
             )
         }
-        val hotspotMode =
-            if (
-                capabilities.apiLevel < LOCAL_ONLY_HOTSPOT_API_LEVEL &&
-                network.wirelessHotspotMode ==
-                SettingsWirelessHotspotMode.LOCAL_ONLY_HOTSPOT
-            ) {
-                WirelessHotspotMode.WIFI_P2P
-            } else {
-                when (network.wirelessHotspotMode) {
-                    SettingsWirelessHotspotMode.WIFI_P2P -> WirelessHotspotMode.WIFI_P2P
-                    SettingsWirelessHotspotMode.LOCAL_ONLY_HOTSPOT ->
-                        WirelessHotspotMode.LOCAL_ONLY_HOTSPOT
-                    SettingsWirelessHotspotMode.MANUAL -> WirelessHotspotMode.MANUAL
-                }
-            }
         val runtimeConfig = CarPlayRuntimeConfig(
             label = productIdentity.displayName,
             hostName = productIdentity.hostName,
@@ -170,7 +147,7 @@ object CarPlayPlanCompiler {
                 hardwareVersion = HARDWARE_VERSION,
                 carPlayUsbInterfaceNumber = CARPLAY_USB_INTERFACE_NUMBER,
                 locationInformationEnabled = locationReportingEnabled,
-                vehicleStatusProfile = vehicleStatusProfile,
+                vehicleProfile = vehicleProfile,
             ),
             transport =
                 if (connectionMethod == CarPlayConnectionMethods.USB) {
@@ -178,22 +155,7 @@ object CarPlayPlanCompiler {
                 } else {
                     CarPlayTransport.WIRELESS
                 },
-            wirelessHotspotMode = hotspotMode,
-            manualHotspotSsid = network.manualHotspotSsid,
-            manualHotspotPassphrase = network.manualHotspotPassphrase,
-            manualHotspotBand = when (network.manualHotspotBand) {
-                SettingsManualHotspotBand.AUTO -> ManualHotspotBand.AUTO
-                SettingsManualHotspotBand.GHZ_2_4 -> ManualHotspotBand.GHZ_2_4
-                SettingsManualHotspotBand.GHZ_5 -> ManualHotspotBand.GHZ_5
-            },
-            manualHotspotChannel = network.manualHotspotChannel,
-            manualHotspotSecurity = when (network.manualHotspotSecurity) {
-                SettingsManualHotspotSecurity.OPEN -> ManualHotspotSecurity.OPEN
-                SettingsManualHotspotSecurity.WPA2 -> ManualHotspotSecurity.WPA2
-                SettingsManualHotspotSecurity.WPA3_TRANSITION ->
-                    ManualHotspotSecurity.WPA3_TRANSITION
-                SettingsManualHotspotSecurity.WPA3 -> ManualHotspotSecurity.WPA3
-            },
+            networkRequest = network,
             locationReportingEnabled = locationReportingEnabled,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
             preferredWirelessDeviceAddress = preferredWirelessDeviceAddress,
@@ -203,10 +165,12 @@ object CarPlayPlanCompiler {
             deviceId = DEVICE_ID,
             btMac = BLUETOOTH_MAC,
             sourceVersion = SOURCE_VERSION,
+            port = AIRPLAY_PORT,
             main = mainDisplay,
             rightHandDrive = carPlay.rightHandDrive,
             hevc = carPlay.hevcEnabled,
-            microphone = capabilities.microphoneAvailable,
+            disableAudioOutput = carPlay.carBluetoothAudioEnabled,
+            microphone = capabilities.microphoneAvailable && !carPlay.carBluetoothAudioEnabled,
             manufacturer = carPlay.manufacturer,
             model = carPlay.model,
             oemLabel = carPlay.oemLabel,
@@ -214,28 +178,29 @@ object CarPlayPlanCompiler {
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
         )
         val media = CarPlayMediaPlan(
-            microphoneEnabled = capabilities.microphoneAvailable,
+            microphoneEnabled = capabilities.microphoneAvailable && !carPlay.carBluetoothAudioEnabled,
             preferSoftwareHevcDecoder =
                 carPlay.hevcEnabled &&
                     carPlay.hevcSoftwareDecoderEnabled &&
                     capabilities.apiLevel >= SOFTWARE_HEVC_API_LEVEL,
             advancedAudioChannelMapping =
                 carPlay.advancedAudioChannelMapping &&
-                    capabilities.advancedAudioChannelMappingSupported,
+                    capabilities.advancedAudioChannelMappingSupported &&
+                    !carPlay.carBluetoothAudioEnabled,
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
-            navigationAudioPolicy = navigationAudioPolicy,
             microphoneGainPercent = carPlay.microphoneGainPercent,
-            audioPacketCaptureEnabled = carPlay.audioPacketCaptureEnabled,
+            audioPacketCaptureEnabled = carPlay.audioPacketCaptureEnabled && !carPlay.carBluetoothAudioEnabled,
         )
         return CarPlayEffectivePlan(runtimeConfig, airPlayConfig, media)
     }
 
     private const val DEVICE_ID = "02:00:00:00:00:02"
     private const val BLUETOOTH_MAC = "02:00:00:00:00:01"
+    // MTK head units can reserve TCP 7000 for the system GPS service.
+    private const val AIRPLAY_PORT = 7749
     private const val SOURCE_VERSION = "950.7.1"
     private const val FIRMWARE_VERSION = "1.0.0"
     private const val HARDWARE_VERSION = "1.0"
     private const val CARPLAY_USB_INTERFACE_NUMBER = 3
-    private const val LOCAL_ONLY_HOTSPOT_API_LEVEL = 26
     private const val SOFTWARE_HEVC_API_LEVEL = 29
 }

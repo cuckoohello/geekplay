@@ -121,6 +121,9 @@ class HostSettingsGroupCatalog(
                     note = R.string.host_settings_group_location_note,
                 ) { pages.addLocation(it) },
             )
+            if (pages.hudPresent()) {
+                add(group("hud", R.string.host_settings_hud, null) { pages.addHud(it) })
+            }
             if (pages.vehicleLightingPresent()) {
                 add(
                     group(
@@ -191,7 +194,7 @@ class HostSettingsGroupCatalog(
                     id = "microphone",
                     title = R.string.host_settings_group_microphone,
                     note = R.string.host_settings_group_microphone_note,
-                ) { pages.addAudioOutput(it, includeAdvancedMapping = false) },
+                ) { pages.addAudioOutput(it) },
             )
         }
     }

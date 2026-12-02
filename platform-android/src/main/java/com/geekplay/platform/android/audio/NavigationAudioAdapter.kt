@@ -12,7 +12,11 @@ enum class NavigationAudioFocusGain(
 data class NavigationAudioOutputPlan(
     val streamType: Int,
     val focusGain: NavigationAudioFocusGain?,
+    val useLegacyStream: Boolean = false,
 )
+
+/** Legacy OEM routes for speech; null leaves Android's normal routing unchanged. */
+data class SpeechAudioRoutes(val assistant: Int? = null, val phone: Int? = null)
 
 class NavigationAudioPolicyException(
     message: String,
@@ -23,6 +27,10 @@ class NavigationAudioPolicyException(
  * Applies one user policy to the current head unit and returns its Android audio route.
  */
 fun interface NavigationAudioAdapter {
+    fun readPolicy(): NavigationAudioPolicy? = null
+
+    fun prepareOutput(policy: NavigationAudioPolicy): NavigationAudioOutputPlan = apply(policy)
+
     @Throws(NavigationAudioPolicyException::class)
     fun apply(policy: NavigationAudioPolicy): NavigationAudioOutputPlan
 }

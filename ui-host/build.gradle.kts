@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":vehicle-domain"))
     implementation(libs.androidx.core)
     testImplementation(project(":ui-geekplay"))
+    testImplementation(project(":vehicle-profiles"))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
 }

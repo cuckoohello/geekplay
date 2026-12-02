@@ -1,7 +1,6 @@
 package com.geekplay.platform.byd
 
 import android.app.Application
-import com.geekplay.platform.host.HeadUnitBuildIdentity
 import com.geekplay.platform.host.HeadUnitPlatformComposition
 import com.geekplay.platform.host.HeadUnitPlatformPlan
 import com.geekplay.platform.host.HeadUnitPlatformRegistration
@@ -10,7 +9,8 @@ import com.geekplay.platform.host.standardHeadUnitPlatformComposition
 import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
-import com.geekplay.vehicle.ResolvedHeadUnitProfile
+import com.geekplay.vehicle.HeadUnitRuntimeEvidence
+import com.geekplay.vehicle.HeadUnitSystemFamilyId
 
 object BydHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
     override val id: String = "byd"
@@ -21,11 +21,13 @@ object BydHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
         ),
     )
 
-    override fun verifyAndResolve(
+    override fun verifyRuntime(
         application: Application,
-        buildIdentity: HeadUnitBuildIdentity,
-    ): ResolvedHeadUnitProfile? =
-        BydHeadUnitResolver.resolve(buildIdentity)
+        profile: HeadUnitProfile,
+    ): HeadUnitRuntimeEvidence? =
+        HeadUnitRuntimeEvidence().takeIf {
+            profile.identity.systemFamily == HeadUnitSystemFamilyId("dilink-5")
+        }
 
     override fun supports(
         profile: HeadUnitProfile,

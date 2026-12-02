@@ -1,7 +1,5 @@
 package com.geekplay.vehicle
 
-import com.geekplay.vehicle.status.VehicleChargingConnector
-import com.geekplay.vehicle.status.VehicleStatusProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -175,7 +173,7 @@ class HeadUnitProfileCatalogTest {
                         presentation = HeadUnitFact.Override(
                             HeadUnitPresentationProfile("Brand"),
                         ),
-                        capabilities = setOf(HeadUnitCapability.OEM_VOICE_INPUT),
+                        capabilities = setOf(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE),
                     ),
                 ),
             ),
@@ -203,7 +201,7 @@ class HeadUnitProfileCatalogTest {
                         display = HeadUnitFact.Override(
                             HeadUnitDisplayProfile(DisplaySize(1_920, 720)),
                         ),
-                        capabilities = setOf(HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT),
+                        capabilities = setOf(HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE),
                     ),
                 ),
             ),
@@ -230,9 +228,9 @@ class HeadUnitProfileCatalogTest {
         assertEquals(HeadUnitPerformanceProfile(300, 30), profile.performance)
         assertEquals(
             setOf(
-                HeadUnitCapability.OEM_VOICE_INPUT,
+                HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE,
                 HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
-                HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT,
+                HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE,
                 HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
             ),
             profile.declaredCapabilities,

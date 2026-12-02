@@ -3,7 +3,7 @@ package com.geekplay.transport
 import com.geekplay.iap2.body.Iap2BodyBuilder
 import com.geekplay.iap2.message.Iap2Messages
 import com.geekplay.iap2.wire.Iap2Frame
-import com.geekplay.vehicle.status.VehicleChargingConnector
+import com.geekplay.vehicle.VehicleType
 import com.geekplay.vehicle.status.VehicleStatusSnapshot
 import com.geekplay.vehicle.status.VehicleStatusSource
 import kotlin.math.min
@@ -44,9 +44,10 @@ data class VehicleStatusCapabilities(
 fun Iap2IdentificationConfig.withVehicleStatusFrom(
     source: VehicleStatusSource?,
 ): Iap2IdentificationConfig {
-    if (vehicleStatusProfile == null) return this
+    if (vehicleProfile == null) return this
+    if (vehicleProfile.type != VehicleType.ELECTRIC) return copy(vehicleProfile = null)
     val reading = source?.snapshot()
-        ?: return copy(vehicleStatusProfile = null)
+        ?: return copy(vehicleProfile = null)
     return copy(vehicleStatusCapabilities = VehicleStatusCapabilities.from(reading))
 }
 
@@ -61,7 +62,6 @@ object Iap2VehicleStatus {
     /** IdentificationInformation parameters 20 (VehicleInformation) and 21 (VehicleStatus). */
     fun Iap2BodyBuilder.electricVehicleComponents(
         name: String,
-        connectors: Set<VehicleChargingConnector>,
         capabilities: VehicleStatusCapabilities,
     ) {
         group(20) {
@@ -70,9 +70,9 @@ object Iap2VehicleStatus {
             u8(2, ENGINE_TYPE_ELECTRIC)
             string(6, name)
             string(8, name)
-            connectors.sortedBy(VehicleChargingConnector::ordinal).forEach { connector ->
-                connector.wireValues.forEach { wireValue -> u8(11, wireValue) }
-            }
+            // Current electric vehicles use the Chinese GB/T DC and AC charging inlets.
+            u8(11, 5)
+            u8(11, 6)
         }
         group(21) {
             u16(0, 4)
@@ -109,12 +109,6 @@ object Iap2VehicleStatus {
             optionalU16(30, status.maxRangeKm?.coerceAtMost(0xffff))
         }
 
-    private val VehicleChargingConnector.wireValues: IntArray
-        get() = when (this) {
-            VehicleChargingConnector.CCS2_TYPE2 -> intArrayOf(1, 4)
-            VehicleChargingConnector.GB_T -> intArrayOf(5, 6)
-            VehicleChargingConnector.CCS1_J1772 -> intArrayOf(0, 2)
-        }
 }
 
 /** Serves Start/StopVehicleStatusUpdates inside a control-session receive loop. */

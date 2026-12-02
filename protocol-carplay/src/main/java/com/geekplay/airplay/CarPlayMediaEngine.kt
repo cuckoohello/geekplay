@@ -6,6 +6,7 @@ import com.geekplay.media.AudioFormat
 import com.geekplay.media.AudioPayload
 import com.geekplay.media.MediaSink
 import com.geekplay.media.MicrophoneConfig
+import com.geekplay.media.VideoPayload
 import com.geekplay.media.VideoCodec
 import com.geekplay.transport.BlockingDuplexByteStream
 import java.io.Closeable
@@ -76,7 +77,7 @@ class CarPlayMediaEngine(
             object : ScreenStream.Listener {
                 override fun onCodec(codec: VideoCodec) = sink.onVideoCodec(type, codec)
                 override fun onConfig(codecData: ByteArray) = sink.onVideoConfig(type, codecData)
-                override fun onFrame(naluBytes: ByteArray) = sink.onVideoFrame(type, naluBytes)
+                override fun onFrame(payload: VideoPayload) = sink.onVideoFrame(type, payload)
                 override fun onClosed(cause: Throwable?) {
                     Log.w(
                         TAG,
@@ -359,13 +360,21 @@ class CarPlayMediaEngine(
         } else {
             format.sampleRate
         }
-        val framesPerPacket = (stream["framesPerPacket"] as? Number)?.toInt() ?: 0
+        val requestedFrames = (stream["framesPerPacket"] as? Number)?.toLong()?.takeIf { it > 0 }
+        if (format.codec == AudioCodecKind.LPCM && requestedFrames != null && requestedFrames > Int.MAX_VALUE) {
+            Log.w(TAG, "Unsupported microphone framesPerPacket=$requestedFrames")
+            return null
+        }
+        val framesPerPacket = requestedFrames?.toInt().takeIf { format.codec == AudioCodecKind.LPCM }
         val frameMillis = if (format.codec == AudioCodecKind.OPUS) {
             20
-        } else if (framesPerPacket > 0) {
-            Math.round(framesPerPacket * 1000.0 / micRate).toInt().coerceIn(5, 60)
         } else {
-            20
+            try {
+                MicrophonePacketizer.pcmFrameMillis(micRate, format.channels, framesPerPacket)
+            } catch (error: IllegalArgumentException) {
+                Log.w(TAG, "Unsupported PCM microphone packet size", error)
+                return null
+            }
         }
         val opusBitrate = if (micRate <= 24_000) 48_000 else 96_000
         return MicrophoneConfig(
@@ -379,6 +388,7 @@ class CarPlayMediaEngine(
             key = key,
             codec = format.codec,
             bitrate = if (format.codec == AudioCodecKind.OPUS) opusBitrate else null,
+            framesPerPacket = framesPerPacket,
         )
     }
 

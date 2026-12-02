@@ -1,6 +1,5 @@
 package com.geekplay.platform.gkui
 
-import com.geekplay.platform.android.network.HeadUnitWifiBand
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import java.util.BitSet
 import org.junit.Assert.assertEquals
@@ -9,30 +8,28 @@ import org.junit.Test
 
 class GkuiPrivateSoftApControlTest {
     @Test
-    fun readsCredentialsBandAndObservedChannel() {
+    fun readsCredentialsEvenWhenHiddenBandAndChannelDisagree() {
         val snapshot = requireNotNull(
-            readGkuiSoftApConfiguration(
+            readGkuiSoftApCredentials(
                 PrivateConfiguration(
                     SSID = "\"E01-CarPlay\"",
                     preSharedKey = "\"12345678\"",
-                    apBand = 0,
+                    apBand = 1,
                     apChannel = 6,
                     allowedKeyManagement = BitSet().apply { set(1) },
                 ),
             ),
         )
 
-        assertEquals("E01-CarPlay", snapshot.credentials.ssid)
-        assertEquals("12345678", snapshot.credentials.passphrase)
-        assertEquals(HeadUnitWifiSecurity.WPA2, snapshot.credentials.security)
-        assertEquals(HeadUnitWifiBand.GHZ_2_4, snapshot.band)
-        assertEquals(6, snapshot.channel)
+        assertEquals("E01-CarPlay", snapshot.ssid)
+        assertEquals("12345678", snapshot.passphrase)
+        assertEquals(HeadUnitWifiSecurity.WPA2, snapshot.security)
     }
 
     @Test
-    fun absentRadioFieldsRemainAutoAndUnknown() {
+    fun openCredentialsDoNotRequireRadioFields() {
         val snapshot = requireNotNull(
-            readGkuiSoftApConfiguration(
+            readGkuiSoftApCredentials(
                 CredentialsOnlyConfiguration(
                     SSID = "E01-Open",
                     preSharedKey = null,
@@ -41,15 +38,13 @@ class GkuiPrivateSoftApControlTest {
             ),
         )
 
-        assertEquals(HeadUnitWifiSecurity.OPEN, snapshot.credentials.security)
-        assertEquals(HeadUnitWifiBand.AUTO, snapshot.band)
-        assertEquals(0, snapshot.channel)
+        assertEquals(HeadUnitWifiSecurity.OPEN, snapshot.security)
     }
 
     @Test
     fun invalidSecuredConfigurationIsRejected() {
         assertNull(
-            readGkuiSoftApConfiguration(
+            readGkuiSoftApCredentials(
                 PrivateConfiguration(
                     SSID = "Broken",
                     preSharedKey = "short",

@@ -6,28 +6,25 @@ import android.provider.Settings
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.ui.host.HostDaytimeRunningLightUiState
-import com.geekplay.ui.host.HostHeadUnitDiagnosticsUiState
 import com.geekplay.ui.host.HostProjectionControllerMaintenanceUiState
 import com.geekplay.ui.host.HostMaintenanceCommand
 import java.io.Closeable
 
 internal data class HostSettingsSupportUiState(
     val daytimeRunningLight: HostDaytimeRunningLightUiState,
-    val headUnitDiagnostics: HostHeadUnitDiagnosticsUiState,
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceUiState,
 )
 
 /**
  * Product-level settings support state shared by every protocol coordinator.
  *
- * Vehicle controls, read-only diagnostics and projection-controller maintenance do not acquire a
+ * Vehicle controls and projection-controller maintenance do not acquire a
  * protocol session. This controller observes their existing single owners and exposes one mapped
  * UI snapshot plus narrow commands. It is deliberately not a protocol coordinator base class.
  */
 internal class HostSettingsSupportController(
     private val context: Context,
     private val daytimeRunningLight: DaytimeRunningLightCoordinator,
-    private val diagnostics: HeadUnitDiagnosticsCoordinator,
     private val maintenance: ProjectionControllerMaintenanceCoordinator,
     private val projectionPhase: () -> ProjectionPhase,
 ) : Closeable {
@@ -39,9 +36,6 @@ internal class HostSettingsSupportController(
     init {
         sourceObservations = listOf(
             daytimeRunningLight.observe {
-                publish()
-            },
-            diagnostics.observe {
                 publish()
             },
             maintenance.observe {
@@ -64,17 +58,9 @@ internal class HostSettingsSupportController(
     }
 
     fun uiState(): HostSettingsSupportUiState {
-        val diagnosticsState = diagnostics.snapshot()
         val maintenanceState = maintenance.snapshot()
         return HostSettingsSupportUiState(
             daytimeRunningLight = daytimeRunningLight.state.toHostUiState(),
-            headUnitDiagnostics = HeadUnitDiagnosticsUiStateMapper.map(
-                context = context,
-                supported = diagnosticsState.supported,
-                loading = diagnosticsState.loading,
-                failed = diagnosticsState.failed,
-                snapshot = diagnosticsState.snapshot,
-            ),
             projectionControllerMaintenance =
                 ProjectionControllerMaintenanceUiStateMapper.map(
                     context = context,
@@ -93,7 +79,6 @@ internal class HostSettingsSupportController(
     fun setDaytimeRunningLightEnabled(enabled: Boolean): DaytimeRunningLightCommandResult =
         daytimeRunningLight.setEnabled(enabled)
 
-    fun refreshHeadUnitDiagnostics(): Boolean = diagnostics.refresh()
 
     fun inspectProjectionController(): Boolean = maintenance.inspect()
 
@@ -135,8 +120,6 @@ internal class HostSettingsSupportController(
                     ),
                     onExternalActivityFailure,
                 )
-            HostMaintenanceCommand.RefreshHeadUnitDiagnostics ->
-                refreshHeadUnitDiagnostics()
             HostMaintenanceCommand.RefreshProjectionControllerMaintenance ->
                 inspectProjectionController()
             HostMaintenanceCommand.RepairProjectionController ->

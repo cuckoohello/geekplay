@@ -31,6 +31,7 @@ import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.protocol.carlife.CarLifeCloseResult
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
+import com.geekplay.protocol.carlife.CarLifeConnectionException
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
@@ -599,6 +600,58 @@ class ProjectionApplicationTest {
             backend.calls,
         )
     }
+
+    @Test
+    fun recoveryDoesNotStartIfTheCarLifeSessionStoppedButWifiDidNotRestore() {
+        val backend = FakeRecoveryBackend()
+        val stopExecutor = ManualExecutor()
+        val application = testApplication(recoveryBackend = backend, stopCompletionExecutor = stopExecutor)
+        val failed = FakeCarLifeSession(CarLifeCloseResult(false, true))
+        application.start(failed)
+        failed.observer.onStatus(recoverableCarLifeFailure())
+        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
+        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 0)
+        assertEquals(ProjectionPhase.STOPPING, application.phase)
+
+        failed.closeResult = CarLifeCloseResult(true, false, restoreFailure())
+        stopExecutor.runNext()
+
+        val state = application.recoveryState as ProjectionRecoveryState.Failed
+        assertEquals("projection-stop-failed", state.failure.code)
+        assertEquals("Wi-Fi stayed off", state.failure.detail)
+        assertFalse("temporary-test" in backend.calls)
+        assertFalse("install" in backend.calls)
+        assertEquals(listOf("preflight", "release-DECLINED"), backend.calls)
+        assertEquals(ProjectionPhase.IDLE, application.phase)
+    }
+
+    @Test
+    fun failedCarLifeRecoveryReconnectPreservesRestoreFailureAndStillRollsBack() {
+        val backend = FakeRecoveryBackend()
+        val reconnecting = FakeCarLifeSession(CarLifeCloseResult(true, false, restoreFailure()))
+        val application = testApplication(recoveryBackend = backend, createCarLifeSession = { reconnecting })
+        val failed = FakeCarLifeSession()
+        application.start(failed)
+        failed.observer.onStatus(recoverableCarLifeFailure())
+        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
+        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 0)
+        assertTrue(application.startRecoveryCarLife(awaiting.caseId, carLifeLaunchRequest(), carLifeObserver) is StartCarLifeResult.Started)
+
+        reconnecting.observer.onSessionEnded()
+
+        val state = application.recoveryState as ProjectionRecoveryState.Failed
+        assertTrue(state.failure.detail.contains("Wi-Fi stayed off"))
+        assertTrue("rollback" in backend.calls)
+        assertEquals(ProjectionPhase.IDLE, application.phase)
+    }
+
+    private fun recoverableCarLifeFailure() = CarLifeStatus.Failed(CarLifeFailure(
+        CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
+        wirelessBackend = WirelessBluetoothBackendType.PLATFORM_SPP,
+    ))
+
+    private fun restoreFailure() =
+        CarLifeConnectionException(CarLifeFailureKind.NETWORK_RELEASE_FAILED, "Wi-Fi stayed off")
 
     @Test
     fun platformSppCarLifeFailureRecoversAndReconnectsCarLifeOnly() {

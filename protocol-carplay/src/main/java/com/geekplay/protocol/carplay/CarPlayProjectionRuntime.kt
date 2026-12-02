@@ -35,6 +35,7 @@ class CarPlayProjectionSession(
 
     override fun start(observer: ProjectionSessionLifecycleObserver) {
         lifecycleObserver = observer
+        session.observeWiredDeviceDisconnect { lifecycleObserver.onPhysicalTransportDisconnected() }
         try {
             session.start()
         } catch (error: Throwable) {

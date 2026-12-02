@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="host_settings_brand" type="id" />
     <item name="host_settings_navigation" type="id" />
     <item name="host_settings_navigation_rail" type="id" />
     <item name="host_settings_workspace" type="id" />

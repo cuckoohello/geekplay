@@ -80,6 +80,7 @@ dependencies {
     implementation(project(":ui-geekplay"))
     implementation(project(":ui-host"))
     implementation(project(":vehicle-domain"))
+    implementation(project(":vehicle-profiles"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.core)
     testImplementation(libs.junit)

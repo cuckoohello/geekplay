@@ -39,7 +39,6 @@ import com.geekplay.ui.host.dp
 import com.geekplay.ui.host.hostLayoutSpec
 import com.geekplay.ui.host.hostProductLogo
 import com.geekplay.ui.host.hostSettingsDivider
-import com.geekplay.ui.host.hostSettingsIconButton
 import com.geekplay.ui.host.hostSettingsStateBackground
 import com.geekplay.ui.host.hostSettingsStructureKey
 import com.geekplay.ui.host.hostSettingsTitle
@@ -651,8 +650,19 @@ class GeekPlayHostSettingsView(
         }
     }
 
-    private fun buildBrandHeader(topBar: Boolean): View =
+    private fun buildBrandHeader(
+        topBar: Boolean,
+        onReturn: () -> Unit = { commands.settings(HostSettingsCommand.Save) },
+    ): View =
         LinearLayout(context).apply {
+            id = R.id.host_settings_brand
+            contentDescription = context.getString(
+                R.string.host_settings_brand_return,
+                state.productIdentity.displayName,
+            )
+            minimumHeight = context.dp(44)
+            isFocusable = true
+            setOnClickListener { onReturn() }
             val stackedHeader = !topBar && layoutSpec.railWidthDp < 128
             orientation =
                 if (stackedHeader) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -681,29 +691,14 @@ class GeekPlayHostSettingsView(
                         if (topBar) 18f else 17f,
                     ),
                     LinearLayout.LayoutParams(
-                        0,
+                        if (topBar) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        1f,
+                        if (topBar) 0f else 1f,
                     ).apply {
-                        if (topBar) marginStart = context.dp(10)
+                        marginStart = context.dp(if (topBar) 10 else 6)
                     },
                 )
             }
-            addView(
-                hostSettingsIconButton(
-                    context = context,
-                    iconResource = R.drawable.ic_dp_back,
-                    description = context.getString(R.string.host_settings_close),
-                    palette = palette,
-                ) { commands.settings(HostSettingsCommand.Save) },
-                LinearLayout.LayoutParams(context.dp(44), context.dp(44)).apply {
-                    if (stackedHeader) {
-                        topMargin = context.dp(4)
-                    } else {
-                        marginStart = context.dp(6)
-                    }
-                },
-            )
         }
 
     private fun buildNavigation(vertical: Boolean): LinearLayout =
@@ -945,11 +940,12 @@ class GeekPlayHostSettingsView(
                         Category.DRIVING -> {
                             pages.addDriving(this)
                             pages.addLocation(this)
+                            if (pages.hudPresent()) pages.addHud(this)
                         }
                         Category.DISPLAY ->
                             pages.addDisplay(this, includeAdvancedCodec = true)
                         Category.SOUND ->
-                            pages.addAudio(this, includeAdvancedMapping = true)
+                            pages.addAudio(this)
                         Category.SYSTEM -> {
                             pages.addAppearance(this)
                             pages.addStartup(this)
@@ -1058,19 +1054,14 @@ class GeekPlayHostSettingsView(
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val verticalPadding = (layoutSpec.toolbarHeightDp - 40).coerceAtLeast(0) / 2
-            setPadding(
-                context.dp(if (layoutSpec.isCompact) 12 else 18),
-                context.dp(verticalPadding),
-                context.dp(if (layoutSpec.isCompact) 12 else 18),
-                context.dp(verticalPadding),
-            )
+            setPadding(0, 0, context.dp(if (layoutSpec.isCompact) 12 else 18), 0)
             setBackgroundColor(palette.navigation)
-            // The editor replaces the whole settings surface, so its header carries the same
-            // product identity the rail header would otherwise show.
             addView(
-                hostProductLogo(context, state.productIdentity.displayName),
-                LinearLayout.LayoutParams(context.dp(32), context.dp(32)),
+                buildBrandHeader(topBar = true, onReturn = editorState.onClose),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
             )
             addView(
                 hostSettingsTitle(
@@ -1082,15 +1073,6 @@ class GeekPlayHostSettingsView(
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     marginStart = context.dp(12)
                 },
-            )
-            addView(
-                hostSettingsIconButton(
-                    context = context,
-                    iconResource = R.drawable.ic_dp_back,
-                    description = context.getString(R.string.host_settings_close),
-                    palette = palette,
-                ) { editorState.onClose() },
-                LinearLayout.LayoutParams(context.dp(44), context.dp(44)),
             )
         }
         return LinearLayout(context).apply {

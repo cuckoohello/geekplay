@@ -15,6 +15,12 @@ research and [Showcase](https://github.com/amineross/showcase) for Basic Apple
 Attestation research. GeekPlay preserves those acknowledgements and source-level
 references.
 
+Video storage reuse and negotiated-rate microphone capture were adapted from xcertplay commits
+`0d6c78c35b32b2c46fda86bbce0d1e3b7f6037a3` and
+`42ad6dadc4a172bf4ede4b3de4811ffc877640a1`. The wireless control probe fixes derive from
+`2b76c3c3624d50c3a442487beff70d4f5c01e49c`. GeekPlay keeps its own shared media ownership
+contract and Android 5.x recorder path; the source commits' UI and Opus-clock changes were not copied.
+
 ## Baidu CarLife protocol
 
 The CarLife implementation was informed by the official
@@ -25,6 +31,16 @@ The unlicensed [aa112901/CarProjection](https://github.com/aa112901/CarProjectio
 commit `b1ae81117e4baaf809d594fd11af25a0534051fa` was consulted only to cross-check
 observed message order and wire bytes; no source code or asset was copied from it.
 
+## CarNine
+
+CarLife phone-proof and content-encryption behavior was adapted from
+[CarNine-Ninebot](https://github.com/xiaolu5hao/CarNine-Ninebot) at
+`f97b9300d62a2737c098a58108057b3e25960b72`, the Apache-2.0 origin cited by CarWithin Android.
+Copyright 2026 xiaolu5hao. GeekPlay reimplements the HU flow within its own protocol session,
+does not import CarNine's motorcycle/BLE code, and does not return failed ciphertext as plaintext.
+The original attribution is retained at `assets/third-party/carnine-NOTICE.txt`; the Apache-2.0
+license is already packaged at `assets/third-party/apache-2.0-LICENSE.txt`.
+
 ## DiPlay
 
 Selected October 2026 fixes and vehicle evidence were adapted from
@@ -34,6 +50,35 @@ protocol fixes and a narrow BYD Tang centre-screen Profile; HUD, instrument-clus
 ADB vehicle-control implementations were not copied. The initial automatic CarPlay
 UI/map appearance fields derive from the DiPlay contribution credited to 寒叙
 (@Hanxu4131).
+
+Additional generic transport fixes were adapted from DiPlay's GPLv3 main branch, reviewed at
+`476e3115daad4727d9c1049a735e3f822841b535`: availability decoding
+(`3142cba75572f8f98971274266fd37bd95245cbf`), repeated iAP2 synchronization acknowledgements
+(`38c60b42d6ed6d788bb6d350166b7629ac4c76f1`), bounded control-message bursts
+(`0589027d24ccb5703a5d2530c442b09fccfde581`), PCM microphone packet sizing
+(`8d5fd4b213c44d305156d3ff3d3d293084323589`) and bounded USBMUX receive queues
+(`de06ca36ec76aafdd386586447de105f862a683d`). Copyright remains with the original authors and
+contributors. These adaptations do not import DiPlay's OEM UI, diagnostics, or recovery frameworks.
+
+The opt-in CarPlay-over-car-Bluetooth audio mode and display-only now-playing behavior were
+adapted from DiPlay main at `476e3115daad4727d9c1049a735e3f822841b535`, including
+`610c888b` (display-only metadata). GeekPlay uses its own typed settings and vehicle-input
+ownership contracts. Electric-vehicle GB/T DC/AC declarations follow DiPlay's iAP2 connector
+values without importing its selectable connector settings or BYD vehicle-data implementation.
+
+Wireless interface-address listening and matching Bonjour/iAP2 publication follow DiPlay at
+`476e3115daad4727d9c1049a735e3f822841b535`. GeekPlay uses a single fixed product port and
+cleans up the complete attachment if an address cannot bind; DiPlay's port fallback and
+partial-address recovery mechanisms are not imported.
+
+## CarWithin
+
+AirPlay header-only video configuration compatibility follows
+[CarWithin](https://github.com/xmz28/CarWithin) at
+`856a1a5b525b26794921da51444add167dba3bb7`. Its
+`Sources/TDSCarKitCore/ScreenStream.swift` is explicitly GPL-3.0-or-later.
+Only this framing behavior is adapted; CarWithin's AGPL CarLife relay, iOS private APIs,
+and motorcycle transports are not imported.
 
 ## Runtime libraries
 
@@ -54,6 +99,8 @@ UI/map appearance fields derive from the DiPlay contribution credited to 寒叙
   The complete redistribution notice is packaged in the APK at
   `assets/third-party/concentus-LICENSE.txt`.
 - JmDNS 3.6.3: JmDNS contributors, Apache License 2.0.
+  Its multicast socket construction is patched at build time for API 21/22: address reuse is
+  enabled before binding, so per-address IPv4/IPv6 instances can share UDP 5353.
 - SLF4J API 2.0.7 (transitive through JmDNS): QOS.ch, MIT-style license.
   Its complete license is packaged at `assets/third-party/slf4j-LICENSE.txt`.
 

@@ -178,7 +178,7 @@ class ProjectionSettings(
 enum class WirelessHotspotMode {
     WIFI_P2P,
     LOCAL_ONLY_HOTSPOT,
-    MANUAL,
+    HEAD_UNIT_HOTSPOT,
 }
 
 enum class ManualHotspotBand {
@@ -322,6 +322,8 @@ data class HostSettings(
     val autoStartOnBoot: Boolean = false,
     val hideTopBar: Boolean = true,
     val hideBottomBar: Boolean = true,
+    val hudEnabled: Boolean = true,
+    val voiceKeyTakeoverEnabled: Boolean = true,
 )
 
 data class ProjectionNetworkSettings(
@@ -341,26 +343,44 @@ data class ProjectionNetworkSettings(
     }
 }
 
-fun ProjectionNetworkSettings.manualHotspotValidationError():
+data class ManualHotspotSettings(
+    val ssid: String = "",
+    val passphrase: String = "",
+    val band: ManualHotspotBand = ManualHotspotBand.AUTO,
+    val channel: Int = 0,
+    val security: ManualHotspotSecurity = ManualHotspotSecurity.OPEN,
+) {
+    override fun toString(): String = "ManualHotspotSettings(ssid=$ssid, passphrase=<redacted>)"
+}
+
+internal fun ProjectionNetworkSettings.manualHotspot() = ManualHotspotSettings(
+    manualHotspotSsid, manualHotspotPassphrase, manualHotspotBand, manualHotspotChannel, manualHotspotSecurity,
+)
+
+private fun ManualHotspotSettings.network(mode: WirelessHotspotMode) = ProjectionNetworkSettings(
+    mode, ssid, passphrase, band, channel, security,
+)
+
+fun ProjectionNetworkSettings.manualHotspotValidationError(): ManualHotspotValidationError? =
+    manualHotspot().validationError()
+
+fun ManualHotspotSettings.validationError():
     ManualHotspotValidationError? = when {
-    manualHotspotSsid.isBlank() ->
+    ssid.isBlank() ->
         ManualHotspotValidationError.SSID_REQUIRED
-    manualHotspotSsid.encodeToByteArray().size > 32 ->
+    ssid.encodeToByteArray().size > 32 ->
         ManualHotspotValidationError.SSID_TOO_LONG
-    '\u0000' in manualHotspotSsid ->
+    '\u0000' in ssid ->
         ManualHotspotValidationError.SSID_CONTAINS_NUL
-    manualHotspotChannel !in 0..ProjectionNetworkSettings.MAX_WIFI_CHANNEL ->
+    channel !in 0..ProjectionNetworkSettings.MAX_WIFI_CHANNEL ->
         ManualHotspotValidationError.CHANNEL_OUT_OF_RANGE
-    manualHotspotChannel != 0 &&
-        !isManualHotspotChannelCompatible(manualHotspotBand, manualHotspotChannel) ->
+    channel != 0 && !isManualHotspotChannelCompatible(band, channel) ->
         ManualHotspotValidationError.CHANNEL_INCOMPATIBLE_WITH_BAND
-    '\u0000' in manualHotspotPassphrase ->
+    '\u0000' in passphrase ->
         ManualHotspotValidationError.PASSPHRASE_CONTAINS_NUL
-    manualHotspotSecurity == ManualHotspotSecurity.OPEN &&
-        manualHotspotPassphrase.isNotEmpty() ->
+    security == ManualHotspotSecurity.OPEN && passphrase.isNotEmpty() ->
         ManualHotspotValidationError.OPEN_NETWORK_HAS_PASSPHRASE
-    manualHotspotSecurity != ManualHotspotSecurity.OPEN &&
-        manualHotspotPassphrase.length !in 8..63 ->
+    security != ManualHotspotSecurity.OPEN && passphrase.length !in 8..63 ->
         ManualHotspotValidationError.SECURE_PASSPHRASE_LENGTH
     else -> null
 }
@@ -372,27 +392,31 @@ class ProductSettings(
     val performance: ProjectionPerformanceSettings = ProjectionPerformanceSettings(),
     val location: ProjectionLocationSettings = ProjectionLocationSettings(),
     val steeringWheel: SteeringWheelSettings = SteeringWheelSettings(),
-    networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> = emptyMap(),
+    networkModesByMethod: Map<ConnectionMethodKey, WirelessHotspotMode> = emptyMap(),
+    val manualHotspot: ManualHotspotSettings = ManualHotspotSettings(),
 ) {
-    val networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> =
-        Collections.unmodifiableMap(LinkedHashMap(networkSettingsByMethod))
+    val networkModesByMethod: Map<ConnectionMethodKey, WirelessHotspotMode> =
+        Collections.unmodifiableMap(LinkedHashMap(networkModesByMethod))
 
-    /** Network intent belongs to the exact connection method, never globally to a protocol. */
+    /** The connection method chooses a mode; the head-unit hotspot is common to all protocols. */
     fun networkFor(method: ConnectionMethodKey): ProjectionNetworkSettings =
-        networkSettingsByMethod[method] ?: ProjectionNetworkSettings()
+        manualHotspot.network(networkModesByMethod[method] ?: WirelessHotspotMode.WIFI_P2P)
 
     fun withNetwork(
         method: ConnectionMethodKey,
         settings: ProjectionNetworkSettings,
     ): ProductSettings = copy(
-        networkSettingsByMethod = networkSettingsByMethod + (method to settings),
+        networkModesByMethod = networkModesByMethod + (method to settings.wirelessHotspotMode),
+        manualHotspot = if (settings.wirelessHotspotMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT) {
+            settings.manualHotspot()
+        } else {
+            manualHotspot
+        },
     )
 
     fun normalized(): ProductSettings = copy(
         performance = performance.normalized(),
-        networkSettingsByMethod = networkSettingsByMethod.mapValues { (_, value) ->
-            value.normalized()
-        },
+        manualHotspot = manualHotspot.copy(channel = manualHotspot.channel.coerceIn(0, ProjectionNetworkSettings.MAX_WIFI_CHANNEL)),
     )
 
     fun copy(
@@ -402,8 +426,9 @@ class ProductSettings(
         performance: ProjectionPerformanceSettings = this.performance,
         location: ProjectionLocationSettings = this.location,
         steeringWheel: SteeringWheelSettings = this.steeringWheel,
-        networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> =
-            this.networkSettingsByMethod,
+        networkModesByMethod: Map<ConnectionMethodKey, WirelessHotspotMode> =
+            this.networkModesByMethod,
+        manualHotspot: ManualHotspotSettings = this.manualHotspot,
     ): ProductSettings =
         ProductSettings(
             projection = projection,
@@ -412,7 +437,8 @@ class ProductSettings(
             performance = performance,
             location = location,
             steeringWheel = steeringWheel,
-            networkSettingsByMethod = networkSettingsByMethod,
+            networkModesByMethod = networkModesByMethod,
+            manualHotspot = manualHotspot,
         )
 
     override fun equals(other: Any?): Boolean =
@@ -423,7 +449,8 @@ class ProductSettings(
             performance == other.performance &&
             location == other.location &&
             steeringWheel == other.steeringWheel &&
-            networkSettingsByMethod == other.networkSettingsByMethod
+            networkModesByMethod == other.networkModesByMethod &&
+            manualHotspot == other.manualHotspot
 
     override fun hashCode(): Int {
         var result = projection.hashCode()
@@ -432,18 +459,14 @@ class ProductSettings(
         result = 31 * result + performance.hashCode()
         result = 31 * result + location.hashCode()
         result = 31 * result + steeringWheel.hashCode()
-        result = 31 * result + networkSettingsByMethod.hashCode()
-        return result
+        result = 31 * result + networkModesByMethod.hashCode()
+        return 31 * result + manualHotspot.hashCode()
     }
 
     override fun toString(): String =
         "ProductSettings(projection=$projection, host=$host, " +
             "audio=$audio, performance=$performance, location=$location, " +
             "steeringWheel=$steeringWheel, " +
-            "networkSettingsByMethod=$networkSettingsByMethod)"
+            "networkModesByMethod=$networkModesByMethod, manualHotspot=$manualHotspot)"
 
-    companion object {
-        /** First clean-install storage format of the current architecture. */
-        const val CURRENT_SCHEMA_VERSION = 3
-    }
 }

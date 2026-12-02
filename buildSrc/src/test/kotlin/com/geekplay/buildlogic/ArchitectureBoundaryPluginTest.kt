@@ -26,6 +26,8 @@ class ArchitectureBoundaryPluginTest {
                         ),
                     ":projection-recovery" to setOf(":projection-model"),
                     ":vehicle-domain" to emptySet(),
+                    ":vehicle-profiles" to setOf(":vehicle-profiles", ":vehicle-domain", ":platform-host"),
+                    ":platform-host" to setOf(":vehicle-domain", ":platform-android"),
                     ":platform-android" to setOf(":vehicle-domain"),
                     ":projection-presentation-android" to
                         setOf(":projection-model", ":vehicle-domain"),
@@ -51,6 +53,7 @@ class ArchitectureBoundaryPluginTest {
                 ":projection-application" to setOf(":protocol-carplay"),
                 ":projection-recovery" to setOf(":platform-android"),
                 ":vehicle-domain" to setOf(":platform-android"),
+                ":vehicle-profiles" to setOf(":platform-gkui"),
                 ":platform-android" to setOf(":core"),
                 ":projection-presentation-android" to setOf(":app"),
                 ":protocol-carlife" to setOf(":core", ":protocol-carplay"),
@@ -62,7 +65,7 @@ class ArchitectureBoundaryPluginTest {
             ),
         )
 
-        assertEquals(13, violations.size)
+        assertEquals(14, violations.size)
         assertTrue(violations.any { it.startsWith(":projection-model") })
         assertTrue(violations.any { it.startsWith(":product-settings") })
         assertTrue(violations.any { it.startsWith(":projection-runtime") })
@@ -70,6 +73,7 @@ class ArchitectureBoundaryPluginTest {
         assertTrue(violations.any { it.startsWith(":projection-application") })
         assertTrue(violations.any { it.startsWith(":projection-recovery") })
         assertTrue(violations.any { it.startsWith(":vehicle-domain") })
+        assertTrue(violations.any { it.startsWith(":vehicle-profiles") && ":platform-gkui" in it })
         assertTrue(violations.any { it.startsWith(":platform-android") })
         assertTrue(
             violations.any { it.startsWith(":projection-presentation-android") },

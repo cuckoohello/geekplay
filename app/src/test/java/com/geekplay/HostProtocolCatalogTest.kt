@@ -19,8 +19,6 @@ import com.geekplay.projection.ProtocolDescriptor
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsValue
-import com.geekplay.protocol.carlife.carLifeNetworkModesForApiLevel
-import com.geekplay.protocol.carlife.hasUsableCarLifeHotspot
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.application.ConnectionDiscoveryTarget
 import com.geekplay.projection.ConnectionTargetId
@@ -65,7 +63,7 @@ class HostProtocolCatalogTest {
             setOf(
                 WirelessHotspotMode.WIFI_P2P,
                 WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                WirelessHotspotMode.MANUAL,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ),
             wireless.networkModes,
         )
@@ -400,7 +398,7 @@ class HostProtocolCatalogTest {
                     projection = testProjectionSettings(),
                     network = ProjectionNetworkSettings(),
                 ),
-                availableHotspotModes = carLifeNetworkModesForApiLevel(26),
+                availableHotspotModes = HostNetworkPolicy(apiLevel = 26).availableModes,
             ),
         )
         assertEquals(
@@ -419,7 +417,7 @@ class HostProtocolCatalogTest {
                     projection = hotspot.projection,
                     network = hotspot.network,
                 ),
-                availableHotspotModes = carLifeNetworkModesForApiLevel(26),
+                availableHotspotModes = HostNetworkPolicy(apiLevel = 26).availableModes,
             ),
         )
         assertEquals(
@@ -432,24 +430,22 @@ class HostProtocolCatalogTest {
     @Test
     fun passiveHotspotIsUnavailableWithoutAUsableBackend() {
         val invalidManual = ProjectionNetworkSettings(
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         )
 
-        assertEquals(
-            null,
-            HostProtocolCatalog.registrations.selectMethod(
-                method = CarLifeConnectionMethods.HOTSPOT,
-                current = HostConnectionPreferences(
-                    projection = testProjectionSettings(),
-                    network = invalidManual,
-                ),
-                availableHotspotModes = carLifeNetworkModesForApiLevel(22),
-            ),
-        )
-        assertEquals(
-            false,
-            invalidManual.hasUsableCarLifeHotspot(carLifeNetworkModesForApiLevel(22)),
-        )
+        val settings = testProductSettings().withNetwork(CarLifeConnectionMethods.HOTSPOT, invalidManual)
+        fun available(policy: HostNetworkPolicy): Boolean = HostProtocolCatalog.registrations.capabilities(
+            context = RuntimeEnvironment.getApplication(),
+            settings = settings,
+            wiredDisabledReason = "wired disabled",
+            wirelessDisabledReason = "wireless disabled",
+            networkPolicy = policy,
+        ).single { it.methodKey == CarLifeConnectionMethods.HOTSPOT }.available
+
+        assertEquals(false, available(HostNetworkPolicy(apiLevel = 22)))
+        assertEquals(true, available(HostNetworkPolicy(
+            com.geekplay.platform.android.network.HeadUnitNetworkMode.SYSTEM_HOTSPOT, apiLevel = 22,
+        )))
     }
 
     @Test

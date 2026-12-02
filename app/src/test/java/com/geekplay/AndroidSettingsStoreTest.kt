@@ -6,8 +6,6 @@ import com.geekplay.configuration.SettingsDocument
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.settings.CarPlaySettingsRegistration
-import com.geekplay.vehicle.DisplaySize
-import com.geekplay.vehicle.DisplayArea
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,23 +23,32 @@ class AndroidSettingsStoreTest {
     private val defaults = SettingsDocument(testProductSettings(), ProtocolSettingsSnapshot.EMPTY.with(CarPlaySettings.KEY, CarPlaySettings()))
 
     @Test
-    fun legacyNamespacesMigrateTogetherAndAreLeftUntouched() {
-        val legacy = context.getSharedPreferences("geekplay_v1_product_settings", Context.MODE_PRIVATE)
-        legacy.edit().putString("host_ui_id", "xcertplay").putInt("settings_schema_version", 3)
-            .putString("host_appearance", "DARK").putBoolean("steering_wheel_mappings_present", true).commit()
-        context.getSharedPreferences("geekplay_v1_protocol_settings_carplay", Context.MODE_PRIVATE)
-            .edit().putInt("display_scale_tenths", 8).putInt("carplay_settings_schema_version", 1).commit()
-        val calibration = mapOf(DisplaySize(1920, 720) to DisplayArea(0, 10, 1920, 700))
-        val store = AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration), migrateLegacy = { document ->
-            document.copy(protocol = document.protocol.with(CarPlaySettings.KEY, document.protocol.require(CarPlaySettings.KEY).copy(safeAreas = calibration)))
-        })
-        val loaded = store.load()
-        assertEquals(HostAppearance.DARK, loaded.product.host.appearance)
-        assertTrue(loaded.product.steeringWheel.bindings.isEmpty())
-        assertEquals(8, loaded.protocol.require(CarPlaySettings.KEY).displayScaleTenths)
-        assertEquals(calibration, loaded.protocol.require(CarPlaySettings.KEY).safeAreas)
-        assertEquals("xcertplay", legacy.getString("host_ui_id", null))
-        assertEquals(loaded, AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration)).load())
+    fun bluetoothModePersistsInTheSharedSchemaAndOlderDocumentsDefaultItOff() {
+        val file = File(context.filesDir, "settings.json")
+        file.writeText("""{"schemaVersion":4,"product":{},"protocols":{"carplay":{"display_scale_tenths":8}}}""")
+        val store = AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration))
+        val previous = store.load()
+        assertEquals(false, previous.protocol.require(CarPlaySettings.KEY).carBluetoothAudioEnabled)
+        assertEquals(8, previous.protocol.require(CarPlaySettings.KEY).displayScaleTenths)
+        val enabled = previous.copy(protocol = previous.protocol.with(
+            CarPlaySettings.KEY,
+            previous.protocol.require(CarPlaySettings.KEY).copy(carBluetoothAudioEnabled = true),
+        ))
+        store.save(enabled)
+        val raw = JSONObject(file.readText())
+        assertEquals(5, raw.getInt("schemaVersion"))
+        assertTrue(raw.getJSONObject("protocols").getJSONObject("carplay").getBoolean("car_bluetooth_audio_enabled"))
+        assertEquals(enabled, AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration)).load())
+    }
+
+    @Test
+    fun firstReadUsesDefaultsWithoutWritingAFile() {
+        val store = AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration))
+        val file = File(context.filesDir, "settings.json")
+        assertEquals(defaults, store.load())
+        assertTrue(!file.exists())
+        store.save(defaults)
+        assertEquals(defaults, store.load())
     }
 
     @Test
@@ -54,7 +61,7 @@ class AndroidSettingsStoreTest {
         assertEquals(defaults.product.performance, loaded.product.performance)
         assertEquals(8, loaded.protocol.require(CarPlaySettings.KEY).displayScaleTenths)
         assertEquals(listOf("product.display_fps"), store.discardedPaths)
-        assertEquals(raw, File(context.filesDir, "settings.pre-migration.json").readText())
+        assertEquals(raw, File(context.filesDir, "settings.before-repair.json").readText())
         assertEquals("object", JSONObject(store.schemaJson()).getString("type"))
         assertEquals(loaded, store.load())
     }

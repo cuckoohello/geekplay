@@ -4,7 +4,7 @@ import android.content.Context
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.HostAppearance
-import com.geekplay.configuration.WirelessHotspotMode
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.projection.ConnectionMethodKey
@@ -32,6 +32,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
     private val bluetoothAdapterFactory: WirelessBluetoothAdapterFactory,
     private val rememberedDevices: CarLifeWirelessDeviceStore =
         CarLifeWirelessDeviceStore(context.applicationContext),
+    private val networkPolicy: HostNetworkPolicy = HostNetworkPolicy(),
     private val onRememberedDeviceChanged: () -> Unit,
 ) {
     private val appContext = context.applicationContext
@@ -49,6 +50,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
         networkSettings: ProjectionNetworkSettings,
         selectedCandidateId: String?,
         discovery: ConnectionDiscoverySnapshot?,
+        hudEnabled: Boolean = true,
     ): CarLifeLaunchRequest? {
         require(
             connectionMethod == CarLifeConnectionMethods.WIFI_DIRECT ||
@@ -56,7 +58,12 @@ internal class CarLifeWirelessLaunchRequestFactory(
         ) {
             "CarLife wireless request cannot use ${connectionMethod.method.value}"
         }
-        val mode = networkSettings.transportMode()
+        val network = networkPolicy.request(networkSettings) ?: return null
+        val mode = if (network.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
+            CarLifeTransportMode.WIFI_DIRECT
+        } else {
+            CarLifeTransportMode.WIFI_HOTSPOT
+        }
         require(
             connectionMethod == CarLifeConnectionMethods.WIFI_DIRECT &&
                 mode == CarLifeTransportMode.WIFI_DIRECT ||
@@ -78,7 +85,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
         val endpointProvider = AndroidCarLifeWirelessEndpointProvider(
             context = appContext,
             transportMode = mode,
-            settings = networkSettings,
+            network = network,
             productDisplayName = productDisplayName,
             selectedCandidate = selectedCandidate,
             networkAdapterFactory = networkAdapterFactory,
@@ -101,16 +108,8 @@ internal class CarLifeWirelessLaunchRequestFactory(
             locationReportingEnabled = locationReportingEnabled,
             locationSource = locationSource,
             appearance = appearance,
+            hudEnabled = hudEnabled,
             wirelessEndpointProvider = endpointProvider,
         )
     }
-
-    private fun ProjectionNetworkSettings.transportMode(): CarLifeTransportMode =
-        when (wirelessHotspotMode) {
-            WirelessHotspotMode.WIFI_P2P ->
-                CarLifeTransportMode.WIFI_DIRECT
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-            WirelessHotspotMode.MANUAL,
-            -> CarLifeTransportMode.WIFI_HOTSPOT
-        }
 }

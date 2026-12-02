@@ -3,10 +3,12 @@ package com.geekplay.platform.host
 import android.app.Application
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothAdapterFactory
+import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
 import com.geekplay.recovery.ProjectionRecoveryBackend
 import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
@@ -14,13 +16,13 @@ import com.geekplay.recovery.UnavailableProjectionRecoveryBackend
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitProfiles
+import com.geekplay.vehicle.HeadUnitRuntimeCapabilities
+import com.geekplay.vehicle.HeadUnitRuntimeEvidence
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
-import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
 import com.geekplay.vehicle.input.VehicleInputSource
 import com.geekplay.vehicle.lighting.DaytimeRunningLightController
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
-import com.geekplay.vehicle.navigation.NoOpNavigationGuidanceSink
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
 import com.geekplay.vehicle.status.VehicleStatusSourceFactory
 import java.io.Closeable
 
@@ -33,14 +35,15 @@ data class ProjectionPlatformPorts(
     val wirelessBluetoothFactory: WirelessBluetoothAdapterFactory,
     val networkFactory: HeadUnitNetworkAdapterFactory,
     val navigationAudioAdapter: NavigationAudioAdapter,
-    val navigationGuidanceSink: NavigationGuidanceSink,
+    val navigationGuidanceSink: NavigationGuidanceSink? = null,
     val recoveryBackend: ProjectionRecoveryBackend,
     val controllerMaintenanceBackend: ProjectionControllerMaintenanceBackend?,
+    val speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+    val headUnitHotspotMode: HeadUnitNetworkMode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
 )
 
 data class VehiclePlatformPorts(
-    val diagnosticsProvider: HeadUnitDiagnosticsProvider?,
-    val statusProfile: VehicleStatusProfile?,
+    val vehicleProfile: VehicleProfile?,
     val statusSourceFactory: VehicleStatusSourceFactory?,
     val daytimeRunningLightController: DaytimeRunningLightController?,
     val inputSources: List<VehicleInputSource>,
@@ -62,10 +65,11 @@ interface HeadUnitPlatformRegistration {
     val id: String
     val routeKeys: Set<HeadUnitPlatformRouteKey>
 
-    fun verifyAndResolve(
+    /** Returns trusted evidence for the supplied profile, or null if the platform does not match. */
+    fun verifyRuntime(
         application: Application,
-        buildIdentity: HeadUnitBuildIdentity,
-    ): ResolvedHeadUnitProfile?
+        profile: HeadUnitProfile,
+    ): HeadUnitRuntimeEvidence?
 
     fun supports(profile: HeadUnitProfile, capability: HeadUnitCapability): Boolean
     fun materialize(
@@ -88,6 +92,7 @@ data class ResolvedHeadUnitRegistration(
 
 class HeadUnitPlatformRouter(
     registrations: List<HeadUnitPlatformRegistration>,
+    private val profileFor: (HeadUnitBuildIdentity) -> HeadUnitProfile?,
 ) {
     val registrations: List<HeadUnitPlatformRegistration> = registrations.toList()
     private val registrationByRouteKey: Map<
@@ -122,10 +127,10 @@ class HeadUnitPlatformRouter(
     ): ResolvedHeadUnitRegistration {
         val registration = buildIdentity.routeKey?.let(registrationByRouteKey::get)
             ?: return standardRegistration()
-        val resolved = registration.verifyAndResolve(application, buildIdentity)
-            ?: return standardRegistration()
+        val profile = profileFor(buildIdentity) ?: return standardRegistration()
+        val evidence = registration.verifyRuntime(application, profile) ?: return standardRegistration()
         return ResolvedHeadUnitRegistration(
-            profile = resolved,
+            profile = ResolvedHeadUnitProfile(profile, HeadUnitRuntimeCapabilities(evidence)),
             registration = registration,
         )
     }
@@ -154,9 +159,12 @@ fun compileHeadUnitPlatformPlan(
     }
 
     profile.declaredCapabilities.forEach(::requireProvider)
+    require(!resolved.declares(HeadUnitCapability.OEM_NAVIGATION_MIXING) || profile.audio.navigation != null) {
+        "OEM navigation mixing requires a navigation audio route on ${profile.id.value}"
+    }
     require(
         !resolved.declares(HeadUnitCapability.VEHICLE_STATUS) ||
-            profile.vehicleStatus != null,
+            profile.vehicle != null,
     ) {
         "Vehicle-status capability requires a profile schema on ${profile.id.value}"
     }
@@ -179,13 +187,11 @@ fun standardHeadUnitPlatformComposition(
         wirelessBluetoothFactory = AndroidWirelessBluetoothAdapterFactory,
         networkFactory = AndroidHeadUnitNetworkAdapterFactory,
         navigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
-        navigationGuidanceSink = NoOpNavigationGuidanceSink,
         recoveryBackend = UnavailableProjectionRecoveryBackend,
         controllerMaintenanceBackend = null,
     ),
     vehicle = VehiclePlatformPorts(
-        diagnosticsProvider = null,
-        statusProfile = null,
+        vehicleProfile = null,
         statusSourceFactory = null,
         daytimeRunningLightController = null,
         inputSources = emptyList(),

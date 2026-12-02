@@ -35,9 +35,11 @@ internal class GkuiHeadUnitNetworkAdapter(
     override fun readiness(mode: HeadUnitNetworkMode): HeadUnitNetworkReadiness =
         when (mode) {
             HeadUnitNetworkMode.WIFI_DIRECT,
-            HeadUnitNetworkMode.MANUAL_HOTSPOT,
+            HeadUnitNetworkMode.SYSTEM_HOTSPOT,
             -> HeadUnitNetworkReadiness.READY
-            HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT -> delegate.readiness(mode)
+            HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT,
+            HeadUnitNetworkMode.MANUAL_HOTSPOT,
+            -> delegate.readiness(mode)
         }
 
     @Synchronized
@@ -60,7 +62,7 @@ internal class GkuiHeadUnitNetworkAdapter(
                     }
                     request
                 }
-                HeadUnitNetworkMode.MANUAL_HOTSPOT -> {
+                HeadUnitNetworkMode.SYSTEM_HOTSPOT -> {
                     requireKnownRadioState()
                     if (radio.wifiState() == GkuiRadioState.ENABLED) {
                         journal.changeWifi(enabled = false, deadline)
@@ -68,23 +70,23 @@ internal class GkuiHeadUnitNetworkAdapter(
                     if (radio.softApState() == GkuiRadioState.DISABLED) {
                         journal.changeSoftAp(enabled = true, deadline)
                     }
-                    val detected = radio.readSoftApConfiguration()
+                    val credentials = radio.readSoftApCredentials()
                         ?: throw HeadUnitNetworkException(
                             HeadUnitNetworkFailureReason.CONFIGURATION,
                             "GKUI SoftAP configuration could not be read",
                         )
-                    request.copy(
-                        credentials = detected.credentials,
-                        band = detected.band,
-                        channel = detected.channel,
+                    // The OEM owns this hotspot; no live band or channel has been observed.
+                    HeadUnitNetworkRequest(
+                        mode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
+                        credentials = credentials,
                     )
                 }
-                HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT -> request
+                HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT, HeadUnitNetworkMode.MANUAL_HOTSPOT -> request
             }
             val acquiredLease = delegate.acquire(effectiveRequest, deadline)
             delegateLease = acquiredLease
             val endpoint =
-                if (request.mode == HeadUnitNetworkMode.MANUAL_HOTSPOT) {
+                if (request.mode == HeadUnitNetworkMode.SYSTEM_HOTSPOT) {
                     acquiredLease.endpoint.copy(
                         backend = HeadUnitNetworkBackend.OEM_PRIVATE_SOFT_AP,
                     )

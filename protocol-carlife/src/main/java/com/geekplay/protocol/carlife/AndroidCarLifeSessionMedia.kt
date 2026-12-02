@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.Surface
 import com.geekplay.media.VideoCodec
 import com.geekplay.media.AndroidMediaSink
+import com.geekplay.media.VideoPayload
 import com.geekplay.media.MetadataMediaStreamRoles
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import java.util.concurrent.atomic.AtomicBoolean
@@ -15,6 +16,7 @@ internal class AndroidCarLifeSessionMedia(
     microphoneEnabled: Boolean,
     mainMediaAudioBufferDurationMs: Int,
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
+    assistantStreamType: Int = android.media.AudioManager.STREAM_MUSIC,
 ) : CarLifeSessionMedia {
     private val surfaceLock = Any()
     private val closed = AtomicBoolean(false)
@@ -33,7 +35,7 @@ internal class AndroidCarLifeSessionMedia(
         }
 
         override fun submitH264(accessUnit: ByteArray) {
-            sink.onVideoFrame(SCREEN_TYPE, accessUnit)
+            sink.onVideoFrame(SCREEN_TYPE, VideoPayload.owned(accessUnit))
         }
 
         override fun close() = Unit
@@ -42,6 +44,7 @@ internal class AndroidCarLifeSessionMedia(
         context = context.applicationContext,
         mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
         navigationAudioOutputPlan = navigationAudioOutputPlan,
+        assistantStreamType = assistantStreamType,
     )
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = initialVideoInfo,

@@ -1,6 +1,10 @@
 package com.geekplay.protocol.carlife
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -8,6 +12,7 @@ import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
+import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.media.MainMediaAudioBuffer
@@ -77,6 +82,7 @@ interface CarLifePresentation : Closeable {
 data class CarLifeCloseResult(
     val completed: Boolean,
     val exceededWarningTimeout: Boolean,
+    val networkRestoreFailure: CarLifeConnectionException? = null,
 )
 
 interface CarLifeSession : VehicleInputSink {
@@ -84,6 +90,7 @@ interface CarLifeSession : VehicleInputSink {
     val displaySize: DisplaySize
 
     fun start()
+    fun observeUsbDisconnect(observer: () -> Unit) = Unit
     fun updateAppearance(appearance: HostAppearance)
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
     fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation
@@ -107,6 +114,7 @@ fun ConnectionMethodKey.carLifeTransportMode(): CarLifeTransportMode =
     }
 
 interface CarLifeWirelessEndpointProvider : Closeable {
+    val networkRestoreFailure: CarLifeConnectionException? get() = null
     fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit): String
 }
 
@@ -122,6 +130,7 @@ data class CarLifeLaunchRequest(
     val locationSource: VehicleLocationSource? = null,
     val appearance: HostAppearance = HostAppearance.AUTO,
     val wirelessEndpointProvider: CarLifeWirelessEndpointProvider? = null,
+    val hudEnabled: Boolean = true,
 ) {
     val transportMode: CarLifeTransportMode = connectionMethod.carLifeTransportMode()
 
@@ -152,10 +161,11 @@ object CarLifeSessionFactory {
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
         navigationGuidanceSink: NavigationGuidanceSink? = null,
+        speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
     ): CarLifeSession {
         val appContext = context.applicationContext
         val navigationAudioOutputPlan =
-            navigationAudioAdapter.apply(request.navigationAudioPolicy)
+            navigationAudioAdapter.prepareOutput(request.navigationAudioPolicy)
         val usbManager =
             appContext.getSystemService(Context.USB_SERVICE) as UsbManager
         val openWirelessTransport = request.wirelessEndpointProvider?.let { endpointProvider ->
@@ -179,6 +189,9 @@ object CarLifeSessionFactory {
             request = request,
             navigationAudioAdapter = navigationAudioAdapter,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+            watchUsbDevice = request.usbDevice?.let { device ->
+                { onDetach -> watchCarLifeUsbDevice(appContext, device.deviceName, onDetach) }
+            },
             openStream = { device ->
                 beforeConnect()
                 AndroidCarLifeUsbStreamFactory.open(usbManager, device)
@@ -193,9 +206,10 @@ object CarLifeSessionFactory {
                     mainMediaAudioBufferDurationMs =
                         request.mainMediaAudioBufferDurationMs,
                     navigationAudioOutputPlan = navigationAudioOutputPlan,
+                    assistantStreamType = speechAudioRoutes.assistant ?: android.media.AudioManager.STREAM_MUSIC,
                 )
             },
-            navigationGuidanceSink = navigationGuidanceSink,
+            navigationGuidanceSink = navigationGuidanceSink.takeIf { request.hudEnabled },
             gpsPublisherFactory = { sender ->
                 if (request.locationReportingEnabled) {
                     request.locationSource?.let { source ->
@@ -212,20 +226,28 @@ object CarLifeSessionFactory {
     }
 }
 
+private fun watchCarLifeUsbDevice(context: Context, deviceName: String, onDetach: () -> Unit): Closeable {
+    val receiver = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != UsbManager.ACTION_USB_DEVICE_DETACHED) return
+            if (intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)?.deviceName == deviceName) {
+                onDetach()
+            }
+        }
+    }
+    ContextCompat.registerReceiver(
+        context, receiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED), ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
+    return Closeable { context.unregisterReceiver(receiver) }
+}
+
 internal object CarLifeHandshakeConfigCompiler {
     fun compile(request: CarLifeLaunchRequest): CarLifeHandshakeConfig {
         val videoSize = fitVideoSize(request.displaySize)
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
-            statistics = CarLifeStatisticsInfo(
-                cuid = CARLIFE_NON_DEVICE_CUID,
-                versionName = CARLIFE_SDK_VERSION_NAME,
-                versionCode = CARLIFE_SDK_VERSION_CODE,
-                channel = CARLIFE_SDK_CHANNEL,
-                connectCount = 0,
-                connectSuccessCount = 0,
-                connectTimeMillis = 0,
-            ),
+            receiverIdentifier = java.util.UUID.randomUUID().toString(),
             deviceInfo = CarLifeDeviceInfo(
                 os = "Android",
                 board = Build.BOARD,
@@ -268,6 +290,7 @@ internal object CarLifeHandshakeConfigCompiler {
                         },
                     ),
                     CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", AUDIO_TRANSMISSION_USB),
+                    CarLifeFeatureConfig("CONTENT_ENCRYPTION", 1),
                 ),
                 huBtAudioSupport = false,
             ),
@@ -299,10 +322,7 @@ internal object CarLifeHandshakeConfigCompiler {
         return DisplaySize(width, height)
     }
 
-    private const val CARLIFE_SDK_CHANNEL = "20352101"
-    private const val CARLIFE_NON_DEVICE_CUID = "12345678"
     private const val CARLIFE_SDK_VERSION_NAME = "4.0.0"
-    private const val CARLIFE_SDK_VERSION_CODE = 16
     private const val CONNECT_TYPE_USB = 2
     private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
     private const val CONNECT_TYPE_WIFI_DIRECT = 9
@@ -400,6 +420,7 @@ internal class DefaultCarLifeSession(
     private val nanoTime: () -> Long = System::nanoTime,
     private val presentationDispatcher: CarLifePresentationDispatcher =
         ExecutorCarLifePresentationDispatcher(),
+    private val watchUsbDevice: ((onDetach: () -> Unit) -> Closeable)? = null,
 ) : CarLifeSession {
     private val operationLock = Any()
     private val stateLock = Any()
@@ -436,7 +457,7 @@ internal class DefaultCarLifeSession(
     private val vehicleInput = CarLifeVehicleInputMapper(::sendHardKey)
     private val frameWriter = CarLifeFrameWriter(
         resolve = resolve@{ frame ->
-            transport?.pendingWrite(frame)
+            transport?.pendingWrite(handshake.encodeFrame(frame))
         },
         onFailure = ::onFrameWriteFailure,
         threadName = "carlife-send",
@@ -446,6 +467,8 @@ internal class DefaultCarLifeSession(
     private var transport: CarLifeFrameTransport? = null
 
     private var activePresentation: DefaultCarLifePresentation? = null
+    private var usbObservation: Closeable? = null
+    @Volatile private var onUsbDisconnect: () -> Unit = {}
     private var lastStatus: CarLifeStatus? = null
     private var sessionActive = false
     private var sessionEnded = false
@@ -468,11 +491,18 @@ internal class DefaultCarLifeSession(
         media.updateNavigationAudioOutputPlan(navigationAudioAdapter.apply(policy))
     }
 
+    override fun observeUsbDisconnect(observer: () -> Unit) {
+        onUsbDisconnect = observer
+    }
+
     override fun start() {
         check(!closeRequested.get()) { "CarLife Session is closed" }
         if (!started.compareAndSet(false, true)) return
         reportStatus(CarLifeStatus.StartingProtocol)
         try {
+            synchronized(operationLock) {
+                usbObservation = watchUsbDevice?.invoke { onUsbDisconnect() }
+            }
             worker.execute(::runSession)
         } catch (error: Throwable) {
             reportFailure(error)
@@ -504,6 +534,10 @@ internal class DefaultCarLifeSession(
 
     override fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult {
         require(warningTimeoutMillis >= 0) { "warningTimeoutMillis must not be negative" }
+        synchronized(operationLock) {
+            usbObservation?.close()
+            usbObservation = null
+        }
         requestClose()
         val completed = try {
             runtimeDone.await(warningTimeoutMillis, TimeUnit.MILLISECONDS)
@@ -514,6 +548,7 @@ internal class DefaultCarLifeSession(
         return CarLifeCloseResult(
             completed = completed,
             exceededWarningTimeout = !completed,
+            networkRestoreFailure = request.wirelessEndpointProvider?.networkRestoreFailure.takeIf { completed },
         )
     }
 
@@ -543,7 +578,7 @@ internal class DefaultCarLifeSession(
                     return
                 }
                 val frame = try {
-                    activeTransport.read(frameReadTimeoutMillis)
+                    handshake.decodeFrame(activeTransport.read(frameReadTimeoutMillis))
                 } catch (_: SocketTimeoutException) {
                     timeoutFailure()?.let { failure ->
                         reportFailure(failure)
@@ -552,8 +587,6 @@ internal class DefaultCarLifeSession(
                     }
                     continue
                 }
-                navigationGuidance?.accept(frame)
-                media.accept(frame)
                 val output = when {
                     frame.channel == CarLifeChannel.COMMAND -> handshake.accept(frame)
                     frame.channel == CarLifeChannel.VIDEO &&
@@ -564,6 +597,10 @@ internal class DefaultCarLifeSession(
                 if (!applyOutput(activeTransport, output)) {
                     terminalEventReported = true
                     return
+                }
+                if (handshake.established) {
+                    navigationGuidance?.accept(frame)
+                    media.accept(frame)
                 }
             }
         } catch (error: Throwable) {
@@ -580,7 +617,12 @@ internal class DefaultCarLifeSession(
         output: CarLifeHandshakeOutput,
     ): Boolean {
         output.frames.forEach { frame ->
-            if (transport !== activeTransport || !sendFrame(frame)) return false
+            if (transport !== activeTransport || closeRequested.get()) return false
+            if (!frameWriter.sendAndAwait(frame, HANDSHAKE_WRITE_TIMEOUT_MILLIS)) {
+                if (closeRequested.get()) return false
+                throw CarLifeConnectionException(CarLifeFailureKind.PROTOCOL_TIMEOUT,
+                    "Could not deliver CarLife handshake reply 0x${frame.serviceType.toString(16)}")
+            }
         }
         output.events.forEach { event ->
             when (event) {
@@ -611,6 +653,7 @@ internal class DefaultCarLifeSession(
                     debug("GPS reporting ${if (event.enabled) "started" else "stopped"} by phone")
                 }
                 CarLifeHandshakeEvent.Established -> {
+                    debug("CarLife content encryption=${if (handshake.contentEncryptionEnabled) 1 else 0}")
                     themePublisher.onEstablished()
                     gpsPublisher.start()
                     navigationGuidance?.onEstablished()
@@ -627,8 +670,8 @@ internal class DefaultCarLifeSession(
                     reportFailure(CarLifeFailureKind.VERSION_UNSUPPORTED)
                     return false
                 }
-                CarLifeHandshakeEvent.AuthenticationFailed -> {
-                    reportFailure(CarLifeFailureKind.AUTHENTICATION_FAILED)
+                is CarLifeHandshakeEvent.AuthenticationFailed -> {
+                    reportFailure(CarLifeFailure(CarLifeFailureKind.AUTHENTICATION_FAILED, event.detail))
                     return false
                 }
             }
@@ -640,7 +683,10 @@ internal class DefaultCarLifeSession(
         val nowNanos = nanoTime()
         return when (handshake.state) {
             CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH,
-            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION ->
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
+            CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY,
+            CarLifeHandshakeState.WAITING_FOR_FEATURE_CONFIG,
+            CarLifeHandshakeState.WAITING_FOR_CONTENT_ENCRYPTION ->
                 if (protocolDeadlineNanos != 0L && nowNanos >= protocolDeadlineNanos) {
                     CarLifeFailureKind.PROTOCOL_TIMEOUT
                 } else {
@@ -687,7 +733,7 @@ internal class DefaultCarLifeSession(
         )
     }
 
-    private fun sendProjectionFrame(frame: CarLifeFrame): Boolean = sendFrame(frame)
+    private fun sendProjectionFrame(frame: CarLifeFrame): Boolean = isProtocolActive() && sendFrame(frame)
 
     private fun sendFrame(frame: CarLifeFrame): Boolean = frameWriter.send(frame)
 
@@ -721,6 +767,7 @@ internal class DefaultCarLifeSession(
         val ownedTransport = transport
         transport = null
         runCatching { ownedTransport?.close() }
+        handshake.close()
         request.wirelessEndpointProvider?.let { runCatching { it.close() } }
         presentationDispatcher.close()
         runCatching { themePublisher.close() }
@@ -1072,6 +1119,7 @@ internal class DefaultCarLifeSession(
     )
 
     companion object {
+        const val HANDSHAKE_WRITE_TIMEOUT_MILLIS = 3_000L
         const val TAG = "CarLifeSession"
         const val FRAME_READ_TIMEOUT_MILLIS = 1_000L
         const val PROTOCOL_TIMEOUT_MILLIS = 20_000L

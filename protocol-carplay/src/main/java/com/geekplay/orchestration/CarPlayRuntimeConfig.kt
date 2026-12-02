@@ -1,5 +1,7 @@
 package com.geekplay.orchestration
 
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.transport.Iap2IdentificationConfig
 import com.geekplay.transport.UsbDeviceId
 import java.net.Inet6Address
@@ -8,25 +10,6 @@ import java.net.InetAddress
 enum class CarPlayTransport {
     WIRED,
     WIRELESS,
-}
-
-enum class WirelessHotspotMode {
-    WIFI_P2P,
-    LOCAL_ONLY_HOTSPOT,
-    MANUAL,
-}
-
-enum class ManualHotspotBand {
-    AUTO,
-    GHZ_2_4,
-    GHZ_5,
-}
-
-enum class ManualHotspotSecurity {
-    OPEN,
-    WPA2,
-    WPA3_TRANSITION,
-    WPA3,
 }
 
 /**
@@ -43,12 +26,7 @@ class CarPlayRuntimeConfig(
     val label: String = "geekplay",
     val hostName: String = "geekplay",
     val transport: CarPlayTransport = CarPlayTransport.WIRED,
-    val wirelessHotspotMode: WirelessHotspotMode = WirelessHotspotMode.WIFI_P2P,
-    val manualHotspotSsid: String? = null,
-    val manualHotspotPassphrase: String? = null,
-    val manualHotspotBand: ManualHotspotBand = ManualHotspotBand.AUTO,
-    val manualHotspotChannel: Int = 0,
-    val manualHotspotSecurity: ManualHotspotSecurity = ManualHotspotSecurity.WPA2,
+    val networkRequest: HeadUnitNetworkRequest = HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT),
     val locationReportingEnabled: Boolean = false,
     val diagnosticLoggingEnabled: Boolean = false,
     val preferredWirelessDeviceAddress: String? = null,
@@ -69,42 +47,6 @@ class CarPlayRuntimeConfig(
         }
         require(isSafeAssetPath(mfiPrivateKeyAssetPath)) {
             "MFi private-key asset path must be relative and traversal-free"
-        }
-        if (wirelessHotspotMode == WirelessHotspotMode.MANUAL) {
-            val ssid = manualHotspotSsid
-            require(!ssid.isNullOrBlank()) {
-                "manualHotspotSsid is required in manual hotspot mode"
-            }
-            require('\u0000' !in ssid) {
-                "manualHotspotSsid must not contain U+0000"
-            }
-            val passphrase = manualHotspotPassphrase.orEmpty()
-            require('\u0000' !in passphrase) {
-                "manualHotspotPassphrase must not contain U+0000"
-            }
-            require(passphrase.isEmpty() || passphrase.length in 8..63) {
-                "manualHotspotPassphrase must be empty or between 8 and 63 characters"
-            }
-            require(manualHotspotChannel in 0..196) {
-                "manualHotspotChannel must be 0 or in 1..196"
-            }
-            require(
-                manualHotspotSecurity == ManualHotspotSecurity.OPEN ||
-                    passphrase.length in 8..63,
-            ) {
-                "A passphrase between 8 and 63 characters is required for secured manual hotspots"
-            }
-            require(
-                manualHotspotChannel == 0 ||
-                    isManualHotspotChannelCompatible(manualHotspotBand, manualHotspotChannel),
-            ) {
-                "manualHotspotChannel is not valid for the selected manual hotspot band"
-            }
-            require(
-                manualHotspotSecurity == ManualHotspotSecurity.OPEN || passphrase.isNotEmpty(),
-            ) {
-                "manualHotspotPassphrase is required for secured manual hotspots"
-            }
         }
     }
 
@@ -130,10 +72,4 @@ class CarPlayRuntimeConfig(
             }
         }
     }
-}
-
-fun isManualHotspotChannelCompatible(band: ManualHotspotBand, channel: Int): Boolean = when (band) {
-    ManualHotspotBand.AUTO -> channel in 1..196
-    ManualHotspotBand.GHZ_2_4 -> channel in 1..14
-    ManualHotspotBand.GHZ_5 -> channel in 32..177
 }

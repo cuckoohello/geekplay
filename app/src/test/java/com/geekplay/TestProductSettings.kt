@@ -3,7 +3,6 @@ package com.geekplay
 import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionAudioSettings
-import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ConnectionMethodId
@@ -34,13 +33,13 @@ internal fun testProductSettings(
     host: HostSettings = testHostSettings(),
     audio: ProjectionAudioSettings = ProjectionAudioSettings(),
     performance: ProjectionPerformanceSettings = ProjectionPerformanceSettings(),
-    networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> = emptyMap(),
+    networkModesByMethod: Map<ConnectionMethodKey, com.geekplay.configuration.WirelessHotspotMode> = emptyMap(),
 ): ProductSettings = ProductSettings(
     projection = projection,
     host = host,
     audio = audio,
     performance = performance,
-    networkSettingsByMethod = networkSettingsByMethod,
+    networkModesByMethod = networkModesByMethod,
 )
 
 internal fun testHostConnectionCapability(

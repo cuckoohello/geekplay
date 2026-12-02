@@ -12,9 +12,30 @@ import com.geekplay.media.VideoCodec
 import java.net.InetAddress
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MicrophonePacketizerTest {
+    @Test
+    fun defaultPcmPacketsFitTheLinkWithoutChangingExplicitPhoneSizing() {
+        for ((rate, channels, expected) in listOf(Triple(48_000, 1, 10), Triple(24_000, 1, 20),
+            Triple(16_000, 1, 20), Triple(48_000, 2, 5))) {
+            val millis = MicrophonePacketizer.pcmFrameMillis(rate, channels)
+            assertEquals(expected, millis)
+            val pcm = ByteArray(rate * millis / 1000 * channels * 2)
+            val packet = MicrophonePacketizer.sealPacket(ByteArray(32), 100, MicrophoneCounters(), pcm, rate * millis / 1000)
+            assertTrue(packet.size + 40 + 8 <= 1500)
+        }
+        assertEquals(20, MicrophonePacketizer.pcmFrameMillis(48_000, 1, 960))
+        assertEquals(1, MicrophonePacketizer.pcmFrameMillis(48_000, 1, 1))
+        val exact = MicrophoneConfig("speechRecognition", 48_000, 1, 100, 11,
+            InetAddress.getLoopbackAddress(), 9, ByteArray(32), framesPerPacket = 512)
+        assertEquals(512, exact.samplesPerPacket)
+        assertEquals(512, exact.rtpSamplesPerPacket)
+        assertThrows(IllegalArgumentException::class.java) { MicrophonePacketizer.pcmFrameMillis(48_000, 1, Int.MAX_VALUE) }
+    }
+
     @Test
     fun packetUsesRtpHeaderAndInputKeyAad() {
         val key = ByteArray(32) { index -> (index + 1).toByte() }

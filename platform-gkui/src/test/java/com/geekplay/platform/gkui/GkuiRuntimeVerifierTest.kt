@@ -3,11 +3,12 @@ package com.geekplay.platform.gkui
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import com.geekplay.platform.host.HeadUnitBuildIdentity
+import com.geekplay.vehicle.HeadUnitRuntimeCapabilities
+import com.geekplay.vehicle.HeadUnitProfiles
+import com.geekplay.vehicle.ResolvedHeadUnitProfile
 import com.geekplay.vehicle.HeadUnitCapability
 import org.junit.After
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -19,7 +20,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
-class GkuiHeadUnitResolverTest {
+class GkuiRuntimeVerifierTest {
     private lateinit var context: Context
 
     @Before
@@ -37,33 +38,27 @@ class GkuiHeadUnitResolverTest {
     fun userInstalledPackageFailsTrustedGkuiVerification() {
         installEcarxPackage(flags = 0)
 
-        val resolved = GkuiHeadUnitResolver.verifyAndResolve(
+        val resolved = GkuiRuntimeVerifier.verifyRuntime(
             context,
-            buildIdentity(),
+            e01Profile,
         )
 
         assertTrue(resolved == null)
     }
 
     @Test
-    fun systemPackageAndExactE01IdentitySelectTheRegisteredProfile() {
+    fun trustedSystemPackageEnablesTheDeclaredBluetoothCapability() {
         listOf(
             ApplicationInfo.FLAG_SYSTEM,
             ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
         ).forEach { flags ->
             installEcarxPackage(flags)
 
-            val resolved = requireNotNull(
-                GkuiHeadUnitResolver.verifyAndResolve(
-                    context,
-                    buildIdentity(),
-                ),
-            )
-
-            assertSame(GkuiHeadUnitProfiles.GEELY_E01, resolved.profile)
+            val evidence = requireNotNull(GkuiRuntimeVerifier.verifyRuntime(context, e01Profile))
+            val resolved = ResolvedHeadUnitProfile(e01Profile, HeadUnitRuntimeCapabilities(evidence))
             assertTrue(resolved.isAvailable(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH))
             assertTrue(
-                resolved.declares(HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT),
+                resolved.declares(HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE),
             )
             assertFalse(
                 resolved.isAvailable(
@@ -74,59 +69,38 @@ class GkuiHeadUnitResolverTest {
     }
 
     @Test
-    fun systemPackageCannotClaimAnUnregisteredModel() {
+    fun systemPackageCannotClaimAnUnrelatedProfile() {
         installEcarxPackage(ApplicationInfo.FLAG_SYSTEM)
 
-        val resolved = GkuiHeadUnitResolver.verifyAndResolve(
+        val resolved = GkuiRuntimeVerifier.verifyRuntime(
             context,
-            buildIdentity(
-                model = "unknown",
-                device = "unknown",
-            ),
+            HeadUnitProfiles.STANDARD_ANDROID,
         )
 
         assertTrue(resolved == null)
     }
 
     @Test
-    fun exactE01IdentitySelectsModelProfile() {
-        val resolved = GkuiHeadUnitResolver.resolve(
-            evidence(
-                model = "E01",
-                device = "GE13QJ",
-            ),
-        )
-
-        assertSame(GkuiHeadUnitProfiles.GEELY_E01, resolved.profile)
-        assertTrue(resolved.declares(HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT))
-        assertTrue(resolved.profile.vehicleStatus != null)
-        assertTrue(
-            resolved.declares(HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL),
-        )
-        assertTrue(resolved.declares(HeadUnitCapability.OEM_NAVIGATION_MIXING))
-    }
-
-    @Test
     fun softApAutomationRequiresPlatformAndIndependentMethodEvidence() {
-        val supported = GkuiHeadUnitResolver.resolve(
+        val supported = resolve(
             evidence(
                 softApReflectionAvailable = true,
             ),
         )
 
         assertTrue(supported.isAvailable(HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL))
-        assertTrue(GkuiHeadUnitResolver.hasPrivateSoftApMethods(PrivateWifiManager::class.java))
+        assertTrue(GkuiRuntimeVerifier.hasPrivateSoftApMethods(PrivateWifiManager::class.java))
         assertFalse(
-            GkuiHeadUnitResolver.hasPrivateSoftApMethods(IncompleteWifiManager::class.java),
+            GkuiRuntimeVerifier.hasPrivateSoftApMethods(IncompleteWifiManager::class.java),
         )
     }
 
     @Test
     fun navigationMixingRequiresBothTheExactProfileAndWritePermission() {
-        val e01WithoutPermission = GkuiHeadUnitResolver.resolve(
+        val e01WithoutPermission = resolve(
             evidence(),
         )
-        val supported = GkuiHeadUnitResolver.resolve(
+        val supported = resolve(
             evidence(
                 systemSettingsWritable = true,
             ),
@@ -142,10 +116,10 @@ class GkuiHeadUnitResolverTest {
 
     @Test
     fun vehicleRpcCapabilitiesRequireTheExactProfileAndLiveService() {
-        val e01WithoutRpc = GkuiHeadUnitResolver.resolve(
+        val e01WithoutRpc = resolve(
             evidence(),
         )
-        val supported = GkuiHeadUnitResolver.resolve(
+        val supported = resolve(
             evidence(
                 rpcServiceAvailable = true,
             ),
@@ -167,8 +141,8 @@ class GkuiHeadUnitResolverTest {
 
     @Test
     fun controllerRecoveryRequiresTheExactProfileAndLiveRootBridge() {
-        val unavailable = GkuiHeadUnitResolver.resolve(evidence())
-        val supported = GkuiHeadUnitResolver.resolve(
+        val unavailable = resolve(evidence())
+        val supported = resolve(
             evidence(extraUtilsServiceAvailable = true),
         )
 
@@ -184,51 +158,31 @@ class GkuiHeadUnitResolverTest {
         )
     }
 
+    private fun resolve(evidence: GkuiHeadUnitEvidence): ResolvedHeadUnitProfile =
+        ResolvedHeadUnitProfile(
+            e01Profile,
+            HeadUnitRuntimeCapabilities(GkuiRuntimeVerifier.runtimeEvidence(e01Profile, evidence)),
+        )
+
     private fun evidence(
-        model: String = "E01",
-        product: String = "ge13",
-        device: String = "GE13QJ",
-        firmwareDisplay: String = "test-build",
         softApReflectionAvailable: Boolean = false,
         systemSettingsWritable: Boolean = false,
         rpcServiceAvailable: Boolean = false,
         extraUtilsServiceAvailable: Boolean = false,
     ) = GkuiHeadUnitEvidence(
-        buildIdentity = buildIdentity(
-            model = model,
-            product = product,
-            device = device,
-            display = firmwareDisplay,
-        ),
         softApReflectionAvailable = softApReflectionAvailable,
         systemSettingsWritable = systemSettingsWritable,
         rpcServiceAvailable = rpcServiceAvailable,
         extraUtilsServiceAvailable = extraUtilsServiceAvailable,
     )
 
-    private fun buildIdentity(
-        model: String = "E01",
-        product: String = "ge13",
-        device: String = "GE13QJ",
-        display: String = "test-build",
-    ) = HeadUnitBuildIdentity(
-        manufacturer = "alps",
-        brand = "NEUSOFT",
-        model = model,
-        product = product,
-        device = device,
-        fingerprint = "NEUSOFT/$product/$device:5.1/build",
-        display = display,
-        apiLevel = 28,
-    )
-
     private fun installEcarxPackage(flags: Int) {
         removeEcarxPackage()
         shadowOf(context.packageManager).installPackage(
             PackageInfo().apply {
-                packageName = GkuiHeadUnitResolver.ECARX_BLUETOOTH_PACKAGE
+                packageName = GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE
                 applicationInfo = ApplicationInfo().apply {
-                    packageName = GkuiHeadUnitResolver.ECARX_BLUETOOTH_PACKAGE
+                    packageName = GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE
                     this.flags = flags
                 }
             },
@@ -237,7 +191,7 @@ class GkuiHeadUnitResolverTest {
 
     private fun removeEcarxPackage() {
         shadowOf(context.packageManager)
-            .removePackage(GkuiHeadUnitResolver.ECARX_BLUETOOTH_PACKAGE)
+            .removePackage(GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE)
     }
 
     @Suppress("unused")

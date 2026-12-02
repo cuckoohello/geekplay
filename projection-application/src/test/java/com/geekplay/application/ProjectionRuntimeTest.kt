@@ -21,6 +21,8 @@ import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +51,56 @@ class ProjectionRuntimeTest {
         assertTrue(application.allowExplicitConnection())
         assertTrue(application.start(Request(thirdProtocol)) is StartProjectionResult.Started)
         assertEquals(2, sessions.size)
+    }
+
+    @Test
+    fun disconnectReportsLateCleanupFailureWithoutKeepingTheSessionOwned() {
+        val completion = ManualExecutor()
+        val failure = IllegalStateException("Wi-Fi did not restore")
+        val session = FakeRuntimeSession(
+            thirdProtocol,
+            closeResults = ArrayDeque(listOf(
+                ProjectionSessionCloseResult(completed = false, exceededWarningTimeout = true),
+                ProjectionSessionCloseResult(completed = true, exceededWarningTimeout = false, cleanupFailure = failure),
+            )),
+        )
+        val application = ProjectionApplication(stopCompletionExecutor = completion)
+        assertTrue(application.startSession(session) is StartProjectionResult.Started)
+        val observed = mutableListOf<Throwable?>()
+        application.observeUserDisconnect { observed += application.userDisconnectCleanupFailure }.use {
+            application.disconnectByUser(warningTimeoutMillis = 0)
+            completion.runNext()
+            assertEquals(ProjectionPhase.STOPPING, application.phase)
+            assertNull(observed.last())
+
+            completion.runNext()
+            assertEquals(ProjectionPhase.IDLE, application.phase)
+            assertSame(failure, observed.last())
+            assertTrue(application.allowExplicitConnection())
+            assertNull(application.userDisconnectCleanupFailure)
+        }
+    }
+
+    @Test
+    fun physicalDisconnectStopsOnlyTheOwnerAndSuppressesAutomaticRestarts() {
+        val completion = ManualExecutor()
+        val sessions = mutableListOf<FakeRuntimeSession>()
+        val application = ProjectionApplication(
+            runtimeCatalog = catalog(thirdProtocol) { FakeRuntimeSession(thirdProtocol).also(sessions::add) },
+            stopCompletionExecutor = completion,
+        )
+        assertTrue(application.start(Request(thirdProtocol)) is StartProjectionResult.Started)
+        val disconnected = sessions.single()
+        disconnected.observer.onPhysicalTransportDisconnected()
+        assertTrue(application.userDisconnectInProgress)
+        completion.runNext()
+        assertEquals(1, disconnected.closeCalls)
+        assertEquals(StartProjectionResult.Busy, application.start(Request(thirdProtocol)))
+        assertTrue(application.allowExplicitConnection())
+        assertTrue(application.start(Request(thirdProtocol)) is StartProjectionResult.Started)
+        disconnected.observer.onPhysicalTransportDisconnected()
+        assertFalse(application.userDisconnected)
+        assertEquals(0, sessions.last().closeCalls)
     }
 
     private val thirdProtocol = ProtocolId("android-auto")

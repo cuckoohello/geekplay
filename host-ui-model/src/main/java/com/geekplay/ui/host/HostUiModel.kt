@@ -73,13 +73,6 @@ data class HostDiagnosticRow(
     val value: String,
 )
 
-data class HostHeadUnitDiagnosticsUiState(
-    val supported: Boolean = false,
-    val loading: Boolean = false,
-    val status: String = "",
-    val rows: List<HostDiagnosticRow> = emptyList(),
-)
-
 data class HostProjectionControllerMaintenanceUiState(
     val supported: Boolean = false,
     val loading: Boolean = false,
@@ -309,7 +302,8 @@ fun HostConnectionUiState.allowsSettingsChange(
         is HostSettingsCommand.ChangeAudio -> true
         is HostSettingsCommand.ChangeHost ->
             command.value.hideTopBar == currentHost.hideTopBar &&
-                command.value.hideBottomBar == currentHost.hideBottomBar
+                command.value.hideBottomBar == currentHost.hideBottomBar &&
+                command.value.hudEnabled == currentHost.hudEnabled
         else -> false
     }
 }
@@ -429,7 +423,6 @@ sealed interface HostMaintenanceCommand : HostUiCommand {
     data object EnableMicrophone : HostMaintenanceCommand
     data object EnableNotificationControls : HostMaintenanceCommand
 
-    data object RefreshHeadUnitDiagnostics : HostMaintenanceCommand
 
     data object RefreshProjectionControllerMaintenance : HostMaintenanceCommand
 

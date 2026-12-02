@@ -8,7 +8,7 @@ class ManualHotspotValidationTest {
     @Test
     fun validatesEveryManualHotspotConstraintAtTheSettingsOwner() {
         val valid = ProjectionNetworkSettings(
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             manualHotspotSsid = "Head Unit",
             manualHotspotPassphrase = "password",
             manualHotspotBand = ManualHotspotBand.GHZ_5,
@@ -50,7 +50,7 @@ class ManualHotspotValidationTest {
         enumValues<ManualHotspotBand>().forEach { band ->
             assertNull(
                 ProjectionNetworkSettings(
-                    wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                    wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                     manualHotspotSsid = "Head Unit",
                     manualHotspotPassphrase = "",
                     manualHotspotBand = band,

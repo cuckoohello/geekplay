@@ -1,10 +1,13 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+    <string name="host_settings_voice_key_takeover">Take over the vehicle voice key</string>
+    <string name="host_settings_voice_key_takeover_description">Use projection only while it is in front. Turn off to leave the key to the vehicle.</string>
     <string name="host_ui_product_logo">%1$s logo</string>
     <string name="host_settings_title">Settings</string>
     <string name="host_settings_save">Save</string>
     <string name="host_settings_cancel">Cancel</string>
     <string name="host_settings_close">Close settings</string>
+    <string name="host_settings_brand_return">%1$s, return</string>
     <string name="host_settings_exit">Exit %1$s</string>
     <string name="host_settings_exit_section">Exit application</string>
     <string name="host_settings_exit_description">Ends the current projection session and fully stops %1$s. You will need to open it again before the next connection.</string>
@@ -38,6 +41,9 @@
     <string name="host_settings_wifi_session">Wi-Fi session</string>
     <string name="host_settings_wifi_p2p">Wi-Fi Direct</string>
     <string name="host_settings_local_only_hotspot">Local-only hotspot</string>
+    <string name="host_settings_hud">HUD navigation</string>
+    <string name="host_settings_hud_description">Show projection directions on the vehicle HUD when supported.</string>
+    <string name="host_settings_system_hotspot">Head-unit hotspot</string>
     <string name="host_settings_manual_hotspot">Manual hotspot</string>
     <string name="host_settings_hotspot_status">Hotspot status</string>
     <string name="host_settings_hotspot_ssid">Network name</string>
@@ -104,10 +110,6 @@
     <string name="host_settings_percent">%1$d%%</string>
     <string name="host_settings_diagnostics">Diagnostics</string>
     <string name="host_settings_diagnostics_description">Local tools for observing and troubleshooting a projection session.</string>
-    <string name="host_settings_head_unit_diagnostics">Head-unit controller status</string>
-    <string name="host_settings_head_unit_diagnostics_description">Read-only observations from this supported head unit. Refreshing does not connect to services or change Bluetooth or Wi-Fi.</string>
-    <string name="host_settings_head_unit_diagnostics_refresh">Refresh status</string>
-    <string name="host_settings_head_unit_diagnostics_refreshing">Refreshing…</string>
     <string name="host_settings_projection_controller_maintenance">Projection controller maintenance</string>
     <string name="host_settings_projection_controller_maintenance_description">Inspect the privileged projection controller and restore its verified original firmware when available. Stop projection before making changes.</string>
     <string name="host_settings_projection_controller_refresh">Inspect controller</string>
@@ -239,7 +241,7 @@
     <string name="host_settings_group_audio">Audio</string>
     <string name="host_settings_group_audio_note">Buffering and navigation mixing</string>
     <string name="host_settings_group_audio_output">Output channels</string>
-    <string name="host_settings_group_audio_output_note">Music, phone, Siri and navigation</string>
+    <string name="host_settings_group_audio_output_note">Playback routing</string>
     <string name="host_settings_group_microphone">Microphone</string>
     <string name="host_settings_group_microphone_note">Capture path and level</string>
     <string name="host_settings_group_language">Language</string>
@@ -247,7 +249,7 @@
     <string name="host_settings_group_identity">Identity</string>
     <string name="host_settings_group_identity_note">Name shown on the phone</string>
     <string name="host_settings_group_diagnostics">Diagnostics</string>
-    <string name="host_settings_group_diagnostics_note">Read-only tools and local logs</string>
+    <string name="host_settings_group_diagnostics_note">Controller firmware and restoration</string>
     <string name="host_settings_group_advanced">Advanced</string>
     <string name="host_settings_group_advanced_note">Compatibility controls for experienced users</string>
     <string name="host_settings_group_about">About</string>
@@ -258,7 +260,7 @@
     <string name="host_settings_group_protocol_note_wired">Wired only</string>
     <string name="host_settings_group_protocol_note_wireless">Wireless only</string>
     <string name="host_settings_group_protocol_note_disabled">Disabled</string>
-    <string name="host_settings_group_head_unit_status">Head-unit status</string>
+    <string name="host_settings_group_head_unit_status">Controller maintenance</string>
     <string name="host_settings_group_local_tools">Local tools</string>
     <string name="host_settings_enable_microphone">Enable microphone for projection</string>
     <string name="host_settings_enable_notification_controls">Enable projection notification controls</string>

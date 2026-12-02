@@ -407,13 +407,22 @@ internal class UsbMuxReceiveBuffer(
 
 /** A blocking TCP byte stream carried by [Iap2UsbMuxHost]. */
 class Iap2UsbMuxTcpConnection internal constructor(
-    private val host: Iap2UsbMuxHost,
+    private val sendTcp: (Int, Int, Int, Int, Int, ByteArray) -> Unit,
+    private val removeFromHost: (Iap2UsbMuxTcpConnection) -> Unit,
     internal val sourcePort: Int,
     private val destinationPort: Int,
+    private val maximumReceivedBytes: Int = MAX_RECEIVED_BYTES,
 ) : BlockingDuplexByteStream {
+    internal constructor(host: Iap2UsbMuxHost, sourcePort: Int, destinationPort: Int) : this(
+        host::sendTcp, host::removeConnection, sourcePort, destinationPort,
+    )
+
+    init { require(maximumReceivedBytes > 0) }
+
     private val stateLock = Object()
     private val writeLock = Any()
     private val received = ArrayDeque<ByteArray>()
+    private var receivedBytes = 0
     private var nextSequence = 0
     private var nextAcknowledgement = 0
     private var connected = false
@@ -432,7 +441,7 @@ class Iap2UsbMuxTcpConnection internal constructor(
                     checkConnectedLocked()
                     nextSequence to nextAcknowledgement
                 }
-                host.sendTcp(
+                sendTcp(
                     sourcePort,
                     destinationPort,
                     sequenceAndAck.first,
@@ -470,10 +479,13 @@ class Iap2UsbMuxTcpConnection internal constructor(
                 return ByteArray(0)
             }
             val packet = received.removeFirst()
+            receivedBytes -= packet.size
             return if (packet.size <= maxBytes) {
                 packet
             } else {
-                received.addFirst(packet.copyOfRange(maxBytes, packet.size))
+                val tail = packet.copyOfRange(maxBytes, packet.size)
+                received.addFirst(tail)
+                receivedBytes += tail.size
                 packet.copyOf(maxBytes)
             }
         }
@@ -481,6 +493,8 @@ class Iap2UsbMuxTcpConnection internal constructor(
 
     override fun close() {
         val shouldSendFin = synchronized(stateLock) {
+            received.clear()
+            receivedBytes = 0
             if (closed) return
             closed = true
             stateLock.notifyAll()
@@ -490,7 +504,7 @@ class Iap2UsbMuxTcpConnection internal constructor(
             try {
                 synchronized(writeLock) {
                     val sequenceAndAck = synchronized(stateLock) { nextSequence to nextAcknowledgement }
-                    host.sendTcp(
+                    sendTcp(
                         sourcePort,
                         destinationPort,
                         sequenceAndAck.first,
@@ -503,7 +517,7 @@ class Iap2UsbMuxTcpConnection internal constructor(
                 // The host may have already closed its USB pipe; the closed state remains final.
             }
         }
-        host.removeConnection(this)
+        removeFromHost(this)
     }
 
     internal fun beginConnect() {
@@ -530,6 +544,8 @@ class Iap2UsbMuxTcpConnection internal constructor(
 
     internal fun abort() {
         val shouldSendReset = synchronized(stateLock) {
+            received.clear()
+            receivedBytes = 0
             if (closed) return
             closed = true
             stateLock.notifyAll()
@@ -542,13 +558,17 @@ class Iap2UsbMuxTcpConnection internal constructor(
                 // A failed reset cannot make the local connection usable again.
             }
         }
-        host.removeConnection(this)
+        removeFromHost(this)
     }
 
     internal fun closeFromHost(error: IphoneUsbException? = null) = synchronized(stateLock) {
         if (closed) return@synchronized
         failure = error ?: failure
         closed = true
+        if (failure != null) {
+            received.clear()
+            receivedBytes = 0
+        }
         stateLock.notifyAll()
     }
 
@@ -557,9 +577,11 @@ class Iap2UsbMuxTcpConnection internal constructor(
             synchronized(stateLock) {
                 failure = IphoneUsbException.DeviceUnavailable("USBMUX TCP connection was reset by the peer")
                 closed = true
+                received.clear()
+                receivedBytes = 0
                 stateLock.notifyAll()
             }
-            host.removeConnection(this)
+            removeFromHost(this)
             return
         }
         if ((flags and TCP_SYN) != 0 && (flags and TCP_ACK) != 0) {
@@ -578,11 +600,32 @@ class Iap2UsbMuxTcpConnection internal constructor(
             return
         }
         if (payload.isNotEmpty()) {
+            var overflow = false
             synchronized(stateLock) {
                 if (closed) return
-                nextAcknowledgement += payload.size
-                received.addLast(payload)
+                if (payload.size > maximumReceivedBytes - receivedBytes) {
+                    failure = IphoneUsbException.Protocol(
+                        "USBMUX TCP receive buffer for port $destinationPort exceeded $maximumReceivedBytes bytes",
+                    )
+                    closed = true
+                    received.clear()
+                    receivedBytes = 0
+                    overflow = true
+                } else {
+                    nextAcknowledgement += payload.size
+                    received.addLast(payload)
+                    receivedBytes += payload.size
+                }
                 stateLock.notifyAll()
+            }
+            if (overflow) {
+                try {
+                    sendControl(TCP_RST or TCP_ACK)
+                } catch (_: IphoneUsbException) {
+                    // A failed reset does not restore the local connection.
+                }
+                removeFromHost(this)
+                return
             }
             sendControl(TCP_ACK)
         }
@@ -596,13 +639,13 @@ class Iap2UsbMuxTcpConnection internal constructor(
                 closed = true
                 stateLock.notifyAll()
             }
-            host.removeConnection(this)
+            removeFromHost(this)
         }
     }
 
     private fun sendControl(flags: Int) = synchronized(writeLock) {
         val sequenceAndAck = synchronized(stateLock) { nextSequence to nextAcknowledgement }
-        host.sendTcp(
+        sendTcp(
             sourcePort,
             destinationPort,
             sequenceAndAck.first,
@@ -618,6 +661,8 @@ class Iap2UsbMuxTcpConnection internal constructor(
     }
 
     private companion object {
+        // A complete 16 MiB artwork transfer plus room for TLS/CSM framing and a slow reader.
+        const val MAX_RECEIVED_BYTES = 32 * 1_048_576
         const val TCP_FIN = 0x01
         const val TCP_SYN = 0x02
         const val TCP_RST = 0x04

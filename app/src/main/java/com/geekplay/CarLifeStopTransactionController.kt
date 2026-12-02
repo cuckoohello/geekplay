@@ -36,10 +36,13 @@ internal data class CarLifeStopCompletion(
     val operation: CarLifeStopOperation,
     val result: StopProjectionResult,
 ) {
+    val cleanupFailure: Throwable?
+        get() = (result as? StopProjectionResult.Stopped)?.cleanupFailure
+
     val clean: Boolean
         get() =
             result == StopProjectionResult.NoSession ||
-                result is StopProjectionResult.Stopped
+                result is StopProjectionResult.Stopped && cleanupFailure == null
 }
 
 /**

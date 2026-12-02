@@ -87,7 +87,7 @@ class Iap2ProtocolTest {
                 ssid = "LIVI",
                 passphrase = "secret",
                 channel = 36,
-                ipAddresses = listOf("192.168.1.1", "192.168.1.2"),
+                ipAddresses = listOf("192.168.1.1", "fe80::2"),
                 securityType = 3,
             ),
             airPlayPort = 7000,
@@ -106,7 +106,7 @@ class Iap2ProtocolTest {
         assertEquals(3L, wired.u32(1))
         assertEquals("LIVI", wireless.string(0))
         assertEquals(2, wireless.all(3).size)
-        assertEquals("192.168.1.2", wireless.all(3)[1].payload?.let { String(it).trimEnd('\u0000') })
+        assertEquals("fe80::2", wireless.all(3)[1].payload?.let { String(it).trimEnd('\u0000') })
         assertEquals(7000L, body.u32(2))
         assertEquals("27.0", body.string(6))
         assertEquals("cluster", body.group(7).string(0))

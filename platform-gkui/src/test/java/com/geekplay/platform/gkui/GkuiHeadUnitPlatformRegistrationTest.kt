@@ -5,25 +5,42 @@ import com.geekplay.vehicle.HeadUnitCapabilityProfile
 import com.geekplay.vehicle.HeadUnitModelId
 import com.geekplay.vehicle.HeadUnitProfileId
 import com.geekplay.vehicle.HeadUnitProfiles
+import com.geekplay.vehicle.HeadUnitPlatformArchitectureId
+import com.geekplay.vehicle.HeadUnitSystemFamilyId
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GkuiHeadUnitPlatformRegistrationTest {
     @Test
+    fun e01ModelNameCannotEnableModelAdaptersOnAnotherPlatformOrSystem() {
+        listOf(
+            e01Profile.copy(identity = e01Profile.identity.copy(
+                platformArchitecture = HeadUnitPlatformArchitectureId("other-platform"),
+            )),
+            e01Profile.copy(identity = e01Profile.identity.copy(
+                systemFamily = HeadUnitSystemFamilyId("other-system"),
+            )),
+        ).forEach { profile ->
+            assertFalse(GkuiHeadUnitPlatformRegistration.supports(profile, HeadUnitCapability.VEHICLE_STATUS))
+            assertFalse(GkuiHeadUnitPlatformRegistration.supports(profile, HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL))
+        }
+    }
+
+    @Test
     fun sharedCapabilitiesFollowTheSystemFamilyWhileModelCapabilitiesStayExact() {
-        val futureModel = GkuiHeadUnitProfiles.GEELY_E01.copy(
+        val futureModel = e01Profile.copy(
             id = HeadUnitProfileId("geely.future.gkui"),
-            identity = GkuiHeadUnitProfiles.GEELY_E01.identity.copy(
+            identity = e01Profile.identity.copy(
                 model = HeadUnitModelId("future"),
             ),
             capabilities = HeadUnitCapabilityProfile(
                 manufacturer =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.manufacturer,
+                    e01Profile.capabilities.manufacturer,
                 platform =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.platform,
+                    e01Profile.capabilities.platform,
             ),
-            vehicleStatus = null,
+            vehicle = null,
         )
 
         assertTrue(
@@ -36,20 +53,20 @@ class GkuiHeadUnitPlatformRegistrationTest {
 
     @Test
     fun platformCapabilitiesCanBeReusedWithoutInheritingE01ModelAdapters() {
-        val anotherGe13Model = GkuiHeadUnitProfiles.GEELY_E01.copy(
+        val anotherGe13Model = e01Profile.copy(
             id = HeadUnitProfileId("geely.other.ge13.gkui"),
-            identity = GkuiHeadUnitProfiles.GEELY_E01.identity.copy(
+            identity = e01Profile.identity.copy(
                 model = HeadUnitModelId("other"),
             ),
             capabilities = HeadUnitCapabilityProfile(
                 manufacturer =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.manufacturer,
+                    e01Profile.capabilities.manufacturer,
                 systemFamily =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.systemFamily,
+                    e01Profile.capabilities.systemFamily,
                 platform =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.platform,
+                    e01Profile.capabilities.platform,
             ),
-            vehicleStatus = null,
+            vehicle = null,
         )
 
         assertTrue(
@@ -61,7 +78,7 @@ class GkuiHeadUnitPlatformRegistrationTest {
         assertFalse(
             GkuiHeadUnitPlatformRegistration.supports(
                 anotherGe13Model,
-                HeadUnitCapability.READ_ONLY_PLATFORM_DIAGNOSTICS,
+                HeadUnitCapability.VEHICLE_STATUS,
             ),
         )
     }
@@ -71,7 +88,7 @@ class GkuiHeadUnitPlatformRegistrationTest {
         assertFalse(
             GkuiHeadUnitPlatformRegistration.supports(
                 HeadUnitProfiles.STANDARD_ANDROID,
-                HeadUnitCapability.OEM_VOICE_INPUT,
+                HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE,
             ),
         )
     }

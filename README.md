@@ -85,7 +85,8 @@ The second command must report the directory as ignored (`!!`).
 ## Project structure
 
 See [Projection architecture](docs/architecture.md) for the implemented protocol, vehicle and UI
-extension boundaries, connection semantics, and acceptance criteria. Current upstream xcertplay
+extension boundaries, connection semantics, and acceptance criteria. Use the
+[head-unit integration guide](docs/head-unit-integration.md) when adding a model or platform. Current upstream xcertplay
 and DiPlay changes are reviewed selectively: protocol fixes and evidence-gated platform facts are
 ported, while web/cluster/HUD code and UI rewrites are not copied into the product.
 
@@ -97,7 +98,7 @@ ported, while web/cluster/HUD code and UI rewrites are not copied into the produ
 | `projection-presentation-android/` | Protocol-neutral Surface, pointer-frame and mounted-presentation ownership. |
 | `media-runtime/` | Protocol-neutral buffering, codec parsing, metrics and media scheduling primitives. |
 | `platform-android/` | Public Android audio, input, Wi-Fi P2P and hotspot adapters. |
-| `platform-byd/` | Exact, evidence-gated BYD profiles; the first profile covers only the 2024 Tang DiLink 5 centre screen. |
+| `platform-byd/` | BYD platform registration; the 2024 Tang DiLink 5 centre screen uses public Android adapters. |
 | `platform-gkui/` | Evidence-gated Geely/GKUI network, vehicle-input, status and diagnostics adapters. |
 | `platform-host/` | Protocol-neutral head-unit registration, effective-plan and composed-adapter contracts. |
 | `projection-application/` | Protocol-neutral single-session, input, stop and recovery transaction orchestration. |
@@ -111,6 +112,7 @@ ported, while web/cluster/HUD code and UI rewrites are not copied into the produ
 | `ui-host/` | Shared Android host/settings renderer and responsive components. |
 | `ui-geekplay/` | GeekPlay screens, palette and layout. |
 | `vehicle-domain/` | Proven protocol-independent display geometry and other shared vehicle semantics. |
+| `vehicle-profiles/` | Shipped vehicle capability declarations, calibration, and exact Android build matches. |
 | `buildSrc/` | Tested build-only verifier for bundled MFi certificate/key integrity; it is not packaged in the APK. |
 
 ## Requirements

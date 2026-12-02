@@ -1,18 +1,22 @@
 package com.geekplay.protocol.carlife
 
 internal data class CarLifeHandshakeConfig(
-    val statistics: CarLifeStatisticsInfo,
+    val receiverIdentifier: String,
     val deviceInfo: CarLifeDeviceInfo,
     val videoEncoderInfo: CarLifeVideoEncoderInfo,
     val featureConfig: CarLifeFeatureConfigList,
     val vehicleInfo: CarLifeVehicleInfoList,
-    val featureConfigProvider: () -> CarLifeFeatureConfigList = { featureConfig },
+    val featureConfigProvider: (() -> CarLifeFeatureConfigList)? = null,
+    val statistics: CarLifeStatisticsInfo = CarLifeStatisticsInfo(),
 )
 
 internal enum class CarLifeHandshakeState {
     NEW,
     WAITING_FOR_VERSION_MATCH,
     WAITING_FOR_AUTHENTICATION,
+    WAITING_FOR_PHONE_ELIGIBILITY,
+    WAITING_FOR_FEATURE_CONFIG,
+    WAITING_FOR_CONTENT_ENCRYPTION,
     WAITING_FOR_VIDEO_INITIALIZATION,
     WAITING_FOR_VIDEO,
     STREAMING,
@@ -26,7 +30,7 @@ internal sealed interface CarLifeHandshakeEvent {
     data object FirstVideoPacket : CarLifeHandshakeEvent
     data class GpsReportingChanged(val enabled: Boolean) : CarLifeHandshakeEvent
     data object VersionUnsupported : CarLifeHandshakeEvent
-    data object AuthenticationFailed : CarLifeHandshakeEvent
+    data class AuthenticationFailed(val detail: String) : CarLifeHandshakeEvent
 }
 
 internal data class CarLifeHandshakeOutput(
@@ -40,7 +44,8 @@ internal data class CarLifeHandshakeOutput(
 
 internal class CarLifeHandshake(
     private val config: CarLifeHandshakeConfig,
-) {
+    private val createChallenge: () -> String = CarLifePhoneProof::challenge,
+) : java.io.Closeable {
     val videoEncoderInfo: CarLifeVideoEncoderInfo
         get() = config.videoEncoderInfo
 
@@ -48,8 +53,35 @@ internal class CarLifeHandshake(
     var state: CarLifeHandshakeState = CarLifeHandshakeState.NEW
         private set
 
-    private var deviceInfoSent = false
+    private var phoneInfo: CarLifeDeviceInfo? = null
+    private var challenge: String? = null
     private var firstVideoReported = false
+    private val contentEncryption = CarLifeContentEncryption()
+    private var negotiatedEncryption: Boolean? = null
+
+    val contentEncryptionEnabled: Boolean get() = contentEncryption.enabled
+
+    val established: Boolean get() = when (state) {
+        CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION,
+        CarLifeHandshakeState.WAITING_FOR_VIDEO,
+        CarLifeHandshakeState.STREAMING -> true
+        else -> false
+    }
+
+    fun encodeFrame(frame: CarLifeFrame): CarLifeFrame = contentEncryption.encode(frame)
+    fun decodeFrame(frame: CarLifeFrame): CarLifeFrame =
+        if (state == CarLifeHandshakeState.WAITING_FOR_CONTENT_ENCRYPTION &&
+            frame.channel == CarLifeChannel.COMMAND &&
+            frame.serviceType == CarLifeService.MOBILE_CONTENT_ENCRYPTION_READY &&
+            frame.payload.isNotEmpty()
+        ) contentEncryption.decodeKeyConfirmation(frame) else contentEncryption.decode(frame)
+
+    override fun close() {
+        state = CarLifeHandshakeState.FAILED
+        phoneInfo = null
+        challenge = null
+        contentEncryption.close()
+    }
 
     fun start(): CarLifeHandshakeOutput {
         check(state == CarLifeHandshakeState.NEW) {
@@ -93,15 +125,18 @@ internal class CarLifeHandshake(
         when (frame.serviceType) {
             CarLifeService.PROTOCOL_VERSION_MATCH_STATUS -> acceptVersionMatch(frame.payload)
             CarLifeService.MOBILE_DEVICE_INFO -> acceptDeviceInfo(frame.payload)
-            CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST -> acceptFeatureConfigRequest()
+            CarLifeService.MOBILE_FEATURE_CONFIG_REQUEST -> acceptFeatureConfig(frame.payload)
             CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_REQUEST ->
                 acceptCarDataSubscribeRequest()
             CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START ->
                 acceptCarDataSubscription(frame.payload, enabled = true)
             CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP ->
                 acceptCarDataSubscription(frame.payload, enabled = false)
-            CarLifeService.MOBILE_AUTHENTICATION_RESULT ->
-                acceptAuthentication(frame.payload)
+            CarLifeService.MOBILE_AUTHENTICATION_RESPONSE -> acceptPhoneProof(frame.payload)
+            CarLifeService.MOBILE_PHONE_ELIGIBILITY -> acceptEligibility(frame.payload)
+            CarLifeService.MOBILE_START_CONTENT_ENCRYPTION -> requestPublicKey(frame.payload)
+            CarLifeService.MOBILE_CONTENT_KEY -> installContentKey(frame.payload)
+            CarLifeService.MOBILE_CONTENT_ENCRYPTION_READY -> acceptEncryptionReady(frame.payload)
             CarLifeService.VIDEO_ENCODER_INIT_DONE ->
                 acceptVideoInitialization(frame.payload)
             else -> CarLifeHandshakeOutput.EMPTY
@@ -120,41 +155,80 @@ internal class CarLifeHandshake(
         }
         state = CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION
         return CarLifeHandshakeOutput(
-            frames = listOf(
-                command(
-                    CarLifeService.HU_STATISTICS,
-                    CarLifeProtoCodec.encode(config.statistics),
-                ),
-            ),
+            frames = listOf(command(CarLifeService.HU_STATISTICS, CarLifeProtoCodec.encode(config.statistics))) +
+                if (phoneInfo == null) emptyList() else deviceInfoAndChallenge(),
             events = listOf(CarLifeHandshakeEvent.Progress(30)),
         )
     }
 
     private fun acceptDeviceInfo(payload: ByteArray): CarLifeHandshakeOutput {
-        if (!canExchangeDeviceInfo() || deviceInfoSent) {
+        if (state == CarLifeHandshakeState.NEW || phoneInfo != null) {
             return CarLifeHandshakeOutput.EMPTY
         }
-        CarLifeProtoCodec.decodeDeviceInfo(payload)
-        deviceInfoSent = true
-        return CarLifeHandshakeOutput(
-            frames = listOf(
-                command(
-                    CarLifeService.HU_DEVICE_INFO,
-                    CarLifeProtoCodec.encode(config.deviceInfo),
-                ),
-            ),
-        )
+        phoneInfo = CarLifeProtoCodec.decodeDeviceInfo(payload)
+        return CarLifeHandshakeOutput(frames = if (state == CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH) {
+            emptyList()
+        } else {
+            deviceInfoAndChallenge()
+        })
     }
 
-    private fun acceptFeatureConfigRequest(): CarLifeHandshakeOutput =
-        CarLifeHandshakeOutput(
-            frames = listOf(
-                command(
-                    CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
-                    CarLifeProtoCodec.encode(config.featureConfigProvider()),
-                ),
-            ),
-        )
+    private fun deviceInfoAndChallenge(): List<CarLifeFrame> =
+        listOf(command(CarLifeService.HU_DEVICE_INFO, CarLifeProtoCodec.encode(config.deviceInfo))) + challengeFrames()
+
+    private fun challengeFrames(): List<CarLifeFrame> {
+        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION || phoneInfo == null || challenge != null) {
+            return emptyList()
+        }
+        val value = createChallenge().also { challenge = it }
+        return listOf(command(CarLifeService.HU_PHONE_CHALLENGE,
+            CarLifeProtoCodec.encodeAuthenticationText("2.0;$value")))
+    }
+
+    private fun contentFlag(features: CarLifeFeatureConfigList): Boolean? {
+        val declarations = features.features.filter { it.key == CONTENT_ENCRYPTION }
+        if (declarations.size > 1 || declarations.any { it.value !in 0..1 }) {
+            throw CarLifeConnectionException(CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED,
+                "Invalid CarLife CONTENT_ENCRYPTION declaration")
+        }
+        return declarations.singleOrNull()?.value?.let { it == 1 }
+    }
+
+    private fun currentFeatureConfig(): CarLifeFeatureConfigList =
+        config.featureConfigProvider?.invoke() ?: config.featureConfig
+
+    private fun featureResponse(encrypted: Boolean): CarLifeFrame {
+        val current = currentFeatureConfig()
+        val features = current.features.filterNot { it.key == CONTENT_ENCRYPTION } +
+            CarLifeFeatureConfig(CONTENT_ENCRYPTION, if (encrypted) 1 else 0)
+        return command(CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
+            CarLifeProtoCodec.encode(current.copy(features = features)))
+    }
+
+    private fun acceptFeatureConfig(payload: ByteArray): CarLifeHandshakeOutput {
+        if (state == CarLifeHandshakeState.NEW || state == CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH) {
+            return CarLifeHandshakeOutput.EMPTY
+        }
+        val requested = if (payload.isEmpty()) null else try {
+            contentFlag(CarLifeProtoCodec.decodeFeatureConfigList(payload))
+        } catch (error: CarLifeProtocolException) {
+            throw CarLifeConnectionException(CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED,
+                "Malformed CarLife feature negotiation", error)
+        }
+        val selected = requested?.let { it && (contentFlag(currentFeatureConfig()) ?: true) }
+        if (selected != null) {
+            if (negotiatedEncryption != null && negotiatedEncryption != selected) {
+                throw CarLifeConnectionException(CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED,
+                    "CarLife CONTENT_ENCRYPTION changed after negotiation")
+            }
+            negotiatedEncryption = selected
+        }
+        if (state == CarLifeHandshakeState.WAITING_FOR_FEATURE_CONFIG) {
+            negotiatedEncryption = selected ?: false
+            return afterNegotiation(listOf(featureResponse(negotiatedEncryption == true)))
+        }
+        return CarLifeHandshakeOutput(frames = listOf(featureResponse(negotiatedEncryption == true)))
+    }
 
     private fun acceptCarDataSubscribeRequest(): CarLifeHandshakeOutput =
         CarLifeHandshakeOutput(
@@ -188,33 +262,95 @@ internal class CarLifeHandshake(
         )
     }
 
-    private fun acceptAuthentication(payload: ByteArray): CarLifeHandshakeOutput {
-        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION) {
-            return CarLifeHandshakeOutput.EMPTY
+    private fun acceptPhoneProof(payload: ByteArray): CarLifeHandshakeOutput {
+        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION || challenge == null || phoneInfo == null) {
+            throw CarLifeConnectionException(CarLifeFailureKind.AUTHENTICATION_FAILED, "Unexpected CarLife phone proof")
         }
-        val result = CarLifeProtoCodec.decodeAuthenticationResult(payload)
-        val acknowledgement = command(CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
-        if (!result.authenticated) {
+        val proof = authenticationText(payload, CarLifeFailureKind.AUTHENTICATION_FAILED)
+        val verified = CarLifePhoneProof.matches(requireNotNull(phoneInfo), requireNotNull(challenge), proof)
+        val result = command(CarLifeService.HU_VERIFIED_PHONE_RESULT,
+            CarLifeProtoCodec.encodePhoneVerificationResult(verified))
+        if (!verified) {
             state = CarLifeHandshakeState.FAILED
-            return CarLifeHandshakeOutput(
-                frames = listOf(acknowledgement),
-                events = listOf(CarLifeHandshakeEvent.AuthenticationFailed),
+            return CarLifeHandshakeOutput(frames = listOf(result),
+                events = listOf(CarLifeHandshakeEvent.AuthenticationFailed("CarLife phone proof verification failed")),
             )
         }
+        state = CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY
+        return CarLifeHandshakeOutput(
+            frames = listOf(result,
+                command(CarLifeService.HU_DEVICE_INFO,
+                    CarLifeProtoCodec.encodeAuthenticationReceiverInfo(config.deviceInfo)),
+                command(CarLifeService.HU_RECEIVER_IDENTIFIER,
+                    CarLifeProtoCodec.encodeAuthenticationText(config.receiverIdentifier))),
+            events = listOf(CarLifeHandshakeEvent.Progress(50)),
+        )
+    }
+
+    private fun acceptEligibility(payload: ByteArray): CarLifeHandshakeOutput {
+        val legacyResult = state == CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION
+        if (!legacyResult && state != CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY) {
+            throw CarLifeConnectionException(CarLifeFailureKind.AUTHENTICATION_FAILED,
+                "CarLife eligibility arrived before phone proof verification")
+        }
+        if (!CarLifeProtoCodec.decodePhoneEligibility(payload).eligible) {
+            state = CarLifeHandshakeState.FAILED
+            return CarLifeHandshakeOutput(frames = listOf(command(CarLifeService.HU_AUTHENTICATION_RESULT_ACK)),
+                events = listOf(
+                CarLifeHandshakeEvent.AuthenticationFailed("Phone rejected CarLife receiver eligibility")))
+        }
+        val ack = command(CarLifeService.HU_AUTHENTICATION_RESULT_ACK)
+        if (legacyResult) {
+            negotiatedEncryption = negotiatedEncryption ?: false
+            return afterNegotiation(listOf(ack))
+        }
+        if (negotiatedEncryption == null && contentFlag(currentFeatureConfig()) != false) {
+            state = CarLifeHandshakeState.WAITING_FOR_FEATURE_CONFIG
+            return CarLifeHandshakeOutput(frames = listOf(ack))
+        }
+        negotiatedEncryption = negotiatedEncryption ?: false
+        return afterNegotiation(listOf(ack, featureResponse(negotiatedEncryption == true)))
+    }
+
+    private fun afterNegotiation(frames: List<CarLifeFrame>): CarLifeHandshakeOutput {
+        if (negotiatedEncryption == true) {
+            state = CarLifeHandshakeState.WAITING_FOR_CONTENT_ENCRYPTION
+            return CarLifeHandshakeOutput(frames = frames)
+        }
+        return startVideo(frames)
+    }
+
+    private fun startVideo(frames: List<CarLifeFrame>): CarLifeHandshakeOutput {
         state = CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION
         return CarLifeHandshakeOutput(
-            frames = listOf(
-                acknowledgement,
-                command(
-                    CarLifeService.VIDEO_ENCODER_INIT,
-                    CarLifeProtoCodec.encode(config.videoEncoderInfo),
-                ),
-            ),
-            events = listOf(
-                CarLifeHandshakeEvent.Progress(70),
-                CarLifeHandshakeEvent.Established,
-            ),
+            frames = frames + command(CarLifeService.VIDEO_ENCODER_INIT, CarLifeProtoCodec.encode(config.videoEncoderInfo)),
+            events = listOf(CarLifeHandshakeEvent.Progress(70), CarLifeHandshakeEvent.Established),
         )
+    }
+
+    private fun requestPublicKey(payload: ByteArray): CarLifeHandshakeOutput {
+        if (payload.isNotEmpty()) throw CarLifeConnectionException(CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED,
+            "Nonempty CarLife content-encryption request")
+        requireContentNegotiation()
+        return CarLifeHandshakeOutput(frames = listOf(command(CarLifeService.HU_CONTENT_PUBLIC_KEY,
+            CarLifeProtoCodec.encodeAuthenticationText(contentEncryption.publicKey()))))
+    }
+
+    private fun installContentKey(payload: ByteArray): CarLifeHandshakeOutput {
+        requireContentNegotiation()
+        contentEncryption.installWrappedKey(authenticationText(payload, CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED))
+        // Installing a key does not enable it. Empty exchange ACKs stay unencrypted.
+        return CarLifeHandshakeOutput(frames = listOf(command(CarLifeService.HU_CONTENT_KEY_ACK)))
+    }
+
+    private fun acceptEncryptionReady(payload: ByteArray): CarLifeHandshakeOutput {
+        requireContentNegotiation()
+        if (payload.isNotEmpty()) throw CarLifeConnectionException(
+            CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED, "Nonempty CarLife encryption-ready message")
+        if (!contentEncryption.keyInstalled) throw CarLifeConnectionException(
+            CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED, "CarLife encryption-ready arrived without a content key")
+        contentEncryption.activate()
+        return startVideo(listOf(command(CarLifeService.HU_CONTENT_ENCRYPTION_READY)))
     }
 
     private fun acceptVideoInitialization(payload: ByteArray): CarLifeHandshakeOutput {
@@ -249,10 +385,16 @@ internal class CarLifeHandshake(
         )
     }
 
-    private fun canExchangeDeviceInfo(): Boolean =
-        state != CarLifeHandshakeState.NEW &&
-            state != CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH &&
-            state != CarLifeHandshakeState.FAILED
+    private fun requireContentNegotiation() {
+        if (state != CarLifeHandshakeState.WAITING_FOR_CONTENT_ENCRYPTION) throw CarLifeConnectionException(
+            CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED, "Unexpected CarLife content negotiation message")
+    }
+
+    private fun authenticationText(payload: ByteArray, kind: CarLifeFailureKind): String = try {
+        CarLifeProtoCodec.decodeAuthenticationText(payload)
+    } catch (error: CarLifeProtocolException) {
+        throw CarLifeConnectionException(kind, "Malformed CarLife authentication payload", error)
+    }
 
     private fun command(serviceType: Int, payload: ByteArray = ByteArray(0)): CarLifeFrame =
         CarLifeFrame(
@@ -265,6 +407,7 @@ internal class CarLifeHandshake(
         const val PROTOCOL_MAJOR_VERSION = 4
         const val PROTOCOL_MINOR_VERSION = 0
         private const val PROTOCOL_VERSION_MATCH = 1
+        private const val CONTENT_ENCRYPTION = "CONTENT_ENCRYPTION"
     }
 }
 
@@ -286,6 +429,7 @@ internal object CarLifeService {
     const val MIC_RECORD_END = 0x00010023
     const val MIC_RECORD_RECOGNITION_START = 0x00010024
     const val MODULE_STATUS = 0x00010026
+    const val HU_RECEIVER_IDENTIFIER = 0x00018027
     const val HU_STATISTICS = 0x00018027
     const val NAVI_NEXT_TURN_INFO = 0x00010030
     const val MOBILE_CAR_DATA_SUBSCRIBE_REQUEST = 0x00010031
@@ -296,10 +440,19 @@ internal object CarLifeService {
     const val CARLIFE_DATA_SUBSCRIBE_DONE = 0x00010044
     const val CARLIFE_DATA_SUBSCRIBE_START = 0x00018045
     const val CARLIFE_DATA_SUBSCRIBE_STOP = 0x00018046
-    const val MOBILE_AUTHENTICATION_RESULT = 0x0001004b
+    const val HU_PHONE_CHALLENGE = 0x00018048
+    const val MOBILE_AUTHENTICATION_RESPONSE = 0x00010049
+    const val HU_VERIFIED_PHONE_RESULT = 0x0001804a
+    const val MOBILE_PHONE_ELIGIBILITY = 0x0001004b
     const val HU_AUTHENTICATION_RESULT_ACK = 0x0001804c
     const val MOBILE_FEATURE_CONFIG_REQUEST = 0x00010051
     const val HU_FEATURE_CONFIG_RESPONSE = 0x00018052
+    const val MOBILE_START_CONTENT_ENCRYPTION = 0x0001006a
+    const val HU_CONTENT_PUBLIC_KEY = 0x0001806b
+    const val MOBILE_CONTENT_KEY = 0x0001006c
+    const val HU_CONTENT_KEY_ACK = 0x0001806d
+    const val MOBILE_CONTENT_ENCRYPTION_READY = 0x0001006e
+    const val HU_CONTENT_ENCRYPTION_READY = 0x0001806f
     const val MIC_RECORD_PREPARE_START = 0x00010071
     const val MIC_RECORD_PREPARE_DONE = 0x00018072
     const val HU_THEME_CHANGE = 0x00018078

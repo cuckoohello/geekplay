@@ -5,7 +5,7 @@ import java.io.Closeable
 import java.util.ArrayDeque
 
 /** Apply TCP backpressure to compressed pictures, never discard a reference on queue overflow. */
-internal class VideoWorkQueue<T>(capacity: Int) : Closeable {
+internal class VideoWorkQueue<T>(capacity: Int, private val discard: (T) -> Unit = {}) : Closeable {
     private class Entry<T>(
         var value: T? = null,
         val frame: Boolean,
@@ -25,7 +25,7 @@ internal class VideoWorkQueue<T>(capacity: Int) : Closeable {
         @Synchronized get() = entries.size
 
     @Synchronized
-    fun frame(value: T) {
+    fun frame(value: T): Boolean {
         var interrupted = false
         try {
             while (!closed && freeFrames.isEmpty()) {
@@ -33,14 +33,15 @@ internal class VideoWorkQueue<T>(capacity: Int) : Closeable {
                     (this as java.lang.Object).wait()
                 } catch (_: InterruptedException) {
                     interrupted = true
-                    return
+                    return false
                 }
             }
-            if (closed) return
+            if (closed) return false
             val entry = checkNotNull(freeFrames.pollFirst())
             entry.value = value
             entries.addLast(entry)
             (this as java.lang.Object).notifyAll()
+            return true
         } finally {
             if (interrupted) Thread.currentThread().interrupt()
         }
@@ -93,6 +94,7 @@ internal class VideoWorkQueue<T>(capacity: Int) : Closeable {
         closed = true
         while (true) {
             val entry = entries.pollFirst() ?: break
+            entry.value?.let(discard)
             entry.value = null
             if (entry.frame) freeFrames.addLast(entry)
         }
@@ -111,18 +113,19 @@ internal class VideoSyncGate(private val codec: VideoCodec) {
     private var skipRasl = false
     val waitingForRandomAccess: Boolean get() = waiting
 
-    fun accept(annexB: ByteArray): Boolean {
+    fun accept(annexB: ByteArray, length: Int = annexB.size): Boolean {
+        require(length in 0..annexB.size)
         var cursor = 0
         var unitCount = 0
         var hasRandomAccess = false
         var hasRasl = false
         var hasPostRaslPicture = false
-        while (cursor < annexB.size) {
-            val prefixSize = startCodeSize(annexB, cursor)
+        while (cursor < length) {
+            val prefixSize = startCodeSize(annexB, cursor, length)
             require(prefixSize != 0) { "Empty or malformed video access unit" }
             val unitStart = cursor + prefixSize
             cursor = unitStart
-            while (cursor < annexB.size && startCodeSize(annexB, cursor) == 0) cursor++
+            while (cursor < length && startCodeSize(annexB, cursor, length) == 0) cursor++
             val unitSize = cursor - unitStart
             require(unitSize > 0) { "Empty or malformed video access unit" }
             require(annexB[unitStart].toInt() and 0x80 == 0) { "Invalid NAL header" }
@@ -155,13 +158,13 @@ internal class VideoSyncGate(private val codec: VideoCodec) {
         return true
     }
 
-    private fun startCodeSize(bytes: ByteArray, offset: Int): Int {
-        if (offset + 3 > bytes.size ||
+    private fun startCodeSize(bytes: ByteArray, offset: Int, length: Int): Int {
+        if (offset > length - 3 ||
             bytes[offset] != 0.toByte() ||
             bytes[offset + 1] != 0.toByte()
         ) return 0
         if (bytes[offset + 2] == 1.toByte()) return 3
-        return if (offset + 4 <= bytes.size &&
+        return if (offset <= length - 4 &&
             bytes[offset + 2] == 0.toByte() &&
             bytes[offset + 3] == 1.toByte()
         ) 4 else 0

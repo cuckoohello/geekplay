@@ -9,8 +9,8 @@ import com.geekplay.vehicle.HeadUnitPlatformArchitectureId
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitProfileId
 import com.geekplay.vehicle.HeadUnitProfiles
+import com.geekplay.vehicle.HeadUnitRuntimeEvidence
 import com.geekplay.vehicle.HeadUnitSystemFamilyId
-import com.geekplay.vehicle.ResolvedHeadUnitProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -31,7 +31,9 @@ class HeadUnitPlatformRouterTest {
     fun unknownRouteUsesStandardAndroidWithoutInvokingAnyRegistration() {
         val first = FakeRegistration("first", key("first"))
         val second = FakeRegistration("second", key("second"))
-        val router = HeadUnitPlatformRouter(listOf(first, second))
+        val router = HeadUnitPlatformRouter(listOf(first, second)) {
+            error("An unknown coarse route must not query the profile catalog")
+        }
 
         val resolved = router.resolve(application, build("unknown"))
 
@@ -48,14 +50,18 @@ class HeadUnitPlatformRouterTest {
         val second = FakeRegistration(
             id = "second",
             routeKey = key("second"),
-            resolved = ResolvedHeadUnitProfile(selectedProfile),
+            evidence = HeadUnitRuntimeEvidence(),
         )
         val third = FakeRegistration("third", key("third"))
-        val router = HeadUnitPlatformRouter(listOf(first, second, third))
+        val router = HeadUnitPlatformRouter(listOf(first, second, third)) { identity ->
+            assertEquals(build("second"), identity)
+            selectedProfile
+        }
 
         val resolved = router.resolve(application, build("second"))
 
         assertSame(selectedProfile, resolved.profile.profile)
+        assertSame(selectedProfile, second.verifiedProfile)
         assertSame(second, resolved.registration)
         assertEquals(0, first.verifyCalls)
         assertEquals(1, second.verifyCalls)
@@ -68,15 +74,27 @@ class HeadUnitPlatformRouterTest {
         val other = FakeRegistration(
             id = "other",
             routeKey = key("other"),
-            resolved = ResolvedHeadUnitProfile(profile("other")),
+            evidence = HeadUnitRuntimeEvidence(),
         )
-        val router = HeadUnitPlatformRouter(listOf(selected, other))
+        val router = HeadUnitPlatformRouter(listOf(selected, other)) { profile("selected") }
 
         val resolved = router.resolve(application, build("selected"))
 
         assertSame(HeadUnitProfiles.STANDARD_ANDROID, resolved.profile.profile)
         assertEquals(1, selected.verifyCalls)
         assertEquals(0, other.verifyCalls)
+    }
+
+    @Test
+    fun knownPlatformWithNoExactVehicleMatchDoesNotProbePrivateCapabilities() {
+        val selected = FakeRegistration("selected", key("selected"), HeadUnitRuntimeEvidence())
+        val router = HeadUnitPlatformRouter(listOf(selected)) { null }
+
+        val resolved = router.resolve(application, build("selected"))
+
+        assertSame(HeadUnitProfiles.STANDARD_ANDROID, resolved.profile.profile)
+        assertNull(resolved.registration)
+        assertEquals(0, selected.verifyCalls)
     }
 
     @Test
@@ -87,7 +105,7 @@ class HeadUnitPlatformRouterTest {
                     FakeRegistration("same", key("one")),
                     FakeRegistration("same", key("two")),
                 ),
-            )
+            ) { null }
         }
         assertThrows(IllegalArgumentException::class.java) {
             HeadUnitPlatformRouter(
@@ -95,25 +113,29 @@ class HeadUnitPlatformRouterTest {
                     FakeRegistration("one", key("same")),
                     FakeRegistration("two", key("same")),
                 ),
-            )
+            ) { null }
         }
     }
 
     private class FakeRegistration(
         override val id: String,
         routeKey: HeadUnitPlatformRouteKey,
-        private val resolved: ResolvedHeadUnitProfile? = null,
+        private val evidence: HeadUnitRuntimeEvidence? = null,
     ) : HeadUnitPlatformRegistration {
         override val routeKeys: Set<HeadUnitPlatformRouteKey> = setOf(routeKey)
         var verifyCalls: Int = 0
             private set
 
-        override fun verifyAndResolve(
+        var verifiedProfile: HeadUnitProfile? = null
+            private set
+
+        override fun verifyRuntime(
             application: Application,
-            buildIdentity: HeadUnitBuildIdentity,
-        ): ResolvedHeadUnitProfile? {
+            profile: HeadUnitProfile,
+        ): HeadUnitRuntimeEvidence? {
             verifyCalls += 1
-            return resolved
+            verifiedProfile = profile
+            return evidence
         }
 
         override fun supports(

@@ -101,30 +101,28 @@ class GkuiHeadUnitNetworkAdapterTest {
     }
 
     @Test
-    fun manualModeUsesDetectedSoftApCredentialsAndRestoresStationMode() {
+    fun systemHotspotNeedsNoCredentialsAndRestoresStationMode() {
         val events = mutableListOf<String>()
-        val detected = GkuiSoftApConfiguration(
-            credentials = credentials("GKUI-Auto", "87654321"),
-            band = HeadUnitWifiBand.GHZ_2_4,
-            channel = 6,
-        )
+        val detected = credentials("GKUI-Auto", "87654321")
         val radio = FakeRadio(
             events = events,
             wifi = GkuiRadioState.ENABLED,
             softAp = GkuiRadioState.DISABLED,
-            configuration = detected,
+            hotspotCredentials = detected,
         )
         val delegate = FakeNetworkAdapter(events)
         val adapter = GkuiHeadUnitNetworkAdapter(delegate, radio)
-        val fallback = HeadUnitNetworkRequest(
-            mode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
-            credentials = credentials("Fallback", "12345678"),
+        val automatic = HeadUnitNetworkRequest(
+            HeadUnitNetworkMode.SYSTEM_HOTSPOT,
+            band = HeadUnitWifiBand.GHZ_5,
+            channel = 149,
         )
 
-        val lease = adapter.acquire(fallback, deadline())
+        val lease = adapter.acquire(automatic, deadline())
 
         assertEquals("GKUI-Auto", delegate.lastRequest?.credentials?.ssid)
-        assertEquals(6, delegate.lastRequest?.channel)
+        assertEquals(HeadUnitWifiBand.AUTO, delegate.lastRequest?.band)
+        assertEquals(0, delegate.lastRequest?.channel)
         assertEquals(HeadUnitNetworkBackend.OEM_PRIVATE_SOFT_AP, lease.endpoint.backend)
         assertEquals(
             listOf("wifi:false", "softap:true", "delegate:acquire"),
@@ -143,23 +141,18 @@ class GkuiHeadUnitNetworkAdapterTest {
     @Test
     fun preExistingManualSoftApIsNotToggled() {
         val events = mutableListOf<String>()
-        val detected = GkuiSoftApConfiguration(
-            credentials = credentials("GKUI-Auto", "87654321"),
-            band = HeadUnitWifiBand.GHZ_2_4,
-            channel = 0,
-        )
+        val detected = credentials("GKUI-Auto", "87654321")
         val adapter = GkuiHeadUnitNetworkAdapter(
             delegate = FakeNetworkAdapter(events),
             radio = FakeRadio(
                 events = events,
                 wifi = GkuiRadioState.DISABLED,
                 softAp = GkuiRadioState.ENABLED,
-                configuration = detected,
+                hotspotCredentials = detected,
             ),
         )
         val request = HeadUnitNetworkRequest(
-            mode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
-            credentials = credentials("Fallback", "12345678"),
+            mode = HeadUnitNetworkMode.SYSTEM_HOTSPOT,
         )
 
         adapter.acquire(request, deadline()).close()
@@ -352,14 +345,14 @@ class GkuiHeadUnitNetworkAdapterTest {
         private val events: MutableList<String>,
         private var wifi: GkuiRadioState,
         private var softAp: GkuiRadioState,
-        private val configuration: GkuiSoftApConfiguration? = null,
+        private val hotspotCredentials: HeadUnitWifiCredentials? = null,
         private val failedTransitions: Set<String> = emptySet(),
     ) : GkuiRadioControl {
         override fun wifiState() = wifi
 
         override fun softApState() = softAp
 
-        override fun readSoftApConfiguration() = configuration
+        override fun readSoftApCredentials() = hotspotCredentials
 
         override fun setWifiEnabled(
             enabled: Boolean,

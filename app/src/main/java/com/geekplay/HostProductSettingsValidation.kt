@@ -23,7 +23,7 @@ internal fun repairRegisteredProductSettings(
             protocolEnabledOverrides = settings.projection.protocolEnabledOverrides.filterKeys { it in methods },
             methodEnabledOverrides = settings.projection.methodEnabledOverrides.filterKeys { protocols.method(it) != null },
         ),
-        networkSettingsByMethod = settings.networkSettingsByMethod.filterKeys { protocols.method(it) != null },
+        networkModesByMethod = settings.networkModesByMethod.filterKeys { protocols.method(it) != null },
     )
 }
 
@@ -47,7 +47,7 @@ internal fun isRegisteredProductSettings(
         it in registeredProtocols
     } && settings.projection.methodEnabledOverrides.keys.all {
         protocols.method(it) != null
-    } && settings.networkSettingsByMethod.keys.all {
+    } && settings.networkModesByMethod.keys.all {
         protocols.method(it) != null
     }
 }

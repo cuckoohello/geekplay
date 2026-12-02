@@ -48,7 +48,7 @@ class Iap2WirelessControlClient(
             deadlineAfter(bringUpTimeoutMillis)
         }
         val identified = identification.withVehicleStatusFrom(vehicleStatusSource)
-        if (identified.vehicleStatusProfile != identification.vehicleStatusProfile) {
+        if (identified.vehicleProfile != identification.vehicleProfile) {
             onProgress("iap2 vehicle status unavailable during identification")
         }
         Iap2IdentificationClient(session).identify(

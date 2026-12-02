@@ -57,4 +57,6 @@
     <string name="image_crop_not_ready">Image is not ready</string>
     <string name="image_crop_encode_failed">Could not encode image</string>
     <string name="image_crop_save_failed">Could not save image</string>
+    <string name="host_settings_car_bluetooth_audio">CarPlay audio over the car Bluetooth (experimental)</string>
+    <string name="host_settings_car_bluetooth_audio_description">Only the picture uses CarPlay; music, navigation and calls should use the iPhone connection to the car Bluetooth. Keep the iPhone paired and select Bluetooth as the car audio source. Local microphone, audio mapping and navigation ducking do not apply to this mode. Media keys stay with the car; Siri remains available. Save while disconnected, then reconnect. If sound plays on the iPhone or is missing, turn this off and reconnect.</string>
 </resources>

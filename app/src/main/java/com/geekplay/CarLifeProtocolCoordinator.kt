@@ -60,6 +60,8 @@ import java.util.concurrent.Executors
 internal class CarLifeProtocolCoordinator(
     private val activity: ProjectionHostActivity,
 ) : ContextWrapper(activity), HostProtocolCoordinator {
+    override val projectionScreenActive: Boolean get() = sessionController.isScreenStreamActive
+
     override val protocolId: ProtocolId = CARLIFE_PROTOCOL_ID
     private val window
         get() = activity.window
@@ -208,6 +210,7 @@ internal class CarLifeProtocolCoordinator(
             context = this,
             productDisplayName = activity.hostStore.productIdentity.displayName,
             networkAdapterFactory = activity.hostStore.headUnitNetworkFactory,
+            networkPolicy = activity.hostStore.networkPolicy,
             bluetoothAdapterFactory = activity.hostStore.wirelessBluetoothFactory,
             onRememberedDeviceChanged = {
                 mainHandler.post {
@@ -254,7 +257,8 @@ internal class CarLifeProtocolCoordinator(
                 ) return
                 if (transitionExpected) {
                     setStage(getString(R.string.carlife_status_waiting_reenumeration))
-                } else {
+                } else if (!sessionController.hasConnection) {
+                    // Once started, the session owns its detach listener even without this screen.
                     stopTransactionController.usbDetached()
                 }
             }
@@ -494,7 +498,14 @@ internal class CarLifeProtocolCoordinator(
         if (!projectionApplication.userDisconnected) return
         connectionStart.pause()
         sessionController.detach()
-        setStage(getString(if (projectionApplication.userDisconnectInProgress) {
+        if (settingsOpen) cancelSettings()
+        projectionApplication.userDisconnectCleanupFailure?.let {
+            showFailure(it)
+            return
+        }
+        setStage(getString(if (
+            projectionApplication.userDisconnectInProgress || projectionApplication.phase == ProjectionPhase.STOPPING
+        ) {
             R.string.projection_status_disconnecting
         } else {
             R.string.projection_status_disconnected
@@ -706,7 +717,7 @@ internal class CarLifeProtocolCoordinator(
         keyCode: Int,
         command: VehicleInputCommand,
     ) {
-        activity.hostStore.persistSettingsDraftIfValid()
+        activity.hostStore.persistSettingsDraft()
         appendLog(
             getString(
                 com.geekplay.ui.host.R.string.host_settings_steering_wheel_learned,
@@ -751,7 +762,7 @@ internal class CarLifeProtocolCoordinator(
 
     private fun openSettings() {
         if (settingsOpen || switchingProtocol) return
-        settingsController.beginEdit()
+        activity.hostStore.beginSettingsEdit()
         activity.hostStore.applySystemBars()
         render()
         refreshWirelessCarLifeCandidates()
@@ -769,10 +780,6 @@ internal class CarLifeProtocolCoordinator(
             sessionController.stopInProgress ||
             projectionApplication.phase != ProjectionPhase.IDLE
         ) {
-            return
-        }
-        if (settingsOpen && activity.hostStore.manualHotspotError() != null) {
-            render()
             return
         }
         val prepared = activity.hostStore.prepareConnectionStart(
@@ -826,12 +833,8 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun saveSettings() {
-        if (activity.hostStore.manualHotspotError() != null) {
-            render()
-            return
-        }
-        val next = productSettings.normalized()
-        val commit = settingsController.saveDraft(next, protocolSettings)
+        val commit = activity.hostStore.saveSettingsDraft()
+        val next = commit.current
         activity.hostStore.applySystemBars()
         if (
             commit.previous.projection.selectedProtocol != next.projection.selectedProtocol &&
@@ -853,14 +856,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun finalizeSettingsForActiveReturn() {
-        val draftIsValid = activity.hostStore.manualHotspotError() == null
-        val next =
-            if (draftIsValid) productSettings.normalized()
-            else settingsController.currentProduct
-        val protocol =
-            if (draftIsValid) protocolSettings
-            else settingsController.currentProtocol
-        val commit = settingsController.saveDraft(next, protocol)
+        val commit = activity.hostStore.saveSettingsDraft()
         activity.hostStore.applySystemBars()
         if (commit.impact.restartProjection) restartCarLife(clearVideoGeometry = false)
     }
@@ -885,8 +881,12 @@ internal class CarLifeProtocolCoordinator(
                 connectionStart.pause()
                 setStage(getString(R.string.projection_status_disconnecting))
             }
+            CarLifeStopOperation.UsbDetached -> {
+                connectionStart.pause()
+                if (settingsOpen) cancelSettings()
+                setStage(getString(R.string.projection_status_disconnecting))
+            }
             is CarLifeStopOperation.SwitchProtocol,
-            CarLifeStopOperation.UsbDetached,
             CarLifeStopOperation.ExitApplication,
             -> Unit
         }
@@ -897,6 +897,16 @@ internal class CarLifeProtocolCoordinator(
             "CarLife stop completed: ${completion.operation.reason}; " +
                 "result=${completion.result}",
         )
+        completion.cleanupFailure?.let { failure ->
+            showFailure(failure)
+            if (completion.operation == CarLifeStopOperation.ExitApplication && !isDestroyed) {
+                android.widget.Toast.makeText(
+                    activity, R.string.projection_failure_network_release, android.widget.Toast.LENGTH_LONG,
+                ).show()
+                finishAndRemoveTask()
+            }
+            return
+        }
         if (!completion.clean) {
             when (completion.operation) {
                 CarLifeStopOperation.ExitApplication -> {
@@ -941,6 +951,7 @@ internal class CarLifeProtocolCoordinator(
         if (
             isDestroyed ||
             switchingProtocol ||
+            projectionApplication.userDisconnected ||
             projectionSettings.selectedProtocol != protocolId
         ) {
             return
@@ -948,8 +959,15 @@ internal class CarLifeProtocolCoordinator(
         when (effectiveCarLifeMethodKind()) {
             ConnectionMethodKind.WIRELESS ->
                 createWirelessLaunchRequest()?.let(::startSession)
-            ConnectionMethodKind.USB ->
-                usbHost.readyDevice()?.let(::startSession) ?: maybePrepareCurrentDevice()
+            ConnectionMethodKind.USB -> {
+                val device = usbHost.readyDevice()
+                if (device != null) {
+                    startSession(device)
+                } else {
+                    setStage(getString(R.string.carlife_status_waiting_device))
+                    maybePrepareCurrentDevice()
+                }
+            }
         }
     }
 
@@ -1026,6 +1044,7 @@ internal class CarLifeProtocolCoordinator(
                         null
                     },
                 appearance = hostSettings.appearance,
+                hudEnabled = hostSettings.hudEnabled,
             ),
         )
     }
@@ -1067,6 +1086,7 @@ internal class CarLifeProtocolCoordinator(
                     null
                 },
             appearance = hostSettings.appearance,
+            hudEnabled = hostSettings.hudEnabled,
             networkSettings = networkSettings,
             selectedCandidateId =
                 activity.hostStore.selectedConnectionCandidateId(

@@ -9,6 +9,7 @@ import java.util.Collections
 data class ProjectionSessionCloseResult(
     val completed: Boolean,
     val exceededWarningTimeout: Boolean,
+    val cleanupFailure: Throwable? = null,
 )
 
 /** Opaque ownership identity; equality is intentionally referential. */
@@ -17,6 +18,7 @@ class ProjectionSessionIdentity
 interface ProjectionSessionLifecycleObserver {
     fun onActive() = Unit
     fun onEnded() = Unit
+    fun onPhysicalTransportDisconnected() = Unit
     fun onFailure(error: Throwable) = Unit
     fun onControllerFailure(failure: ProjectionControllerFailure) = Unit
 }

@@ -4,6 +4,8 @@ import android.os.Process
 import android.util.Log
 import com.geekplay.media.MediaCodecSupport
 import com.geekplay.media.VideoCodec
+import com.geekplay.media.VideoPayload
+import com.geekplay.media.VideoPayloadPool
 import java.io.Closeable
 import java.io.InputStream
 import java.net.InetAddress
@@ -27,7 +29,7 @@ class ScreenStream(
     interface Listener {
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
-        fun onFrame(naluBytes: ByteArray) {}
+        fun onFrame(payload: VideoPayload) { payload.close() }
         fun onClosed(cause: Throwable?) {}
     }
 
@@ -36,6 +38,7 @@ class ScreenStream(
     private val frameCounter = AtomicLong(0)
     private val firstFrameLogged = AtomicBoolean(false)
     private val frameOpener = Chacha20Poly1305Opener(key)
+    private val payloadPool = VideoPayloadPool()
     private var statsStartNs = System.nanoTime()
     private var lastFrameStartNs = 0L
     private var statsFrames = 0
@@ -122,31 +125,46 @@ class ScreenStream(
             OP_VIDEO_FRAME -> {
                 val frameStartNs =
                     if (diagnosticLoggingEnabled) System.nanoTime() else 0L
-                val payload = if (bodySize >= ScreenCodec.TAG_SIZE) {
-                    ScreenCodec.decryptFrame(
-                        frameOpener,
-                        frameCounter.get(),
-                        header,
-                        body,
-                        bodySize,
-                    )
-                        .also { frameCounter.incrementAndGet() }
-                } else {
-                    body.copyOf(bodySize)
+                val plainSize = if (bodySize >= ScreenCodec.TAG_SIZE) bodySize - ScreenCodec.TAG_SIZE else bodySize
+                val payload = payloadPool.acquire(plainSize)
+                try {
+                    if (bodySize >= ScreenCodec.TAG_SIZE) {
+                        val decoded = frameOpener.openCounterInto(
+                            frameCounter.get(), body, 0, bodySize, header, 0, header.size,
+                            payload.bytes, 0,
+                        )
+                        check(decoded == payload.length) { "Unexpected decrypted video length" }
+                        frameCounter.incrementAndGet()
+                    } else {
+                        body.copyInto(payload.bytes, endIndex = bodySize)
+                    }
+                } catch (error: Throwable) {
+                    payload.close()
+                    throw error
                 }
                 if (firstFrameLogged.compareAndSet(false, true)) {
                     Log.i(
                         TAG,
-                        "video first decrypted frame sealed=$bodySize plain=${payload.size} " +
-                        "head=${payload.hexPrefix(16)}",
+                        "video first decrypted frame sealed=$bodySize plain=${payload.length} " +
+                        "head=${payload.bytes.hexPrefix(minOf(16, payload.length))}",
                     )
                 }
                 val decryptedNs =
                     if (diagnosticLoggingEnabled) System.nanoTime() else 0L
-                val annexB = ScreenCodec.lengthPrefixedToAnnexB(payload, nalLengthSize)
+                val annexB = try {
+                    MediaCodecSupport.toAnnexB(payload, payloadPool, nalLengthSize, allowAnnexB = false)
+                } catch (error: Throwable) {
+                    payload.close()
+                    throw error
+                }
                 val convertedNs =
                     if (diagnosticLoggingEnabled) System.nanoTime() else 0L
-                listener.onFrame(annexB)
+                try {
+                    listener.onFrame(annexB)
+                } catch (error: Throwable) {
+                    annexB.close()
+                    throw error
+                }
                 if (diagnosticLoggingEnabled) {
                     val submittedNs = System.nanoTime()
                     recordFrameStats(
@@ -161,6 +179,8 @@ class ScreenStream(
                 }
             }
             OP_VIDEO_CONFIG -> {
+                // A header-only placeholder carries no new codec or NAL-length configuration.
+                if (bodySize == 0) return
                 val (codec, codecData) = ScreenCodec.detectConfig(body.copyOf(bodySize))
                 Log.i(TAG, "video codec config codec=$codec body=$bodySize data=${codecData.size}")
                 val lengthOffset = if (codec == VideoCodec.H265) 21 else 4

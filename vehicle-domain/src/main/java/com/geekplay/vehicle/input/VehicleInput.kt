@@ -37,6 +37,10 @@ sealed interface VehicleInput {
     ) : VehicleInput
 }
 
+fun VehicleInput.isVoiceActivation(): Boolean =
+    this == VehicleInput.VoiceAssistant ||
+        this is VehicleInput.VoiceButton && phase == VehicleButtonPhase.PRESSED
+
 fun VehicleInputCommand.pressedInput(): VehicleInput =
     when (this) {
         VehicleInputCommand.MEDIA_PREVIOUS -> VehicleInput.MediaPrevious
@@ -58,6 +62,9 @@ enum class VehicleNavigationButton {
 }
 
 fun interface VehicleInputSink {
+    /** Non-blocking ownership check before an asynchronous router consumes the OEM input. */
+    fun accepts(input: VehicleInput): Boolean = true
+
     /**
      * Returns true only when this sink takes ownership of the input.
      */
@@ -127,6 +134,7 @@ class VehicleInputRouter(
     override fun submit(input: VehicleInput): Boolean = synchronized(lock) {
         if (closed) return@synchronized false
         val active = binding ?: return@synchronized false
+        if (!active.sink.accepts(input)) return@synchronized false
         if (queue.size >= capacity) return@synchronized false
 
         val queued = QueuedInput(active.generation, input)

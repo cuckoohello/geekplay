@@ -16,19 +16,12 @@ data class HostSettingsStructureKey(
     val protocolUiStructureKey: Any,
     val availableHotspotModes: List<WirelessHotspotMode>,
     val daytimeRunningLightSupported: Boolean,
-    val headUnitDiagnostics: HostHeadUnitDiagnosticsStructureKey,
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceStructureKey,
     val steeringWheelMappings: Map<Int, VehicleInputCommand>,
     val steeringWheelLearningCommand: VehicleInputCommand?,
     val appVersionName: String,
     val canExitApplication: Boolean,
     val connection: HostConnectionStructureKey,
-)
-
-data class HostHeadUnitDiagnosticsStructureKey(
-    val supported: Boolean,
-    val hasStatus: Boolean,
-    val rowLabels: List<String>,
 )
 
 data class HostProjectionControllerMaintenanceStructureKey(
@@ -83,11 +76,6 @@ fun HostSettingsUiState.hostSettingsStructureKey(): HostSettingsStructureKey =
             protocolUiStructureKey = protocolUiState.structureKey,
             availableHotspotModes = availableHotspotModes,
             daytimeRunningLightSupported = daytimeRunningLight.supported,
-            headUnitDiagnostics = HostHeadUnitDiagnosticsStructureKey(
-                supported = headUnitDiagnostics.supported,
-                hasStatus = headUnitDiagnostics.status.isNotBlank(),
-                rowLabels = headUnitDiagnostics.rows.map(HostDiagnosticRow::label),
-            ),
             projectionControllerMaintenance =
                 HostProjectionControllerMaintenanceStructureKey(
                     supported = projectionControllerMaintenance.supported,

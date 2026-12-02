@@ -9,10 +9,6 @@ import com.geekplay.recovery.ProjectionControllerRestoreResult
 import com.geekplay.recovery.ProjectionControllerServiceState
 import com.geekplay.ui.host.HostDaytimeRunningLightStatus
 import com.geekplay.ui.host.HostMaintenanceCommand
-import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
-import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsSnapshot
-import com.geekplay.vehicle.diagnostics.HeadUnitServiceState
-import com.geekplay.vehicle.diagnostics.HeadUnitSocketObservation
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,11 +26,6 @@ class HostSettingsSupportControllerTest {
 
     @Test
     fun mapsProductSupportOwnersIntoOneSettingsSnapshot() {
-        val diagnostics = HeadUnitDiagnosticsCoordinator(
-            provider = HeadUnitDiagnosticsProvider { diagnosticsSnapshot() },
-            worker = Executor(Runnable::run),
-            callbackExecutor = Executor(Runnable::run),
-        )
         val maintenance = ProjectionControllerMaintenanceCoordinator(
             backend = ReadyMaintenanceBackend,
             worker = Executor(Runnable::run),
@@ -47,7 +38,6 @@ class HostSettingsSupportControllerTest {
                 workerExecutor = Executor(Runnable::run),
                 callbackExecutor = Executor(Runnable::run),
             ),
-            diagnostics = diagnostics,
             maintenance = maintenance,
             projectionPhase = { ProjectionPhase.IDLE },
         )
@@ -59,15 +49,12 @@ class HostSettingsSupportControllerTest {
             HostDaytimeRunningLightStatus.UNAVAILABLE,
             initial.daytimeRunningLight.status,
         )
-        assertTrue(initial.headUnitDiagnostics.supported)
         assertTrue(initial.projectionControllerMaintenance.supported)
 
-        assertTrue(controller.refreshHeadUnitDiagnostics())
         assertTrue(controller.inspectProjectionController())
         val resolved = controller.uiState()
 
         assertTrue(changes >= 3)
-        assertTrue(resolved.headUnitDiagnostics.rows.isNotEmpty())
         assertTrue(resolved.projectionControllerMaintenance.rows.isNotEmpty())
         assertTrue(resolved.projectionControllerMaintenance.canRestoreOriginal)
         observation.close()
@@ -90,11 +77,6 @@ class HostSettingsSupportControllerTest {
                 workerExecutor = Executor(Runnable::run),
                 callbackExecutor = Executor(Runnable::run),
             ),
-            diagnostics = HeadUnitDiagnosticsCoordinator(
-                provider = null,
-                worker = Executor(Runnable::run),
-                callbackExecutor = Executor(Runnable::run),
-            ),
             maintenance = maintenance,
             projectionPhase = { phase },
         )
@@ -113,8 +95,8 @@ class HostSettingsSupportControllerTest {
 
     @Test
     fun closeStopsProductSupportNotificationsForTheUnmountedHost() {
-        val diagnostics = HeadUnitDiagnosticsCoordinator(
-            provider = HeadUnitDiagnosticsProvider { diagnosticsSnapshot() },
+        val maintenance = ProjectionControllerMaintenanceCoordinator(
+            backend = ReadyMaintenanceBackend,
             worker = Executor(Runnable::run),
             callbackExecutor = Executor(Runnable::run),
         )
@@ -125,19 +107,14 @@ class HostSettingsSupportControllerTest {
                 workerExecutor = Executor(Runnable::run),
                 callbackExecutor = Executor(Runnable::run),
             ),
-            diagnostics = diagnostics,
-            maintenance = ProjectionControllerMaintenanceCoordinator(
-                backend = null,
-                worker = Executor(Runnable::run),
-                callbackExecutor = Executor(Runnable::run),
-            ),
+            maintenance = maintenance,
             projectionPhase = { ProjectionPhase.IDLE },
         )
         var changes = 0
         controller.observe { changes += 1 }
         controller.close()
 
-        diagnostics.refresh()
+        maintenance.inspect()
 
         assertEquals(1, changes)
     }
@@ -145,11 +122,6 @@ class HostSettingsSupportControllerTest {
     @Test
     fun sharedMaintenanceCommandsUseOneProductOwnerAndProtocolCallbacks() {
         val backend = RecordingMaintenanceBackend()
-        val diagnostics = HeadUnitDiagnosticsCoordinator(
-            provider = HeadUnitDiagnosticsProvider { diagnosticsSnapshot() },
-            worker = Executor(Runnable::run),
-            callbackExecutor = Executor(Runnable::run),
-        )
         val controller = HostSettingsSupportController(
             context = context,
             daytimeRunningLight = DaytimeRunningLightCoordinator(
@@ -157,7 +129,6 @@ class HostSettingsSupportControllerTest {
                 workerExecutor = Executor(Runnable::run),
                 callbackExecutor = Executor(Runnable::run),
             ),
-            diagnostics = diagnostics,
             maintenance = ProjectionControllerMaintenanceCoordinator(
                 backend = backend,
                 worker = Executor(Runnable::run),
@@ -176,12 +147,10 @@ class HostSettingsSupportControllerTest {
             )
         }
 
-        submit(HostMaintenanceCommand.RefreshHeadUnitDiagnostics)
         submit(HostMaintenanceCommand.RefreshProjectionControllerMaintenance)
         submit(HostMaintenanceCommand.RestoreOriginalProjectionController)
         submit(HostMaintenanceCommand.ExitApplication)
 
-        assertTrue(controller.uiState().headUnitDiagnostics.rows.isNotEmpty())
         assertEquals(listOf("inspect"), backend.calls)
         assertEquals(1, restoreRequests)
         assertEquals(1, exitRequests)
@@ -214,16 +183,6 @@ class HostSettingsSupportControllerTest {
     }
 
     private companion object {
-        fun diagnosticsSnapshot() = HeadUnitDiagnosticsSnapshot(
-            projectionControllerService = HeadUnitServiceState.RUNNING,
-            secondaryBluetoothService = HeadUnitServiceState.STOPPED,
-            bluetoothStack = "test",
-            projectionControllerSocket = HeadUnitSocketObservation(
-                present = true,
-                listening = true,
-            ),
-        )
-
         fun maintenanceSnapshot() = ProjectionControllerMaintenanceSnapshot(
             backendId = "test",
             rootAvailable = true,

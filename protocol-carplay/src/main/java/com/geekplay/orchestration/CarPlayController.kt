@@ -35,6 +35,7 @@ import com.geekplay.mfi.MfiAuthenticator
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.CarPlayBonjour
 import com.geekplay.network.CarPlayVpnService
+import com.geekplay.platform.android.network.headUnitNetworkAddresses
 import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothConnectException
@@ -51,9 +52,7 @@ import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.platform.android.network.HeadUnitNetworkLease
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.android.network.HeadUnitNetworkReadiness
-import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.platform.android.network.RetainedHeadUnitNetworkOwner
-import com.geekplay.platform.android.network.HeadUnitWifiBand
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import com.geekplay.transport.BlockingDuplexByteStream
@@ -117,6 +116,7 @@ sealed class CarPlayStatus {
     data object WaitingForIphone : CarPlayStatus()
     data object RequestingIphonePermission : CarPlayStatus()
     data object WaitingForReenumeration : CarPlayStatus()
+    data object WiredDeviceDetached : CarPlayStatus()
     data object SelectingConfiguration : CarPlayStatus()
     data object OpeningDataPaths : CarPlayStatus()
     data object Pairing : CarPlayStatus()
@@ -187,7 +187,7 @@ class CarPlayController(
             "A location provider is required when location reporting is enabled"
         }
         require(
-            config.identification.vehicleStatusProfile == null ||
+            config.identification.vehicleProfile == null ||
                 vehicleStatusSource != null,
         ) {
             "A vehicle-status source is required when vehicle status is declared"
@@ -245,6 +245,7 @@ class CarPlayController(
     private val availabilityPollGeneration = AtomicInteger(0)
     private var permissionPollGeneration = 0
     private var pendingPermissionDeviceName: String? = null
+    @Volatile private var wiredDataDeviceName: String? = null
     private var reenumerationAttempts = 0
     private var lastReportedStatus: CarPlayStatus? = null
     @Volatile private var closed = false
@@ -403,7 +404,11 @@ class CarPlayController(
             if (closed) return
         }
         vehicleStatusSource?.start()
-        CarPlayMediaSessionBridge.attach(appContext, this, ::sendMediaRemoteCommand)
+        CarPlayMediaSessionBridge.attach(
+            appContext,
+            this,
+            if (airPlayConfig.disableAudioOutput) null else ::sendMediaRemoteCommand,
+        )
         if (config.transport == CarPlayTransport.WIRED) {
             permissionCloseable = iphoneHost.registerPermissionReceiver(::onIphonePermission)
             attachCloseable = iphoneHost.registerAttachReceiver(::onIphoneAttached)
@@ -455,7 +460,8 @@ class CarPlayController(
     }
 
     fun sendMedia(index: Int): Boolean {
-        if (closed) return false
+        // The OEM Bluetooth AVRCP path owns media keys in display-only mode.
+        if (closed || airPlayConfig.disableAudioOutput) return false
         val session = activeSession ?: return false
         if (!session.isEventChannelReady()) return false
         return try {
@@ -528,7 +534,7 @@ class CarPlayController(
     private fun activateMediaRemote(session: Iap2Session) {
         startFileTransferReceiver(session)
         activeMediaRemoteSession = session
-        CarPlayMediaSessionBridge.setControlsAvailable(this, true)
+        CarPlayMediaSessionBridge.setControlsAvailable(this, !airPlayConfig.disableAudioOutput)
     }
 
     private fun deactivateMediaRemote(session: Iap2Session) {
@@ -574,7 +580,7 @@ class CarPlayController(
     }
 
     private fun sendMediaRemoteCommand(command: Iap2MediaRemoteCommand): Boolean {
-        if (closed) return false
+        if (closed || airPlayConfig.disableAudioOutput) return false
         val session = activeMediaRemoteSession ?: return false
         if (session.isClosed) return false
         return try {
@@ -755,7 +761,7 @@ class CarPlayController(
 
     private fun waitForWirelessPrerequisites(generation: Int): Boolean {
         if (
-            headUnitNetworkAdapter.readiness(config.wirelessHotspotMode.toNetworkMode()) ==
+            headUnitNetworkAdapter.readiness(config.networkRequest.mode) ==
             HeadUnitNetworkReadiness.WIFI_DISABLED
         ) {
             onStatus(CarPlayStatus.WaitingForWifi)
@@ -888,18 +894,8 @@ class CarPlayController(
                 closeWirelessStack()
                 return
             }
-            val hostAddress = hotspotInfo.hostAddress
-                ?: throw IOException(
-                    "Wireless hotspot did not provide a usable host address",
-                )
-            if (
-                hostAddress is Inet6Address &&
-                (!hostAddress.isLinkLocalAddress || hostAddress.scopeId == 0)
-            ) {
-                throw IOException(
-                    "Wireless hotspot link-local IPv6 address is not scoped",
-                )
-            }
+            val listenerAddresses = headUnitNetworkAddresses(hotspotInfo)
+            val hostAddress = listenerAddresses.first()
             val hostAddressText = hostAddressText(hostAddress)
             val deviceIdentifier = hotspotInfo.bssid ?: airPlayConfig.deviceId
             debugLog(
@@ -932,6 +928,7 @@ class CarPlayController(
                 ?: throw IOException("Could not bind the CarPlay AirPlay service")
             when (
                 val result = service.attachWireless(
+                    bindAddresses = listenerAddresses,
                     config = wirelessAirPlayConfig,
                     identity = identity,
                     pairings = pairings,
@@ -947,7 +944,7 @@ class CarPlayController(
                     throw IOException(result.message)
             }
             debugLog(
-                "wireless AirPlay listener attached bind=:: advertised=$hostAddressText " +
+                "wireless AirPlay listener attached addresses=${listenerAddresses.map(::hostAddressText)} " +
                     "port=${airPlayConfig.port}",
             )
             if (isStaleWirelessRun(generation)) {
@@ -960,8 +957,9 @@ class CarPlayController(
                 config = wirelessAirPlayConfig,
                 identity = identity,
                 advertisedHost = hostAddress.hostAddress,
-                useInterfaceMdns = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M,
+                useInterfaceMdns = true,
                 onEvent = { event -> debugLog("wireless bonjour: $event") },
+                additionalAddresses = listenerAddresses.drop(1),
             )
             bonjour = bonjourClient
             bonjourClient.start()
@@ -980,7 +978,7 @@ class CarPlayController(
                 passphrase = hotspotCredentials.passphrase,
                 channel = hotspotInfo.channel,
                 security = hotspotCredentials.security.toIap2Security(),
-                ipAddresses = listOf(hostAddressText),
+                ipAddresses = listenerAddresses.map(::hostAddressText),
                 airPlayPort = airPlayConfig.port,
                 deviceIdentifier = deviceIdentifier,
                 publicKey = identity.publicKeyHex,
@@ -1213,6 +1211,10 @@ class CarPlayController(
     }
 
     private fun completeWirelessBluetoothHandoff(generation: Int) {
+        if (airPlayConfig.disableAudioOutput) {
+            debugLog("wireless handoff keeps OEM Bluetooth audio profiles")
+            return
+        }
         val device = bluetoothDevice ?: return
         val result = try {
             wirelessBluetoothAdapter.completeHandoff(
@@ -1384,21 +1386,24 @@ class CarPlayController(
         when (phase) {
             Phase.REENUMERATION, Phase.IPHONE -> {
                 availabilityPollGeneration.incrementAndGet()
-                requestIphonePermission(device)
+                doRequestIphonePermission(device)
             }
             else -> Unit
         }
     }
 
     private fun onIphoneDetached(device: UsbDevice) {
-        if (phase != Phase.IPHONE || device.deviceName != pendingPermissionDeviceName) return
-        debugLog("wired iPhone detached while USB permission was pending")
+        if (closed) return
+        // The previous device is cleared before re-enumeration; only a newly owned device matches.
+        val ownedDeviceName = wiredDataDeviceName ?: pendingPermissionDeviceName
+        if (device.deviceName != ownedDeviceName) return
+        wiredDataDeviceName = null
         pendingPermissionDeviceName = null
         permissionGrant.set(true)
         permissionPollGeneration++
         availabilityPollGeneration.incrementAndGet()
-        onStatus(CarPlayStatus.WaitingForIphone)
-        scheduleAvailabilityPoll(Phase.IPHONE, ::checkIphoneAvailability)
+        debugLog("Wired iPhone disconnected")
+        uiCallbacks.get()?.reportStatus?.invoke(CarPlayStatus.WiredDeviceDetached)
     }
 
     private fun scheduleAvailabilityPoll(phase: Phase, check: () -> Unit) {
@@ -1418,6 +1423,7 @@ class CarPlayController(
     }
 
     private fun openDataPaths(device: UsbDevice) {
+        wiredDataDeviceName = device.deviceName
         phase = Phase.DATAPATHS
         debugLog("wired opening iPhone USB data paths")
         onStatus(CarPlayStatus.SelectingConfiguration)
@@ -1559,24 +1565,14 @@ class CarPlayController(
         generation: Int,
         mfi: MfiAuthenticator,
     ): HeadUnitNetworkLease {
-        val hotspotMode = config.wirelessHotspotMode
-        val request = HeadUnitNetworkRequest(
-            mode = hotspotMode.toNetworkMode(),
-            credentials = when (hotspotMode) {
-                WirelessHotspotMode.WIFI_P2P ->
-                    iap2WifiDirectCredentials(mfi.readCertificate())
-                WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> null
-                WirelessHotspotMode.MANUAL -> HeadUnitWifiCredentials(
-                    ssid = config.manualHotspotSsid
-                        ?: throw IOException("Manual hotspot SSID is not configured"),
-                    passphrase = config.manualHotspotPassphrase.orEmpty(),
-                    security = config.manualHotspotSecurity.toNetworkSecurity(),
-                )
-            },
-            band = config.manualHotspotBand.toNetworkBand(),
-            channel = config.manualHotspotChannel,
-        )
-        val timeoutMillis = if (hotspotMode == WirelessHotspotMode.WIFI_P2P) {
+        val request = config.networkRequest.let { network ->
+            if (network.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
+                network.copy(credentials = iap2WifiDirectCredentials(mfi.readCertificate()))
+            } else {
+                network
+            }
+        }
+        val timeoutMillis = if (request.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
             WIFI_P2P_START_TIMEOUT_MILLIS
         } else {
             HOTSPOT_START_TIMEOUT_MILLIS
@@ -1600,7 +1596,7 @@ class CarPlayController(
                 failure = CarPlayFailure(
                     stage = CarPlayFailureStage.WIRELESS_NETWORK,
                     kind = if (releaseFailed) CarPlayFailureKind.NETWORK_RELEASE else CarPlayFailureKind.NETWORK_SETUP,
-                    detail = if (releaseFailed) detail else "Could not establish ${hotspotMode.name} hotspot: $detail",
+                    detail = if (releaseFailed) detail else "Could not establish ${request.mode.name} hotspot: $detail",
                     wirelessBackend = wirelessBluetoothAdapter.backend,
                     causeType = failure.javaClass.name,
                 ),
@@ -2037,6 +2033,7 @@ class CarPlayController(
             "STEP usb/wait: iPhone USB device not present; polling"
         CarPlayStatus.RequestingIphonePermission ->
             "STEP usb/permission: requesting USB access to the iPhone"
+        CarPlayStatus.WiredDeviceDetached -> "STEP usb/detached: wired iPhone disconnected"
         CarPlayStatus.WaitingForReenumeration ->
             "STEP usb/reenum: waiting for the CarPlay USB configuration"
         CarPlayStatus.SelectingConfiguration ->
@@ -2083,25 +2080,6 @@ internal fun permissionPollDelayMillis(attempt: Int): Long =
         attempt == 2 -> 200L
         else -> 500L
     }
-
-private fun WirelessHotspotMode.toNetworkMode(): HeadUnitNetworkMode = when (this) {
-    WirelessHotspotMode.WIFI_P2P -> HeadUnitNetworkMode.WIFI_DIRECT
-    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT
-    WirelessHotspotMode.MANUAL -> HeadUnitNetworkMode.MANUAL_HOTSPOT
-}
-
-private fun ManualHotspotBand.toNetworkBand(): HeadUnitWifiBand = when (this) {
-    ManualHotspotBand.AUTO -> HeadUnitWifiBand.AUTO
-    ManualHotspotBand.GHZ_2_4 -> HeadUnitWifiBand.GHZ_2_4
-    ManualHotspotBand.GHZ_5 -> HeadUnitWifiBand.GHZ_5
-}
-
-private fun ManualHotspotSecurity.toNetworkSecurity(): HeadUnitWifiSecurity = when (this) {
-    ManualHotspotSecurity.OPEN -> HeadUnitWifiSecurity.OPEN
-    ManualHotspotSecurity.WPA2 -> HeadUnitWifiSecurity.WPA2
-    ManualHotspotSecurity.WPA3_TRANSITION -> HeadUnitWifiSecurity.WPA3_TRANSITION
-    ManualHotspotSecurity.WPA3 -> HeadUnitWifiSecurity.WPA3
-}
 
 private fun HeadUnitWifiSecurity.toIap2Security(): Iap2WirelessSecurity = when (this) {
     HeadUnitWifiSecurity.OPEN -> Iap2WirelessSecurity.NONE

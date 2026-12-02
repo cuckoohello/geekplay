@@ -398,7 +398,7 @@ class HostWindowConfigurationTest {
                 "app/src/main/java/com/geekplay/CarLifeHostProtocolIntegration.kt",
             ).readText().let { integration ->
                 "override fun availability(" in integration &&
-                    "hasUsableCarLifeHotspot(" in integration
+                    "networkPolicy.validationError(selected.network)" in integration
             },
         )
         val carPlay = projectFile(
@@ -807,7 +807,7 @@ class HostWindowConfigurationTest {
             "replaceSteeringWheelSettings(SteeringWheelSettings.defaults())",
             "cancelSteeringWheelLearning()",
             "settings.persistDraft()",
-            "fun persistSettingsDraftIfValid()",
+            "fun persistSettingsDraft()",
         ).forEach { ownershipMarker ->
             assertTrue(
                 "HostStore is missing product vehicle-command ownership: $ownershipMarker",
@@ -818,7 +818,7 @@ class HostWindowConfigurationTest {
             .substringAfter("private fun captureSteeringWheelKey")
             .substringBefore("private fun replaceSteeringWheelSettings")
         assertTrue(
-            "HostStore must not bypass protocol validation when learned bindings persist",
+            "HostStore delegates learned binding persistence to the same draft path",
             "settings.persistDraft()" !in learningCapture,
         )
         coordinators.forEach { file ->
@@ -831,7 +831,7 @@ class HostWindowConfigurationTest {
                 "${file.name} must preserve validated immediate persistence after learning",
                 Regex(
                     """override fun onSteeringWheelLearningCompleted\([\s\S]*?""" +
-                        """activity\.hostStore\.persistSettingsDraftIfValid\(\)""",
+                        """activity\.hostStore\.persistSettingsDraft\(\)""",
                 ).containsMatchIn(source),
             )
             listOf(
@@ -864,7 +864,7 @@ class HostWindowConfigurationTest {
             "draft = settings.draftProduct",
             "protocolSettings = settings.draftProtocol",
             "protocolSettingsContributions = protocolRegistrations.settingsContributions",
-            "availableHotspotModes = protocolRegistrations.availableNetworkModes()",
+            "availableHotspotModes = networkPolicy.availableModes",
             "val support = settingsSupportController.uiState()",
             "steeringWheelLearningCommand = steeringWheelLearningCommand",
             "appVersionName = appVersionName",
@@ -1109,7 +1109,7 @@ class HostWindowConfigurationTest {
             "connectionCommandController.resolveDestination(",
             "fun connectionMethodKind(",
             "protocolCatalog.method(method)",
-            "fun persistSettingsDraftIfValid()",
+            "fun persistSettingsDraft()",
             "settings.persistDraft(",
             "settings.setDraft(product = ready.settings)",
             "settings.commitProduct(settings.draftProduct.normalized())",
@@ -1127,7 +1127,7 @@ class HostWindowConfigurationTest {
                 "activity.hostStore.prepareConnectionStart(",
                 "activity.hostStore.resolveConnectionDestination(",
                 "activity.hostStore.connectionMethodKind(",
-                "activity.hostStore.persistSettingsDraftIfValid()",
+                "activity.hostStore.persistSettingsDraft()",
             ).forEach { storeBoundary ->
                 assertTrue(
                     "${file.name} must consume store reducer boundary $storeBoundary",
@@ -1414,9 +1414,7 @@ class HostWindowConfigurationTest {
             )
             listOf(
                 "DaytimeRunningLightControlObserver",
-                "HeadUnitDiagnosticsState(",
                 "ProjectionControllerMaintenanceUiStateMapper.map(",
-                "HeadUnitDiagnosticsUiStateMapper.map(",
             ).forEach { productDetail ->
                 assertTrue(
                     "${file.name} duplicates product support detail $productDetail",
@@ -1431,7 +1429,6 @@ class HostWindowConfigurationTest {
         )
         listOf(
             "daytimeRunningLight.observe",
-            "HeadUnitDiagnosticsUiStateMapper.map(",
             "ProjectionControllerMaintenanceUiStateMapper.map(",
             "submitMaintenance(",
         ).forEach { ownershipMarker ->
@@ -1449,7 +1446,7 @@ class HostWindowConfigurationTest {
         val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
         assertTrue(
             "HostStore must own the one shared manual-hotspot presenter",
-            "ManualHotspotErrorPresenter(activity)" in store &&
+            "ManualHotspotErrorPresenter(activity, networkPolicy)" in store &&
                 "fun manualHotspotError(): String?" in store,
         )
         listOf(
@@ -1669,6 +1666,8 @@ class HostWindowConfigurationTest {
         val combined = productionSources.joinToString("\n") { it.readText() }
         listOf(
             "\"geekplay_product_settings\"",
+            "geekplay_v1_product_settings",
+            "geekplay_v1_protocol_settings_",
             "\"geekplay_protocol_settings_\"",
             "\"wireless_carplay_device\"",
             "\"wireless_carlife_devices\"",
@@ -1685,8 +1684,6 @@ class HostWindowConfigurationTest {
             )
         }
         listOf(
-            "geekplay_v1_product_settings",
-            "geekplay_v1_protocol_settings_",
             "geekplay_v1_carplay_wireless_device",
             "geekplay_v1_carlife_wireless_devices",
             "geekplay_v1_carplay_pairing",
@@ -1698,11 +1695,11 @@ class HostWindowConfigurationTest {
             )
         }
         assertTrue(
-            "product settings schema must match the clean-install protocol enablement format",
-            "const val CURRENT_SCHEMA_VERSION = 3" in
+            "SettingsDocument owns the settings schema version",
+            "const val CURRENT_VERSION = 5" in
                 projectFile(
                     "product-settings/src/main/java/com/geekplay/configuration/" +
-                        "ProductSettings.kt",
+                        "SettingsDocument.kt",
                 ).readText(),
         )
     }

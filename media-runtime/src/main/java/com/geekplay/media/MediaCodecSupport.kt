@@ -119,6 +119,84 @@ object MediaCodecSupport {
         return output
     }
 
+    /** Converts only valid leased bytes, preserving in-place conversion for four-byte lengths. */
+    fun toAnnexB(
+        payload: VideoPayload,
+        pool: VideoPayloadPool,
+        lengthSize: Int = 4,
+        allowAnnexB: Boolean = true,
+    ): VideoPayload {
+        val bytes = payload.bytes
+        val length = payload.length
+        val annexB = allowAnnexB && startCodeSize(bytes, 0, length) != 0
+        var extraPrefixes = 0
+        var count = 0
+        if (annexB) {
+            var cursor = 0
+            while (cursor < length) {
+                val prefix = startCodeSize(bytes, cursor, length)
+                if (prefix == 0) return emptyVideoPayload(payload)
+                if (prefix == 3) extraPrefixes++
+                val start = cursor + prefix
+                cursor = start
+                while (cursor < length && startCodeSize(bytes, cursor, length) == 0) cursor++
+                if (cursor == start) return emptyVideoPayload(payload)
+                count++
+            }
+        } else {
+            if (lengthSize !in listOf(1, 2, 4)) return emptyVideoPayload(payload)
+            count = countLengthPrefixedUnits(bytes, lengthSize, length)
+        }
+        if (count <= 0) return emptyVideoPayload(payload)
+        if (annexB && extraPrefixes == 0) return payload
+        if (!annexB && lengthSize == 4) {
+            var cursor = 0
+            repeat(count) {
+                val unitLength = readLength(bytes, cursor, lengthSize)
+                START_CODE.copyInto(bytes, cursor)
+                cursor += lengthSize + unitLength
+            }
+            return payload
+        }
+        val expanded = length.toLong() + if (annexB) extraPrefixes.toLong() else count.toLong() * (4 - lengthSize)
+        if (expanded > Int.MAX_VALUE) return emptyVideoPayload(payload)
+        val output = pool.acquire(expanded.toInt())
+        try {
+            var cursor = 0
+            var target = 0
+            while (cursor < length) {
+                val start: Int
+                val end: Int
+                if (annexB) {
+                    start = cursor + startCodeSize(bytes, cursor, length)
+                    cursor = start
+                    while (cursor < length && startCodeSize(bytes, cursor, length) == 0) cursor++
+                    end = cursor
+                } else {
+                    val unitLength = readLength(bytes, cursor, lengthSize)
+                    start = cursor + lengthSize
+                    end = start + unitLength
+                    cursor = end
+                }
+                START_CODE.copyInto(output.bytes, target)
+                target += START_CODE.size
+                bytes.copyInto(output.bytes, target, start, end)
+                target += end - start
+            }
+            return output
+        } catch (error: Throwable) {
+            output.close()
+            throw error
+        } finally {
+            payload.close()
+        }
+    }
+
+    private fun emptyVideoPayload(payload: VideoPayload): VideoPayload {
+        payload.close()
+        return VideoPayload.owned(ByteArray(0))
+    }
+
     /** Raw NAL units from either three- or four-byte Annex B start codes. */
     fun annexBNalUnits(bytes: ByteArray): List<ByteArray> {
         if (startCodeSize(bytes, 0) == 0) return emptyList()
@@ -136,10 +214,10 @@ object MediaCodecSupport {
         return units
     }
 
-    private fun startCodeSize(bytes: ByteArray, offset: Int): Int {
-        if (offset + 3 > bytes.size || bytes[offset] != 0.toByte() || bytes[offset + 1] != 0.toByte()) return 0
+    private fun startCodeSize(bytes: ByteArray, offset: Int, length: Int = bytes.size): Int {
+        if (offset > length - 3 || bytes[offset] != 0.toByte() || bytes[offset + 1] != 0.toByte()) return 0
         if (bytes[offset + 2] == 1.toByte()) return 3
-        return if (offset + 4 <= bytes.size && bytes[offset + 2] == 0.toByte() && bytes[offset + 3] == 1.toByte()) 4 else 0
+        return if (offset <= length - 4 && bytes[offset + 2] == 0.toByte() && bytes[offset + 3] == 1.toByte()) 4 else 0
     }
 
     private fun normalizeAnnexB(bytes: ByteArray): ByteArray {
@@ -174,14 +252,14 @@ object MediaCodecSupport {
         return output
     }
 
-    private fun countLengthPrefixedUnits(bytes: ByteArray, lengthSize: Int): Int {
+    private fun countLengthPrefixedUnits(bytes: ByteArray, lengthSize: Int, size: Int = bytes.size): Int {
         var cursor = 0
         var count = 0
-        while (cursor < bytes.size) {
-            if (lengthSize > bytes.size - cursor) return -1
+        while (cursor < size) {
+            if (lengthSize > size - cursor) return -1
             val length = readLength(bytes, cursor, lengthSize)
             cursor += lengthSize
-            if (length <= 0 || length > bytes.size - cursor) return -1
+            if (length <= 0 || length > size - cursor) return -1
             cursor += length
             count++
         }

@@ -47,6 +47,8 @@ import com.geekplay.ui.geekplay.HostSettingsScrollState
 import com.geekplay.ui.geekplay.horizontalScrollToReveal
 import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
+import com.geekplay.vehicle.HeadUnitOrientation
+import com.geekplay.vehicle.profiles.ShippedHeadUnitProfiles
 import java.util.Locale
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
@@ -69,6 +71,96 @@ class HostSettingsViewContractTest {
     private val productIdentity = ProductIdentity("Test Product", "test-product")
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun voiceKeyTakeoverIsEditableOnTheSharedDrivingPageAndUsesThePublicSetting() {
+        val initial = state()
+        val (settings, commands) = createSettingsView(initialState = initial)
+        settings.view.findTagged("DRIVING").performClick()
+        val label = context.getString(R.string.host_settings_voice_key_takeover)
+        val toggle = settings.view.findSwitch(label)
+        assertTrue(toggle.isChecked)
+        toggle.performClick()
+        val change = commands.filterIsInstance<HostSettingsCommand.ChangeHost>().single()
+        assertFalse(change.value.voiceKeyTakeoverEnabled)
+        settings.render(initial.copy(draft = initial.draft.copy(host = change.value)))
+        assertFalse(settings.view.findSwitch(label).isChecked)
+        settings.close()
+    }
+
+    @Test
+    fun optionalShippedReferenceSizesDriveHomeAndEverySettingsCategoryRegression() {
+        val catalog = ShippedHeadUnitProfiles.catalog
+        for (variant in catalog.variants) {
+            val profile = requireNotNull(catalog.byId(variant.id))
+            val reference = profile.display.referenceSize ?: continue
+            val sizes = buildList {
+                add(reference)
+                if (profile.display.orientation == HeadUnitOrientation.ADAPTIVE) {
+                    add(DisplaySize(reference.heightPixels, reference.widthPixels))
+                }
+            }.distinct()
+            for (size in sizes) {
+                for (density in listOf(DisplayMetrics.DENSITY_DEFAULT, DisplayMetrics.DENSITY_HIGH)) {
+                    val config = Configuration(context.resources.configuration).apply {
+                        densityDpi = density
+                        screenWidthDp = size.widthPixels * DisplayMetrics.DENSITY_DEFAULT / density
+                        screenHeightDp = size.heightPixels * DisplayMetrics.DENSITY_DEFAULT / density
+                        orientation = if (size.widthPixels >= size.heightPixels) {
+                            Configuration.ORIENTATION_LANDSCAPE
+                        } else {
+                            Configuration.ORIENTATION_PORTRAIT
+                        }
+                    }
+                    val viewContext = context.createConfigurationContext(config).also {
+                        it.resources.displayMetrics.widthPixels = size.widthPixels
+                        it.resources.displayMetrics.heightPixels = size.heightPixels
+                    }
+                    val label = "${profile.id.value} ${size.widthPixels}x${size.heightPixels} density=$density"
+                    val settingsState = state().copy(productIdentity = ProductIdentity("GeekPlay", "geekplay"))
+                    val (settings, intents) = createSettingsView(viewContext, settingsState)
+                    for (category in categoryNames()) {
+                        settings.view.findTagged(category).performClick()
+                        settings.view.layoutAt(size.widthPixels, size.heightPixels)
+                        assertWorkspaceHasMeasuredText(settings.view, "$label $category")
+                        val brand = settings.view.findViewById<View>(R.id.host_settings_brand)
+                        val bounds = Rect().also {
+                            brand.getDrawingRect(it)
+                            (settings.view as ViewGroup).offsetDescendantRectToMyCoords(brand, it)
+                        }
+                        assertTrue("$label brand outside window: $bounds", bounds.left >= 0 && bounds.top >= 0 &&
+                            bounds.right <= size.widthPixels && bounds.bottom <= size.heightPixels)
+                        assertTrue("$label brand touch target", brand.width >= viewContext.dp(44) && brand.height >= viewContext.dp(44))
+                    }
+                    settings.view.findViewById<View>(R.id.host_settings_brand).performClick()
+                    assertEquals(listOf(HostSettingsCommand.Save), intents)
+                    settings.close()
+
+                    val home = GeekPlayWaitingUi(viewContext, onOpenSettings = {}, onConnectionCommand = {})
+                    home.render(HostUiState(
+                        settingsOpen = false,
+                        safeAreaEditorOpen = false,
+                        debugLogsEnabled = false,
+                        projection = settingsState.draft.projection,
+                        connection = settingsState.connection,
+                    ))
+                    home.view.layoutAt(size.widthPixels, size.heightPixels)
+                    val actions = home.view.descendants().filterIsInstance<Button>()
+                        .filter { it.width > 0 && it.height > 0 }.toList()
+                    assertTrue("$label missing home actions", actions.isNotEmpty())
+                    actions.forEach { action ->
+                        val bounds = Rect().also {
+                            action.getDrawingRect(it)
+                            (home.view as ViewGroup).offsetDescendantRectToMyCoords(action, it)
+                        }
+                        assertTrue("$label home action outside window: $bounds", bounds.left >= 0 && bounds.top >= 0 &&
+                            bounds.right <= size.widthPixels && bounds.bottom <= size.heightPixels)
+                    }
+                    home.close()
+                }
+            }
+        }
+    }
 
     @Test
     fun geekPlayKeepsItsFiveSettingsCategories() {
@@ -96,7 +188,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun geekPlayCloseSavesTheCurrentDraftDirectly() {
+    fun geekPlayBrandReturnsAndSavesTheCurrentDraftDirectly() {
         val (settingsView, intents) = createSettingsView(
 
         )
@@ -107,11 +199,7 @@ class HostSettingsViewContractTest {
                 "CarLife",
             ),
         ).performClick()
-        settingsView.view.descendants()
-            .single {
-                it.contentDescription ==
-                    context.getString(R.string.host_settings_close)
-            }
+        settingsView.view.findViewById<View>(R.id.host_settings_brand)
             .performClick()
         assertTrue(settingsView.navigateBack())
 
@@ -134,6 +222,45 @@ class HostSettingsViewContractTest {
         )
 
         settingsView.close()
+    }
+
+    @Test
+    @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
+    fun clickingEitherTheBrandLogoOrTextReturnsWithoutASeparateBackButton() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
+            .setup()
+        val (settingsView, intents) = createSettingsView(activity.get())
+        activity.get().setContentView(settingsView.view)
+        settingsView.view.layoutAt(1_920, 720)
+        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_brand)
+        assertTrue(brand.isClickable)
+        assertTrue(brand.isFocusable)
+        assertEquals(
+            context.getString(R.string.host_settings_brand_return, productIdentity.displayName),
+            brand.contentDescription,
+        )
+        assertFalse(brand.descendants().any { it is ImageButton })
+        val logo = brand.descendants().filterIsInstance<ImageView>().single()
+        val title = brand.descendants().filterIsInstance<TextView>().single()
+        assertEquals(productIdentity.displayName, title.text.toString())
+        for (target in listOf(logo, title)) {
+            val bounds = Rect()
+            target.getDrawingRect(bounds)
+            brand.offsetDescendantRectToMyCoords(target, bounds)
+            assertTrue(bounds.width() > 0 && bounds.height() > 0)
+            val x = bounds.exactCenterX()
+            val y = bounds.exactCenterY()
+            val down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = MotionEvent.obtain(0, 1, MotionEvent.ACTION_UP, x, y, 0)
+            assertTrue(brand.dispatchTouchEvent(down))
+            assertTrue(brand.dispatchTouchEvent(up))
+            shadowOf(Looper.getMainLooper()).idle()
+            down.recycle()
+            up.recycle()
+        }
+        assertEquals(listOf(HostSettingsCommand.Save, HostSettingsCommand.Save), intents)
+        settingsView.close()
+        activity.pause().stop().destroy()
     }
 
     @Test
@@ -523,7 +650,7 @@ class HostSettingsViewContractTest {
             methodDisplayName = "Hotspot",
             networkModes = setOf(
                 WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                WirelessHotspotMode.MANUAL,
+                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ),
         )
         val wifiDirectCapability = allConnectionCapabilities()
@@ -681,6 +808,37 @@ class HostSettingsViewContractTest {
         assertEquals(0, (editor.layoutParams as LinearLayout.LayoutParams).height)
         assertEquals(1f, (editor.layoutParams as LinearLayout.LayoutParams).weight)
 
+        settingsView.close()
+    }
+
+    @Test
+    fun safeAreaBrandReturnsOnlyToSettings() {
+        var closeCount = 0
+        val (settingsView, intents) = createSettingsView()
+        settingsView.render(
+            state().copy(
+                protocolUiState = carPlayUiState(
+                    safeAreaEditor = HostSafeAreaEditorUiState(
+                        sourceSize = DisplaySize(1_920, 1_080),
+                        area = DisplayArea(100, 80, 1_800, 1_000),
+                        onClose = { closeCount += 1 },
+                    ),
+                ),
+            ),
+        )
+        settingsView.view.layoutAt(320, 640)
+        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_brand)
+        val title = brand.descendants().filterIsInstance<TextView>().single()
+        assertEquals(productIdentity.displayName, title.text.toString())
+        assertTrue(title.width > 0 && title.height > 0)
+        assertTrue(brand.width >= context.dp(44) && brand.height >= context.dp(44))
+        assertFalse(settingsView.view.descendants().any { it is ImageButton })
+        assertTrue(settingsView.view.descendants().filterIsInstance<TextView>().any {
+            it.text == context.getString(R.string.host_settings_safe_area) && it.width > 0
+        })
+        assertTrue(brand.performClick())
+        assertEquals(1, closeCount)
+        assertTrue(intents.isEmpty())
         settingsView.close()
     }
 
@@ -2867,7 +3025,7 @@ class HostSettingsViewContractTest {
         availableHotspotModes = listOf(
             WirelessHotspotMode.WIFI_P2P,
             WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-            WirelessHotspotMode.MANUAL,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         ),
         hotspotSummary = "Stopped",
         manualHotspotError = null,
@@ -3063,49 +3221,8 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun supportedHeadUnitDiagnosticsAreVisibleAndRefreshable() {
-        val diagnosticState = state().copy(
-            headUnitDiagnostics = HostHeadUnitDiagnosticsUiState(
-                supported = true,
-                status = "Latest read-only status",
-                rows = listOf(
-                    HostDiagnosticRow("Projection controller service", "Running"),
-                    HostDiagnosticRow("Projection controller socket", "socket · listener observed"),
-                ),
-            ),
-        )
-        val (settingsView, intents) = createSettingsView(
-
-            initialState = diagnosticState,
-        )
-        settingsView.view.findTagged("SYSTEM").performClick()
-
-        val text = settingsView.view.visibleText()
-        assertTrue(text.contains("Projection controller service"))
-        assertTrue(text.contains("Running"))
-        settingsView.view.descendants()
-            .filterIsInstance<Button>()
-            .single {
-                it.text == context.getString(
-                    R.string.host_settings_head_unit_diagnostics_refresh,
-                )
-            }
-            .performClick()
-        assertEquals(
-            HostMaintenanceCommand.RefreshHeadUnitDiagnostics,
-            intents.last(),
-        )
-        settingsView.close()
-    }
-
-    @Test
-    fun diagnosticValueAndLoadingChangesRefreshWithoutReplacingWorkspace() {
+    fun maintenanceValueAndLoadingChangesRefreshWithoutReplacingWorkspace() {
         val initial = state().copy(
-            headUnitDiagnostics = HostHeadUnitDiagnosticsUiState(
-                supported = true,
-                status = "Before refresh",
-                rows = listOf(HostDiagnosticRow("Controller", "Starting")),
-            ),
             projectionControllerMaintenance =
                 HostProjectionControllerMaintenanceUiState(
                     supported = true,
@@ -3125,11 +3242,6 @@ class HostSettingsViewContractTest {
 
         settingsView.render(
             initial.copy(
-                headUnitDiagnostics = initial.headUnitDiagnostics.copy(
-                    loading = true,
-                    status = "Reading controller",
-                    rows = listOf(HostDiagnosticRow("Controller", "Running")),
-                ),
                 projectionControllerMaintenance =
                     initial.projectionControllerMaintenance.copy(
                         loading = true,
@@ -3144,20 +3256,8 @@ class HostSettingsViewContractTest {
             settingsView.view.findViewById<View>(R.id.host_settings_workspace),
         )
         val text = settingsView.view.visibleText()
-        assertTrue(text.contains("Reading controller"))
-        assertTrue(text.contains("Running"))
         assertTrue(text.contains("Reading firmware"))
         assertTrue(text.contains("Managed"))
-        assertFalse(
-            settingsView.view.descendants()
-                .filterIsInstance<Button>()
-                .single {
-                    it.text == context.getString(
-                        R.string.host_settings_head_unit_diagnostics_refreshing,
-                    )
-                }
-                .isEnabled,
-        )
         assertFalse(
             settingsView.view.descendants()
                 .filterIsInstance<Button>()
@@ -3167,19 +3267,6 @@ class HostSettingsViewContractTest {
                     )
                 }
                 .isEnabled,
-        )
-        settingsView.close()
-    }
-
-    @Test
-    fun unsupportedHeadUnitDiagnosticsRemainHidden() {
-        val (settingsView, _) = createSettingsView()
-        settingsView.view.findTagged("SYSTEM").performClick()
-
-        assertFalse(
-            settingsView.view.visibleText().contains(
-                context.getString(R.string.host_settings_head_unit_diagnostics),
-            ),
         )
         settingsView.close()
     }

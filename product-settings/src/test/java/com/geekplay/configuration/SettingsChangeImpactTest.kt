@@ -3,10 +3,18 @@ package com.geekplay.configuration
 import com.geekplay.projection.ProtocolId
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsChangeImpactTest {
+    @Test
+    fun voiceKeyTakeoverDoesNotRestartTheProjectionOrRemountItsUi() {
+        val before = testProductSettings()
+        val after = before.copy(host = before.host.copy(voiceKeyTakeoverEnabled = false))
+        assertEquals(SettingsChangeImpact(false, false, false), evaluateSettingsChange(before, after))
+    }
+
     @Test
     fun projectionEnablementChangesRequireRuntimeReconciliation() {
         val previous = testProductSettings()
@@ -203,7 +211,7 @@ class SettingsChangeImpactTest {
         val next = previous.withNetwork(
             method,
             ProjectionNetworkSettings(
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 manualHotspotSsid = "Head Unit",
             ),
         )
@@ -220,7 +228,7 @@ class SettingsChangeImpactTest {
                 com.geekplay.projection.ConnectionMethodId("hotspot"),
             ),
             ProjectionNetworkSettings(
-                wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+                wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 manualHotspotSsid = "Head Unit",
             ),
         )

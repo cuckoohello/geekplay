@@ -4,6 +4,8 @@ import android.os.Build
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.network.normalizeWirelessBluetoothAddress
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import com.geekplay.protocol.carplay.CarPlayDisplayFacts
@@ -34,6 +36,7 @@ internal class CarPlayLaunchRequestFactory(
     private val context: android.content.Context,
     private val iconProvider: CarPlayAirPlayIconProvider,
     private val apiLevel: Int = Build.VERSION.SDK_INT,
+    private val networkPolicy: HostNetworkPolicy = HostNetworkPolicy(apiLevel = apiLevel),
 ) {
     fun create(
         displaySize: DisplaySize,
@@ -49,10 +52,15 @@ internal class CarPlayLaunchRequestFactory(
             } else {
                 null
             }
+        val network = if (facts.connectionMethod == CarPlayConnectionMethods.WIRELESS) {
+            networkPolicy.request(facts.productSettings.networkFor(facts.connectionMethod)) ?: return null
+        } else {
+            HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT)
+        }
         return CarPlayLaunchRequest(
             productIdentity = facts.productIdentity,
             settings = facts.settings,
-            network = facts.productSettings.networkFor(facts.connectionMethod),
+            network = network,
             connectionMethod = facts.connectionMethod,
             capabilities = CarPlayPlatformCapabilities(
                 apiLevel = apiLevel,
@@ -68,6 +76,7 @@ internal class CarPlayLaunchRequestFactory(
                 icon = iconProvider.load(),
             ),
             navigationAudioPolicy = facts.productSettings.audio.navigationAudioPolicy,
+            hudEnabled = facts.productSettings.host.hudEnabled,
             mainMediaAudioBufferDurationMs =
                 facts.productSettings.performance.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate =

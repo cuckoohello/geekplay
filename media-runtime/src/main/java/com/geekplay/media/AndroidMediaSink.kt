@@ -24,6 +24,7 @@ import com.geekplay.media.AudioPayload
 import com.geekplay.media.MediaSink
 import com.geekplay.media.MicrophoneConfig
 import com.geekplay.media.VideoCodec
+import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -68,6 +69,7 @@ class AndroidMediaSink(
     private val streamRoles: MediaStreamRoleResolver,
     private val microphoneUplinkFactory: MicrophoneUplinkFactory? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
+    private val speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
 ) : MediaSink {
     private val defaultSurface = surface
     private val screenStreamActiveChanged =
@@ -86,6 +88,12 @@ class AndroidMediaSink(
     private val videoDecoderFailureListener =
         AtomicReference<((VideoDecoderFailure) -> Unit)?>(null)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val speechFocus = SpeechAudioFocus(
+        routes = speechAudioRoutes,
+        request = ::requestSpeechFocus,
+        abandon = ::abandonSpeechFocus,
+    )
+    private val speechFocusListener = AudioManager.OnAudioFocusChangeListener {}
     private val navigationFocusListener = AudioManager.OnAudioFocusChangeListener {}
     private var navigationAudioActive = false
     private var navigationFocusHeld = false
@@ -149,9 +157,14 @@ class AndroidMediaSink(
         videoDecoder(type).configure(codec, codecData)
     }
 
-    override fun onVideoFrame(type: Int, naluBytes: ByteArray) {
-        val arrivalUs = System.nanoTime() / 1_000L
-        videoDecoder(type).submit(naluBytes, arrivalUs)
+    override fun onVideoFrame(type: Int, payload: VideoPayload) {
+        try {
+            val renderer = synchronized(videoDecoders) { if (closed) null else videoDecoder(type) }
+            if (renderer == null) payload.close() else renderer.submit(payload, System.nanoTime() / 1_000L)
+        } catch (error: Throwable) {
+            payload.close()
+            throw error
+        }
     }
 
     override fun onScreenStreamActive(type: Int, active: Boolean) {
@@ -170,7 +183,9 @@ class AndroidMediaSink(
         audioRenderer(type, format)?.apply {
             start()
         }
-        if (streamRoles.audioRole(type, format) == AudioStreamRole.NAVIGATION) {
+        val role = streamRoles.audioRole(type, format)
+        speechFocus.start(type, role)
+        if (role == AudioStreamRole.NAVIGATION) {
             setNavigationAudioActive(true)
         }
     }
@@ -183,6 +198,7 @@ class AndroidMediaSink(
     @Synchronized
     override fun onAudioStopped(type: Int) {
         if (closed) return
+        speechFocus.stop(type)
         if (
             audioRenderers[type]?.role == AudioStreamRole.NAVIGATION ||
             streamRoles.audioRole(type, null) == AudioStreamRole.NAVIGATION
@@ -235,10 +251,13 @@ class AndroidMediaSink(
     fun close() {
         if (closed) return
         setNavigationAudioActive(false)
-        closed = true
+        speechFocus.close()
         screenStreamActiveChanged.set(null)
-        videoDecoders.values.forEach(VideoDecoder::close)
-        videoDecoders.clear()
+        synchronized(videoDecoders) {
+            closed = true
+            videoDecoders.values.forEach(VideoDecoder::close)
+            videoDecoders.clear()
+        }
         videoRecoveryHandlers.clear()
         pendingVideoCodec.clear()
         videoDecoderFailureListener.set(null)
@@ -252,6 +271,7 @@ class AndroidMediaSink(
     }
 
     private fun videoDecoder(type: Int): VideoDecoder = synchronized(videoDecoders) {
+        check(!closed) { "Media sink is closed" }
         videoDecoders[type] ?: VideoDecoder(
             type,
             surfaces[type] ?: defaultSurface,
@@ -277,13 +297,21 @@ class AndroidMediaSink(
         val existing = audioRenderers[type]
         if (existing?.format == format) return existing
         existing?.close()
+        val role = streamRoles.audioRole(type, format)
         return AudioRenderer(
             format,
-            streamRoles.audioRole(type, format),
-            advancedAudioChannelMapping,
-            mainMediaAudioBufferDurationMs,
-            mediaMetricsMonitor,
-            diagnosticLoggingEnabled,
+            role,
+            legacyStreamType = when (role) {
+                AudioStreamRole.ASSISTANT -> speechAudioRoutes.assistant
+                AudioStreamRole.PHONE -> speechAudioRoutes.phone
+                AudioStreamRole.NAVIGATION -> navigationAudioOutputPlan.streamType
+                    .takeIf { navigationAudioOutputPlan.useLegacyStream }
+                else -> null
+            },
+            advancedAudioChannelMapping = advancedAudioChannelMapping,
+            mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
+            mediaMetricsMonitor = mediaMetricsMonitor,
+            diagnosticLoggingEnabled = diagnosticLoggingEnabled,
         ).also {
             audioRenderers[type] = it
         }
@@ -303,6 +331,20 @@ class AndroidMediaSink(
         if (navigationAudioActive == active) return
         navigationAudioActive = active
         updateNavigationFocus()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestSpeechFocus(stream: Int): Boolean {
+        val granted = audioManager?.requestAudioFocus(
+            speechFocusListener, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        Log.i(TAG, "speech audio focus stream=$stream granted=$granted")
+        return granted
+    }
+
+    @Suppress("DEPRECATION")
+    private fun abandonSpeechFocus() {
+        audioManager?.abandonAudioFocus(speechFocusListener)
     }
 
     @Suppress("DEPRECATION")
@@ -339,7 +381,7 @@ class AndroidMediaSink(
 
 private sealed interface VideoJob {
     data class Config(val codec: VideoCodec, val codecData: ByteArray) : VideoJob
-    data class Frame(val nalus: ByteArray, val receivedUs: Long) : VideoJob
+    data class Frame(val payload: VideoPayload, val receivedUs: Long) : VideoJob
     data object Wake : VideoJob
 }
 
@@ -412,7 +454,9 @@ private class VideoDecoder(
     dedicatedOutputThread: Boolean,
     private val diagnosticLoggingEnabled: Boolean,
 ) : Closeable {
-    private val queue = VideoWorkQueue<VideoJob>(8)
+    private val queue = VideoWorkQueue<VideoJob>(8) { job ->
+        if (job is VideoJob.Frame) job.payload.close()
+    }
     private val surfaceDetachRequests = ConcurrentLinkedQueue<SurfaceDetachRequest>()
     private val surfaceRequestLock = Any()
     private val outputLock = Object()
@@ -437,6 +481,7 @@ private class VideoDecoder(
     private var parkingOutput: VideoParkingOutput? = null
     private var parkingStartedNs = 0L
     private var heldFrame: VideoJob.Frame? = null
+    private var pendingPayload: VideoPayload? = null
     private var lastConfig: VideoJob.Config? = null
     @Volatile private var renderedFrameLogged = false
     private var submittedFrameLogged = false
@@ -462,8 +507,8 @@ private class VideoDecoder(
         queue.control(VideoJob.Config(codec, codecData.copyOf()))
     }
 
-    fun submit(nalus: ByteArray, arrivalUs: Long) {
-        queue.frame(VideoJob.Frame(nalus, arrivalUs))
+    fun submit(payload: VideoPayload, arrivalUs: Long) {
+        if (!queue.frame(VideoJob.Frame(payload, arrivalUs))) payload.close()
     }
 
     fun setSurface(surface: Surface?) {
@@ -579,6 +624,8 @@ private class VideoDecoder(
             // Worker shut down.
         } finally {
             running = false
+            queue.close()
+            heldFrame?.payload?.close()
             heldFrame = null
             releaseDecoder()
             closeParkingOutput()
@@ -789,6 +836,10 @@ private class VideoDecoder(
                 if (diagnosticLoggingEnabled) inputCount.incrementAndGet()
                 return true
             }
+        }, onReleased = {
+            val payload = pendingPayload
+            pendingPayload = null
+            payload?.close()
         })
         synchronized(outputLock) {
             decoder = activeDecoder
@@ -935,41 +986,48 @@ private class VideoDecoder(
     }
 
     private fun feed(frame: VideoJob.Frame) {
-        if (decoder == null) {
-            if (outputSurface == null) return
-            val config = lastConfig
-            if (config == null) {
-                // The phone emits its codec config (opcode=1) before the first
-                // frame; frames without one mean it skipped that step (seen with
-                // HEVC). Nudge it instead of dropping frames forever.
-                if (!awaitingConfigLogged) {
-                    awaitingConfigLogged = true
-                    Log.i(TAG, "video frames without codec config; requesting keyframe")
+        var transferred = false
+        try {
+            if (decoder == null) {
+                if (outputSurface == null) return
+                val config = lastConfig
+                if (config == null) {
+                    // The phone emits its codec config (opcode=1) before the first
+                    // frame; frames without one mean it skipped that step (seen with
+                    // HEVC). Nudge it instead of dropping frames forever.
+                    if (!awaitingConfigLogged) {
+                        awaitingConfigLogged = true
+                        Log.i(TAG, "video frames without codec config; requesting keyframe")
+                    }
+                    needsKeyFrame = true
+                    return
                 }
-                needsKeyFrame = true
+                configureDecoder(config)
+            }
+            val activePump = pump ?: return
+            val annexB = frame.payload.bytes
+            if (syncGate?.accept(annexB, frame.payload.length) != true) {
+                // RASL intentionally skipped after CRA does not mean sync was lost.
+                if (syncGate?.waitingForRandomAccess == true) {
+                    needsKeyFrame = true
+                    if (diagnosticLoggingEnabled) syncSkips.incrementAndGet()
+                }
                 return
             }
-            configureDecoder(config)
-        }
-        val activePump = pump ?: return
-        val annexB = frame.nalus
-        if (syncGate?.accept(annexB) != true) {
-            // RASL intentionally skipped after CRA does not mean sync was lost.
-            if (syncGate?.waitingForRandomAccess == true) {
-                needsKeyFrame = true
-                if (diagnosticLoggingEnabled) syncSkips.incrementAndGet()
+            needsKeyFrame = false
+            if (!submittedFrameLogged) {
+                submittedFrameLogged = true
+                Log.i(TAG, "video decoder first random access input bytes=${frame.payload.length}")
             }
-            return
+            lastPtsUs = maxOf(lastPtsUs + 1, frame.receivedUs)
+            activePump.submit(annexB, 0, frame.payload.length, lastPtsUs)
+            pendingPayload = frame.payload
+            transferred = true
+            pendingSinceNs = System.nanoTime()
+            activePump.tick()
+        } finally {
+            if (!transferred) frame.payload.close()
         }
-        needsKeyFrame = false
-        if (!submittedFrameLogged) {
-            submittedFrameLogged = true
-            Log.i(TAG, "video decoder first random access input bytes=${annexB.size}")
-        }
-        lastPtsUs = maxOf(lastPtsUs + 1, frame.receivedUs)
-        activePump.submit(annexB, lastPtsUs)
-        pendingSinceNs = System.nanoTime()
-        activePump.tick()
     }
 
     private fun drainOutput(codec: MediaCodec) {
@@ -1091,6 +1149,7 @@ private class VideoDecoder(
             if (outputThread != null) awaitOutputDequeue(current)
             current
         }
+        pump?.clear()
         pump = null
         syncGate = null
         if (codec != null) {
@@ -1181,6 +1240,7 @@ private fun MediaFormat.intOrNull(key: String): Int? =
 private class AudioRenderer(
     val format: AudioFormat,
     val role: AudioStreamRole,
+    private val legacyStreamType: Int?,
     private val advancedAudioChannelMapping: Boolean,
     private val mainMediaAudioBufferDurationMs: Int,
     mediaMetricsMonitor: MediaMetricsMonitor?,
@@ -1427,29 +1487,7 @@ private class AudioRenderer(
         )
         val bufferBytes = plan.trackBufferBytes
         startThresholdBytes = plan.startBytes
-        val attributes = audioAttributes()
-        val audioFormat = AndroidAudioFormat.Builder()
-            .setEncoding(encoding)
-            .setSampleRate(format.sampleRate)
-            .setChannelMask(channelMask)
-            .build()
-        track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            AudioTrack.Builder()
-                .setAudioAttributes(attributes)
-                .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(bufferBytes)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            AudioTrack(
-                attributes,
-                audioFormat,
-                bufferBytes,
-                AudioTrack.MODE_STREAM,
-                0,
-            )
-        }
+        track = createOutputTrack(channelMask, encoding, bufferBytes)
         // AudioTrack consumes 16-bit PCM, so frame size follows the channel mask configured above.
         trackBytesPerFrame = trackChannelCount * BYTES_PER_PCM_16_SAMPLE
         trackSessionId = requireNotNull(track).audioSessionId
@@ -1483,6 +1521,29 @@ private class AudioRenderer(
                     ""
                 },
         )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createOutputTrack(channelMask: Int, encoding: Int, bufferBytes: Int): AudioTrack {
+        legacyStreamType?.let { stream ->
+            return AudioTrack(stream, format.sampleRate, channelMask, encoding, bufferBytes, AudioTrack.MODE_STREAM)
+        }
+        val attributes = audioAttributes()
+        val audioFormat = AndroidAudioFormat.Builder()
+            .setEncoding(encoding)
+            .setSampleRate(format.sampleRate)
+            .setChannelMask(channelMask)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            AudioTrack.Builder()
+                .setAudioAttributes(attributes)
+                .setAudioFormat(audioFormat)
+                .setBufferSizeInBytes(bufferBytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } else {
+            AudioTrack(attributes, audioFormat, bufferBytes, AudioTrack.MODE_STREAM, 0)
+        }
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {

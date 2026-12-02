@@ -23,7 +23,7 @@ internal object CarLifeChannel {
     const val RESERVED = 7
 
     fun usesShortHeader(channel: Int): Boolean =
-        channel == COMMAND || channel == TOUCH
+        channel == COMMAND || channel == TOUCH || channel == RESERVED
 }
 
 internal object CarLifeFrameCodec {

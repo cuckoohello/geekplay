@@ -18,41 +18,40 @@ import org.junit.Test
 class HeadUnitCapabilityCompositionTest {
     @Test
     fun gkuiCapabilitiesAreOwnedByTheirActualHierarchyLevel() {
-        val e01 = GkuiHeadUnitProfiles.GEELY_E01.capabilities
+        val e01 = e01Profile.capabilities
 
-        assertEquals(
-            setOf(HeadUnitCapability.OEM_VOICE_INPUT),
-            e01.manufacturer,
-        )
+        assertTrue(e01.manufacturer.isEmpty())
+        assertTrue(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in e01.model)
         assertTrue(e01.systemFamily.isEmpty())
         assertEquals(
             "GEELY",
-            GkuiHeadUnitProfiles.GEELY_E01.presentation.defaultVehicleName,
+            e01Profile.presentation.defaultVehicleName,
         )
         assertEquals(
             setOf(
                 HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
-                HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL,
-                HeadUnitCapability.OEM_NAVIGATION_MIXING,
             ),
             e01.platform,
         )
         assertTrue(HeadUnitCapability.VEHICLE_STATUS in e01.model)
-        assertTrue(HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT in e01.model)
+        assertTrue(HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL in e01.model)
+        assertTrue(HeadUnitCapability.OEM_NAVIGATION_MIXING in e01.model)
+        assertTrue(HeadUnitCapability.HUD_NAVIGATION in e01.model)
+        assertTrue(HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE in e01.model)
     }
 
     @Test
     fun anotherGe13ModelCanReuseOnlyDeclaredPlatformCapabilities() {
-        val future = GkuiHeadUnitProfiles.GEELY_E01.copy(
+        val future = e01Profile.copy(
             id = HeadUnitProfileId("geely.future.gkui"),
-            identity = GkuiHeadUnitProfiles.GEELY_E01.identity.copy(
+            identity = e01Profile.identity.copy(
                 model = HeadUnitModelId("future"),
             ),
             capabilities = HeadUnitCapabilityProfile(
-                manufacturer = GkuiHeadUnitProfiles.GEELY_E01.capabilities.manufacturer,
-                platform = GkuiHeadUnitProfiles.GEELY_E01.capabilities.platform,
+                manufacturer = e01Profile.capabilities.manufacturer,
+                platform = e01Profile.capabilities.platform,
             ),
-            vehicleStatus = null,
+            vehicle = null,
         )
         val plan = compileHeadUnitPlatformPlan(
             ResolvedHeadUnitProfile(
@@ -61,7 +60,6 @@ class HeadUnitCapabilityCompositionTest {
                     evidence = HeadUnitRuntimeEvidence(
                         setOf(
                             HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
-                            HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL,
                         ),
                     ),
                 ),
@@ -71,9 +69,7 @@ class HeadUnitCapabilityCompositionTest {
 
         assertEquals(
             setOf(
-                HeadUnitCapability.OEM_VOICE_INPUT,
                 HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
-                HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL,
             ),
             plan.enabledCapabilities,
         )
@@ -82,20 +78,20 @@ class HeadUnitCapabilityCompositionTest {
 
     @Test
     fun anotherGe13ModelDoesNotInheritE01ModelCapabilities() {
-        val otherModel = GkuiHeadUnitProfiles.GEELY_E01.copy(
+        val otherModel = e01Profile.copy(
             id = HeadUnitProfileId("geely.other.ge13"),
-            identity = GkuiHeadUnitProfiles.GEELY_E01.identity.copy(
+            identity = e01Profile.identity.copy(
                 model = HeadUnitModelId("other"),
             ),
             capabilities = HeadUnitCapabilityProfile(
                 manufacturer =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.manufacturer,
+                    e01Profile.capabilities.manufacturer,
                 systemFamily =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.systemFamily,
+                    e01Profile.capabilities.systemFamily,
                 platform =
-                    GkuiHeadUnitProfiles.GEELY_E01.capabilities.platform,
+                    e01Profile.capabilities.platform,
             ),
-            vehicleStatus = null,
+            vehicle = null,
         )
         val plan = compileHeadUnitPlatformPlan(
             ResolvedHeadUnitProfile(profile = otherModel),
@@ -103,9 +99,10 @@ class HeadUnitCapabilityCompositionTest {
         )
 
         assertEquals(
-            setOf(HeadUnitCapability.OEM_VOICE_INPUT),
+            emptySet<HeadUnitCapability>(),
             plan.enabledCapabilities,
         )
+        assertFalse(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in otherModel.declaredCapabilities)
         assertTrue(
             HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH in
                 otherModel.declaredCapabilities,
@@ -117,9 +114,9 @@ class HeadUnitCapabilityCompositionTest {
 
     @Test
     fun anotherSystemFamilyCannotClaimGkuiAdapters() {
-        val unrelated = GkuiHeadUnitProfiles.GEELY_E01.copy(
+        val unrelated = e01Profile.copy(
             id = HeadUnitProfileId("geely.future.other-system"),
-            identity = GkuiHeadUnitProfiles.GEELY_E01.identity.copy(
+            identity = e01Profile.identity.copy(
                 systemFamily = HeadUnitSystemFamilyId("other-system"),
             ),
         )

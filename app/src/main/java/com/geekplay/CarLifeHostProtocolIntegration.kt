@@ -1,7 +1,6 @@
 package com.geekplay
 
 import android.content.Context
-import android.os.Build
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.WirelessHotspotMode
@@ -25,8 +24,6 @@ import com.geekplay.protocol.carlife.CarLifeUsbInterfaceIdentity
 import com.geekplay.protocol.carlife.CarLifeWirelessDeviceStore
 import com.geekplay.protocol.carlife.carLifeRuntimeRegistration
 import com.geekplay.protocol.carlife.canAutoStartCarLife
-import com.geekplay.protocol.carlife.carLifeNetworkModesForApiLevel
-import com.geekplay.protocol.carlife.hasUsableCarLifeHotspot
 import com.geekplay.protocol.carlife.selectCarLifeConnectionMethod
 import com.geekplay.ui.host.HostConnectionSetupAction
 
@@ -125,9 +122,6 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
                 method == CarLifeConnectionMethods.WIFI_DIRECT.method
             }
 
-        override fun availableNetworkModes(): List<WirelessHotspotMode> =
-            carLifeNetworkModesForApiLevel(Build.VERSION.SDK_INT)
-
         override fun availability(
             context: Context,
             method: ConnectionMethodDescriptor,
@@ -135,46 +129,19 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
             wiredDisabledReason: String,
             wirelessDisabledReason: String,
             runtimeEvidence: Map<ConnectionMethodKey, HostMethodAvailability>,
+            networkPolicy: HostNetworkPolicy,
         ): HostMethodAvailability {
+            val base = super.availability(
+                context, method, settings, wiredDisabledReason, wirelessDisabledReason,
+                runtimeEvidence, networkPolicy,
+            )
             val key = ConnectionMethodKey(descriptor.id, method.id)
-            if (!settings.projection.isMethodEnabled(key)) {
-                return HostMethodAvailability(
-                    available = false,
-                    reason =
-                        if (method.kind == ConnectionMethodKind.USB) {
-                            wiredDisabledReason
-                        } else {
-                            wirelessDisabledReason
-                        },
-                )
-            }
-            runtimeEvidence[key]?.let { return it }
-            return when (key) {
-                CarLifeConnectionMethods.USB -> {
-                    HostMethodAvailability(available = true)
-                }
-                CarLifeConnectionMethods.WIFI_DIRECT ->
-                    HostMethodAvailability(available = true)
-                CarLifeConnectionMethods.HOTSPOT -> {
-                    val available =
-                        settings.networkFor(key).hasUsableCarLifeHotspot(
-                            carLifeNetworkModesForApiLevel(Build.VERSION.SDK_INT),
-                        )
-                    HostMethodAvailability(
-                        available = available,
-                        reason = context.getString(
-                            R.string.projection_settings_error_ssid_required,
-                        ).takeUnless { available },
-                    )
-                }
-                else -> HostMethodAvailability(
-                    available = false,
-                    reason = context.getString(
-                        com.geekplay.ui.host.R.string
-                            .host_settings_connection_unavailable,
-                    ),
-                )
-            }
+            if (!base.available || key != CarLifeConnectionMethods.HOTSPOT || key in runtimeEvidence) return base
+            val selected = selectCarLifeConnectionMethod(
+                method.id, settings.projection, settings.networkFor(key), networkPolicy.availableModes,
+            ) ?: return HostMethodAvailability(false, wirelessDisabledReason)
+            val error = networkPolicy.validationError(selected.network) ?: return base
+            return HostMethodAvailability(false, ManualHotspotErrorPresenter(context).present(error))
         }
 
         override fun selectMethod(
@@ -230,6 +197,7 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
                 },
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
+                speechAudioRoutes = environment.platform.projection.speechAudioRoutes,
                 navigationGuidanceSink =
                     environment.platform.projection.navigationGuidanceSink,
             )

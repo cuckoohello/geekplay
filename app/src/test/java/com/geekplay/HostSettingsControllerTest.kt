@@ -4,6 +4,7 @@ import com.geekplay.configuration.SettingsDocument
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.configuration.HostAppearance
+import com.geekplay.configuration.ManualHotspotSettings
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsSnapshot
@@ -130,6 +131,32 @@ class HostSettingsControllerTest {
 
         assertEquals(0, persistence.writes)
         assertFalse(controller.isEditing)
+    }
+
+    @Test
+    fun hotspotValidationChecksTheDraftBeforeNormalizingAndAcceptsACorrectionInPlace() {
+        val product = testProductSettings().copy(manualHotspot = ManualHotspotSettings(ssid = "Previous", channel = 6))
+        val persistence = FakePersistence(SettingsDocument(product, ProtocolSettingsSnapshot.EMPTY))
+        val controller = HostSettingsController(persistence)
+        controller.beginEdit()
+        controller.editProduct {
+            it.copy(
+                host = it.host.copy(debugLogsEnabled = true),
+                manualHotspot = it.manualHotspot.copy(ssid = "New hotspot", channel = -1),
+            )
+        }
+
+        controller.persistDraft()
+        assertTrue(persistence.value.product.host.debugLogsEnabled)
+        assertEquals(product.manualHotspot, persistence.value.product.manualHotspot)
+        assertEquals(-1, controller.draftProduct.manualHotspot.channel)
+
+        controller.editProduct { it.copy(manualHotspot = it.manualHotspot.copy(channel = 0)) }
+        controller.persistDraft()
+        val saved = controller.saveDraft()
+        assertEquals(ManualHotspotSettings(ssid = "New hotspot", channel = 0), saved.current.manualHotspot)
+        assertEquals(saved.current, persistence.value.product)
+        assertEquals(2, persistence.writes)
     }
 
     @Test

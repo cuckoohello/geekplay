@@ -2,6 +2,14 @@ plugins {
     id("com.android.library")
 }
 
+val jmdnsSource by configurations.creating {
+    isTransitive = false
+}
+val prepareJmdns = tasks.register<com.geekplay.buildlogic.PrepareJmdnsTask>("prepareJmdns") {
+    sourceJar.set(layout.file(providers.provider { jmdnsSource.singleFile }))
+    outputJar.set(layout.buildDirectory.file("dependencies/jmdns-android.jar"))
+}
+
 android {
     namespace = "com.geekplay.protocol.carplay"
     compileSdk = 37
@@ -31,7 +39,9 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.media3.session)
     implementation(libs.bouncycastle)
-    implementation(libs.jmdns)
+    jmdnsSource(libs.jmdns)
+    implementation(files(prepareJmdns.flatMap { it.outputJar }))
+    implementation("org.slf4j:slf4j-api:2.0.7")
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
 }

@@ -90,10 +90,10 @@ class HostSettingsDraftControllerTest {
         )
 
         assertFalse(controller.changeConnectionPreferences(method, sameMode))
-        assertEquals(sameMode, state.draft.networkFor(method))
+        assertEquals(sameMode.copy(manualHotspotSsid = ""), state.draft.networkFor(method))
 
         val manual = sameMode.copy(
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
         )
         assertTrue(controller.changeConnectionPreferences(method, manual))
         assertEquals(manual, state.draft.networkFor(method))
@@ -111,7 +111,7 @@ class HostSettingsDraftControllerTest {
             ConnectionMethodId("hotspot"),
         )
         val manual = ProjectionNetworkSettings(
-            wirelessHotspotMode = WirelessHotspotMode.MANUAL,
+            wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             manualHotspotSsid = "Head unit",
         )
 

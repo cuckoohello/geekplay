@@ -36,17 +36,17 @@ enum class HostSettingsDynamicView {
     HIDE_BOTTOM_BAR,
     MAIN_AUDIO_BUFFER,
     NAVIGATION_DUCKING,
+    HUD_ENABLED,
     MEDIA_METRICS,
     DEBUG_LOGS,
     MICROPHONE_METER,
     DAYTIME_RUNNING_LIGHT,
-    HEAD_UNIT_DIAGNOSTICS_STATUS,
-    HEAD_UNIT_DIAGNOSTICS_REFRESH,
     PROJECTION_CONTROLLER_STATUS,
     PROJECTION_CONTROLLER_REFRESH,
     PROJECTION_CONTROLLER_RESTORE,
     LOCATION_REPORTING,
     STEERING_WHEEL_LEARNING,
+    VOICE_KEY_TAKEOVER,
 }
 
 private data class HostSettingsDynamicDiagnosticRow(
@@ -430,8 +430,9 @@ class HostSettingsPages(
                                 R.string.host_settings_wifi_p2p
                             WirelessHotspotMode.LOCAL_ONLY_HOTSPOT ->
                                 R.string.host_settings_local_only_hotspot
-                            WirelessHotspotMode.MANUAL ->
-                                R.string.host_settings_manual_hotspot
+                            WirelessHotspotMode.HEAD_UNIT_HOTSPOT ->
+                                if (state().headUnitHotspotNeedsCredentials) R.string.host_settings_manual_hotspot
+                                else R.string.host_settings_system_hotspot
                         },
                     )
                 },
@@ -455,7 +456,7 @@ class HostSettingsPages(
             },
             row(top = 12),
         )
-        if (network.wirelessHotspotMode == WirelessHotspotMode.MANUAL) {
+        if (state().headUnitHotspotNeedsCredentials && network.wirelessHotspotMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT) {
             addManualHotspotFields(
                 parent = parent,
                 method = selectedCapability.methodKey,
@@ -479,6 +480,22 @@ class HostSettingsPages(
                 )
             },
         )
+    }
+
+    fun hudPresent(): Boolean = state().hudSupported
+
+    fun addHud(parent: LinearLayout) {
+        parent.addBlock(controls.section(context.getString(R.string.host_settings_hud)) {
+            addView(controls.toggle(
+                label = context.getString(R.string.host_settings_hud),
+                description = context.getString(R.string.host_settings_hud_description),
+                checked = state().draft.host.hudEnabled,
+            ) { enabled -> onHostChanged(state().draft.host.copy(hudEnabled = enabled)) }
+                .apply {
+                    tag = HostSettingsDynamicView.HUD_ENABLED
+                    if (connectionSelectionLocked()) disableSettingControls()
+                })
+        })
     }
 
     fun addDriving(parent: LinearLayout) {
@@ -545,6 +562,17 @@ class HostSettingsPages(
                     R.string.host_settings_steering_wheel_description,
                 ),
             ) {
+                addView(
+                    controls.toggle(
+                        label = context.getString(R.string.host_settings_voice_key_takeover),
+                        description = context.getString(R.string.host_settings_voice_key_takeover_description),
+                        checked = state().draft.host.voiceKeyTakeoverEnabled,
+                        onChanged = { checked ->
+                            onHostChanged(state().draft.host.copy(voiceKeyTakeoverEnabled = checked))
+                        },
+                    ).apply { tag = HostSettingsDynamicView.VOICE_KEY_TAKEOVER },
+                    row().apply { bottomMargin = context.dp(12) },
+                )
                 VehicleInputCommand.entries.forEachIndexed { index, command ->
                     val keys = state().draft.steeringWheel.keyMappings
                         .filterValues { it == command }
@@ -619,6 +647,9 @@ class HostSettingsPages(
     }
 
     fun refreshProductDraft(root: View) {
+        bindToggle(root, HostSettingsDynamicView.HUD_ENABLED, state().draft.host.hudEnabled) { enabled ->
+            onHostChanged(state().draft.host.copy(hudEnabled = enabled))
+        }
         bindToggle(
             root,
             HostSettingsDynamicView.STARTUP_AUTO_START,
@@ -693,31 +724,16 @@ class HostSettingsPages(
         ) { checked ->
             onHostChanged(state().draft.host.copy(debugLogsEnabled = checked))
         }
+        bindToggle(
+            root,
+            HostSettingsDynamicView.VOICE_KEY_TAKEOVER,
+            state().draft.host.voiceKeyTakeoverEnabled,
+        ) { checked ->
+            onHostChanged(state().draft.host.copy(voiceKeyTakeoverEnabled = checked))
+        }
     }
 
     fun refreshMaintenance(root: View) {
-        val diagnostics = state().headUnitDiagnostics
-        root.findViewWithTag<TextView>(
-            HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_STATUS,
-        )?.text = diagnostics.status
-        refreshDiagnosticRows(
-            root = root,
-            owner = HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_STATUS,
-            rows = diagnostics.rows,
-        )
-        root.findViewWithTag<android.widget.Button>(
-            HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_REFRESH,
-        )?.apply {
-            text = context.getString(
-                if (diagnostics.loading) {
-                    R.string.host_settings_head_unit_diagnostics_refreshing
-                } else {
-                    R.string.host_settings_head_unit_diagnostics_refresh
-                },
-            )
-            isEnabled = !diagnostics.loading
-        }
-
         val maintenance = state().projectionControllerMaintenance
         root.findViewWithTag<TextView>(
             HostSettingsDynamicView.PROJECTION_CONTROLLER_STATUS,
@@ -942,9 +958,10 @@ class HostSettingsPages(
         )
     }
 
-    fun addAudio(parent: LinearLayout, includeAdvancedMapping: Boolean) {
+    fun addAudio(parent: LinearLayout) {
         addAudioMixing(parent)
-        addAudioOutput(parent, includeAdvancedMapping)
+        addAudioChannelMapping(parent)
+        addAudioOutput(parent)
     }
 
     /** Host buffering and navigation mixing group. */
@@ -1006,14 +1023,11 @@ class HostSettingsPages(
         )
     }
 
-    /** Protocol audio controls, with optional advanced mapping in single-workspace settings. */
-    fun addAudioOutput(parent: LinearLayout, includeAdvancedMapping: Boolean) {
+    /** Protocol microphone controls; output mode and mapping use AUDIO_OUTPUT. */
+    fun addAudioOutput(parent: LinearLayout) {
         addProtocolContribution(
             HostProtocolSettingsSection.AUDIO,
             parent,
-            HostProtocolSettingsOptions(
-                includeAdvancedAudioMapping = includeAdvancedMapping,
-            ),
         )
     }
 
@@ -1030,59 +1044,8 @@ class HostSettingsPages(
         addLocalTools(parent)
     }
 
-    /** Read-only head-unit and projection-controller observations. */
+    /** Projection-controller inspection and maintenance. */
     fun addHeadUnitStatus(parent: LinearLayout) {
-        val diagnostics = state().headUnitDiagnostics
-        if (diagnostics.supported) {
-            parent.addBlock(
-                controls.section(
-                    title = context.getString(R.string.host_settings_head_unit_diagnostics),
-                    description = context.getString(
-                        R.string.host_settings_head_unit_diagnostics_description,
-                    ),
-                ) {
-                    if (diagnostics.status.isNotBlank()) {
-                        addView(
-                            controls.text(
-                                diagnostics.status,
-                                13f,
-                                controls.palette.secondaryText,
-                            ).apply {
-                                tag = HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_STATUS
-                            },
-                        )
-                    }
-                    diagnostics.rows.forEachIndexed { index, row ->
-                        addView(
-                            controls.status(row.label, row.value).apply {
-                                tag = HostSettingsDynamicDiagnosticRow(
-                                    HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_STATUS,
-                                    index,
-                                )
-                            },
-                            row(top = 12),
-                        )
-                    }
-                    addView(
-                        controls.action(
-                            context.getString(
-                                if (diagnostics.loading) {
-                                    R.string.host_settings_head_unit_diagnostics_refreshing
-                                } else {
-                                    R.string.host_settings_head_unit_diagnostics_refresh
-                                },
-                            ),
-                        ) {
-                            commands.maintenance(HostMaintenanceCommand.RefreshHeadUnitDiagnostics)
-                        }.apply {
-                            tag = HostSettingsDynamicView.HEAD_UNIT_DIAGNOSTICS_REFRESH
-                            isEnabled = !diagnostics.loading
-                        },
-                        row(top = 14),
-                    )
-                },
-            )
-        }
         val maintenance = state().projectionControllerMaintenance
         if (maintenance.supported) {
             parent.addBlock(
@@ -1409,7 +1372,7 @@ class HostSettingsPages(
         protocolModel(section).groups.isNotEmpty()
 
     internal fun headUnitStatusPresent(): Boolean =
-        state().headUnitDiagnostics.supported || state().projectionControllerMaintenance.supported
+        state().projectionControllerMaintenance.supported
 
     internal fun exitPresent(): Boolean = state().canExitApplication
 

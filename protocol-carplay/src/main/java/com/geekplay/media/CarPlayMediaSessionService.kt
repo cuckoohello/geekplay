@@ -41,7 +41,7 @@ internal object CarPlayMediaSessionBridge {
     fun attach(
         context: Context,
         owner: Any,
-        commandSink: (Iap2MediaRemoteCommand) -> Boolean,
+        commandSink: ((Iap2MediaRemoteCommand) -> Boolean)?,
     ) {
         val update = synchronized(this) {
             this.owner = owner
@@ -101,7 +101,7 @@ internal object CarPlayMediaSessionBridge {
     }
 
     fun setControlsAvailable(owner: Any, available: Boolean) = update(owner) {
-        it.copy(controlsAvailable = available)
+        it.copy(controlsAvailable = available && commandSink != null)
     }
 
     fun observe(observer: ((CarPlayMediaSnapshot) -> Unit)?) {

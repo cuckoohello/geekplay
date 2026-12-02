@@ -18,6 +18,7 @@ const val MICROPHONE_CAPTURE_RATE_HZ = 16_000
 fun openMicrophoneRecorder(
     context: Context,
     requestedBufferBytes: Int,
+    sampleRate: Int = MICROPHONE_CAPTURE_RATE_HZ,
 ): AudioRecord {
     if (
         ContextCompat.checkSelfPermission(
@@ -28,11 +29,11 @@ fun openMicrophoneRecorder(
         throw SecurityException("RECORD_AUDIO permission is unavailable")
     }
     val minBuffer = AudioRecord.getMinBufferSize(
-        MICROPHONE_CAPTURE_RATE_HZ,
+        sampleRate,
         AndroidAudioFormat.CHANNEL_IN_MONO,
         AndroidAudioFormat.ENCODING_PCM_16BIT,
     )
-    check(minBuffer > 0) { "microphone unavailable at $MICROPHONE_CAPTURE_RATE_HZ Hz" }
+    check(minBuffer > 0) { "microphone unavailable at $sampleRate Hz" }
     val bufferBytes = maxOf(minBuffer * 2, requestedBufferBytes)
     val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         AudioRecord.Builder()
@@ -40,7 +41,7 @@ fun openMicrophoneRecorder(
             .setAudioFormat(
                 AndroidAudioFormat.Builder()
                     .setEncoding(AndroidAudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(MICROPHONE_CAPTURE_RATE_HZ)
+                    .setSampleRate(sampleRate)
                     .setChannelMask(AndroidAudioFormat.CHANNEL_IN_MONO)
                     .build(),
             )
@@ -50,7 +51,7 @@ fun openMicrophoneRecorder(
         @Suppress("DEPRECATION")
         AudioRecord(
             MediaRecorder.AudioSource.MIC,
-            MICROPHONE_CAPTURE_RATE_HZ,
+            sampleRate,
             AndroidAudioFormat.CHANNEL_IN_MONO,
             AndroidAudioFormat.ENCODING_PCM_16BIT,
             bufferBytes,

@@ -19,8 +19,10 @@ import com.geekplay.platform.host.ResolvedHeadUnitRegistration
 import com.geekplay.platform.host.compileHeadUnitPlatformPlan
 import com.geekplay.platform.host.standardHeadUnitPlatformComposition
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
-import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
+import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.input.VehicleInputSource
+import com.geekplay.vehicle.input.isVoiceActivation
+import com.geekplay.vehicle.profiles.ShippedHeadUnitProfiles
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -32,11 +34,13 @@ class ProjectionHostApplication : Application() {
         hostName = "geekplay",
     )
     private val headUnitPlatformRouter = HeadUnitPlatformRouter(
-        listOf(
+        registrations = listOf(
             BydHeadUnitPlatformRegistration,
             GkuiHeadUnitPlatformRegistration,
         ),
+        profileFor = ShippedHeadUnitProfiles::profileFor,
     )
+    internal var foregroundHost: ProjectionHostActivity? = null
     private val activeVehicleInputSources = mutableListOf<VehicleInputSource>()
     private var platformConnectionObservation: java.io.Closeable? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -63,9 +67,6 @@ class ProjectionHostApplication : Application() {
             this,
             com.geekplay.configuration.SettingsDocument(productSettingsDefaults, protocolSettingsDefaults),
             protocolRegistrations.settingsRegistrations,
-            migrateLegacy = { document ->
-                document.copy(protocol = protocolRegistrations.migrateLegacySettings(this, document.protocol))
-            },
         ) { document ->
             document.copy(product = repairRegisteredProductSettings(
                 document.product, productSettingsDefaults, protocolCatalog,
@@ -90,25 +91,15 @@ class ProjectionHostApplication : Application() {
     internal val wirelessBluetoothFactory: WirelessBluetoothAdapterFactory by lazy {
         headUnitPlatform.projection.wirelessBluetoothFactory
     }
+    private val networkPolicy by lazy { HostNetworkPolicy(headUnitPlatform.projection.headUnitHotspotMode) }
     internal val headUnitNetworkFactory: HeadUnitNetworkAdapterFactory by lazy {
         headUnitPlatform.projection.networkFactory
     }
-    internal val headUnitDiagnosticsProvider: HeadUnitDiagnosticsProvider?
-        get() = headUnitPlatform.vehicle.diagnosticsProvider
     internal val projectionControllerMaintenanceCoordinator by lazy {
         ProjectionControllerMaintenanceCoordinator(
             backend = headUnitPlatform.projection.controllerMaintenanceBackend,
             worker = Executors.newSingleThreadExecutor { task ->
                 Thread(task, "projection-controller-maintenance").apply { isDaemon = true }
-            },
-            callbackExecutor = { task -> mainHandler.post(task) },
-        )
-    }
-    internal val headUnitDiagnosticsCoordinator by lazy {
-        HeadUnitDiagnosticsCoordinator(
-            provider = headUnitDiagnosticsProvider,
-            worker = Executors.newSingleThreadExecutor { task ->
-                Thread(task, "head-unit-diagnostics").apply { isDaemon = true }
             },
             callbackExecutor = { task -> mainHandler.post(task) },
         )
@@ -142,13 +133,13 @@ class ProjectionHostApplication : Application() {
         HostConnectionCommandController(
             discovery = connectionDiscoveryController,
             registrations = protocolRegistrations,
-            availableNetworkModes = protocolRegistrations::availableNetworkModes,
+            availableNetworkModes = { networkPolicy.availableModes },
         )
     }
     internal val hostSettingsCommandController by lazy {
         HostSettingsCommandController(
             registrations = protocolRegistrations,
-            availableNetworkModes = protocolRegistrations::availableNetworkModes,
+            availableNetworkModes = { networkPolicy.availableModes },
         )
     }
     internal val hostProtocolPresentationCatalog = HostProtocolPresentationCatalog(
@@ -178,11 +169,14 @@ class ProjectionHostApplication : Application() {
         daytimeRunningLightCoordinator = daytimeRunningLightCoordinator,
         projectionControllerMaintenanceCoordinator =
             projectionControllerMaintenanceCoordinator,
-        headUnitDiagnosticsCoordinator = headUnitDiagnosticsCoordinator,
         connectionCommandController = hostConnectionCommandController,
         settingsCommandController = hostSettingsCommandController,
         headUnitNetworkFactory = headUnitNetworkFactory,
+        networkPolicy = networkPolicy,
+        navigationAudioAdapter = headUnitPlatform.projection.navigationAudioAdapter,
+        hudSupported = headUnitPlatform.projection.navigationGuidanceSink != null,
         wirelessBluetoothFactory = wirelessBluetoothFactory,
+        displayProfile = resolvedHeadUnitProfile.profile.display,
     )
 
     val projectionApplication: ProjectionApplication by lazy {
@@ -213,8 +207,16 @@ class ProjectionHostApplication : Application() {
                 resolvedHeadUnitProfile.profile,
                 wirelessProjectionAutoStartCoordinator::onTrustedBluetoothConnected,
             )
+        val vehicleInput = VehicleInputSink { input ->
+            val store = foregroundHost?.hostStore
+            if (store != null) {
+                store.submitVehicleInput(input)
+            } else {
+                !input.isVoiceActivation() && projectionApplication.submit(input)
+            }
+        }
         headUnitPlatform.vehicle.inputSources.forEach { source ->
-            if (source.start(projectionApplication)) {
+            if (source.start(vehicleInput)) {
                 activeVehicleInputSources += source
             } else {
                 source.close()

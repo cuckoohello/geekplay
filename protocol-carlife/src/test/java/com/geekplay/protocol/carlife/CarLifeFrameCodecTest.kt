@@ -12,6 +12,13 @@ import org.junit.Test
 
 class CarLifeFrameCodecTest {
     @Test
+    fun dataChannelUsesTheEightByteControlHeader() {
+        val frame = CarLifeFrame(CarLifeChannel.RESERVED, 0x00078001, byteArrayOf(8, 1))
+        assertArrayEquals(hex("000000070000000a00020000000780010801"), CarLifeFrameCodec.encode(frame))
+        assertFrameEquals(frame, CarLifeFrameCodec.decode(CarLifeFrameCodec.encode(frame)))
+    }
+
+    @Test
     fun protocolVersionFrameMatchesKnownCarLifeWireBytes() {
         val packet = CarLifeFrameCodec.encode(
             CarLifeFrame(

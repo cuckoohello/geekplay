@@ -18,6 +18,8 @@ fun evaluateSettingsChange(
     val before = previous.normalized()
     val after = next.normalized()
     val selectedMethod = after.projection.methodKeyFor(after.projection.selectedProtocol)
+    val previousMode = before.networkFor(selectedMethod).wirelessHotspotMode
+    val nextMode = after.networkFor(selectedMethod).wirelessHotspotMode
     return SettingsChangeImpact(
         remountHostUi =
             before.host.appearance != after.host.appearance,
@@ -26,7 +28,8 @@ fun evaluateSettingsChange(
                 after.projection.activeRuntimeSelection() ||
                 before.location != after.location ||
                 before.performance != after.performance ||
-                before.networkFor(selectedMethod) != after.networkFor(selectedMethod) ||
+                previousMode != nextMode ||
+                nextMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT && before.manualHotspot != after.manualHotspot ||
                 after.projection.selectedProtocol in changedProtocolSettings,
         updateNavigationAudio = before.audio != after.audio,
     )

@@ -37,7 +37,6 @@ import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
-import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProjectionProblem
@@ -76,6 +75,8 @@ import java.util.concurrent.Executors
 internal class CarPlayProtocolCoordinator(
     private val activity: ProjectionHostActivity,
 ) : ContextWrapper(activity), HostProtocolCoordinator {
+    override val projectionScreenActive: Boolean get() = sessionController.screenStreamActive
+
     override val protocolId: ProtocolId = CARPLAY_PROTOCOL_ID
     private val isDestroyed: Boolean
         get() = activity.isDestroyed
@@ -123,6 +124,7 @@ internal class CarPlayProtocolCoordinator(
     private val launchRequestFactory = CarPlayLaunchRequestFactory(
         context = this,
         iconProvider = airPlayIconProvider,
+        networkPolicy = activity.hostStore.networkPolicy,
     )
 
     private val startupPrerequisites =
@@ -375,7 +377,6 @@ internal class CarPlayProtocolCoordinator(
         hostLogger.initialize()
         connectionPresenter.update(getString(R.string.carplay_status_preparing))
         darkMode = isDarkMode(resources.configuration.uiMode)
-        loadPersistedSettings()
         activity.hostStore.observeProductState(
             onConnectionDiscoveryChanged = {
                 if (!isDestroyed) {
@@ -457,26 +458,6 @@ internal class CarPlayProtocolCoordinator(
         }
     }
 
-    private fun loadPersistedSettings() {
-        val settings = settingsController.currentProduct
-        settingsController.setDraft(protocol = settingsController.currentProtocol)
-        val selectedNetworkMethod =
-            settings.projection.methodKeyFor(settings.projection.selectedProtocol)
-        val network = settings.networkFor(selectedNetworkMethod).copy(
-            wirelessHotspotMode =
-                if (
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.O &&
-                    settings.networkFor(selectedNetworkMethod).wirelessHotspotMode ==
-                    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT
-                ) {
-                    WirelessHotspotMode.WIFI_P2P
-                } else {
-                    settings.networkFor(selectedNetworkMethod).wirelessHotspotMode
-                },
-        )
-        settingsController.setDraft(product = settings.withNetwork(selectedNetworkMethod, network))
-    }
-
     private fun adoptLaunchTarget(target: ProjectionLaunchTarget) {
         val method = target.methodKey
         require(method.protocol == protocolId) {
@@ -548,7 +529,7 @@ internal class CarPlayProtocolCoordinator(
                             product = settingsController.commitProduct(productSettings.normalized()),
                         )
                     } else {
-                        settingsController.persistDraft(productSettings.normalized(), protocolSettings)
+                        activity.hostStore.persistSettingsDraft()
                     }
                     hostLogger.append(
                         if (event.approximateLocationGranted) {
@@ -598,6 +579,7 @@ internal class CarPlayProtocolCoordinator(
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
         if (activity.hostStore.projectionWindowPreparing) activity.hostStore.finishProjectionWindowPreparation {}
         sessionController.detachHostConnection()
+        if (menuOpen) cancelSettingsEdits()
         setConnectionStage(getString(if (projectionApplication.userDisconnectInProgress) {
             R.string.projection_status_disconnecting
         } else {
@@ -719,7 +701,8 @@ internal class CarPlayProtocolCoordinator(
                 artwork = settingsAssets.artwork(useDraft = menuOpen),
                 safeAreaEditor = editorState,
                 microphone = HostMicrophoneTestUiState(
-                    enabled = menuOpen && projectionApplication.phase == ProjectionPhase.IDLE,
+                    enabled = menuOpen && projectionApplication.phase == ProjectionPhase.IDLE &&
+                        !carPlaySettings.carBluetoothAudioEnabled,
                     running = microphoneState.running,
                     peakPercent = microphoneState.peakPercent,
                     status = microphoneStatus,
@@ -907,7 +890,7 @@ internal class CarPlayProtocolCoordinator(
         keyCode: Int,
         command: VehicleInputCommand,
     ) {
-        activity.hostStore.persistSettingsDraftIfValid()
+        activity.hostStore.persistSettingsDraft()
         hostLogger.append(
             getString(
                 com.geekplay.ui.host.R.string.host_settings_steering_wheel_learned,
@@ -945,7 +928,6 @@ internal class CarPlayProtocolCoordinator(
 
     private fun startProjectionFromHome(intent: HostConnectionCommand.Start) {
         if (sessionController.stopping || projectionApplication.phase != ProjectionPhase.IDLE) return
-        if (menuOpen && !validateManualHotspotSettings()) return
         val prepared = activity.hostStore.prepareConnectionStart(
             intent = intent,
             state = buildConnectionUiState(),
@@ -994,6 +976,7 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun applyCarPlaySettingsDraft(value: CarPlaySettings) {
+        if (value.carBluetoothAudioEnabled) stopMicrophoneGainTest()
         settingsController.editProtocol {
             it.with(CarPlaySettings.KEY, value.normalized())
         }
@@ -1017,7 +1000,9 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun startMicrophoneGainTest() {
-        if (!menuOpen || projectionApplication.phase != ProjectionPhase.IDLE) {
+        if (!menuOpen || projectionApplication.phase != ProjectionPhase.IDLE ||
+            carPlaySettings.carBluetoothAudioEnabled
+        ) {
             return
         }
         if (!startupPrerequisites.requestMicrophoneForGainTest()) {
@@ -1030,12 +1015,6 @@ internal class CarPlayProtocolCoordinator(
     private fun stopMicrophoneGainTest() {
         startupPrerequisites.cancelMicrophoneGainTestRequest()
         if (microphoneTestDelegate.isInitialized()) microphoneTest.stop()
-    }
-
-    private fun validateManualHotspotSettings(): Boolean {
-        val error = activity.hostStore.manualHotspotError()
-        if (error != null) renderSettingsUi()
-        return error == null
     }
 
     private fun currentActivitySize(): DisplaySize? {
@@ -1456,7 +1435,7 @@ internal class CarPlayProtocolCoordinator(
     private fun openSettingsMenu() {
         if (menuOpen || sessionController.stopping) return
         stopMicrophoneGainTest()
-        settingsController.beginEdit()
+        activity.hostStore.beginSettingsEdit()
         settingsAssets.begin(
             displaySize = currentActivitySize(),
         )
@@ -1483,9 +1462,8 @@ internal class CarPlayProtocolCoordinator(
 
     private fun saveSettingsAndReconnect() {
         if (!menuOpen) return
-        if (!validateManualHotspotSettings()) return
-        val settings = productSettings.normalized()
-        val commit = settingsController.saveDraft(settings, protocolSettings)
+        val commit = activity.hostStore.saveSettingsDraft()
+        val settings = commit.current
         val destinationChanged =
             commit.previous.projection.selectedProtocol !=
                 settings.projection.selectedProtocol ||
@@ -1522,19 +1500,12 @@ internal class CarPlayProtocolCoordinator(
             menuOpen
         ) {
             settingsAssets.persistDraft()
-            activity.hostStore.persistSettingsDraftIfValid()
+            activity.hostStore.persistSettingsDraft()
         }
     }
 
     private fun finalizeSettingsForActiveReturn() {
-        val draftIsValid = validateManualHotspotSettings()
-        val settings =
-            if (draftIsValid) productSettings.normalized()
-            else settingsController.currentProduct
-        val protocol =
-            if (draftIsValid) protocolSettings
-            else settingsController.currentProtocol
-        val commit = settingsController.saveDraft(settings, protocol)
+        val commit = activity.hostStore.saveSettingsDraft()
         val impact = commit.impact.copy(
             restartProjection =
                 commit.impact.restartProjection ||

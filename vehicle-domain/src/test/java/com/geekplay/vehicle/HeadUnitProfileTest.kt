@@ -14,7 +14,7 @@ class HeadUnitProfileTest {
         assertEquals("android-public", profile.identity.platformArchitecture.value)
         assertEquals(HeadUnitOrientation.ADAPTIVE, profile.display.orientation)
         assertEquals(null, profile.presentation.defaultVehicleName)
-        assertFalse(HeadUnitCapability.OEM_VOICE_INPUT in profile.declaredCapabilities)
+        assertFalse(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in profile.declaredCapabilities)
         assertFalse(
             HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
                 profile.declaredCapabilities,

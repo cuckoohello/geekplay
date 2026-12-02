@@ -147,6 +147,25 @@ CarPlay microphone encryption, packet framing and uplink remain in the CarPlay v
 injected through a narrow `MicrophoneUplinkFactory`, so the extraction does not move Apple behavior
 into a generic utility module.
 
+Encoded video uses one `VideoPayload` ownership contract for both protocols. CarPlay decrypts
+into size-classed storage retained by a stream-local pool (at most 16 MiB and 12 buffers per
+bucket); CarLife wraps its already owned access units without another copy. Only `length` bytes
+are valid, independent of storage capacity. The frame queue preserves TCP backpressure. A queued,
+surface-held or codec-pending frame remains owned until it is copied into a MediaCodec input
+buffer, rejected, or closed; queue and decoder shutdown return every outstanding payload.
+
+CarPlay PCM microphone defaults select the longest 20/10/5 ms packet that fits one 1500-byte
+link MTU. An explicit phone sample count remains exact; only a count exceeding the UDP payload
+limit is rejected. Capture requests the negotiated rate through the public Android recorder and
+retains the 16 kHz path when rate initialization fails. Reads cover one capture frame, while the
+Opus RTP clock remains 48 kHz. No user-settings schema or extra audio-format menu is involved.
+
+The iAP2 link and CSM queues each permit 1024 control messages while keeping their 1 MiB byte
+limits. The intermediary link-engine event budget accommodates those bounded queues in a single
+read burst. USBMUX TCP receive bytes are separately capped at 32 MiB per connection, allowing the
+existing 16 MiB artwork limit plus framing and reader lag. Overflow fails and resets the reliable
+stream rather than acknowledging or silently dropping undelivered bytes.
+
 There is no generic `core` module. AirPlay, iAP2, MFi, Apple USB/NCM, CarPlay VPN,
 CarPlay media-session integration and CarPlay orchestration are now physically owned by
 `protocol-carplay`; their existing package names remain protocol-internal implementation
@@ -231,6 +250,12 @@ Apple-heavy `core` module for Android Bluetooth. The GKUI adapter maps only its 
 UUIDs to GOC services and rejects an unknown endpoint with a typed transport failure instead of
 silently falling back.
 
+On E01, the exact profile and trusted system Bluetooth package select the GOC SPP backend;
+they do not establish that a particular SPP connection will succeed. GKUI's `READY` result
+allows discovery and connection to proceed without a separate service health check. The
+actual connection reports transport failures. Add startup probing or fallback only if an
+observed failure justifies it.
+
 ### Manufacturer, platform and model
 
 Vehicle identity is a tuple of manufacturer, platform architecture, model and system family.
@@ -244,28 +269,28 @@ Profiles describe immutable facts, calibration and defaults, not factory names.
 - Ambiguous profile matches are rejected rather than resolved by list order.
 - Unknown hardware receives standard public Android capabilities.
 
-`platform-host` defines the generic registration, plan and composed-adapter contracts.
-`platform-gkui` and `platform-byd` own their complete resolver, registration and materialization
-logic. The Android application composition root only lists their registration objects; it contains
-no vendor detection, capability or materialization logic. Generic capability resolution must not
-call a vendor integration directly or assume all OEM capabilities come from one platform. Adapters
-expose narrow vehicle semantics such as steering input, navigation guidance and lighting control.
+`vehicle-profiles` owns the shipped vehicle data and exact Android build matches. `platform-host`
+defines the generic router, registration and plan contracts. The application composition root
+supplies the catalog and lists the platform registrations. `platform-gkui` and `platform-byd`
+receive an already matched profile, verify the runtime, and provide implementations; they do not
+choose a vehicle profile. Adapters expose narrow vehicle semantics such as steering input,
+navigation guidance and lighting control.
 No protocol/UI × manufacturer × model class hierarchy is permitted.
 
 Materialized ports are grouped by ownership and lifetime rather than accumulated in one flat
 nullable dependency bag. `ProjectionPlatformPorts` owns network, Bluetooth, projection audio,
-guidance and recovery ports. `VehiclePlatformPorts` owns vehicle input/output, diagnostics and
+guidance and recovery ports. `VehiclePlatformPorts` owns vehicle input/output and
 status ports. Standard Android and OEM registrations construct the same two explicit groups.
 
 Platform selection is indexed rather than probe-based:
 
 1. `HeadUnitBuildIdentity` captures the immutable Android `Build` fields once.
 2. Its normalized brand and fingerprint namespace form a `HeadUnitPlatformRouteKey`.
-3. `HeadUnitPlatformRouter` performs one map lookup and invokes only the selected registration.
-4. The selected platform verifies trusted package/service evidence, resolves a normalized
-   `HeadUnitIdentity`, and discovers only capabilities declared by that profile.
-5. A missing route or failed trusted verification falls back directly to standard Android; another
-   vendor resolver is never tried.
+3. `HeadUnitPlatformRouter` performs one map lookup to select a platform candidate.
+4. The router finds the exact static profile in the product catalog and passes it to that candidate.
+   The platform verifies trusted package/service evidence for declared capabilities.
+5. A missing route, missing exact profile or failed trusted verification falls back to standard
+   Android. No other vendor implementation is tried.
 
 Route keys must be unique at router construction. They are candidate selectors, not proof that
 private platform capabilities are safe to use.
@@ -282,30 +307,40 @@ Static vehicle facts now have an explicit hierarchical catalog:
 - the result is still an immutable `HeadUnitProfile`, so protocols and UI do not depend on hierarchy
   internals or implementation class names.
 
-Shipped platform facts are repository-owned schema data in each platform module's
-`src/main/head-unit-profiles.json`. `GenerateHeadUnitProfilesTask` validates schema version,
-unknown fields, enum values, complete parent chains, duplicate exact identities and capability
-ownership during the build, then emits the explicit Kotlin catalog consumed by that module.
-Generated output stays under `build/` and is never committed. Runtime performs only indexed exact
-lookup; it never scans JSON, reflects over classes or loads implementation names from profile data.
+Shipped model facts live together in `vehicle-profiles/head-unit-profiles.json`.
+`GenerateHeadUnitProfilesTask` validates schema version, unknown fields, enum values, parent
+chains, overlapping build matches and capability ownership, then emits the typed catalog.
+Generated output stays under `build/` and is never committed. Runtime checks the build against
+the compiled selectors and looks up the matching profile by ID; it never parses JSON or loads
+implementation names from profile data.
 The validated manufacturer → platform → model → exact variant hierarchy is the single profile
-abstraction.
+abstraction. See [Adding a head unit](head-unit-integration.md) for the integration checklist.
 
 The replacement product hierarchy is tested with ten manufacturers, five platforms per
 manufacturer, twenty models per platform and two variants per model (2,000 exact variants).
 Construction materializes none of them; exact resolution materializes and caches only the selected
-variant. Existing platform registrations can move to this catalog independently while preserving
-their verified selectors.
+variant. Platform registrations do not own copies of the catalog.
 
 AMap standard navigation broadcast encoding is implemented by
 `platform-android`'s `AmapStandardBroadcastNavigationGuidanceSink`. The adapter contains no GKUI,
 model identity or vendor API; it only translates `NavigationGuidance` to
 `AUTONAVI_STANDARD_BROADCAST_SEND`. The GKUI module owns the decision to inject this generic
-adapter, while generic host composition only consumes the resulting `NavigationGuidanceSink` port
-and otherwise falls back to `NoOpNavigationGuidanceSink`. No model-specific profile gate is
-involved. GE13 firmware provides receiver-path evidence through
-`ecarx.naviservice`, whose
-`AmapBroadcastReceiver` forwards the broadcast into `DimInteraction`/`INaviInteraction`.
+adapter, while generic host composition only consumes the resulting `NavigationGuidanceSink` port.
+E01 declares `HUD_NAVIGATION`; GKUI supplies the sink only for a profile that declares it. The
+shared HUD setting controls whether either protocol uses that sink for a session. Without a sink,
+the host hides the toggle and the protocols do not subscribe to HUD guidance. The model does not
+name the AMap implementation.
+
+E01's OEM navigation audio route uses Android AudioFocus to identify navigation on stream 10.
+It requests `MAY_DUCK` during navigation in both `MIX` and `DUCK` modes and releases it when the
+navigation stream ends. The audio policy switch sets `NAVI_MIX_SWITCH` to `0` for direct mixing
+or `1` for automatic ducking. Valid system values initialize the switch and are not overwritten
+at session startup. The adapter reads back after a user change; an unreadable or mismatched value
+does not confirm it. E01's `facts.audio` declares stream 9 for Siri and CarLife voice, stream 6 for CarPlay calls, and
+stream 10 with focus required for navigation mixing.
+Speech requests transient focus on its playback stream; calls take priority over Siri. A held focus on E01 does not
+mean music is being ducked. This exception applies to E01's OEM adapter, not the standard
+Android audio route.
 
 The first BYD registration is deliberately narrower: a 2024 Tang DiLink 5 centre-screen profile
 based on DiPlay's documented 2560×1440 vehicle evidence. It contributes display/performance
@@ -339,6 +374,8 @@ projection session; a rejected live update leaves the previous setting in effect
 keeps the opening baseline and current draft, owns persistence checkpoints,
 preserves invalid drafts without silently normalizing them, and gives Save/Cancel/Close
 deterministic semantics. Both current protocol hosts use the same transaction controller.
+Incomplete manual hotspot fields stay in the open draft; saving keeps the last valid hotspot
+fields and persists unrelated edits. Starting a connection validates only that method's network.
 Calibration is a protocol field in the document; image bytes remain a private binary asset.
 
 `GeekPlayUiMountController` owns the single mounted `HostUiShell`, preserves navigation on
@@ -355,6 +392,42 @@ object. `RetainedHeadUnitNetworkOwner` therefore lives in `platform-android`; Ca
 retains a validated lease for its reconnect window, while any competing protocol crosses the same
 release barrier before opening transport. Discovery, bootstrap and retry policies remain inside
 their protocol verticals.
+CarLife surfaces a failed network restore separately from session stop completion, so a restore
+warning does not keep an ended session in the ownership slot.
+
+CarLife authentication and content encryption are separate. The original statistics, device-info
+and Boolean-result/ACK handshake remains a supported plaintext path. Peers that answer the HU
+phone-proof challenge use the verified path; a failed proof cannot switch to the Boolean path.
+Both paths share one session and the same media/transport implementation.
+
+`CONTENT_ENCRYPTION=0` selects plaintext; `1` permits RSA/AES negotiation only when the HU also
+supports it. An empty feature request or absent declaration keeps the original plaintext path.
+After proof authentication, the HU ACK precedes the peer's feature list; no unsolicited `1`
+is sent before that list. The RSA request is accepted only after a selected `1` was returned.
+There is no timeout-based mode guess or brand/vehicle switch. The chosen mode is fixed
+for the session; conflicting declarations fail with CL-205 rather than renegotiating live data.
+
+The RSA-2048 key is session-local and discarded after the wrapped AES key is installed. Installing
+the key does not enable encryption: the empty key ACK and encryption-enable confirmation remain
+plaintext. After the phone's empty encryption-ready message, the HU sends `0x1806f` before encrypted
+video initialization. Handshake replies await actual transport delivery, and application input
+is not admitted until initialization replies have been sent and the session becomes active.
+The phone's empty key confirmation may be unsealed or a single sealed AES block; only that exact
+pending-key message is decoded before activation. Invalid/nonempty confirmations fail without a
+plaintext parsing retry. No other packet activates or implicitly selects encryption.
+
+`CarLifeHandshake` owns the cipher lifetime. Outbound bodies are encrypted before the transport
+snapshots them, and inbound bodies are decrypted before protocol, navigation or media consumers.
+Headers and per-channel ordering remain unchanged; command, touch and DATA use eight-byte inner
+headers. Handshake replies await actual transport delivery, so a rejection is not lost during
+close. Invalid proof uses CL-203; key/decryption failures use non-retryable CL-205 and never fall
+back to treating ciphertext as plaintext. Empty keepalives carry no encrypted body in either mode.
+
+The MD5 proof and AES/ECB/PKCS5 construction are wire-compatibility requirements, not hardware
+certification or authenticated encryption. AES padding checks cannot detect every ciphertext
+modification. There is no persistent CarLife key or additional user-settings toggle.
+USB/Wi-Fi peer tests and an API 22 smoke check do not establish every phone component's real
+audio/video compatibility; current phone and head-unit acceptance remains necessary.
 
 The canonical Activity mounts one protocol-neutral `HostStore`. It owns lifecycle dispatch while
 the selected protocol coordinator remains a typed delegate; the Activity no longer treats a
@@ -371,9 +444,6 @@ It also owns the single product/protocol settings controller, projection applica
 input adapter, discovery presenter, presentation mount controller and UI mount controller. The
 Activity therefore contains lifecycle routing only; protocols receive shared host resources
 through this one store.
-Read-only head-unit diagnostics follow the same rule: one `HeadUnitDiagnosticsCoordinator` owns
-collection, serialization and the last verified snapshot. Protocol coordinators only observe that
-product state; switching protocol does not duplicate work or discard the latest diagnostics.
 Projection-controller maintenance likewise exposes one product-owned snapshot plus guarded repair
 and original-restore commands; protocol coordinators no longer mirror maintenance state or
 reimplement destructive-operation eligibility.
@@ -417,11 +487,11 @@ typed confirm/decline callbacks.
 The destructive repair and “restore original projection controller” confirmations are similarly
 owned by `ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
 product-level maintenance coordinator when the user confirms.
-Vehicle-lighting settings, diagnostics and controller-maintenance UI snapshots are observed and
+Vehicle-lighting settings and controller-maintenance UI snapshots are observed and
 mapped once by the store-owned `HostSettingsSupportController`. Protocol coordinators receive the
 same product support state and submit narrow commands without duplicating product-level observers.
 The same product controller also executes shared maintenance commands such as opening Android
-settings and refreshing diagnostics; protocol callbacks remain only for protocol-specific exit
+settings and inspecting the projection controller; protocol callbacks remain only for protocol-specific exit
 and destructive-confirmation UX.
 CarPlay's safe-area and artwork draft is owned by one protocol-private
 `CarPlaySettingsAssets` transaction. It does not attempt to generalize assets for protocols that do
@@ -531,20 +601,59 @@ all sections use the same `SettingsSchema` validation and JSON Schema 2020-12 ge
 `SettingsDocument` is the unit of persistence, so a save never updates product and protocol files
 separately. Explicit IDs still scope connection methods and protocol values.
 
-On first run with this storage format, the app reads the legacy preference namespaces and CarPlay
-calibration, without changing or deleting them. Loading an older or newer JSON version preserves
-fields whose existing names, types and constraints are compatible. Unrecognized or incompatible
-fields fall back individually; removed protocol/method IDs repair only their own preferences.
-Changing a field's meaning or name requires an explicit migration. An original JSON document is
-preserved before a compatibility rewrite. Device discoveries, pairings, detected display maxima,
-recovery journals and artwork bytes are not settings exports and remain under their own owners.
+On first run the app uses defaults; it does not import pre-release preference namespaces or
+calibration files. Loading a settings JSON document preserves fields whose names, types and
+constraints match the current schema. Incompatible fields fall back individually, and unknown
+protocol/method IDs repair only their own preferences. An invalid document is preserved before a
+repair. Device discoveries, pairings, detected display maxima, recovery journals and artwork
+remain under their own owners. Live OEM navigation state is read by the settings entry point,
+not by the document store.
 
-Network provisioning values use `ProjectionNetworkSettings`, but persistence is keyed by exact
-`ConnectionMethodKey` under `method_network.<protocol>.<method>.*`. Protocol-specific bootstrap
-options remain protocol-owned. Selecting or editing a CarLife hotspot therefore cannot silently
-change a later CarPlay or Wi-Fi Direct plan.
+A connection method stores only its network mode under `method_network.<protocol>.<method>.mode`.
+`HEAD_UNIT_HOTSPOT` is the user's choice of the head unit hotspot, independent of how it is
+provided. `HostNetworkPolicy` resolves this to a single `HeadUnitNetworkRequest` for either
+protocol: `SYSTEM_HOTSPOT` uses the platform's live credentials; `MANUAL_HOTSPOT` uses the
+shared `manual_hotspot.*` settings. Wi-Fi Direct and LocalOnlyHotspot do not consume the manual
+configuration. The protocol adds only its own Wi-Fi Direct bootstrap data.
 
 ## Acceptance and extension status
+
+Wireless CarPlay resolves live addresses only on the interface owned by its network lease. It
+keeps the primary address plus one address of the other family; link-local IPv6 includes that
+interface's scope. One attachment binds separate listeners to those specific IPv4/IPv6 addresses
+on product port 7749. There is no wildcard listener, port search or implicit dual-stack assumption.
+All selected listeners must bind before discovery starts; a partial failure closes every listener
+and reports the failed address/port without publishing an endpoint that is not served.
+
+Bonjour uses interface-bound mDNS for each served address, including API 21/22. Each discovery
+callback selects the matching peer family and probes from that same local address/scope. iAP2
+receives the same address list and port; the host scope suffix is not sent to the phone. Endpoint
+credentials and public accessory identity remain under their existing owners. Disconnect closes
+all listeners and mDNS instances. The wired NCM/TUN path still binds its one IPv6 address.
+
+The pinned JmDNS jar is build-patched only at its multicast socket constructor to use
+`SharedMdnsSocket.open`: create unbound, enable address reuse, then bind. API 21/22 otherwise
+binds before reuse is enabled, preventing the second mDNS instance from sharing UDP 5353.
+The patch validates the expected bytecode shape and fails if upstream construction changes;
+it does not alter DNS parsing, announcements, ports or recovery. Interface mode never acquires
+the competing Android NSD service. Build output stays under the module's build directory.
+
+CarPlay has an opt-in `car_bluetooth_audio_enabled` protocol setting, shared by its wired and
+wireless methods. It compiles to a display-only AirPlay declaration without audio formats,
+latencies or audio feature bits. Local microphone capture, advanced audio mapping and packet
+capture are disabled in the effective plan, without erasing their saved preferences. The OEM
+navigation adapter is not prepared or written for this session. Siri and display input remain
+available; media inputs are declined before the asynchronous vehicle router takes ownership,
+and the Android now-playing session publishes metadata without playback controls. The original
+car Bluetooth/AVRCP path owns playback. Wireless handoff closes only the projection bootstrap
+and skips OEM HFP/A2DP profile release. This does not pair Bluetooth or force iOS audio routing;
+the user must select the original Bluetooth audio source. Protocol settings stay locked during
+a connection, and switching modes takes effect after saving while disconnected and reconnecting.
+
+Electric-vehicle identification includes GB/T DC and AC `SupportedChargingConnectors` values
+5 and 6. All currently supported electric vehicles use this China-market policy; there is no
+connector enum, profile field or settings choice. Existing fresh-status availability rules
+remain in place, and combustion/hybrid types are not advertised as electric vehicles.
 
 The shipped protocols use one GeekPlay presentation and one projection Activity. A new protocol
 supplies its descriptor, exact-method discovery/start policy, runtime session, presentation port

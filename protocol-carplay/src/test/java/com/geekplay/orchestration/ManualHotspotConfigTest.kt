@@ -1,5 +1,8 @@
 package com.geekplay.orchestration
 
+import com.geekplay.configuration.ManualHotspotBand
+import com.geekplay.configuration.isManualHotspotChannelCompatible
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

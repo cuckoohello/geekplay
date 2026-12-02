@@ -1,7 +1,5 @@
 package com.geekplay.vehicle
 
-import com.geekplay.vehicle.status.VehicleStatusProfile
-
 @JvmInline
 value class HeadUnitProfileId(val value: String) {
     init {
@@ -75,6 +73,7 @@ enum class HeadUnitOrientation {
 }
 
 data class HeadUnitDisplayProfile(
+    /** Optional UI regression-test size; runtime geometry always comes from the actual window. */
     val referenceSize: DisplaySize? = null,
     val orientation: HeadUnitOrientation = HeadUnitOrientation.ADAPTIVE,
 )
@@ -94,6 +93,24 @@ data class HeadUnitPresentationProfile(
     }
 }
 
+data class HeadUnitAudioProfile(
+    val assistantStreamType: Int? = null,
+    val phoneStreamType: Int? = null,
+    val navigation: HeadUnitNavigationAudioProfile? = null,
+) {
+    init {
+        require(assistantStreamType == null || assistantStreamType >= 0)
+        require(phoneStreamType == null || phoneStreamType >= 0)
+    }
+}
+
+data class HeadUnitNavigationAudioProfile(
+    val streamType: Int,
+    val focusRequiredForMix: Boolean,
+) {
+    init { require(streamType >= 0) }
+}
+
 data class HeadUnitPerformanceProfile(
     val mainMediaAudioBufferDurationMs: Int = 300,
     val targetVideoFrameRate: Int = 60,
@@ -110,12 +127,12 @@ data class HeadUnitPerformanceProfile(
  * Runtime-gated capabilities require both a static declaration and trusted live evidence.
  */
 enum class HeadUnitCapability(val runtimeGated: Boolean) {
-    OEM_VOICE_INPUT(false),
+    PLATFORM_VOICE_INPUT_SOURCE(false),
     EXTERNAL_WIRELESS_BLUETOOTH(true),
     OEM_PRIVATE_SOFT_AP_CONTROL(true),
     OEM_NAVIGATION_MIXING(true),
-    READ_ONLY_PLATFORM_DIAGNOSTICS(false),
-    CENTER_CONSOLE_MEDIA_INPUT(false),
+    HUD_NAVIGATION(false),
+    PLATFORM_MEDIA_INPUT_SOURCE(false),
     VEHICLE_STATUS(true),
     DAYTIME_RUNNING_LIGHT_CONTROL(true),
     EXTERNAL_PROJECTION_CONTROLLER_RECOVERY(true),
@@ -163,7 +180,8 @@ data class HeadUnitProfile(
     val presentation: HeadUnitPresentationProfile = HeadUnitPresentationProfile(),
     val performance: HeadUnitPerformanceProfile = HeadUnitPerformanceProfile(),
     val capabilities: HeadUnitCapabilityProfile = HeadUnitCapabilityProfile(),
-    val vehicleStatus: VehicleStatusProfile? = null,
+    val vehicle: VehicleProfile? = null,
+    val audio: HeadUnitAudioProfile = HeadUnitAudioProfile(),
 ) {
     val declaredCapabilities: Set<HeadUnitCapability>
         get() = capabilities.declared

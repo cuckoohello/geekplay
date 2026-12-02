@@ -14,7 +14,7 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import com.geekplay.platform.gkui.GkuiHeadUnitResolver
+import com.geekplay.platform.gkui.GkuiRuntimeVerifier
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.input.VehicleInputSource
@@ -227,6 +227,6 @@ class E01CenterKeyInputSource(
         internal val SERVICE_COMPONENT = ComponentName(SERVICE_PACKAGE, SERVICE_CLASS)
 
         internal fun isTrustedSystemService(applicationInfo: ApplicationInfo?): Boolean =
-            applicationInfo?.let(GkuiHeadUnitResolver::isSystemApplication) == true
+            applicationInfo?.let(GkuiRuntimeVerifier::isSystemApplication) == true
     }
 }

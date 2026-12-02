@@ -13,13 +13,12 @@ import com.geekplay.vehicle.DisplaySize
  * CarPlay field definitions use the product-wide JSON Schema and compatibility rules.
  */
 object CarPlaySettingsCodec {
-    const val KEY_SCHEMA_VERSION = "carplay_settings_schema_version"
-    const val CURRENT_SCHEMA_VERSION = 1
 
     private const val KEY_DISPLAY_SCALE_TENTHS = "display_scale_tenths"
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER_ENABLED = "hevc_software_decoder_enabled"
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
+    private const val KEY_CAR_BLUETOOTH_AUDIO_ENABLED = "car_bluetooth_audio_enabled"
     private const val KEY_AUDIO_PACKET_CAPTURE_ENABLED = "audio_packet_capture_enabled"
     private const val KEY_MICROPHONE_GAIN_PERCENT = "microphone_gain_percent"
     private const val KEY_MANUFACTURER = "manufacturer"
@@ -37,6 +36,7 @@ object CarPlaySettingsCodec {
         KEY_HEVC_ENABLED to SettingsSchema.BooleanValue,
         KEY_HEVC_SOFTWARE_DECODER_ENABLED to SettingsSchema.BooleanValue,
         KEY_ADVANCED_AUDIO_CHANNEL_MAPPING to SettingsSchema.BooleanValue,
+        KEY_CAR_BLUETOOTH_AUDIO_ENABLED to SettingsSchema.BooleanValue,
         KEY_AUDIO_PACKET_CAPTURE_ENABLED to SettingsSchema.BooleanValue,
         KEY_MICROPHONE_GAIN_PERCENT to SettingsSchema.IntegerValue(80, 200),
         KEY_MANUFACTURER to SettingsSchema.StringValue(),
@@ -83,6 +83,10 @@ object CarPlaySettingsCodec {
                         KEY_AUDIO_PACKET_CAPTURE_ENABLED,
                         normalizedDefaults.audioPacketCaptureEnabled,
                     ),
+                carBluetoothAudioEnabled = compatible.boolean(
+                    KEY_CAR_BLUETOOTH_AUDIO_ENABLED,
+                    normalizedDefaults.carBluetoothAudioEnabled,
+                ),
                 microphoneGainPercent =
                     compatible.int(
                         KEY_MICROPHONE_GAIN_PERCENT,
@@ -117,6 +121,7 @@ object CarPlaySettingsCodec {
             KEY_HEVC_ENABLED to normalized.hevcEnabled,
             KEY_HEVC_SOFTWARE_DECODER_ENABLED to normalized.hevcSoftwareDecoderEnabled,
             KEY_ADVANCED_AUDIO_CHANNEL_MAPPING to normalized.advancedAudioChannelMapping,
+            KEY_CAR_BLUETOOTH_AUDIO_ENABLED to normalized.carBluetoothAudioEnabled,
             KEY_AUDIO_PACKET_CAPTURE_ENABLED to normalized.audioPacketCaptureEnabled,
             KEY_MICROPHONE_GAIN_PERCENT to normalized.microphoneGainPercent,
             KEY_MANUFACTURER to normalized.manufacturer,

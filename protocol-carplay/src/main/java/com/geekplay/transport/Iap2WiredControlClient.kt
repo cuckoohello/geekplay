@@ -43,7 +43,7 @@ class Iap2WiredControlClient(
 
         val bringUpDeadlineNanos = deadlineAfter(bringUpTimeoutMillis)
         val identified = identification.withVehicleStatusFrom(vehicleStatusSource)
-        if (identified.vehicleStatusProfile != identification.vehicleStatusProfile) {
+        if (identified.vehicleProfile != identification.vehicleProfile) {
             onProgress("iap2 vehicle status unavailable during identification")
         }
         Iap2IdentificationClient(session).identify(
@@ -247,7 +247,7 @@ class Iap2WiredControlClient(
                 val available = availability?.available
                 val transport = availability?.identifier
                 "iap2 4300 wiredAvailable=$available usbTransport=${transport ?: "none"}"
-            } catch (error: RuntimeException) {
+            } catch (error: Exception) {
                 "iap2 4300 decode failed: ${error.message}"
             }
         }

@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "manufacturers": [
+    {
+      "id": "geely",
+      "facts": {
+        "presentation": {
+          "defaultVehicleName": "GEELY",
+          "defaultDarkAppearance": true
+        }
+      }
+    },
+    {
+      "id": "byd",
+      "facts": {
+        "presentation": {
+          "defaultVehicleName": "BYD Tang"
+        }
+      }
+    }
+  ],
+  "platforms": [
+    {
+      "manufacturer": "geely",
+      "id": "ge13",
+      "systemFamily": "gkui",
+      "facts": {
+        "capabilities": [
+          "EXTERNAL_WIRELESS_BLUETOOTH"
+        ]
+      }
+    },
+    {
+      "manufacturer": "byd",
+      "id": "dilink-5-center",
+      "systemFamily": "dilink-5",
+      "facts": {
+        "display": {
+          "widthPixels": 2560,
+          "heightPixels": 1440,
+          "orientation": "ADAPTIVE"
+        },
+        "performance": {
+          "mainMediaAudioBufferDurationMs": 100,
+          "targetVideoFrameRate": 30
+        }
+      }
+    }
+  ],
+  "models": [
+    {
+      "manufacturer": "geely",
+      "platform": "ge13",
+      "id": "e01",
+      "facts": {
+        "display": {
+          "widthPixels": 1920,
+          "heightPixels": 720,
+          "orientation": "FIXED_LANDSCAPE"
+        },
+        "audio": {
+          "assistantStreamType": 9,
+          "phoneStreamType": 6,
+          "navigation": {
+            "streamType": 10,
+            "focusRequiredForMix": true
+          }
+        },
+        "capabilities": [
+          "PLATFORM_VOICE_INPUT_SOURCE",
+          "OEM_PRIVATE_SOFT_AP_CONTROL",
+          "OEM_NAVIGATION_MIXING",
+          "HUD_NAVIGATION",
+          "PLATFORM_MEDIA_INPUT_SOURCE",
+          "VEHICLE_STATUS",
+          "DAYTIME_RUNNING_LIGHT_CONTROL",
+          "EXTERNAL_PROJECTION_CONTROLLER_RECOVERY"
+        ],
+        "vehicle": {
+          "type": "ELECTRIC"
+        }
+      }
+    },
+    {
+      "manufacturer": "byd",
+      "platform": "dilink-5-center",
+      "id": "tang-2024"
+    }
+  ],
+  "variants": [
+    {
+      "profileId": "geely.e01.ge13.gkui",
+      "manufacturer": "geely",
+      "platform": "ge13",
+      "model": "e01",
+      "systemFamily": "gkui",
+      "androidBuild": {
+        "brands": [
+          "NEUSOFT"
+        ],
+        "models": [
+          "E01"
+        ],
+        "devices": [
+          "GE13QJ"
+        ],
+        "fingerprintPrefixes": [
+          "NEUSOFT/"
+        ]
+      }
+    },
+    {
+      "profileId": "byd.tang-2024.dilink-5",
+      "manufacturer": "byd",
+      "platform": "dilink-5-center",
+      "model": "tang-2024",
+      "systemFamily": "dilink-5",
+      "variant": "dilink-5",
+      "androidBuild": {
+        "manufacturers": [
+          "BYD"
+        ],
+        "brands": [
+          "BYD"
+        ],
+        "models": [
+          "Tang",
+          "Tang DM-i",
+          "Tang DM",
+          "Tang EV"
+        ],
+        "devices": [
+          "IVI"
+        ],
+        "fingerprintPrefixes": [
+          "BYD-AUTO/IVI/IVI:"
+        ],
+        "displayContains": [
+          "DiLink 5"
+        ],
+        "minApiLevel": 29
+      }
+    }
+  ]
+}

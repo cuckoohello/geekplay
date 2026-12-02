@@ -142,7 +142,7 @@ internal class CarPlaySessionEventPresenter(
             CarPlayStatus.RunningControl,
             CarPlayStatus.ControlEnded,
             -> HostConnectionStep.STARTING
-            is CarPlayStatus.Failed -> null
+            CarPlayStatus.WiredDeviceDetached, is CarPlayStatus.Failed -> null
         }
 
     private companion object {

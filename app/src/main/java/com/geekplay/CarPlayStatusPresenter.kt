@@ -72,6 +72,7 @@ internal class CarPlayStatusPresenter(
                 )
             CarPlayStatus.RunningControl ->
                 text(R.string.carplay_status_running_control)
+            CarPlayStatus.WiredDeviceDetached -> text(R.string.projection_status_disconnected)
             CarPlayStatus.ControlEnded ->
                 text(R.string.carplay_status_control_ended)
             is CarPlayStatus.Failed ->

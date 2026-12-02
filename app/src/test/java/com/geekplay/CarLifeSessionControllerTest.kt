@@ -9,6 +9,7 @@ import com.geekplay.media.host.HostProtocolPresentationCatalog
 import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.projection.ProtocolId
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
+import com.geekplay.protocol.carlife.CarLifeConnectionException
 import com.geekplay.protocol.carlife.CarLifeCloseResult
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeFailureKind
@@ -107,6 +108,27 @@ class CarLifeSessionControllerTest {
     }
 
     @Test
+    fun timedOutRestartStillReportsTheFinalRestoreFailureAfterTheTimeout() {
+        val failure = CarLifeConnectionException(CarLifeFailureKind.NETWORK_RELEASE_FAILED, "Wi-Fi stayed off")
+        val session = FakeCarLifeSession(DisplaySize(1_280, 720)).apply {
+            closeResults += CarLifeCloseResult(completed = false, exceededWarningTimeout = true)
+            closeResults += CarLifeCloseResult(completed = true, exceededWarningTimeout = false, networkRestoreFailure = failure)
+        }
+        sessions += session
+        controller.start(wirelessRequest(session.displaySize))
+
+        controller.stop { result ->
+            assertEquals(StopProjectionResult.Incomplete(true), result)
+            assertTrue(events.failures.isEmpty())
+        }
+        // The inline completion executor delivers the late result before stop() returns.
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(controller.hasConnection)
+        assertEquals(listOf(CarLifeFailure(CarLifeFailureKind.NETWORK_RELEASE_FAILED, "Wi-Fi stayed off")), events.failures)
+    }
+
+    @Test
     fun detachingTheSessionClearsControllerOwnedScreenState() {
         val session = FakeCarLifeSession(DisplaySize(1_280, 720))
         sessions += session
@@ -182,6 +204,7 @@ class CarLifeSessionControllerTest {
         var startCalls = 0
         var attachCalls = 0
         var closeCalls = 0
+        val closeResults = ArrayDeque<CarLifeCloseResult>()
         lateinit var observer: CarLifeSessionObserver
 
         override fun start() {
@@ -214,7 +237,7 @@ class CarLifeSessionControllerTest {
 
         override fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult {
             closeCalls += 1
-            return CarLifeCloseResult(
+            return closeResults.pollFirst() ?: CarLifeCloseResult(
                 completed = true,
                 exceededWarningTimeout = false,
             )

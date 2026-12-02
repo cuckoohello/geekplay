@@ -46,7 +46,10 @@ sealed interface StopProjectionResult {
     data object NoSession : StopProjectionResult
     data object AlreadyStopping : StopProjectionResult
     data object NotOwner : StopProjectionResult
-    data class Stopped(val exceededWarningTimeout: Boolean) : StopProjectionResult
+    data class Stopped(
+        val exceededWarningTimeout: Boolean,
+        val cleanupFailure: Throwable? = null,
+    ) : StopProjectionResult
     data class Incomplete(val exceededWarningTimeout: Boolean) : StopProjectionResult
 }
 
@@ -82,11 +85,14 @@ class ProjectionApplication(
         private set
     @Volatile var userDisconnectInProgress: Boolean = false
         private set
+    @Volatile var userDisconnectCleanupFailure: Throwable? = null
+        private set
 
     fun allowExplicitConnection(): Boolean = synchronized(lifecycleLock) {
         if (userDisconnectInProgress || phase == ProjectionPhase.STOPPING ||
             phase == ProjectionPhase.RECOVERING) return@synchronized false
         userDisconnected = false
+        userDisconnectCleanupFailure = null
         true
     }
 
@@ -97,17 +103,23 @@ class ProjectionApplication(
     }
 
     /** Revokes pending starts before asynchronous teardown, irrespective of the UI entry point. */
-    fun disconnectByUser(warningTimeoutMillis: Long = 4_000L) {
-        val protocol = synchronized(lifecycleLock) {
+    fun disconnectByUser(warningTimeoutMillis: Long = 4_000L) = requestDisconnect(null, warningTimeoutMillis)
+
+    private fun requestDisconnect(expected: OwnedProjectionSession?, warningTimeoutMillis: Long = 4_000L) {
+        val handle = synchronized(lifecycleLock) {
+            val active = owner.current() as? OwnedProjectionSession
+            if (expected != null && active !== expected) return
             userDisconnected = true
             if (userDisconnectInProgress) return
             userDisconnectInProgress = true
-            activeMethod?.protocol
+            if (active != null) userDisconnectCleanupFailure = null
+            active?.let(::deactivateVehicleInputLocked)
+            active?.let { ProjectionSessionHandle(it.connectionMethod, it.sessionIdentity) }
         }
         publishUserDisconnect()
         stopCompletionExecutor.execute {
             try {
-                if (protocol != null) stopProtocol(protocol, warningTimeoutMillis)
+                if (handle != null) stop(handle, warningTimeoutMillis)
                 val state = recoveryMachine.state
                 when (state) {
                     is ProjectionRecoveryState.AwaitConfirmation -> declineRecovery(state.caseId)
@@ -311,6 +323,8 @@ class ProjectionApplication(
                         observer.onEnded()
                     }
 
+                    override fun onPhysicalTransportDisconnected() = requestDisconnect(owned)
+
                     override fun onFailure(error: Throwable) {
                         observer.onFailure(error)
                     }
@@ -336,6 +350,7 @@ class ProjectionApplication(
         object : ProjectionSessionLifecycleObserver {
             override fun onActive() = activateVehicleInput(source)
             override fun onEnded() = deactivateVehicleInput(source)
+            override fun onPhysicalTransportDisconnected() = requestDisconnect(source)
             override fun onFailure(error: Throwable) = deactivateVehicleInput(source)
             override fun onControllerFailure(failure: ProjectionControllerFailure) =
                 run {
@@ -609,18 +624,18 @@ class ProjectionApplication(
             }
         }
         recoveryExecutor.execute {
-            if (reconnecting != null) {
-                val close = runCatching {
-                    reconnecting.closeAndAwait(Long.MAX_VALUE).completed
-                }.getOrDefault(false)
-                if (!close) return@execute
-            }
+            val close = runCatching { reconnecting?.closeAndAwait(Long.MAX_VALUE) }.getOrElse { return@execute }
+            if (close?.completed == false) return@execute
+            val reconnectDetail = error.message ?: error.javaClass.simpleName
+            val cleanup = close?.cleanupFailure
             dispatchRecovery(
                 ProjectionRecoveryEvent.ActionFailed(
                     caseId = caseId,
                     failure = ProjectionRecoveryFailure(
                         code = "projection-reconnect-failed",
-                        detail = error.message ?: error.javaClass.simpleName,
+                        detail = if (cleanup == null) reconnectDetail else {
+                            "$reconnectDetail; cleanup: ${cleanup.message ?: cleanup.javaClass.simpleName}"
+                        },
                         disposition =
                             ProjectionRecoveryFailureDisposition.AUTOMATIC_ROLLBACK,
                     ),
@@ -862,16 +877,31 @@ class ProjectionApplication(
             return
         }
         if (closeResult.completed) {
-            acquireRecoveryOwnership(effect.caseId, stop)
+            finishRecoveryStop(effect.caseId, stop, closeResult)
         } else {
             stopCompletionExecutor.execute {
-                val completed = runCatching {
-                    stop.session.closeAndAwait(Long.MAX_VALUE).completed
-                }.getOrDefault(false)
-                if (completed) {
-                    acquireRecoveryOwnership(effect.caseId, stop)
+                val result = runCatching { stop.session.closeAndAwait(Long.MAX_VALUE) }.getOrNull()
+                if (result?.completed == true) {
+                    finishRecoveryStop(effect.caseId, stop, result)
                 }
             }
+        }
+    }
+
+    private fun finishRecoveryStop(
+        caseId: ProjectionRecoveryCaseId,
+        stop: RecoveryStop,
+        result: ProjectionSessionCloseResult,
+    ) {
+        val failure = result.cleanupFailure
+        if (failure == null) {
+            acquireRecoveryOwnership(caseId, stop)
+        } else {
+            finishStop(stop.lease, result)
+            synchronized(lifecycleLock) { recoverySources.remove(caseId) }
+            // Only preflight ran: release its journal without performing a firmware rollback.
+            runCatching { recoveryBackend.release(stop.plan, ProjectionRecoveryReleaseOutcome.DECLINED) }
+            failRecoveryStop(caseId, failure.message ?: failure.javaClass.simpleName)
         }
     }
 
@@ -974,12 +1004,14 @@ class ProjectionApplication(
     fun stop(
         expected: ProjectionSessionHandle,
         warningTimeoutMillis: Long,
+        onDeferredCleanupFailure: ((Throwable) -> Unit)? = null,
     ): StopProjectionResult =
         stopOwned(
             expectedProtocol = expected.protocolId,
             expectedMethod = expected.connectionMethod,
             expectedSession = expected.identity,
             warningTimeoutMillis = warningTimeoutMillis,
+            onDeferredCleanupFailure = onDeferredCleanupFailure,
         )
 
     private fun stopOwned(
@@ -987,6 +1019,7 @@ class ProjectionApplication(
         expectedMethod: ConnectionMethodKey?,
         expectedSession: ProjectionSessionIdentity?,
         warningTimeoutMillis: Long,
+        onDeferredCleanupFailure: ((Throwable) -> Unit)?,
     ): StopProjectionResult {
         require(warningTimeoutMillis >= 0) { "warningTimeoutMillis must not be negative" }
         val lease = synchronized(lifecycleLock) {
@@ -1013,22 +1046,24 @@ class ProjectionApplication(
         val projection = lease.session as OwnedProjectionSession
         val closeResult = projection.closeAndAwait(warningTimeoutMillis)
         if (!closeResult.completed) {
-            finishStopEventually(lease)
+            finishStopEventually(lease, onDeferredCleanupFailure)
             return StopProjectionResult.Incomplete(closeResult.exceededWarningTimeout)
         }
-        finishStop(lease)
-        return StopProjectionResult.Stopped(closeResult.exceededWarningTimeout)
+        finishStop(lease, closeResult)
+        return StopProjectionResult.Stopped(closeResult.exceededWarningTimeout, closeResult.cleanupFailure)
     }
 
     fun stopProtocol(
         protocolId: ProtocolId,
         warningTimeoutMillis: Long,
+        onDeferredCleanupFailure: ((Throwable) -> Unit)? = null,
     ): StopProjectionResult =
         stopOwned(
             expectedProtocol = protocolId,
             expectedMethod = null,
             expectedSession = null,
             warningTimeoutMillis = warningTimeoutMillis,
+            onDeferredCleanupFailure = onDeferredCleanupFailure,
         )
 
     private fun completeFailedStart(session: OwnedProjectionSession) {
@@ -1037,7 +1072,7 @@ class ProjectionApplication(
             ?: error("Failed startup lost Projection Session ownership")
         val closeResult = session.closeAndAwait(0)
         if (closeResult.completed) {
-            finishStop(lease)
+            finishStop(lease, closeResult)
         } else {
             finishStopEventually(lease)
         }
@@ -1045,24 +1080,29 @@ class ProjectionApplication(
 
     private fun finishStopEventually(
         lease: SingleSessionOwner.StopLease<OwnedApplicationOperation>,
+        onDeferredCleanupFailure: ((Throwable) -> Unit)? = null,
     ) {
         val session = lease.session as? OwnedProjectionSession
             ?: error("Only Projection Sessions have asynchronous teardown")
         stopCompletionExecutor.execute {
-            val completed = runCatching {
-                session.closeAndAwait(Long.MAX_VALUE).completed
-            }.getOrDefault(false)
-            if (completed) finishStop(lease)
+            val result = runCatching { session.closeAndAwait(Long.MAX_VALUE) }.getOrNull()
+            if (result?.completed == true) {
+                finishStop(lease, result)
+                result.cleanupFailure?.let { onDeferredCleanupFailure?.invoke(it) }
+            }
         }
     }
 
     private fun finishStop(
         lease: SingleSessionOwner.StopLease<OwnedApplicationOperation>,
+        result: ProjectionSessionCloseResult,
     ) {
-        check(synchronized(lifecycleLock) { owner.finishStop(lease) }) {
-            "Matching Projection Session stop lease was rejected"
+        val notifyDisconnect = synchronized(lifecycleLock) {
+            check(owner.finishStop(lease)) { "Matching Projection Session stop lease was rejected" }
+            if (userDisconnected) userDisconnectCleanupFailure = result.cleanupFailure
+            userDisconnected && !userDisconnectInProgress
         }
-        if (userDisconnected && !userDisconnectInProgress) publishUserDisconnect()
+        if (notifyDisconnect) publishUserDisconnect()
     }
 
     companion object {
@@ -1077,11 +1117,6 @@ class ProjectionApplication(
             }
     }
 }
-
-private data class OwnedCloseResult(
-    val completed: Boolean,
-    val exceededWarningTimeout: Boolean,
-)
 
 private sealed interface OwnedApplicationOperation
 
@@ -1102,8 +1137,8 @@ private class OwnedProjectionSession(
         get() = session.inputSink
     var vehicleInputSession: VehicleInputRouter.Session? = null
 
-    fun closeAndAwait(warningTimeoutMillis: Long): OwnedCloseResult =
-        session.closeAndAwait(warningTimeoutMillis).owned()
+    fun closeAndAwait(warningTimeoutMillis: Long): ProjectionSessionCloseResult =
+        session.closeAndAwait(warningTimeoutMillis)
 }
 
 private class OwnedRecoveryOperation(
@@ -1125,6 +1160,3 @@ private data class RecoveryStop(
     val warningTimeoutMillis: Long,
     val plan: ProjectionRecoveryPlan,
 )
-
-private fun ProjectionSessionCloseResult.owned(): OwnedCloseResult =
-    OwnedCloseResult(completed, exceededWarningTimeout)

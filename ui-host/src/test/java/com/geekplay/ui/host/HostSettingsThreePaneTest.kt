@@ -187,19 +187,18 @@ class HostSettingsThreePaneTest {
     }
 
     @Test
-    fun narrowLabelledRailsKeepTheWholeCloseActionInsideTheRail() {
+    fun narrowLabelledRailsKeepTheWholeBrandReturnActionInsideTheRail() {
         for (width in listOf(600, 800, 1_024)) {
             val settings = create(width = width, height = 480)
             settings.view.layoutAt(width, 480)
             val rail = settings.view.findViewById<ViewGroup>(R.id.host_settings_navigation_rail)
-            val close = rail.descendants().single {
-                it.contentDescription == context.getString(R.string.host_settings_close)
-            }
+            val close = rail.findViewById<View>(R.id.host_settings_brand)
             val bounds = android.graphics.Rect()
             close.getDrawingRect(bounds)
             rail.offsetDescendantRectToMyCoords(close, bounds)
             assertTrue("close action outside ${rail.width}px rail: $bounds", bounds.left >= 0 && bounds.right <= rail.width)
             assertTrue(close.width >= 44 && close.height >= 44)
+            assertTrue(close.isClickable && close.isFocusable)
             settings.close()
         }
     }

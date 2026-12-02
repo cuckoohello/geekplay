@@ -7,7 +7,8 @@ import com.geekplay.airplay.AirPlaySession
 import com.geekplay.airplay.AirPlaySessionListener
 import com.geekplay.airplay.CarPlayMediaEngine
 import com.geekplay.configuration.ProductIdentity
-import com.geekplay.configuration.ProjectionNetworkSettings
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.location.AndroidCarPlayLocationProvider
@@ -27,6 +28,7 @@ import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
+import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
@@ -36,7 +38,8 @@ import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
+import com.geekplay.vehicle.VehicleType
 import com.geekplay.vehicle.status.VehicleStatusSource
 import com.geekplay.vehicle.status.VehicleStatusSourceFactory
 import java.io.Closeable
@@ -74,6 +77,7 @@ interface CarPlaySession : VehicleInputSink {
     val hasActiveAirPlayAttachment: Boolean
 
     fun start()
+    fun observeWiredDeviceDisconnect(observer: () -> Unit) = Unit
     fun attachPresentation(observer: CarPlaySessionObserver): CarPlayPresentation
     fun reconcile(request: CarPlayLaunchRequest)
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
@@ -83,7 +87,7 @@ interface CarPlaySession : VehicleInputSink {
 data class CarPlayLaunchRequest(
     val productIdentity: ProductIdentity,
     val settings: CarPlaySettings,
-    val network: ProjectionNetworkSettings = ProjectionNetworkSettings(),
+    val network: HeadUnitNetworkRequest = HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT),
     val connectionMethod: ConnectionMethodKey = CarPlayConnectionMethods.WIRELESS,
     val capabilities: CarPlayPlatformCapabilities,
     val display: CarPlayDisplayFacts,
@@ -94,6 +98,7 @@ data class CarPlayLaunchRequest(
     val locationReportingEnabled: Boolean = false,
     val diagnosticLoggingEnabled: Boolean = false,
     val preferredWirelessDeviceAddress: String? = null,
+    val hudEnabled: Boolean = true,
 ) {
     init {
         require(connectionMethod.protocol == CARPLAY_PROTOCOL_ID) {
@@ -116,14 +121,17 @@ object CarPlaySessionFactory {
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
         navigationGuidanceSink: NavigationGuidanceSink? = null,
-        vehicleStatusProfile: VehicleStatusProfile? = null,
+        speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+        vehicleProfile: VehicleProfile? = null,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory? = null,
         networkOwner: RetainedHeadUnitNetworkOwner? = null,
     ): CarPlaySession {
         val appContext = context.applicationContext
-        require((vehicleStatusProfile == null) == (vehicleStatusSourceFactory == null)) {
+        require((vehicleProfile == null) == (vehicleStatusSourceFactory == null)) {
             "Vehicle-status profile and source factory must be supplied together"
         }
+        // Only the electric-vehicle extension is implemented; never label another type as EV.
+        val electricVehicle = vehicleProfile?.takeIf { it.type == VehicleType.ELECTRIC }
         requireBundledMfiAssets(appContext)
         val persistentState = CarPlayPersistentState(appContext)
         val sharedNetworkOwner = networkOwner ?: RetainedHeadUnitNetworkOwner(
@@ -142,23 +150,27 @@ object CarPlaySessionFactory {
                         connectionMethod = nextRequest.connectionMethod,
                         capabilities = nextRequest.capabilities,
                         display = nextRequest.display,
-                        navigationAudioPolicy = nextRequest.navigationAudioPolicy,
                         mainMediaAudioBufferDurationMs =
                             nextRequest.mainMediaAudioBufferDurationMs,
                         targetVideoFrameRate = nextRequest.targetVideoFrameRate,
                         locationReportingEnabled = nextRequest.locationReportingEnabled,
-                        vehicleStatusProfile = vehicleStatusProfile,
+                        vehicleProfile = electricVehicle,
                         diagnosticLoggingEnabled = nextRequest.diagnosticLoggingEnabled,
                         preferredWirelessDeviceAddress =
                             nextRequest.preferredWirelessDeviceAddress,
                     ),
                     navigationAudioOutputPlan =
-                        navigationAudioAdapter.apply(nextRequest.navigationAudioPolicy),
-                    navigationGuidanceSink = navigationGuidanceSink,
+                        if (nextRequest.settings.carBluetoothAudioEnabled) {
+                            StandardAndroidNavigationAudioAdapter.prepareOutput(NavigationAudioPolicy.MIX)
+                        } else {
+                            navigationAudioAdapter.prepareOutput(nextRequest.navigationAudioPolicy)
+                        },
+                    navigationGuidanceSink = navigationGuidanceSink.takeIf { nextRequest.hudEnabled },
+                    speechAudioRoutes = speechAudioRoutes,
                     persistentState = persistentState,
                     wirelessBluetoothAdapterFactory = wirelessBluetoothAdapterFactory,
                     headUnitNetworkAdapterFactory = headUnitNetworkAdapterFactory,
-                    vehicleStatusSourceFactory = vehicleStatusSourceFactory,
+                    vehicleStatusSourceFactory = vehicleStatusSourceFactory.takeIf { electricVehicle != null },
                     networkOwner = sharedNetworkOwner,
                 )
             },
@@ -170,6 +182,7 @@ object CarPlaySessionFactory {
         plan: CarPlayEffectivePlan,
         navigationAudioOutputPlan: NavigationAudioOutputPlan,
         navigationGuidanceSink: NavigationGuidanceSink?,
+        speechAudioRoutes: SpeechAudioRoutes,
         persistentState: CarPlayPersistentState,
         wirelessBluetoothAdapterFactory: WirelessBluetoothAdapterFactory,
         headUnitNetworkAdapterFactory: HeadUnitNetworkAdapterFactory,
@@ -188,6 +201,7 @@ object CarPlaySessionFactory {
             advancedAudioChannelMapping = mediaPlan.advancedAudioChannelMapping,
             mainMediaAudioBufferDurationMs = mediaPlan.mainMediaAudioBufferDurationMs,
             navigationAudioOutputPlan = navigationAudioOutputPlan,
+            speechAudioRoutes = speechAudioRoutes,
             streamRoles = CarPlayMediaStreamRoles,
             microphoneUplinkFactory = MicrophoneUplinkFactory { config ->
                 CarPlayMicrophoneUplink(
@@ -391,6 +405,10 @@ internal class DefaultCarPlaySession(
     override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(stateLock) {
         if (closed || pendingRecovery != null || !airPlaySessionActive) return@synchronized false
         val runtime = currentRuntime?.runtime ?: return@synchronized false
+        if (desiredRequest.settings.carBluetoothAudioEnabled) {
+            desiredRequest = desiredRequest.copy(navigationAudioPolicy = policy)
+            return@synchronized true
+        }
         val plan = navigationAudioAdapter.apply(policy)
         if (!runtime.updateNavigationAudioOutputPlan(plan)) return@synchronized false
         desiredRequest = desiredRequest.copy(navigationAudioPolicy = policy)
@@ -420,9 +438,16 @@ internal class DefaultCarPlaySession(
         schedule(recovery ?: return, delayMillis = 0)
     }
 
+    override fun accepts(input: VehicleInput): Boolean = synchronized(stateLock) {
+        !closed && (!desiredRequest.settings.carBluetoothAudioEnabled || when (input) {
+            VehicleInput.MediaPrevious, VehicleInput.MediaNext, VehicleInput.MediaPlayPause -> false
+            else -> true
+        })
+    }
+
     override fun submit(input: VehicleInput): Boolean {
         val runtime = synchronized(stateLock) {
-            if (closed) null else currentRuntime?.runtime
+            if (!accepts(input)) null else currentRuntime?.runtime
         }
         return runtime?.submit(input) ?: false
     }
@@ -580,7 +605,24 @@ internal class DefaultCarPlaySession(
         scheduleRecovery(runtimeId, failure)
     }
 
+    @Volatile private var onWiredDeviceDisconnect: () -> Unit = {}
+    private var wiredDeviceDisconnected = false
+
+    override fun observeWiredDeviceDisconnect(observer: () -> Unit) {
+        onWiredDeviceDisconnect = observer
+    }
+
     private fun handleStatus(runtimeId: Long, status: CarPlayStatus) {
+        if (status == CarPlayStatus.WiredDeviceDetached) {
+            synchronized(stateLock) {
+                if (!isCurrentLocked(runtimeId)) return
+                wiredDeviceDisconnected = true
+                pendingRecovery?.cancellation?.close()
+                pendingRecovery = null
+            }
+            onWiredDeviceDisconnect()
+            return
+        }
         val observer = synchronized(stateLock) {
             if (!isCurrentLocked(runtimeId)) return
             lastStatus = status
@@ -612,7 +654,7 @@ internal class DefaultCarPlaySession(
         }
 
     private fun isCurrentLocked(runtimeId: Long): Boolean =
-        !closed && currentRuntime?.id == runtimeId
+        !closed && !wiredDeviceDisconnected && currentRuntime?.id == runtimeId
 
     private fun scheduleRecovery(runtimeId: Long?, failure: CarPlayFailure) {
         val delayMillis =
@@ -622,7 +664,7 @@ internal class DefaultCarPlaySession(
                 RECOVERY_DELAY_MILLIS
             }
         val recovery = synchronized(stateLock) {
-            if (closed || pendingRecovery != null) return
+            if (closed || wiredDeviceDisconnected || pendingRecovery != null) return
             if (runtimeId != null && currentRuntime?.id != runtimeId) return
             if (runtimeId == null && currentRuntime != null) return
             PendingRecovery(

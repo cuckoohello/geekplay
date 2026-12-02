@@ -76,7 +76,16 @@ class ProjectionHostActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::hostStore.isInitialized) hostStore.onResume()
+        if (::hostStore.isInitialized) {
+            (application as ProjectionHostApplication).foregroundHost = this
+            hostStore.onResume()
+        }
+    }
+
+    override fun onPause() {
+        val hostApplication = application as ProjectionHostApplication
+        if (hostApplication.foregroundHost === this) hostApplication.foregroundHost = null
+        super.onPause()
     }
 
     override fun onStop() {

@@ -157,16 +157,7 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
             HostProtocolSettingsSection.AUDIO ->
                 audioGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.AUDIO_OUTPUT ->
-                audioMappingControl(environment, carPlay, ::update)?.let { control ->
-                    listOf(
-                        HostProtocolSettingsGroupModel(
-                            title = environment.context.getString(
-                                com.geekplay.ui.host.R.string.host_settings_group_audio_output,
-                            ),
-                            items = listOf(control),
-                        ),
-                    )
-                }.orEmpty()
+                audioOutputGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.IDENTITY ->
                 identityGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.DIAGNOSTICS -> listOf(
@@ -429,14 +420,34 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 topMarginDp = 10,
             ),
         )
-        if (environment.options.includeAdvancedAudioMapping) {
-            audioMappingControl(environment, carPlay, update)?.let {
-                items += it.copy(topMarginDp = 14)
-            }
-        }
         return listOf(
             HostProtocolSettingsGroupModel(
                 title = context.getString(R.string.host_settings_carplay_audio),
+                items = items,
+            ),
+        )
+    }
+
+    private fun audioOutputGroups(
+        environment: HostProtocolSettingsEnvironment,
+        carPlay: CarPlaySettings,
+        update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
+    ): List<HostProtocolSettingsGroupModel> {
+        val context = environment.context
+        val items = mutableListOf<HostProtocolSettingsItemModel>(
+            HostProtocolSettingsItemModel.Toggle(
+                label = context.getString(R.string.host_settings_car_bluetooth_audio),
+                description = context.getString(R.string.host_settings_car_bluetooth_audio_description),
+                checked = carPlay.carBluetoothAudioEnabled,
+                onChanged = { update { settings -> settings.copy(carBluetoothAudioEnabled = it) } },
+            ),
+        )
+        audioMappingControl(environment, carPlay, update)?.let { items += it.copy(topMarginDp = 14) }
+        return listOf(
+            HostProtocolSettingsGroupModel(
+                title = context.getString(
+                    com.geekplay.ui.host.R.string.host_settings_group_audio_output,
+                ),
                 items = items,
             ),
         )

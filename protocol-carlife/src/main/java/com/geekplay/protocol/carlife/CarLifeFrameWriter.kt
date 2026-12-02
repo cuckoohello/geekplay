@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.IOException
 import java.util.IdentityHashMap
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -55,7 +56,23 @@ internal class CarLifeFrameWriter(
     }
 
     /** Returns whether the frame was accepted for an ordered write. */
-    fun send(frame: CarLifeFrame): Boolean {
+    fun send(frame: CarLifeFrame): Boolean = enqueue(frame, null)
+
+    /** Handshake replies must reach the peer before a cipher transition or terminal close. */
+    fun sendAndAwait(frame: CarLifeFrame, timeoutMillis: Long): Boolean {
+        require(timeoutMillis > 0)
+        val completed = CountDownLatch(1)
+        val written = AtomicBoolean(false)
+        if (!enqueue(frame) { success -> written.set(success); completed.countDown() }) return false
+        return try {
+            completed.await(timeoutMillis, TimeUnit.MILLISECONDS) && written.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun enqueue(frame: CarLifeFrame, onWritten: ((Boolean) -> Unit)?): Boolean {
         if (closed.get() || terminalFailure.get()) return false
         val pending = try {
             resolve(frame)
@@ -70,11 +87,18 @@ internal class CarLifeFrameWriter(
         if (closed.get() || terminalFailure.get()) return false
         return try {
             lane.execute write@{
-                if (closed.get() || terminalFailure.get()) return@write
+                if (closed.get() || terminalFailure.get()) {
+                    onWritten?.invoke(false)
+                    return@write
+                }
+                var written = false
                 try {
                     pending.stream.send(pending.packet)
+                    written = true
                 } catch (error: Throwable) {
                     fail(error)
+                } finally {
+                    onWritten?.invoke(written)
                 }
             }
             true

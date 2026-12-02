@@ -7,7 +7,8 @@ import com.geekplay.iap2.message.Iap2Messages
 import com.geekplay.iap2.session.Iap2Session
 import com.geekplay.iap2.wire.Iap2Frame
 import com.geekplay.transport.Iap2VehicleStatus.electricVehicleComponents
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
+import com.geekplay.vehicle.VehicleType
 import java.io.IOException
 import kotlin.math.min
 
@@ -56,7 +57,7 @@ data class Iap2IdentificationConfig(
     /** Advertises and enables iAP2 LocationInformation from the accessory to the phone. */
     val locationInformationEnabled: Boolean = false,
     /** Declares the verified subset of electric-vehicle status supplied by the head unit. */
-    val vehicleStatusProfile: VehicleStatusProfile? = null,
+    val vehicleProfile: VehicleProfile? = null,
     val vehicleStatusCapabilities: VehicleStatusCapabilities = VehicleStatusCapabilities.FULL,
     /** USB-IF identity used by StartHID; defaults match this app's existing AirPlay HID identity. */
     val hidVendorIdentifier: Int = 2,
@@ -182,7 +183,8 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             } else {
                 MESSAGES_RECEIVED_FROM_PHONE
             }
-            if (config.vehicleStatusProfile != null) {
+            val electricVehicle = config.vehicleProfile?.takeIf { it.type == VehicleType.ELECTRIC }
+            if (electricVehicle != null) {
                 sentMessages += Iap2VehicleStatus.VEHICLE_STATUS_UPDATE
                 receivedMessages += intArrayOf(
                     Iap2VehicleStatus.START_VEHICLE_STATUS_UPDATES,
@@ -245,10 +247,9 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                     string(1, "Media Playback Remote")
                     u8(2, 1)
                 }
-                config.vehicleStatusProfile?.let { vehicleStatus ->
+                electricVehicle?.let { vehicleStatus ->
                     electricVehicleComponents(
                         name = config.manufacturer,
-                        connectors = vehicleStatus.chargingConnectors,
                         capabilities = config.vehicleStatusCapabilities,
                     )
                 }

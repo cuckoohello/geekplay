@@ -9,6 +9,7 @@ enum class HeadUnitNetworkMode {
     WIFI_DIRECT,
     LOCAL_ONLY_HOTSPOT,
     MANUAL_HOTSPOT,
+    SYSTEM_HOTSPOT,
 }
 
 enum class HeadUnitWifiBand {
@@ -74,8 +75,8 @@ data class HeadUnitNetworkRequest(
         require(mode != HeadUnitNetworkMode.MANUAL_HOTSPOT || credentials != null) {
             "credentials are required for a manual hotspot"
         }
-        require(mode != HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT || credentials == null) {
-            "LocalOnlyHotspot credentials are system-owned"
+        require(mode !in setOf(HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT, HeadUnitNetworkMode.SYSTEM_HOTSPOT) || credentials == null) {
+            "This hotspot's credentials are system-owned"
         }
     }
 }

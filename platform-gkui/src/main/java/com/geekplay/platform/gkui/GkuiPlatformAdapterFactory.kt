@@ -12,11 +12,10 @@ import com.geekplay.recovery.ProjectionRecoveryBackend
 import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
-import com.geekplay.vehicle.diagnostics.HeadUnitDiagnosticsProvider
 import com.geekplay.vehicle.input.VehicleInputSource
 import com.geekplay.vehicle.lighting.DaytimeRunningLightController
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
-import com.geekplay.vehicle.status.VehicleStatusProfile
+import com.geekplay.vehicle.VehicleProfile
 import com.geekplay.vehicle.status.VehicleStatusSourceFactory
 
 /**
@@ -28,8 +27,7 @@ data class GkuiPlatformAdapters(
     val networkFactory: HeadUnitNetworkAdapterFactory?,
     val navigationAudioAdapter: NavigationAudioAdapter?,
     val navigationGuidanceSink: NavigationGuidanceSink?,
-    val diagnosticsProvider: HeadUnitDiagnosticsProvider?,
-    val vehicleStatusProfile: VehicleStatusProfile?,
+    val vehicleProfile: VehicleProfile?,
     val vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
     val daytimeRunningLightController: DaytimeRunningLightController?,
     val recoveryBackend: ProjectionRecoveryBackend?,
@@ -46,7 +44,7 @@ object GkuiPlatformAdapterFactory {
             ProjectionRecoveryProtocolSupportCatalog.EMPTY,
     ): GkuiPlatformAdapters {
         val profile = resolved.profile
-        require(GkuiHeadUnitProfiles.owns(profile)) {
+        require(GkuiAdapterSupport.owns(profile)) {
             "GKUI adapters cannot materialize ${profile.id.value}"
         }
         require(enabledCapabilities.all(profile.declaredCapabilities::contains)) {
@@ -74,19 +72,17 @@ object GkuiPlatformAdapterFactory {
                 },
             navigationAudioAdapter =
                 if (HeadUnitCapability.OEM_NAVIGATION_MIXING in enabledCapabilities) {
-                    GkuiNavigationAudioAdapter(context)
+                    GkuiNavigationAudioAdapter(context, requireNotNull(profile.audio.navigation))
                 } else {
                     null
                 },
-            navigationGuidanceSink =
-                AmapStandardBroadcastNavigationGuidanceSink(context),
-            diagnosticsProvider =
-                E01ReadOnlyDiagnosticsProvider.takeIf {
-                    HeadUnitCapability.READ_ONLY_PLATFORM_DIAGNOSTICS in
-                        enabledCapabilities
-                },
-            vehicleStatusProfile =
-                profile.vehicleStatus.takeIf {
+            navigationGuidanceSink = if (HeadUnitCapability.HUD_NAVIGATION in enabledCapabilities) {
+                AmapStandardBroadcastNavigationGuidanceSink(context)
+            } else {
+                null
+            },
+            vehicleProfile =
+                profile.vehicle.takeIf {
                     HeadUnitCapability.VEHICLE_STATUS in enabledCapabilities
                 },
             vehicleStatusSourceFactory =
@@ -106,12 +102,12 @@ object GkuiPlatformAdapterFactory {
             projectionControllerMaintenanceBackend = recovery?.maintenanceBackend,
             vehicleInputSources = buildList {
                 if (
-                    HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT in
+                    HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE in
                     enabledCapabilities
                 ) {
                     add(E01CenterKeyInputSource(context))
                 }
-                if (HeadUnitCapability.OEM_VOICE_INPUT in enabledCapabilities) {
+                if (HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in enabledCapabilities) {
                     add(GeelyVoiceInputSource(context))
                 }
             },

@@ -100,6 +100,10 @@ internal class AndroidHeadUnitNetworkAdapter(
                 }
                 LocalOnlyHotspotManager(appContext)
             }
+            HeadUnitNetworkMode.SYSTEM_HOTSPOT -> throw HeadUnitNetworkException(
+                HeadUnitNetworkFailureReason.HOTSPOT_UNAVAILABLE,
+                "This head unit does not provide an automatic hotspot",
+            )
             HeadUnitNetworkMode.MANUAL_HOTSPOT -> {
                 val credentials = requireNotNull(request.credentials)
                 ManualHotspotManager(

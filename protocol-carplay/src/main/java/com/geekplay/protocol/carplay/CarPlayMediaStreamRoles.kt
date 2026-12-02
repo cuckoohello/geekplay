@@ -18,9 +18,12 @@ object CarPlayMediaStreamRoles : MediaStreamRoleResolver {
         }
 
     override fun audioRole(streamId: Int, format: AudioFormat?): AudioStreamRole =
-        when (streamId) {
-            100, 102 -> AudioStreamRole.MAIN_MEDIA
-            101 -> AudioStreamRole.NAVIGATION
-            else -> audioRoleFromMetadata(format)
+        when (val role = audioRoleFromMetadata(format)) {
+            AudioStreamRole.PHONE, AudioStreamRole.ASSISTANT -> role
+            else -> when (streamId) {
+                100, 102 -> AudioStreamRole.MAIN_MEDIA
+                101 -> AudioStreamRole.NAVIGATION
+                else -> role
+            }
         }
 }

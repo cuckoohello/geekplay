@@ -17,6 +17,12 @@ class CarPlayMediaStreamRolesTest {
         assertEquals(AudioStreamRole.MAIN_MEDIA, CarPlayMediaStreamRoles.audioRole(102, media()))
     }
 
+    @Test
+    fun speechOnPrimaryAudioIdsIsNotTreatedAsMusic() {
+        assertEquals(AudioStreamRole.PHONE, CarPlayMediaStreamRoles.audioRole(100, media().copy(audioType = "telephony")))
+        assertEquals(AudioStreamRole.ASSISTANT, CarPlayMediaStreamRoles.audioRole(102, media().copy(audioType = "speechrecognition")))
+    }
+
     private fun media() =
         AudioFormat(
             codec = AudioCodecKind.LPCM,

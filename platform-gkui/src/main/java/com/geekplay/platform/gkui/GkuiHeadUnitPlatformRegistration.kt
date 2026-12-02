@@ -2,9 +2,10 @@ package com.geekplay.platform.gkui
 
 import android.app.Application
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
+import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
-import com.geekplay.platform.host.HeadUnitBuildIdentity
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.host.HeadUnitPlatformComposition
 import com.geekplay.platform.host.HeadUnitPlatformPlan
 import com.geekplay.platform.host.HeadUnitPlatformRegistration
@@ -14,8 +15,7 @@ import com.geekplay.platform.host.VehiclePlatformPorts
 import com.geekplay.recovery.UnavailableProjectionRecoveryBackend
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
-import com.geekplay.vehicle.ResolvedHeadUnitProfile
-import com.geekplay.vehicle.navigation.NoOpNavigationGuidanceSink
+import com.geekplay.vehicle.HeadUnitRuntimeEvidence
 import java.io.Closeable
 
 object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
@@ -27,29 +27,27 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
         ),
     )
 
-    override fun verifyAndResolve(
+    override fun verifyRuntime(
         application: Application,
-        buildIdentity: HeadUnitBuildIdentity,
-    ): ResolvedHeadUnitProfile? =
-        GkuiHeadUnitResolver.verifyAndResolve(application, buildIdentity)
+        profile: HeadUnitProfile,
+    ): HeadUnitRuntimeEvidence? =
+        GkuiRuntimeVerifier.verifyRuntime(application, profile)
 
     override fun supports(
         profile: HeadUnitProfile,
         capability: HeadUnitCapability,
     ): Boolean {
-        if (!GkuiHeadUnitProfiles.owns(profile)) return false
-        val shared = GkuiHeadUnitProfiles.supportsSharedGkuiAdapters(profile)
-        val ge13 = GkuiHeadUnitProfiles.supportsGe13Adapters(profile)
-        val e01 = profile == GkuiHeadUnitProfiles.GEELY_E01
+        if (!GkuiAdapterSupport.owns(profile)) return false
+        val ge13 = GkuiAdapterSupport.supportsGe13Adapters(profile)
+        val e01 = GkuiAdapterSupport.supportsE01Adapters(profile)
         return when (capability) {
-            HeadUnitCapability.OEM_VOICE_INPUT -> true
+            HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE, HeadUnitCapability.HUD_NAVIGATION -> true
             HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH,
             HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL,
-            -> shared
+            -> true
             HeadUnitCapability.OEM_NAVIGATION_MIXING,
             -> ge13
-            HeadUnitCapability.READ_ONLY_PLATFORM_DIAGNOSTICS,
-            HeadUnitCapability.CENTER_CONSOLE_MEDIA_INPUT,
+            HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE,
             HeadUnitCapability.VEHICLE_STATUS,
             HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
             HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
@@ -71,26 +69,28 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
         return HeadUnitPlatformComposition(
             resolvedProfile = plan.resolvedProfile,
             projection = ProjectionPlatformPorts(
+                speechAudioRoutes = plan.resolvedProfile.profile.audio.let { audio ->
+                    SpeechAudioRoutes(assistant = audio.assistantStreamType, phone = audio.phoneStreamType)
+                },
                 wirelessBluetoothFactory =
                     adapters.wirelessBluetoothFactory
                         ?: AndroidWirelessBluetoothAdapterFactory,
+                headUnitHotspotMode = if (adapters.networkFactory != null) HeadUnitNetworkMode.SYSTEM_HOTSPOT
+                    else HeadUnitNetworkMode.MANUAL_HOTSPOT,
                 networkFactory =
                     adapters.networkFactory
                         ?: AndroidHeadUnitNetworkAdapterFactory,
                 navigationAudioAdapter =
                     adapters.navigationAudioAdapter
                         ?: StandardAndroidNavigationAudioAdapter,
-                navigationGuidanceSink =
-                    adapters.navigationGuidanceSink
-                        ?: NoOpNavigationGuidanceSink,
+                navigationGuidanceSink = adapters.navigationGuidanceSink,
                 recoveryBackend =
                     adapters.recoveryBackend ?: UnavailableProjectionRecoveryBackend,
                 controllerMaintenanceBackend =
                     adapters.projectionControllerMaintenanceBackend,
             ),
             vehicle = VehiclePlatformPorts(
-                diagnosticsProvider = adapters.diagnosticsProvider,
-                statusProfile = adapters.vehicleStatusProfile,
+                vehicleProfile = adapters.vehicleProfile,
                 statusSourceFactory = adapters.vehicleStatusSourceFactory,
                 daytimeRunningLightController = adapters.daytimeRunningLightController,
                 inputSources = adapters.vehicleInputSources,

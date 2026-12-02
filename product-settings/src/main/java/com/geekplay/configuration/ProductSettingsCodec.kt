@@ -5,16 +5,10 @@ import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.vehicle.input.VehicleInputCommand
 
-sealed interface ProductSettingsDecodeResult {
-    data class Current(val settings: ProductSettings) : ProductSettingsDecodeResult
-    data class Reset(val settings: ProductSettings) : ProductSettingsDecodeResult
-}
-
 /**
  * Typed product mapping. The shared schema preserves compatible fields across document versions.
  */
 object ProductSettingsCodec {
-    const val KEY_SCHEMA_VERSION = "settings_schema_version"
     const val KEY_SELECTED_PROTOCOL = "selected_protocol"
     const val KEY_PROTOCOL_METHOD_PREFIX = "selected_method."
     const val KEY_DISABLED_METHOD_PREFIX = "disabled_method."
@@ -36,11 +30,21 @@ object ProductSettingsCodec {
     private const val KEY_STEERING_WHEEL_MAPPINGS_PRESENT = "steering_wheel_mappings_present"
     private const val KEY_STEERING_WHEEL_MAPPING_PREFIX = "steering_wheel_mapping."
 
+    private const val KEY_HUD_ENABLED = "hud_enabled"
+    private const val KEY_VOICE_KEY_TAKEOVER_ENABLED = "voice_key_takeover_enabled"
+    private const val HOTSPOT = "manual_hotspot."
     private const val KEY_METHOD_NETWORK_PREFIX = "method_network."
     private val identity = "[a-z][a-z0-9-]*"
     private val networkPrefix = "^method_network\\.$identity\\.$identity\\."
     val schema = SettingsSchema.ObjectValue(
         properties = mapOf(
+            KEY_HUD_ENABLED to SettingsSchema.BooleanValue,
+            KEY_VOICE_KEY_TAKEOVER_ENABLED to SettingsSchema.BooleanValue,
+            "${HOTSPOT}ssid" to SettingsSchema.StringValue(maxLength = 32),
+            "${HOTSPOT}passphrase" to SettingsSchema.StringValue(maxLength = 63),
+            "${HOTSPOT}band" to settingsEnum<ManualHotspotBand>(),
+            "${HOTSPOT}security" to settingsEnum<ManualHotspotSecurity>(),
+            "${HOTSPOT}channel" to SettingsSchema.IntegerValue(0, 196),
             KEY_SELECTED_PROTOCOL to SettingsSchema.StringValue(pattern = "^$identity$"),
             KEY_HOST_APPEARANCE to settingsEnum<HostAppearance>(),
             KEY_DEBUG_LOGS_ENABLED to SettingsSchema.BooleanValue,
@@ -61,18 +65,13 @@ object ProductSettingsCodec {
             "^disabled_protocol\\.$identity$" to SettingsSchema.BooleanValue,
             "^steering_wheel_mapping\\.[0-9]+$" to settingsEnum<VehicleInputCommand>(),
             "${networkPrefix}mode$" to settingsEnum<WirelessHotspotMode>(),
-            "${networkPrefix}ssid$" to SettingsSchema.StringValue(maxLength = 32),
-            "${networkPrefix}passphrase$" to SettingsSchema.StringValue(maxLength = 63),
-            "${networkPrefix}band$" to settingsEnum<ManualHotspotBand>(),
-            "${networkPrefix}security$" to settingsEnum<ManualHotspotSecurity>(),
-            "${networkPrefix}channel$" to SettingsSchema.IntegerValue(0, 196),
         ),
     )
 
     fun decode(
         values: Map<String, *>,
         defaults: ProductSettings,
-    ): ProductSettingsDecodeResult {
+    ): ProductSettings {
         val normalizedDefaults = defaults.normalized()
         val compatible = schema.compatibleValues(values)
 
@@ -85,13 +84,23 @@ object ProductSettingsCodec {
         val selectedMethods = compatible.methods(
             projectionDefaults.selectedMethodByProtocol,
         )
+        val projection = ProjectionSettings(
+            selectedProtocol = selectedProtocol.takeIf { it in selectedMethods } ?: projectionDefaults.selectedProtocol,
+            selectedMethodByProtocol = selectedMethods,
+            methodEnabledOverrides = compatible.disabledMethods(),
+            protocolEnabledOverrides = compatible.disabledProtocols(),
+        )
+        val networks = compatible.methodNetworkModes(normalizedDefaults.networkModesByMethod)
+        val fallback = normalizedDefaults.manualHotspot
+        val hotspot = ManualHotspotSettings(
+            ssid = compatible.string("${HOTSPOT}ssid", fallback.ssid),
+            passphrase = compatible.string("${HOTSPOT}passphrase", fallback.passphrase),
+            band = compatible.enum("${HOTSPOT}band", fallback.band),
+            channel = compatible.int("${HOTSPOT}channel", fallback.channel),
+            security = compatible.enum("${HOTSPOT}security", fallback.security),
+        )
         val settings = ProductSettings(
-            projection = ProjectionSettings(
-                selectedProtocol = selectedProtocol.takeIf { it in selectedMethods } ?: projectionDefaults.selectedProtocol,
-                selectedMethodByProtocol = selectedMethods,
-                methodEnabledOverrides = compatible.disabledMethods(),
-                protocolEnabledOverrides = compatible.disabledProtocols(),
-            ),
+            projection = projection,
             host = HostSettings(
                 appearance = compatible.enum(KEY_HOST_APPEARANCE, hostDefaults.appearance),
                 debugLogsEnabled =
@@ -107,6 +116,10 @@ object ProductSettingsCodec {
                     compatible.boolean(KEY_AUTO_START_ON_BOOT, hostDefaults.autoStartOnBoot),
                 hideTopBar = compatible.boolean(KEY_HIDE_TOP_BAR, hostDefaults.hideTopBar),
                 hideBottomBar = compatible.boolean(KEY_HIDE_BOTTOM_BAR, hostDefaults.hideBottomBar),
+                hudEnabled = compatible.boolean(KEY_HUD_ENABLED, hostDefaults.hudEnabled),
+                voiceKeyTakeoverEnabled = compatible.boolean(
+                    KEY_VOICE_KEY_TAKEOVER_ENABLED, hostDefaults.voiceKeyTakeoverEnabled,
+                ),
             ),
             audio = ProjectionAudioSettings(
                 navigationAudioPolicy =
@@ -136,12 +149,11 @@ object ProductSettingsCodec {
                 targetVideoFrameRate =
                     compatible.int(KEY_FPS, performanceDefaults.targetVideoFrameRate),
             ),
-            networkSettingsByMethod = compatible.methodNetworks(
-                normalizedDefaults.networkSettingsByMethod,
-            ),
+            networkModesByMethod = networks,
+            manualHotspot = hotspot,
         ).normalized()
 
-        return ProductSettingsDecodeResult.Current(settings)
+        return settings
     }
 
     fun encode(settings: ProductSettings): Map<String, Any> {
@@ -152,6 +164,13 @@ object ProductSettingsCodec {
         val performance = normalized.performance
         return linkedMapOf<String, Any>(
             KEY_SELECTED_PROTOCOL to projection.selectedProtocol.value,
+            KEY_HUD_ENABLED to host.hudEnabled,
+            KEY_VOICE_KEY_TAKEOVER_ENABLED to host.voiceKeyTakeoverEnabled,
+            "${HOTSPOT}ssid" to normalized.manualHotspot.ssid,
+            "${HOTSPOT}passphrase" to normalized.manualHotspot.passphrase,
+            "${HOTSPOT}band" to normalized.manualHotspot.band.name,
+            "${HOTSPOT}channel" to normalized.manualHotspot.channel,
+            "${HOTSPOT}security" to normalized.manualHotspot.security.name,
             KEY_HOST_APPEARANCE to host.appearance.name,
             KEY_DEBUG_LOGS_ENABLED to host.debugLogsEnabled,
             KEY_MEDIA_METRICS_ENABLED to host.mediaMetricsEnabled,
@@ -186,15 +205,10 @@ object ProductSettingsCodec {
                 .forEach { (protocol, _) ->
                     put(KEY_DISABLED_PROTOCOL_PREFIX + protocol.value, true)
                 }
-            normalized.networkSettingsByMethod.entries
+            normalized.networkModesByMethod.entries
                 .sortedBy { it.key.protocol.value + "/" + it.key.method.value }
-                .forEach { (method, network) ->
-                    put(methodNetworkKey(method, "mode"), network.wirelessHotspotMode.name)
-                    put(methodNetworkKey(method, "ssid"), network.manualHotspotSsid)
-                    put(methodNetworkKey(method, "passphrase"), network.manualHotspotPassphrase)
-                    put(methodNetworkKey(method, "band"), network.manualHotspotBand.name)
-                    put(methodNetworkKey(method, "channel"), network.manualHotspotChannel)
-                    put(methodNetworkKey(method, "security"), network.manualHotspotSecurity.name)
+                .forEach { (method, mode) ->
+                    put(methodNetworkKey(method, "mode"), mode.name)
                 }
         }
     }
@@ -202,37 +216,19 @@ object ProductSettingsCodec {
     private fun methodNetworkKey(method: ConnectionMethodKey, field: String): String =
         KEY_METHOD_NETWORK_PREFIX + method.protocol.value + "." + method.method.value + "." + field
 
-    private fun Map<String, *>.methodNetworks(
-        defaults: Map<ConnectionMethodKey, ProjectionNetworkSettings>,
-    ): Map<ConnectionMethodKey, ProjectionNetworkSettings> {
-        val grouped = linkedMapOf<ConnectionMethodKey, MutableMap<String, Any>>()
-        for ((key, value) in this) {
-            if (!key.startsWith(KEY_METHOD_NETWORK_PREFIX)) continue
-            val identity = key.removePrefix(KEY_METHOD_NETWORK_PREFIX)
-            val first = identity.indexOf('.')
-            val last = identity.lastIndexOf('.')
-            if (first <= 0 || last <= first + 1 || last == identity.lastIndex) continue
-            val method = runCatching {
-                ConnectionMethodKey(
-                    ProtocolId(identity.substring(0, first)),
-                    ConnectionMethodId(identity.substring(first + 1, last)),
-                )
-            }.getOrNull() ?: continue
-            grouped.getOrPut(method, ::linkedMapOf)[identity.substring(last + 1)] = value as Any
-        }
-        val output = defaults.toMutableMap()
-        grouped.forEach { (method, values) ->
-            val baseline = defaults[method] ?: ProjectionNetworkSettings()
-            output[method] = ProjectionNetworkSettings(
-                wirelessHotspotMode = values.enum("mode", baseline.wirelessHotspotMode),
-                manualHotspotSsid = values.string("ssid", baseline.manualHotspotSsid),
-                manualHotspotPassphrase = values.string("passphrase", baseline.manualHotspotPassphrase),
-                manualHotspotBand = values.enum("band", baseline.manualHotspotBand),
-                manualHotspotChannel = values.int("channel", baseline.manualHotspotChannel),
-                manualHotspotSecurity = values.enum("security", baseline.manualHotspotSecurity),
+    private fun Map<String, *>.methodNetworkModes(
+        defaults: Map<ConnectionMethodKey, WirelessHotspotMode>,
+    ): Map<ConnectionMethodKey, WirelessHotspotMode> = buildMap {
+        putAll(defaults)
+        for ((key, value) in this@methodNetworkModes) {
+            if (!key.startsWith(KEY_METHOD_NETWORK_PREFIX) || !key.endsWith(".mode")) continue
+            val identity = key.removePrefix(KEY_METHOD_NETWORK_PREFIX).removeSuffix(".mode")
+            val method = ConnectionMethodKey(
+                ProtocolId(identity.substringBefore('.')),
+                ConnectionMethodId(identity.substringAfter('.')),
             )
+            put(method, WirelessHotspotMode.valueOf(value as String))
         }
-        return output
     }
 
     private fun disabledMethodKey(method: ConnectionMethodKey): String =

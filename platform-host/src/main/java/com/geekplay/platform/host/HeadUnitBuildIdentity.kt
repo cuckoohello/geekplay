@@ -46,9 +46,8 @@ data class HeadUnitBuildIdentity(
 /**
  * Declarative Android build facts for one exact vehicle profile.
  *
- * A generated profile catalog uses this matcher only after the coarse platform route has selected
- * its vendor module. Vendor-private capabilities still require that module's independent trusted
- * runtime evidence before they can be enabled.
+ * The host uses this matcher after finding a platform candidate. The candidate must still supply
+ * independent trusted runtime evidence before vendor-private capabilities can be enabled.
  */
 data class HeadUnitBuildProfileMatch(
     val profileId: HeadUnitProfileId,

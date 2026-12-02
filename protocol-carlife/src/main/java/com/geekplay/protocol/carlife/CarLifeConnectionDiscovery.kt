@@ -11,7 +11,6 @@ import com.geekplay.application.ConnectionTargetOrigin
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.configuration.WirelessHotspotMode
-import com.geekplay.configuration.manualHotspotValidationError
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.WirelessBluetoothReadiness
@@ -94,7 +93,7 @@ object CarLifeIntegrationDescriptor {
             CarLifeConnectionMethods.HOTSPOT.method ->
                 setOf(
                     WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                    WirelessHotspotMode.MANUAL,
+                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
                 )
             else -> emptySet()
         }
@@ -115,17 +114,7 @@ fun selectCarLifeConnectionMethod(
         CarLifeConnectionMethods.WIFI_DIRECT.method ->
             WirelessHotspotMode.WIFI_P2P
         CarLifeConnectionMethods.HOTSPOT.method ->
-            network.wirelessHotspotMode
-                .takeIf {
-                    it != WirelessHotspotMode.WIFI_P2P &&
-                        it in availableHotspotModes &&
-                        network.isUsableFor(it)
-                }
-                ?: availableHotspotModes.firstOrNull {
-                    it != WirelessHotspotMode.WIFI_P2P &&
-                        network.isUsableFor(it)
-                }
-                ?: return null
+            network.carLifeHotspotMode(availableHotspotModes) ?: return null
         else -> network.wirelessHotspotMode
     }
     return CarLifeConnectionPreferences(
@@ -136,19 +125,11 @@ fun selectCarLifeConnectionMethod(
     )
 }
 
-fun ProjectionNetworkSettings.hasUsableCarLifeHotspot(
+private fun ProjectionNetworkSettings.carLifeHotspotMode(
     availableModes: List<WirelessHotspotMode>,
-): Boolean =
-    availableModes.any { mode ->
-        mode != WirelessHotspotMode.WIFI_P2P && isUsableFor(mode)
-    }
-
-fun carLifeNetworkModesForApiLevel(apiLevel: Int): List<WirelessHotspotMode> =
-    buildList {
-        add(WirelessHotspotMode.WIFI_P2P)
-        if (apiLevel >= 26) add(WirelessHotspotMode.LOCAL_ONLY_HOTSPOT)
-        add(WirelessHotspotMode.MANUAL)
-    }
+): WirelessHotspotMode? =
+    wirelessHotspotMode.takeIf { it != WirelessHotspotMode.WIFI_P2P && it in availableModes }
+        ?: availableModes.firstOrNull { it != WirelessHotspotMode.WIFI_P2P }
 
 fun canAutoStartCarLife(
     records: List<CarLifeWirelessDeviceRecord>,
@@ -162,18 +143,6 @@ fun canAutoStartCarLife(
         .toSet()
     return connectedDevices.any { it.address.uppercase() in remembered }
 }
-
-private fun ProjectionNetworkSettings.isUsableFor(
-    mode: WirelessHotspotMode,
-): Boolean =
-    when (mode) {
-        WirelessHotspotMode.WIFI_P2P -> true
-        WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> true
-        WirelessHotspotMode.MANUAL -> manualHotspotIsUsable()
-    }
-
-private fun ProjectionNetworkSettings.manualHotspotIsUsable(): Boolean =
-    manualHotspotValidationError() == null
 
 data class CarLifeWirelessDeviceRecord(
     val id: String,

@@ -25,7 +25,8 @@ internal fun testProductSettings(
     performance: ProjectionPerformanceSettings = ProjectionPerformanceSettings(),
     location: ProjectionLocationSettings = ProjectionLocationSettings(),
     steeringWheel: SteeringWheelSettings = SteeringWheelSettings(),
-    networkSettingsByMethod: Map<ConnectionMethodKey, ProjectionNetworkSettings> = emptyMap(),
+    manualHotspot: ManualHotspotSettings = ManualHotspotSettings(),
+    networkModesByMethod: Map<ConnectionMethodKey, com.geekplay.configuration.WirelessHotspotMode> = emptyMap(),
 ): ProductSettings = ProductSettings(
     projection = projection,
     host = host,
@@ -33,5 +34,6 @@ internal fun testProductSettings(
     performance = performance,
     location = location,
     steeringWheel = steeringWheel,
-    networkSettingsByMethod = networkSettingsByMethod,
+    networkModesByMethod = networkModesByMethod,
+    manualHotspot = manualHotspot,
 )

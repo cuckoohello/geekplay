@@ -8,6 +8,35 @@ import org.junit.Test
 
 class GenerateHeadUnitProfilesTaskTest {
     @Test
+    fun vehicleFactsContainOnlyTheExplicitVehicleType() {
+        for (type in listOf("ELECTRIC", "COMBUSTION", "HYBRID")) {
+            val schema = HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace(
+                "\"type\": \"ELECTRIC\"",
+                "\"type\": \"$type\"",
+            ))
+            val vehicle = requireNotNull(schema.models.single().facts.vehicle)
+            assertEquals(type, vehicle.type)
+            val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", schema)
+            assertTrue("type = VehicleType.$type" in generated)
+        }
+        assertThrows(GradleException::class.java) {
+            HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace("\"type\": \"ELECTRIC\"", "\"type\": \"unknown\""))
+        }
+    }
+
+    @Test
+    fun uiRegressionReferenceSizeIsOptionalWithoutChangingOrientation() {
+        val schema = HeadUnitProfileSchemaParser.parse(
+            VALID_SCHEMA.replace("\"widthPixels\": 1920,", "")
+                .replace("\"heightPixels\": 720,", ""),
+        )
+        val display = requireNotNull(schema.models.single().facts.display)
+        assertEquals(null, display.widthPixels)
+        assertEquals(null, display.heightPixels)
+        assertEquals("FIXED_LANDSCAPE", display.orientation)
+    }
+
+    @Test
     fun validHierarchyGeneratesAnExplicitImmutableCatalog() {
         val schema = HeadUnitProfileSchemaParser.parse(VALID_SCHEMA)
 
@@ -17,12 +46,12 @@ class GenerateHeadUnitProfilesTaskTest {
             schema = schema,
         )
 
-        assertEquals(1, schema.schemaVersion)
+        assertEquals(2, schema.schemaVersion)
         assertEquals("maker", schema.manufacturers.single().id)
         assertTrue(generated.contains("internal object GeneratedProfiles"))
         assertTrue(generated.contains("HeadUnitProfileId(\"maker.model.firmware\")"))
         assertTrue(generated.contains("HeadUnitCapability.VEHICLE_STATUS"))
-        assertTrue(generated.contains("VehicleChargingConnector.GB_T"))
+        assertTrue(generated.contains("type = VehicleType.ELECTRIC"))
         assertTrue(generated.contains("DisplaySize(1920, 720)"))
         assertTrue(generated.contains("HeadUnitBuildProfileMatch("))
         assertTrue(generated.contains("fingerprintPrefixes = setOf("))
@@ -52,12 +81,34 @@ class GenerateHeadUnitProfilesTaskTest {
     }
 
     @Test
+    fun audioFactsGenerateTypedRoutesAndOemMixingRequiresNavigationParameters() {
+        val withAudio = VALID_SCHEMA.replace(
+            "\"capabilities\": [\"VEHICLE_STATUS\"]",
+            """"audio": {"assistantStreamType": 9, "phoneStreamType": 6,
+              "navigation": {"streamType": 10, "focusRequiredForMix": true}},
+              "capabilities": ["VEHICLE_STATUS", "OEM_NAVIGATION_MIXING", "HUD_NAVIGATION"]""",
+        )
+        val parsed = HeadUnitProfileSchemaParser.parse(withAudio)
+        assertEquals(9, parsed.models.single().facts.audio?.assistantStreamType)
+        assertEquals(HeadUnitProfileSchema.NavigationAudio(10, true), parsed.models.single().facts.audio?.navigation)
+        val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", parsed)
+        assertTrue("HeadUnitNavigationAudioProfile(" in generated)
+        assertTrue("HeadUnitCapability.HUD_NAVIGATION" in generated)
+        assertThrows(GradleException::class.java) {
+            HeadUnitProfileSchemaParser.parse(withAudio.replace("\"streamType\": 10", "\"streamType\": -1"))
+        }
+        assertThrows(GradleException::class.java) {
+            HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace("VEHICLE_STATUS", "OEM_NAVIGATION_MIXING"))
+        }
+    }
+
+    @Test
     fun unknownFieldsAndUnknownEnumValuesFailTheBuild() {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(
                 VALID_SCHEMA.replace(
-                    "\"schemaVersion\": 1,",
-                    "\"schemaVersion\": 1, \"unexpectedAlias\": true,",
+                    "\"schemaVersion\": 2,",
+                    "\"schemaVersion\": 2, \"unexpectedAlias\": true,",
                 ),
             )
         }
@@ -168,7 +219,7 @@ class GenerateHeadUnitProfilesTaskTest {
 
         val VALID_SCHEMA = """
             {
-              "schemaVersion": 1,
+              "schemaVersion": 2,
               "manufacturers": [
                 {
                   "id": "maker",
@@ -196,7 +247,7 @@ class GenerateHeadUnitProfilesTaskTest {
                       "orientation": "FIXED_LANDSCAPE"
                     },
                     "capabilities": ["VEHICLE_STATUS"],
-                    "vehicleStatus": {"chargingConnectors": ["GB_T"]}
+                    "vehicle": {"type": "ELECTRIC"}
                   }
                 }
               ],

@@ -71,7 +71,8 @@ git status --short --ignored app/src/main/assets/offline-mfi
 ## 工程结构
 
 多协议、车型、UI 的已实现扩展边界、连接语义和验收标准见
-[投屏架构设计](docs/architecture.md)。未来协议和车型只有在完成独立集成与验收后才会对用户开放。
+[投屏架构设计](docs/architecture.md)。新增车型或平台见[车机适配指南](docs/head-unit-integration.md)。
+未来协议和车型只有在完成独立集成与验收后才会对用户开放。
 上游 xcertplay 与 DiPlay 更新按能力和运行证据选择性采用，不把网页投屏、HUD、副屏或整套 UI
 改写复制进产品。
 
@@ -83,7 +84,7 @@ git status --short --ignored app/src/main/assets/offline-mfi
 | `projection-presentation-android/` | 协议无关的 Surface、指针帧与单一呈现挂载所有权。 |
 | `media-runtime/` | 协议无关的缓冲、编解码解析、指标和媒体调度基础能力。 |
 | `platform-android/` | 基于公开 Android API 的音频、输入、Wi-Fi P2P 与热点 Adapter。 |
-| `platform-byd/` | 以精确证据为门禁的 BYD 车型；首个 Profile 仅覆盖 2024 唐 DiLink 5 中控屏。 |
+| `platform-byd/` | BYD 平台注册；2024 唐 DiLink 5 中控屏使用标准 Android Adapter。 |
 | `platform-gkui/` | 以运行证据为门禁的 Geely/GKUI 网络、车辆输入、状态与诊断 Adapter。 |
 | `platform-host/` | 协议无关的车机注册、有效计划与组合 Adapter 契约。 |
 | `projection-application/` | 协议无关的单会话、输入、停止与恢复事务编排。 |
@@ -97,6 +98,7 @@ git status --short --ignored app/src/main/assets/offline-mfi
 | `ui-host/` | 共享 Android 宿主/设置 renderer 与响应式组件。 |
 | `ui-geekplay/` | GeekPlay 界面、配色和布局。 |
 | `vehicle-domain/` | 已证实的协议无关显示几何及其他共享车辆语义。 |
+| `vehicle-profiles/` | 随应用交付的车型能力、校准参数及精确 Android 构建匹配。 |
 | `buildSrc/` | 经测试的构建期 MFi 证书/私钥完整性校验器，不会进入 APK。 |
 
 ## 环境要求

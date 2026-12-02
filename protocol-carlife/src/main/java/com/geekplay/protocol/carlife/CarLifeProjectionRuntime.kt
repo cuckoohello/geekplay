@@ -33,6 +33,7 @@ class CarLifeProjectionSession(
 
     override fun start(observer: ProjectionSessionLifecycleObserver) {
         lifecycleObserver = observer
+        session.observeUsbDisconnect { lifecycleObserver.onPhysicalTransportDisconnected() }
         try {
             session.start()
         } catch (error: Throwable) {
@@ -92,6 +93,7 @@ class CarLifeProjectionSession(
             ProjectionSessionCloseResult(
                 completed = result.completed,
                 exceededWarningTimeout = result.exceededWarningTimeout,
+                cleanupFailure = result.networkRestoreFailure,
             )
         }
 }

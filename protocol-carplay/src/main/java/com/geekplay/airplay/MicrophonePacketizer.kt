@@ -12,6 +12,23 @@ object MicrophonePacketizer {
     const val RTP_HEADER_LEN = 12
     const val TAG_LEN = 16
     const val NONCE_LEN = 8
+    const val SEAL_OVERHEAD = RTP_HEADER_LEN + TAG_LEN + NONCE_LEN
+
+    /** Only choose a packet size when the phone did not provide its own PCM sample count. */
+    fun pcmFrameMillis(sampleRate: Int, channels: Int, framesPerPacket: Int? = null): Int {
+        require(sampleRate > 0 && channels > 0)
+        if (framesPerPacket != null) {
+            require(framesPerPacket > 0)
+            require(SEAL_OVERHEAD + framesPerPacket.toLong() * channels * 2 <= 65_507) {
+                "PCM framesPerPacket exceeds the UDP payload limit"
+            }
+            val millis = Math.round(framesPerPacket * 1000.0 / sampleRate)
+            return millis.coerceAtLeast(1L).toInt()
+        }
+        return listOf(20, 10, 5).firstOrNull { millis ->
+            SEAL_OVERHEAD + sampleRate.toLong() * millis / 1000 * channels * 2 <= 1500 - 40 - 8
+        } ?: throw IllegalArgumentException("PCM microphone format cannot fit the link MTU")
+    }
 
     fun sealPacket(
         key: ByteArray,

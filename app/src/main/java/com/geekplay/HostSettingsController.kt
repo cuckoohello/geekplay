@@ -4,6 +4,7 @@ import com.geekplay.configuration.SettingsDocument
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.SettingsChangeImpact
 import com.geekplay.configuration.evaluateSettingsChange
+import com.geekplay.configuration.validationError
 import com.geekplay.projection.ProtocolSettingsSnapshot
 
 /**
@@ -56,8 +57,12 @@ internal class HostSettingsController(
         draft = SettingsDocument(product, protocol)
     }
 
-    fun beginEdit() {
+    fun beginEdit(systemPolicy: com.geekplay.vehicle.audio.NavigationAudioPolicy? = null) {
         check(baseline == null) { "Host settings transaction is already open" }
+        if (systemPolicy != null) {
+            val product = current.product
+            current = current.copy(product = product.copy(audio = product.audio.copy(navigationAudioPolicy = systemPolicy)))
+        }
         baseline = current
         draft = current
     }
@@ -67,24 +72,25 @@ internal class HostSettingsController(
         protocol: ProtocolSettingsSnapshot = draftProtocol,
     ): HostSettingsCommit {
         val previous = requireBaseline()
-        draft = SettingsDocument(product, protocol)
+        val saved = productForStorage(product)
         val commit = HostSettingsCommit(
             previous = previous.product,
-            current = product,
+            current = saved,
             impact = evaluateSettingsChange(
                 previous = previous.product,
-                next = product,
+                next = saved,
                 changedProtocolSettings =
                     previous.protocol.changedProtocolIds(protocol),
             ),
         )
-        persist(product, protocol)
+        persistIfChanged(SettingsDocument(saved, protocol))
+        draft = current
         baseline = null
         return commit
     }
 
     /**
-     * Persists a valid draft while keeping the edit transaction open.
+     * Persists valid changes but keeps incomplete hotspot input in the open draft.
      *
      * The original baseline is intentionally retained so the final Save can evaluate every
      * runtime-relevant change made while the settings surface was open. Cancel only closes an
@@ -96,7 +102,7 @@ internal class HostSettingsController(
     ) {
         requireBaseline()
         draft = SettingsDocument(product, protocol)
-        persist(product, protocol, updateDraft = false)
+        persistIfChanged(SettingsDocument(productForStorage(product), protocol))
     }
 
     fun persistProtocolDraft(protocol: ProtocolSettingsSnapshot = draftProtocol) {
@@ -132,14 +138,9 @@ internal class HostSettingsController(
         return protocol
     }
 
-    private fun persist(
-        product: ProductSettings,
-        protocol: ProtocolSettingsSnapshot,
-        updateDraft: Boolean = true,
-    ) {
-        persistIfChanged(SettingsDocument(product, protocol))
-        if (updateDraft) draft = current
-    }
+    private fun productForStorage(product: ProductSettings): ProductSettings =
+        if (product.manualHotspot.validationError() == null) product.normalized()
+        else product.copy(manualHotspot = current.product.manualHotspot).normalized()
 
     private fun persistIfChanged(next: SettingsDocument) {
         if (next == current) return

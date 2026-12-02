@@ -5,13 +5,12 @@ import com.geekplay.airplay.AirPlayInfoPlist
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.configuration.ProductIdentity
-import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
-import com.geekplay.configuration.WirelessHotspotMode as SettingsWirelessHotspotMode
 import com.geekplay.orchestration.CarPlayTransport
-import com.geekplay.orchestration.WirelessHotspotMode
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
@@ -23,7 +22,62 @@ class CarPlayPlanCompilerTest {
     private val productIdentity = ProductIdentity("Test Product", "test-product")
 
     @Test
-    fun api21UsesPublicHotspotFallbackAndDisablesSoftwareHevc() {
+    fun productListenerUses7749ForBothTransports() {
+        for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
+            val plan = CarPlayPlanCompiler.compile(
+                productIdentity = productIdentity,
+                settings = baseCarPlaySettings(),
+                connectionMethod = method,
+                capabilities = CarPlayPlatformCapabilities(22, true, false),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+            )
+            assertEquals(7749, plan.airPlayConfig.port)
+        }
+    }
+
+    @Test
+    fun bluetoothModeKeepsDisplayButOffersNoAudioOnWiredAndWirelessCarPlay() {
+        for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
+            val settings = baseCarPlaySettings().copy(
+                carBluetoothAudioEnabled = true,
+                advancedAudioChannelMapping = true,
+                audioPacketCaptureEnabled = true,
+            )
+            val plan = CarPlayPlanCompiler.compile(
+                productIdentity = productIdentity,
+                settings = settings,
+                connectionMethod = method,
+                capabilities = CarPlayPlatformCapabilities(22, true, true),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+            )
+            val info = AirPlayInfoPlist.build(plan.airPlayConfig)
+            assertTrue(plan.airPlayConfig.disableAudioOutput)
+            assertFalse(plan.airPlayConfig.microphone)
+            assertFalse(plan.media.microphoneEnabled)
+            assertFalse(plan.media.advancedAudioChannelMapping)
+            assertFalse(plan.media.audioPacketCaptureEnabled)
+            assertFalse(info.containsKey("audioFormats"))
+            assertFalse(info.containsKey("audioLatencies"))
+            val display = (info["displays"] as List<*>).single() as Map<*, *>
+            assertEquals(1920, display["widthPixels"])
+            assertEquals(720, display["heightPixels"])
+            assertEquals(4, (info["hidDevices"] as List<*>).size)
+            val restored = CarPlayPlanCompiler.compile(
+                productIdentity = productIdentity,
+                settings = settings.copy(carBluetoothAudioEnabled = false),
+                connectionMethod = method,
+                capabilities = CarPlayPlatformCapabilities(22, true, true),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+            )
+            assertTrue(restored.media.microphoneEnabled)
+            assertTrue(restored.media.advancedAudioChannelMapping)
+            assertTrue(restored.media.audioPacketCaptureEnabled)
+            assertTrue(AirPlayInfoPlist.build(restored.airPlayConfig).containsKey("audioFormats"))
+        }
+    }
+
+    @Test
+    fun api21DisablesSoftwareHevcWithoutChangingAResolvedNetwork() {
         val settings = baseCarPlaySettings().copy(
             hevcSoftwareDecoderEnabled = true,
             advancedAudioChannelMapping = true,
@@ -36,18 +90,26 @@ class CarPlayPlanCompilerTest {
                 microphoneAvailable = true,
                 advancedAudioChannelMappingSupported = true,
             ),
-            ProjectionNetworkSettings(
-                wirelessHotspotMode = SettingsWirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-            ),
+            HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT),
         )
 
         assertEquals(
-            WirelessHotspotMode.WIFI_P2P,
-            plan.runtimeConfig.wirelessHotspotMode,
+            HeadUnitNetworkMode.WIFI_DIRECT,
+            plan.runtimeConfig.networkRequest.mode,
         )
         assertFalse(plan.media.preferSoftwareHevcDecoder)
         assertTrue(plan.media.advancedAudioChannelMapping)
         assertTrue(plan.media.microphoneEnabled)
+    }
+
+    @Test
+    fun systemHotspotCompilesWithoutEnteringManualCredentialValidation() {
+        val plan = compile(
+            baseCarPlaySettings(),
+            CarPlayPlatformCapabilities(22, true, false),
+            HeadUnitNetworkRequest(HeadUnitNetworkMode.SYSTEM_HOTSPOT),
+        )
+        assertEquals(HeadUnitNetworkMode.SYSTEM_HOTSPOT, plan.runtimeConfig.networkRequest.mode)
     }
 
     @Test
@@ -63,16 +125,14 @@ class CarPlayPlanCompilerTest {
                 microphoneAvailable = false,
                 advancedAudioChannelMappingSupported = false,
             ),
-            ProjectionNetworkSettings(
-                wirelessHotspotMode = SettingsWirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-            ),
+            HeadUnitNetworkRequest(HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT),
             ConnectionMethodKey(ProtocolId("carplay"), ConnectionMethodId("usb")),
         )
 
         assertEquals(CarPlayTransport.WIRED, plan.runtimeConfig.transport)
         assertEquals(
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-            plan.runtimeConfig.wirelessHotspotMode,
+            HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT,
+            plan.runtimeConfig.networkRequest.mode,
         )
         assertTrue(plan.media.preferSoftwareHevcDecoder)
         assertFalse(plan.airPlayConfig.microphone)
@@ -239,7 +299,7 @@ class CarPlayPlanCompilerTest {
         settings: CarPlaySettings,
         capabilities: CarPlayPlatformCapabilities =
             CarPlayPlatformCapabilities(29, true, true),
-        network: ProjectionNetworkSettings = ProjectionNetworkSettings(),
+        network: HeadUnitNetworkRequest = HeadUnitNetworkRequest(HeadUnitNetworkMode.WIFI_DIRECT),
         connectionMethod: ConnectionMethodKey = ConnectionMethodKey(
             ProtocolId("carplay"),
             ConnectionMethodId("bluetooth-bootstrap"),

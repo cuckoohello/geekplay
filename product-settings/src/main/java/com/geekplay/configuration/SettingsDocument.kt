@@ -22,10 +22,7 @@ class SettingsDocumentCodec(
     fun decode(values: Map<String, *>): SettingsDocumentRead {
         val discarded = mutableListOf<String>()
         val accepted = schema.compatibleValues(values, discarded::add)
-        val product = when (val decoded = ProductSettingsCodec.decode(accepted.objectValue("product"), defaults.product)) {
-            is ProductSettingsDecodeResult.Current -> decoded.settings
-            is ProductSettingsDecodeResult.Reset -> decoded.settings
-        }
+        val product = ProductSettingsCodec.decode(accepted.objectValue("product"), defaults.product)
         var protocol = defaults.protocol
         val protocols = accepted.objectValue("protocols")
         registrations.forEach { registration ->
@@ -46,7 +43,7 @@ class SettingsDocumentCodec(
         "default" to encode(defaults),
     )
 
-    companion object { const val CURRENT_VERSION = 1 }
+    companion object { const val CURRENT_VERSION = 5 }
 }
 
 private fun Map<String, *>.objectValue(key: String): Map<String, *> =

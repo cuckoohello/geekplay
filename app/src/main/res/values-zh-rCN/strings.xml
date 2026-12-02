@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="projection_controller_service_running">运行中</string>
+    <string name="projection_controller_service_stopped">已停止</string>
+    <string name="projection_controller_service_unknown">未知</string>
     <string name="projection_background_channel">手机投屏</string>
     <string name="projection_background_active">投屏正在运行</string>
     <string name="projection_background_disconnect">断开连接</string>
@@ -18,27 +21,6 @@
     <string name="carplay_settings_category_display">显示与视频</string>
     <string name="carplay_settings_category_window">窗口</string>
     <string name="carplay_settings_category_diagnostics">诊断</string>
-    <string name="head_unit_diagnostics_not_collected">尚未读取状态。</string>
-    <string name="head_unit_diagnostics_loading">正在读取车机状态…</string>
-    <string name="head_unit_diagnostics_collected">最近一次只读状态</string>
-    <string name="head_unit_diagnostics_failed">无法读取车机状态。</string>
-    <string name="head_unit_diagnostics_controller_service">投屏控制器服务</string>
-    <string name="head_unit_diagnostics_secondary_bluetooth">辅助蓝牙服务</string>
-    <string name="head_unit_diagnostics_bluetooth_stack">蓝牙栈</string>
-    <string name="head_unit_diagnostics_controller_socket">投屏控制器 Socket</string>
-    <string name="head_unit_diagnostics_running">运行中</string>
-    <string name="head_unit_diagnostics_stopped">已停止</string>
-    <string name="head_unit_diagnostics_restarting">正在重启</string>
-    <string name="head_unit_diagnostics_unknown">未知</string>
-    <string name="head_unit_diagnostics_unreadable">无法读取</string>
-    <string name="head_unit_diagnostics_unreadable_detail">无法读取（%1$s）</string>
-    <string name="head_unit_diagnostics_not_observed">未观测到</string>
-    <string name="head_unit_diagnostics_socket">Socket</string>
-    <string name="head_unit_diagnostics_not_socket">不是 Socket</string>
-    <string name="head_unit_diagnostics_socket_metadata">%1$s · 权限=%2$s · uid=%3$s · gid=%4$s</string>
-    <string name="head_unit_diagnostics_listener_observed">已观测到监听</string>
-    <string name="head_unit_diagnostics_listener_not_observed">未观测到监听</string>
-    <string name="head_unit_diagnostics_listener_unknown">监听状态未知</string>
     <string name="projection_controller_maintenance_not_inspected">尚未检查控制器状态。</string>
     <string name="projection_controller_maintenance_loading">正在检查投屏控制器…</string>
     <string name="projection_controller_maintenance_ready">经校验的控制器状态</string>
@@ -141,6 +123,7 @@
     <string name="carplay_settings_security_open">开放</string>
     <string name="carplay_settings_security_wpa3_transition">WPA3 过渡模式</string>
     <string name="projection_settings_error_ssid_required">必须填写热点 SSID</string>
+    <string name="projection_settings_hotspot_draft_not_saved">未保存无效的热点编辑，其他设置已保留。</string>
     <string name="projection_settings_error_ssid_too_long">热点 SSID 最多为 32 个 UTF-8 字节</string>
     <string name="projection_settings_error_ssid_nul">热点 SSID 包含 U+0000</string>
     <string name="projection_settings_error_channel_range">信道必须为 0 或 1–196</string>

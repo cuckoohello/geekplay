@@ -95,9 +95,14 @@ data class MicrophoneConfig(
     val key: ByteArray,
     val codec: AudioCodecKind = AudioCodecKind.LPCM,
     val bitrate: Int? = null,
+    val framesPerPacket: Int? = null,
 ) {
+    init {
+        require(sampleRate > 0 && channels > 0 && frameMillis > 0)
+        require(framesPerPacket == null || codec == AudioCodecKind.LPCM && framesPerPacket > 0)
+    }
     val samplesPerPacket: Int
-        get() = maxOf(1, sampleRate * frameMillis / 1000)
+        get() = framesPerPacket ?: maxOf(1, sampleRate * frameMillis / 1000)
 
     val rtpSamplesPerPacket: Int
         get() = if (codec == AudioCodecKind.OPUS) 48_000 * frameMillis / 1000 else samplesPerPacket
@@ -130,7 +135,7 @@ interface MediaSink {
     fun onVideoCodec(type: Int, codec: VideoCodec) {}
     fun onVideoRecoveryHandler(type: Int, requestKeyFrame: (() -> Boolean)?) {}
     fun onVideoConfig(type: Int, codecData: ByteArray) {}
-    fun onVideoFrame(type: Int, naluBytes: ByteArray) {}
+    fun onVideoFrame(type: Int, payload: VideoPayload) { payload.close() }
     fun onScreenStreamActive(type: Int, active: Boolean) {}
     fun onAudioStarted(type: Int, format: AudioFormat, firstSample: Int) {}
     fun onAudioPayload(type: Int, format: AudioFormat, payload: AudioPayload, sample: Int) {

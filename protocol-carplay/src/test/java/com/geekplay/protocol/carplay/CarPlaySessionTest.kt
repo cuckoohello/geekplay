@@ -9,6 +9,10 @@ import com.geekplay.media.VideoCodec
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.media.MediaMetricsMonitor
 import com.geekplay.media.VideoDecoderFailure
+import com.geekplay.platform.android.audio.NavigationAudioAdapter
+import com.geekplay.platform.android.audio.NavigationAudioFocusGain
+import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
+import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
@@ -27,6 +31,52 @@ import sun.misc.Unsafe
 
 class CarPlaySessionTest {
     @Test
+    fun bluetoothSessionDeclinesMediaBeforeRoutingButRetainsVoiceAndKnob() {
+        val runtime = FakeRuntime()
+        val session = DefaultCarPlaySession(
+            initialRequest = testRequest().copy(settings = CarPlaySettings(carBluetoothAudioEnabled = true)),
+            createRuntime = { runtime },
+            recoveryScheduler = FakeRecoveryScheduler(),
+        )
+        val router = com.geekplay.vehicle.input.VehicleInputRouter(
+            executor = java.util.concurrent.Executor(Runnable::run),
+        )
+        try {
+            session.start()
+            router.bind(session)
+            for (input in listOf(VehicleInput.MediaNext, VehicleInput.MediaPrevious, VehicleInput.MediaPlayPause)) {
+                assertFalse(router.submit(input))
+                assertFalse(session.submit(input))
+            }
+            assertTrue(router.submit(VehicleInput.VoiceAssistant))
+            assertTrue(router.submit(VehicleInput.Rotary(1)))
+            assertEquals(listOf(VehicleInput.VoiceAssistant, VehicleInput.Rotary(1)), runtime.vehicleInputs)
+        } finally {
+            router.close()
+            session.closeAndAwait(1000)
+        }
+    }
+
+    @Test
+    fun bluetoothNavigationPreferenceDoesNotWriteOemMixingOrUpdateLocalAudio() {
+        val runtime = FakeRuntime()
+        val session = DefaultCarPlaySession(
+            initialRequest = testRequest().copy(settings = CarPlaySettings(carBluetoothAudioEnabled = true)),
+            createRuntime = { runtime },
+            navigationAudioAdapter = NavigationAudioAdapter { error("Bluetooth audio has no local route") },
+            recoveryScheduler = FakeRecoveryScheduler(),
+        )
+        try {
+            session.start()
+            runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
+            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
+            assertTrue(runtime.navigationRoutes.isEmpty())
+        } finally {
+            session.closeAndAwait(1000)
+        }
+    }
+
+    @Test
     fun vehicleInputUsesSessionRuntimeWithoutPresentationOwnership() {
         val runtime = FakeRuntime()
         val session = testSession(runtime)
@@ -34,6 +84,50 @@ class CarPlaySessionTest {
 
         assertTrue(session.submit(VehicleInput.MediaNext))
         assertEquals(listOf(VehicleInput.MediaNext), runtime.vehicleInputs)
+    }
+
+    @Test
+    fun liveNavigationChangeAppliesThePlatformsRouteWithoutRestartingCarPlay() {
+        val runtime = FakeRuntime()
+        val calls = mutableListOf<NavigationAudioPolicy>()
+        val route = NavigationAudioOutputPlan(10, NavigationAudioFocusGain.MAY_DUCK, useLegacyStream = true)
+        val session = DefaultCarPlaySession(
+            initialRequest = testRequest(),
+            createRuntime = { runtime },
+            navigationAudioAdapter = NavigationAudioAdapter { policy ->
+                calls += policy
+                route
+            },
+            recoveryScheduler = FakeRecoveryScheduler(),
+        )
+        try {
+            session.start()
+            assertFalse(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
+            runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
+            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
+            assertEquals(listOf(NavigationAudioPolicy.DUCK), calls)
+            assertEquals(listOf(route), runtime.navigationRoutes)
+            assertEquals(listOf("start"), runtime.lifecycleEvents)
+        } finally {
+            session.closeAndAwait(1000)
+        }
+    }
+
+    @Test
+    fun physicalUsbDisconnectStopsRecoveryEvenWithoutAnActivityPresentation() {
+        val runtime = FakeRuntime()
+        val scheduler = FakeRecoveryScheduler()
+        val session = testSession(runtime, scheduler)
+        var disconnected = 0
+        session.observeWiredDeviceDisconnect { disconnected++ }
+        session.start()
+
+        runtime.reportStatus(CarPlayStatus.WiredDeviceDetached)
+        runtime.uiListener.onTransportError("USB endpoint closed")
+        runtime.reportStatus(CarPlayStatus.WiredDeviceDetached)
+
+        assertEquals(1, disconnected)
+        assertTrue(scheduler.delays.isEmpty())
     }
 
     @Test
@@ -574,6 +668,10 @@ class CarPlaySessionTest {
         val metricUpdates = mutableListOf<MediaMetricsMonitor?>()
         val vehicleInputs = mutableListOf<VehicleInput>()
         val lifecycleEvents = mutableListOf<String>()
+        val navigationRoutes = mutableListOf<NavigationAudioOutputPlan>()
+
+        override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean =
+            navigationRoutes.add(plan)
 
         override fun start() {
             lifecycleEvents += "start"

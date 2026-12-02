@@ -28,7 +28,7 @@ class HostWirelessPermissionsTest {
         assertEquals(listOf(Manifest.permission.NEARBY_WIFI_DEVICES), wirelessPermissions(
             33, ConnectionInitiation.WAIT_FOR_PHONE, WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
         ))
-        assertTrue(wirelessPermissions(33, ConnectionInitiation.WAIT_FOR_PHONE, WirelessHotspotMode.MANUAL).isEmpty())
+        assertTrue(wirelessPermissions(33, ConnectionInitiation.WAIT_FOR_PHONE, WirelessHotspotMode.HEAD_UNIT_HOTSPOT).isEmpty())
         assertEquals(listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
             wirelessPermissions(30, ConnectionInitiation.SELECT_DEVICE, WirelessHotspotMode.WIFI_P2P))
     }

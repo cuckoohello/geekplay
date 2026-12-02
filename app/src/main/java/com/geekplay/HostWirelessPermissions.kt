@@ -18,7 +18,7 @@ internal fun wirelessPermissions(
         add(Manifest.permission.BLUETOOTH_CONNECT)
         add(Manifest.permission.BLUETOOTH_SCAN)
     }
-    if (networkMode == null || networkMode == WirelessHotspotMode.MANUAL) return@buildList
+    if (networkMode == null || networkMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT) return@buildList
     if (api >= 33) {
         add(Manifest.permission.NEARBY_WIFI_DEVICES)
     } else {

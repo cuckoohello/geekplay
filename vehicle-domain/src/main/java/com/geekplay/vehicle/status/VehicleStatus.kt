@@ -2,22 +2,6 @@ package com.geekplay.vehicle.status
 
 import java.io.Closeable
 
-enum class VehicleChargingConnector {
-    CCS2_TYPE2,
-    GB_T,
-    CCS1_J1772,
-}
-
-data class VehicleStatusProfile(
-    val chargingConnectors: Set<VehicleChargingConnector>,
-) {
-    init {
-        require(chargingConnectors.isNotEmpty()) {
-            "At least one charging connector is required"
-        }
-    }
-}
-
 /**
  * One vehicle reading. Null means the source did not provide that field.
  */

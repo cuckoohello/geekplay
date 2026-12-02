@@ -81,6 +81,7 @@ class AndroidVehicleInputAdapter(
 
     @Synchronized
     fun updateBindings(next: AndroidVehicleKeyBindings) {
+        if (next == bindings) return
         acceptedKeyDowns.clear()
         bindings = next
     }

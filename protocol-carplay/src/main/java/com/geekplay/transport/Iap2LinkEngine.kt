@@ -124,6 +124,7 @@ class Iap2LinkEngine(
     private var state = State.IDLE
     private var peerSynchronization = localSynchronization()
     private var peerSynchronizationReceived = false
+    private var peerSynchronizationSequence: Int? = null
     private var sentSequence = INITIAL_SEQUENCE
     private var lastSentAcknowledged: Int? = null
     private var lastReceivedInOrder = 0
@@ -330,7 +331,7 @@ class Iap2LinkEngine(
         }
         if ((header.control and CONTROL_SYNCHRONIZE) != 0) {
             SynchronizationPayload.decode(payload ?: ByteArray(0))?.let {
-                handleSynchronization(it, header.sequence)
+                handleSynchronization(it, header.sequence, (header.control and CONTROL_ACKNOWLEDGEMENT) != 0)
             }
         }
         if ((header.control and CONTROL_ACKNOWLEDGEMENT) != 0) {
@@ -352,10 +353,18 @@ class Iap2LinkEngine(
         }
     }
 
-    private fun handleSynchronization(sync: SynchronizationPayload, sequence: Int) {
+    private fun handleSynchronization(sync: SynchronizationPayload, sequence: Int, acknowledges: Boolean) {
+        if (state == State.NORMAL) {
+            // An exact SYN+ACK repeat before data means the phone did not receive our first ACK.
+            if (acknowledges && sequence == peerSynchronizationSequence && sync == peerSynchronization) {
+                sendAcknowledgement()
+            }
+            return
+        }
         if (state != State.NEGOTIATING) return
         peerSynchronization = sync
         peerSynchronizationReceived = true
+        peerSynchronizationSequence = sequence
         lastReceivedInOrder = sequence
         lastAcknowledgedReceived = sequence
         sendAcknowledgement()
@@ -438,6 +447,7 @@ class Iap2LinkEngine(
         while (outOfOrder.isNotEmpty() && sequenceDistance(outOfOrder.first().sequence, lastReceivedInOrder) == 1) {
             val inOrder = outOfOrder.removeAt(0)
             lastReceivedInOrder = inOrder.sequence
+            peerSynchronizationSequence = null
             when (inOrder.sessionId) {
                 CONTROL_SESSION_ID -> enqueueEvent(Event.Control(inOrder.payload))
                 FILE_TRANSFER_SESSION_ID -> enqueueEvent(Event.FileTransfer(inOrder.payload))

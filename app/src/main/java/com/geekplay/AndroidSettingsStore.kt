@@ -15,12 +15,11 @@ internal interface SettingsPersistence {
     fun save(value: SettingsDocument)
 }
 
-/** Atomic product/protocol persistence. Legacy preference files are read once and left intact. */
+/** Atomic product/protocol settings document. */
 internal class AndroidSettingsStore(
     context: Context,
     private val defaults: SettingsDocument,
     private val registrations: List<ProtocolSettingsRegistration<*>>,
-    private val migrateLegacy: (SettingsDocument) -> SettingsDocument = { it },
     private val repair: (SettingsDocument) -> SettingsDocument = { it },
 ) : SettingsPersistence {
     private val app = context.applicationContext
@@ -33,15 +32,8 @@ internal class AndroidSettingsStore(
     override fun load(): SettingsDocument {
         val stored = try { file.openRead() } catch (_: java.io.FileNotFoundException) { null }
         if (stored == null) {
-            val product = app.getSharedPreferences("geekplay_v1_product_settings", Context.MODE_PRIVATE).all
-            val protocols = registrations.associate { registration ->
-                registration.protocolId.value to app.getSharedPreferences(
-                    "geekplay_v1_protocol_settings_${registration.protocolId.value}", Context.MODE_PRIVATE,
-                ).all
-            }
-            val decoded = codec.decode(mapOf("product" to product, "protocols" to protocols))
-            discardedPaths = decoded.discardedPaths
-            return repair(migrateLegacy(decoded.document)).also(::save)
+            discardedPaths = emptyList()
+            return defaults
         }
         if (file.baseFile.length() > MAX_BYTES) {
             stored.close()
@@ -96,7 +88,7 @@ internal class AndroidSettingsStore(
     fun schemaJson(): String = (toJsonValue(codec.jsonSchema()) as JSONObject).toString(2)
 
     private fun backup(bytes: ByteArray) {
-        val destination = File(app.filesDir, "settings.pre-migration.json")
+        val destination = File(app.filesDir, "settings.before-repair.json")
         if (destination.exists()) return
         destination.outputStream().use { it.write(bytes); it.fd.sync() }
     }

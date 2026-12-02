@@ -103,6 +103,10 @@ internal fun findViolations(dependencies: Map<String, Set<String>>): List<String
     forbid(":projection-recovery", protocolImplementations + setOf(":platform-android", ":app"))
     forbid(":vehicle-domain", dependencies.keys - setOf(":vehicle-domain"))
     forbid(
+        ":vehicle-profiles",
+        dependencies.keys - setOf(":vehicle-profiles", ":vehicle-domain", ":platform-host"),
+    )
+    forbid(
         ":platform-android",
         protocolImplementations + setOf(":app", ":ui-host", ":core"),
     )

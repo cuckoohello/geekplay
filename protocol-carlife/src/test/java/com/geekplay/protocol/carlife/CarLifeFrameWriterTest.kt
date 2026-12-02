@@ -19,6 +19,31 @@ import org.junit.Test
 
 class CarLifeFrameWriterTest {
     @Test
+    fun handshakeWaitsForActualWriteInsteadOfQueueAdmission() {
+        val command = ScriptedStream().apply { sendGate = CountDownLatch(1) }
+        val writer = writer(mapOf(CarLifeChannel.COMMAND to command), FailureRecorder())
+        val result = java.util.concurrent.CompletableFuture<Boolean>()
+        val caller = Thread {
+            result.complete(writer.sendAndAwait(CarLifeFrame(CarLifeChannel.COMMAND,
+                CarLifeService.HU_CONTENT_KEY_ACK), 1000))
+        }
+        try {
+            caller.start()
+            command.awaitWriteStarted()
+            assertFalse(result.isDone)
+            command.sendGate!!.countDown()
+            assertTrue(result.get(1, TimeUnit.SECONDS))
+            assertEquals(CarLifeService.HU_CONTENT_KEY_ACK,
+                CarLifeFrameCodec.decode(command.awaitSent()).serviceType)
+        } finally {
+            command.sendGate!!.countDown()
+            writer.close()
+            command.close()
+            caller.join(1000)
+        }
+    }
+
+    @Test
     fun sendLanesPrioritizeDisplayControlAndAudioVoiceSemantics() {
         listOf(
             CarLifeChannel.COMMAND,

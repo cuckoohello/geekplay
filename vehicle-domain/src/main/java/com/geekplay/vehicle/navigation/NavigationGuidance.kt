@@ -47,9 +47,3 @@ interface NavigationGuidanceSink {
     fun showArrival()
     fun clear()
 }
-
-object NoOpNavigationGuidanceSink : NavigationGuidanceSink {
-    override fun showGuidance(guidance: NavigationGuidance) = Unit
-    override fun showArrival() = Unit
-    override fun clear() = Unit
-}

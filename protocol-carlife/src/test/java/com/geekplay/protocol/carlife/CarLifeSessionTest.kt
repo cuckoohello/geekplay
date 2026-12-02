@@ -5,6 +5,22 @@ import android.os.Process
 import android.view.MotionEvent
 import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.network.WirelessBluetoothBackendType
+import com.geekplay.network.WirelessBluetoothAdapterFactory
+import com.geekplay.platform.android.network.HeadUnitNetworkAdapter
+import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
+import com.geekplay.platform.android.network.HeadUnitNetworkBackend
+import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
+import com.geekplay.platform.android.network.HeadUnitNetworkEndpoint
+import com.geekplay.platform.android.network.HeadUnitNetworkLease
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkReadiness
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
+import com.geekplay.platform.android.network.HeadUnitNetworkResource
+import com.geekplay.platform.android.network.HeadUnitNetworkRestoreFailure
+import com.geekplay.platform.android.network.HeadUnitNetworkRestoreOutcome
+import com.geekplay.platform.android.network.HeadUnitWifiCredentials
+import com.geekplay.platform.android.network.HeadUnitWifiSecurity
+import com.geekplay.projection.runtime.ProjectionSessionLifecycleObserver
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInput
@@ -18,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
@@ -25,6 +42,109 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarLifeSessionTest {
+    @Test
+    fun physicalUsbDisconnectReachesRuntimeOwnerWithoutAPresentation() {
+        lateinit var onDetach: () -> Unit
+        var unregisters = 0
+        val session = session(BlockingScriptedStream(), watchUsbDevice = { listener ->
+            onDetach = listener
+            java.io.Closeable { unregisters++ }
+        })
+        val runtime = CarLifeProjectionSession(session)
+        var disconnects = 0
+        runtime.start(object : com.geekplay.projection.runtime.ProjectionSessionLifecycleObserver {
+            override fun onPhysicalTransportDisconnected() { disconnects++ }
+        })
+        try {
+            onDetach()
+            assertEquals(1, disconnects)
+        } finally {
+            runtime.closeAndAwait(2_000)
+        }
+        assertEquals(1, unregisters)
+    }
+
+    @Test
+    fun stoppingWhileWaitingForWirelessPhonePreservesTheLeaseRestoreFailure() {
+        val ready = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closeCalls = AtomicInteger()
+        val lease = object : HeadUnitNetworkLease {
+            override val endpoint = HeadUnitNetworkEndpoint(
+                credentials = HeadUnitWifiCredentials("Test hotspot", "", HeadUnitWifiSecurity.OPEN),
+                channel = 0,
+                frequencyMHz = null,
+                bssid = null,
+                interfaceName = null,
+                hostAddress = null,
+                bandLabel = "Auto",
+                backend = HeadUnitNetworkBackend.OEM_PRIVATE_SOFT_AP,
+            )
+
+            override fun close(): HeadUnitNetworkRestoreOutcome {
+                closeCalls.incrementAndGet()
+                release.countDown()
+                return HeadUnitNetworkRestoreOutcome(
+                    failures = listOf(HeadUnitNetworkRestoreFailure(HeadUnitNetworkResource.WIFI_STATION, "Wi-Fi stayed off")),
+                )
+            }
+        }
+        val network = HeadUnitNetworkRequest(HeadUnitNetworkMode.SYSTEM_HOTSPOT)
+        val endpoint = AndroidCarLifeWirelessEndpointProvider(
+            context = RuntimeEnvironment.getApplication(),
+            transportMode = CarLifeTransportMode.WIFI_HOTSPOT,
+            network = network,
+            productDisplayName = "Test head unit",
+            selectedCandidate = null,
+            networkAdapterFactory = HeadUnitNetworkAdapterFactory {
+                object : HeadUnitNetworkAdapter {
+                    override val label = "Test network"
+                    override fun readiness(mode: HeadUnitNetworkMode) = HeadUnitNetworkReadiness.READY
+                    override fun acquire(request: HeadUnitNetworkRequest, deadline: HeadUnitNetworkDeadline) = lease
+                }
+            },
+            bluetoothAdapterFactory = WirelessBluetoothAdapterFactory { error("Hotspot does not use Bluetooth") },
+            onWifiSession = { _, _, _ -> },
+        )
+        val request = CarLifeLaunchRequest(
+            connectionMethod = CarLifeConnectionMethods.HOTSPOT,
+            displaySize = DisplaySize(1920, 720),
+            microphoneEnabled = false,
+            wirelessEndpointProvider = endpoint,
+        )
+        val session = CarLifeProjectionSession(DefaultCarLifeSession(
+            request = request,
+            handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+            openStream = { error("unused") },
+            openTransport = {
+                endpoint.awaitPhoneAddress { status ->
+                    if (status is CarLifeStatus.WirelessNetworkReady) {
+                        ready.countDown()
+                        release.await(2, TimeUnit.SECONDS)
+                        throw java.io.EOFException("test: skip actual phone discovery")
+                    }
+                }
+                error("unused")
+            },
+            createMedia = { sender, _ -> RecordingMedia(sender) },
+            presentationDispatcher = DirectPresentationDispatcher(),
+        ))
+        session.start(object : ProjectionSessionLifecycleObserver {})
+        val result = try {
+            assertTrue(ready.await(2, TimeUnit.SECONDS))
+            session.closeAndAwait(2_000)
+        } finally {
+            release.countDown()
+            session.closeAndAwait(2_000)
+        }
+
+        assertTrue(result.completed)
+        val cleanup = result.cleanupFailure as CarLifeConnectionException
+        assertEquals(CarLifeFailureKind.NETWORK_RELEASE_FAILED, cleanup.failureKind)
+        assertEquals("WIFI_STATION: Wi-Fi stayed off", cleanup.message)
+        assertEquals(1, closeCalls.get())
+    }
+
     @Test
     fun launchRequestUsesTheSharedFreshInstallAudioBufferDefault() {
         val request = CarLifeLaunchRequest(
@@ -66,8 +186,6 @@ class CarLifeSessionTest {
     @Test
     fun sessionRunsTheHandshakeAndReportsTheFirstVideoProof() {
         val incoming = listOf(
-            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
-            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
             command(
                 CarLifeService.VIDEO_ENCODER_INIT_DONE,
                 CarLifeProtoCodec.encode(CarLifeVideoEncoderInfo(1280, 720, 30)),
@@ -82,6 +200,7 @@ class CarLifeSessionTest {
             incoming.copyOfRange(0, 7),
             incoming.copyOfRange(7, 31),
             incoming.copyOfRange(31, incoming.size),
+            authenticate = true,
         )
         val observer = RecordingObserver()
         lateinit var media: RecordingMedia
@@ -100,7 +219,16 @@ class CarLifeSessionTest {
             listOf(
                 CarLifeService.HU_PROTOCOL_VERSION,
                 CarLifeService.HU_STATISTICS,
+                CarLifeService.HU_DEVICE_INFO,
+                CarLifeService.HU_PHONE_CHALLENGE,
+                CarLifeService.HU_VERIFIED_PHONE_RESULT,
+                CarLifeService.HU_DEVICE_INFO,
+                CarLifeService.HU_RECEIVER_IDENTIFIER,
                 CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
+                CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
+                CarLifeService.HU_CONTENT_PUBLIC_KEY,
+                CarLifeService.HU_CONTENT_KEY_ACK,
+                CarLifeService.HU_CONTENT_ENCRYPTION_READY,
                 CarLifeService.VIDEO_ENCODER_INIT,
             ),
             synchronized(stream.sent) {
@@ -125,11 +253,7 @@ class CarLifeSessionTest {
 
     @Test
     fun presentationReattachmentDoesNotReopenOrRestartTheTransport() {
-        val incoming = listOf(
-            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
-            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
-        ).map(CarLifeFrameCodec::encode).reduce(ByteArray::plus)
-        val stream = BlockingScriptedStream(incoming)
+        val stream = BlockingScriptedStream(authenticate = true)
         val opens = AtomicInteger()
         val firstObserver = RecordingObserver()
         val secondObserver = RecordingObserver()
@@ -154,12 +278,10 @@ class CarLifeSessionTest {
     @Test
     fun establishedSessionStartsThemeAndGpsWhilePhoneControlsGpsSubscription() {
         val incoming = listOf(
-            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
             command(
                 CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_START,
                 hex("080010011800"),
             ),
-            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
             command(
                 CarLifeService.MOBILE_CAR_DATA_SUBSCRIBE_STOP,
                 hex("080010011800"),
@@ -168,7 +290,7 @@ class CarLifeSessionTest {
         val gps = RecordingGpsPublisher()
         val theme = RecordingThemePublisher()
         val observer = RecordingObserver()
-        val stream = BlockingScriptedStream(incoming)
+        val stream = BlockingScriptedStream(incoming, authenticate = true)
         val request = CarLifeLaunchRequest(
             usbDevice = usbDevice(),
             connectionMethod = CarLifeConnectionMethods.USB,
@@ -262,11 +384,7 @@ class CarLifeSessionTest {
 
     @Test
     fun sessionVehicleInputIsDispatchedOffTheCallingThread() {
-        val incoming = listOf(
-            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
-            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
-        ).map(CarLifeFrameCodec::encode).reduce(ByteArray::plus)
-        val stream = BlockingScriptedStream(incoming)
+        val stream = BlockingScriptedStream(authenticate = true)
         val dispatcher = QueuedPresentationDispatcher()
         val observer = RecordingObserver()
         val session = session(
@@ -362,13 +480,9 @@ class CarLifeSessionTest {
 
     @Test
     fun firstVideoTimeoutClosesAnAuthenticatedSession() {
-        val incoming = listOf(
-            command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, hex("0801")),
-            command(CarLifeService.MOBILE_AUTHENTICATION_RESULT, hex("0801")),
-        ).map(CarLifeFrameCodec::encode).reduce(ByteArray::plus)
         val observer = RecordingObserver()
         val session = session(
-            stream = BlockingScriptedStream(incoming),
+            stream = BlockingScriptedStream(authenticate = true),
             mediaStartTimeoutMillis = 20,
             frameReadTimeoutMillis = 5,
         )
@@ -437,6 +551,7 @@ class CarLifeSessionTest {
             { NoOpCarLifeThemePublisher },
         createMedia: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia =
             { sender, _ -> RecordingMedia(sender) },
+        watchUsbDevice: ((onDetach: () -> Unit) -> java.io.Closeable)? = null,
     ): DefaultCarLifeSession {
         val request = CarLifeLaunchRequest(
             usbDevice = usbDevice(),
@@ -458,6 +573,7 @@ class CarLifeSessionTest {
             presentationDispatcher = presentationDispatcher,
             gpsPublisherFactory = gpsPublisherFactory,
             themePublisherFactory = themePublisherFactory,
+            watchUsbDevice = watchUsbDevice,
         )
     }
 
@@ -605,8 +721,12 @@ class CarLifeSessionTest {
 
     private class BlockingScriptedStream(
         vararg chunks: ByteArray,
+        authenticate: Boolean = false,
     ) : BlockingDuplexByteStream {
-        private val incoming = ArrayDeque(chunks.toList())
+        private val phone = if (authenticate) CarLifeTestPhone() else null
+        private val deferred = chunks.toList()
+        private var applicationFramesSent = false
+        private val incoming = ArrayDeque(if (authenticate) emptyList() else chunks.toList())
         private val releaseRead = CountDownLatch(1)
         val readStarted = CountDownLatch(1)
         val heartbeatSent = CountDownLatch(1)
@@ -620,8 +740,26 @@ class CarLifeSessionTest {
             synchronized(sent) {
                 sent += data.copyOf()
             }
+            val frame = CarLifeFrameCodec.decode(data)
+            phone?.let { peer ->
+                val replies = peer.respond(frame).map(CarLifeFrameCodec::encode)
+                synchronized(incoming) {
+                    incoming.addAll(replies)
+                    if (peer.videoRequested && !applicationFramesSent) {
+                        applicationFramesSent = true
+                        val raw = deferred.fold(ByteArray(0)) { a, b -> a + b }
+                        var offset = 0
+                        while (offset < raw.size) {
+                            val size = java.nio.ByteBuffer.wrap(raw, offset + 4, 4).int
+                            incoming.addLast(CarLifeFrameCodec.encode(peer.encrypt(
+                                CarLifeFrameCodec.decode(raw.copyOfRange(offset, offset + 8 + size)))))
+                            offset += 8 + size
+                        }
+                    }
+                }
+            }
             if (
-                CarLifeFrameCodec.decode(data).serviceType ==
+                frame.serviceType ==
                 CarLifeService.VIDEO_HEARTBEAT
             ) {
                 heartbeatSent.countDown()
