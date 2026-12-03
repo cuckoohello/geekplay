@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 4,
   "manufacturers": [
     {
       "id": "geely",
@@ -53,17 +53,26 @@
       "platform": "ge13",
       "id": "e01",
       "facts": {
+        "video": {
+          "hevcEnabledByDefault": false
+        },
         "display": {
           "widthPixels": 1920,
           "heightPixels": 720,
           "orientation": "FIXED_LANDSCAPE"
         },
         "audio": {
-          "assistantStreamType": 9,
-          "phoneStreamType": 6,
           "navigation": {
-            "streamType": 10,
-            "focusRequiredForMix": true
+            "channel": 10,
+            "requestFocus": true
+          },
+          "phone": {
+            "channel": 6,
+            "requestFocus": true
+          },
+          "assistant": {
+            "channel": 9,
+            "requestFocus": true
           }
         },
         "capabilities": [

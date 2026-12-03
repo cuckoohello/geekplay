@@ -83,6 +83,7 @@ internal class AndroidCarLifeMicrophone(
             PackageManager.PERMISSION_GRANTED
     },
     private val captureJoinMillis: Long = CAPTURE_JOIN_MILLIS,
+    private val microphoneGainPercent: Int = com.geekplay.media.MicrophoneGain.DEFAULT_PERCENT,
 ) : CarLifeMicrophone {
     private val applicationContext = context.applicationContext
     private val stateLock = Any()
@@ -177,6 +178,7 @@ internal class AndroidCarLifeMicrophone(
                     break
                 }
                 if (!generation.isActive(activeGeneration)) break
+                com.geekplay.media.MicrophoneGain.applyPcm16InPlace(buffer, read, microphoneGainPercent)
                 val sent = sender.send(
                     carLifeMicrophoneFrame(
                         pcm = buffer.copyOf(read),

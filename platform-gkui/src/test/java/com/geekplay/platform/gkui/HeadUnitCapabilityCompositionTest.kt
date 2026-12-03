@@ -122,7 +122,7 @@ class HeadUnitCapabilityCompositionTest {
         )
 
         assertThrows(IllegalArgumentException::class.java) {
-            compileHeadUnitPlatformPlan(ResolvedHeadUnitProfile(unrelated))
+            compileHeadUnitPlatformPlan(ResolvedHeadUnitProfile(unrelated), GkuiHeadUnitPlatformRegistration)
         }
     }
 }

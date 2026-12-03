@@ -33,7 +33,6 @@ class HostAppUpdateSettingsView(
     }
     private val checkRow = controls.settingRow(
         context.getString(R.string.host_update_check), checkButton, context.getString(R.string.host_update_not_checked),
-        controlWidthDp = (160 * controls.metrics.scale).roundToInt(),
     )
     private val checkStatus = (checkRow.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
     private val failureDetail = controls.text("", controls.metrics.noteSizeSp, controls.palette.warning)

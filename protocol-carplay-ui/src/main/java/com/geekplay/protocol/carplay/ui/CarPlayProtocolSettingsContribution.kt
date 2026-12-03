@@ -17,7 +17,6 @@ import com.geekplay.ui.host.HostProtocolSettingsScreenModel
 import com.geekplay.ui.host.HostProtocolSettingsSection
 import com.geekplay.ui.host.HostProtocolSettingsUiState
 import com.geekplay.ui.host.HostSafeAreaEditorUiState
-import com.geekplay.ui.host.HostMicrophoneTestUiState
 import com.geekplay.vehicle.DisplaySize
 
 class CarPlayProtocolSettingsUiState(
@@ -26,7 +25,6 @@ class CarPlayProtocolSettingsUiState(
     val assetsEditable: Boolean,
     artwork: ByteArray?,
     val safeAreaEditor: HostSafeAreaEditorUiState?,
-    val microphone: HostMicrophoneTestUiState,
     val advancedAudioMappingSupported: Boolean,
     val softwareHevcDecoderSupported: Boolean,
     override val usesHostAudioOutput: Boolean = true,
@@ -40,8 +38,6 @@ class CarPlayProtocolSettingsUiState(
             assetsEditable = assetsEditable,
             artworkHash = artworkSnapshot?.contentHashCode(),
             safeAreaEditorSourceSize = safeAreaEditor?.sourceSize,
-            microphoneEnabled = microphone.enabled,
-            microphoneRunning = microphone.running,
             advancedAudioMappingSupported = advancedAudioMappingSupported,
             softwareHevcDecoderSupported = softwareHevcDecoderSupported,
             usesHostAudioOutput = usesHostAudioOutput,
@@ -56,7 +52,6 @@ class CarPlayProtocolSettingsUiState(
             assetsEditable == other.assetsEditable &&
             artworkSnapshot.contentEqualsNullable(other.artworkSnapshot) &&
             safeAreaEditor == other.safeAreaEditor &&
-            microphone == other.microphone &&
             advancedAudioMappingSupported == other.advancedAudioMappingSupported &&
             softwareHevcDecoderSupported == other.softwareHevcDecoderSupported &&
             usesHostAudioOutput == other.usesHostAudioOutput
@@ -67,7 +62,6 @@ class CarPlayProtocolSettingsUiState(
         result = 31 * result + assetsEditable.hashCode()
         result = 31 * result + (artworkSnapshot?.contentHashCode() ?: 0)
         result = 31 * result + (safeAreaEditor?.hashCode() ?: 0)
-        result = 31 * result + microphone.hashCode()
         result = 31 * result + advancedAudioMappingSupported.hashCode()
         result = 31 * result + softwareHevcDecoderSupported.hashCode()
         result = 31 * result + usesHostAudioOutput.hashCode()
@@ -85,8 +79,6 @@ class CarPlayProtocolSettingsUiState(
         val assetsEditable: Boolean,
         val artworkHash: Int?,
         val safeAreaEditorSourceSize: DisplaySize?,
-        val microphoneEnabled: Boolean,
-        val microphoneRunning: Boolean,
         val advancedAudioMappingSupported: Boolean,
         val softwareHevcDecoderSupported: Boolean,
         val usesHostAudioOutput: Boolean,
@@ -105,7 +97,6 @@ sealed interface CarPlayHostCommand : HostProtocolCommand {
 
     data object ResetSafeArea : CarPlayHostCommand
 
-    data object ToggleMicrophoneTest : CarPlayHostCommand
 }
 
 /**
@@ -162,9 +153,7 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 layoutGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.SAFE_AREA ->
                 safeAreaGroups(environment, carPlay, ::update)
-            HostProtocolSettingsSection.AUDIO ->
-                if (environment.carPlayUiState().usesHostAudioOutput) audioGroups(environment, carPlay, ::update)
-                else emptyList()
+            HostProtocolSettingsSection.AUDIO -> emptyList()
             HostProtocolSettingsSection.AUDIO_OUTPUT ->
                 audioOutputGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.IDENTITY ->
@@ -347,58 +336,6 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                         topMarginDp = 12,
                     ),
                 ),
-            ),
-        )
-    }
-
-    private fun audioGroups(
-        environment: HostProtocolSettingsEnvironment,
-        carPlay: CarPlaySettings,
-        update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
-    ): List<HostProtocolSettingsGroupModel> {
-        val context = environment.context
-        val microphone = environment.carPlayUiState().microphone
-        val items = mutableListOf<HostProtocolSettingsItemModel>(
-            HostProtocolSettingsItemModel.Slider(
-                label = context.getString(R.string.host_settings_microphone_gain),
-                values = (
-                    CarPlaySettings.MIN_MICROPHONE_GAIN_PERCENT..
-                        CarPlaySettings.MAX_MICROPHONE_GAIN_PERCENT
-                    ).toList(),
-                selected = carPlay.microphoneGainPercent,
-                valueLabel = {
-                    context.getString(R.string.host_settings_multiplier, it / 100.0)
-                },
-                onSelected = { update { settings ->
-                    settings.copy(microphoneGainPercent = it)
-                } },
-            ),
-            HostProtocolSettingsItemModel.Action(
-                model = HostProtocolSettingsActionModel(
-                    label = context.getString(
-                        if (microphone.running) {
-                            R.string.host_settings_microphone_stop
-                        } else {
-                            R.string.host_settings_microphone_test
-                        },
-                    ),
-                    primary = microphone.running,
-                    enabled = microphone.enabled || microphone.running,
-                    onClick = {
-                        environment.onCommand(CarPlayHostCommand.ToggleMicrophoneTest)
-                    },
-                ),
-                topMarginDp = 12,
-            ),
-            HostProtocolSettingsItemModel.MicrophoneMeter(
-                state = microphone,
-                topMarginDp = 10,
-            ),
-        )
-        return listOf(
-            HostProtocolSettingsGroupModel(
-                title = context.getString(R.string.host_settings_carplay_audio),
-                items = items,
             ),
         )
     }

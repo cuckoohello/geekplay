@@ -20,7 +20,6 @@ object CarPlaySettingsCodec {
     private const val KEY_ADVANCED_AUDIO_CHANNEL_MAPPING = "advanced_audio_channel_mapping"
     private const val KEY_CAR_BLUETOOTH_AUDIO_ENABLED = "car_bluetooth_audio_enabled"
     private const val KEY_AUDIO_PACKET_CAPTURE_ENABLED = "audio_packet_capture_enabled"
-    private const val KEY_MICROPHONE_GAIN_PERCENT = "microphone_gain_percent"
     private const val KEY_MANUFACTURER = "manufacturer"
     private const val KEY_MODEL = "model"
     private const val KEY_OEM_LABEL = "oem_label"
@@ -38,7 +37,6 @@ object CarPlaySettingsCodec {
         KEY_ADVANCED_AUDIO_CHANNEL_MAPPING to SettingsSchema.BooleanValue,
         KEY_CAR_BLUETOOTH_AUDIO_ENABLED to SettingsSchema.BooleanValue,
         KEY_AUDIO_PACKET_CAPTURE_ENABLED to SettingsSchema.BooleanValue,
-        KEY_MICROPHONE_GAIN_PERCENT to SettingsSchema.IntegerValue(80, 200),
         KEY_MANUFACTURER to SettingsSchema.StringValue(),
         KEY_MODEL to SettingsSchema.StringValue(),
         KEY_OEM_LABEL to SettingsSchema.StringValue(),
@@ -87,11 +85,6 @@ object CarPlaySettingsCodec {
                     KEY_CAR_BLUETOOTH_AUDIO_ENABLED,
                     normalizedDefaults.carBluetoothAudioEnabled,
                 ),
-                microphoneGainPercent =
-                    compatible.int(
-                        KEY_MICROPHONE_GAIN_PERCENT,
-                        normalizedDefaults.microphoneGainPercent,
-                    ),
                 manufacturer = compatible.string(KEY_MANUFACTURER, normalizedDefaults.manufacturer),
                 model = compatible.string(KEY_MODEL, normalizedDefaults.model),
                 oemLabel = compatible.string(KEY_OEM_LABEL, normalizedDefaults.oemLabel),
@@ -123,7 +116,6 @@ object CarPlaySettingsCodec {
             KEY_ADVANCED_AUDIO_CHANNEL_MAPPING to normalized.advancedAudioChannelMapping,
             KEY_CAR_BLUETOOTH_AUDIO_ENABLED to normalized.carBluetoothAudioEnabled,
             KEY_AUDIO_PACKET_CAPTURE_ENABLED to normalized.audioPacketCaptureEnabled,
-            KEY_MICROPHONE_GAIN_PERCENT to normalized.microphoneGainPercent,
             KEY_MANUFACTURER to normalized.manufacturer,
             KEY_MODEL to normalized.model,
             KEY_OEM_LABEL to normalized.oemLabel,
@@ -176,14 +168,16 @@ object CarPlaySettingsRegistration : ProtocolSettingsRegistration<CarPlaySetting
     override fun freshInstallDefaults(
         profile: HeadUnitProfile,
         productIdentity: ProductIdentity,
-    ): CarPlaySettings =
-        CarPlaySettings(
+    ): CarPlaySettings {
+        val defaults = CarPlaySettings(
             manufacturer = productIdentity.displayName,
             model = productIdentity.displayName,
             oemLabel =
                 profile.presentation.defaultVehicleName
                     ?: productIdentity.displayName,
-        ).normalized()
+        )
+        return defaults.copy(hevcEnabled = profile.video.hevcEnabledByDefault ?: defaults.hevcEnabled).normalized()
+    }
 
     override fun decode(
         values: Map<String, *>,

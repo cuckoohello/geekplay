@@ -26,9 +26,6 @@
     <string name="host_settings_safe_area_draw_outside">Allow drawing outside the usable area</string>
     <string name="host_settings_safe_area_draw_outside_description">The phone handles the declared usable area; applies on the next connection.</string>
     <string name="host_settings_carplay_audio">CarPlay audio input</string>
-    <string name="host_settings_microphone_gain">Microphone gain</string>
-    <string name="host_settings_microphone_test">Test microphone</string>
-    <string name="host_settings_microphone_stop">Stop test</string>
     <string name="host_settings_advanced_audio_mapping">Advanced audio channel mapping</string>
     <string name="host_settings_advanced_audio_mapping_description">Route AAOS audio buses by CarPlay audio type.</string>
     <string name="host_settings_identity">CarPlay identity</string>
@@ -54,11 +51,11 @@
     <string name="image_crop_encode_failed">Could not encode image</string>
     <string name="image_crop_save_failed">Could not save image</string>
     <string name="host_settings_car_bluetooth_audio">CarPlay audio over the car Bluetooth (experimental)</string>
-    <string name="host_settings_car_bluetooth_audio_description">Only the picture uses CarPlay; music, navigation and calls should use the iPhone connection to the car Bluetooth. Keep the iPhone paired and select Bluetooth as the car audio source. Local microphone, audio mapping and navigation ducking do not apply to this mode. Media keys stay with the car; Siri remains available. Save while disconnected, then reconnect. If sound plays on the iPhone or is missing, turn this off and reconnect.</string>
+    <string name="host_settings_car_bluetooth_audio_description">Video uses projection; sound uses the car Bluetooth connection.\nPair your phone with the car and select the Bluetooth audio source.</string>
     <string name="host_settings_audio_output_mode">Audio playback method</string>
     <string name="host_settings_audio_output_projection">Projection audio</string>
-    <string name="host_settings_audio_output_bluetooth">Vehicle Bluetooth (experimental)</string>
-    <string name="host_settings_audio_output_projection_description">Audio follows the vehicle adapter routes. Siri, calls and navigation do not require manual selection of internal audio channels.</string>
+    <string name="host_settings_audio_output_bluetooth">Vehicle Bluetooth</string>
+    <string name="host_settings_audio_output_projection_description">Music, navigation and calls play through projection.</string>
     <string name="image_crop_title">Vehicle icon</string>
     <string name="host_settings_carplay_layout">CarPlay layout</string>
 </resources>

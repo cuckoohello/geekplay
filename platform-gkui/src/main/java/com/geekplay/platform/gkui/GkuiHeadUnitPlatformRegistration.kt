@@ -2,7 +2,6 @@ package com.geekplay.platform.gkui
 
 import android.app.Application
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
@@ -69,9 +68,6 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
         return HeadUnitPlatformComposition(
             resolvedProfile = plan.resolvedProfile,
             projection = ProjectionPlatformPorts(
-                speechAudioRoutes = plan.resolvedProfile.profile.audio.let { audio ->
-                    SpeechAudioRoutes(assistant = audio.assistantStreamType, phone = audio.phoneStreamType)
-                },
                 wirelessBluetoothFactory =
                     adapters.wirelessBluetoothFactory
                         ?: AndroidWirelessBluetoothAdapterFactory,
@@ -103,7 +99,7 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
         profile: HeadUnitProfile,
         onTrustedPhoneConnectionChanged: (Boolean) -> Unit,
     ): Closeable? =
-        if (supports(profile, HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH)) {
+        if (HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH in profile.declaredCapabilities && supports(profile, HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH)) {
             GkuiBluetoothConnectionEventSource(application, onTrustedPhoneConnectionChanged)
         } else {
             null

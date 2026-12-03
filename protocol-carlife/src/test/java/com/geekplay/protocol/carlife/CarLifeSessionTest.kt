@@ -43,6 +43,26 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [28])
 class CarLifeSessionTest {
     @Test
+    fun activeSessionForwardsSharedFocusUpdatesWithoutRecreatingMedia() {
+        lateinit var media: RecordingMedia
+        val session = session(BlockingScriptedStream(authenticate = true), createMedia = { sender, _ ->
+            RecordingMedia(sender).also { media = it }
+        })
+        val observer = RecordingObserver()
+        session.attachPresentation(observer)
+        val outputs = com.geekplay.vehicle.audio.AudioOutputSettings(
+            assistant = com.geekplay.vehicle.audio.AudioOutputRoute(requestFocus = true))
+        try {
+            assertFalse(session.updateAudioOutputs(outputs))
+            session.start()
+            assertTrue(observer.active.await(2, TimeUnit.SECONDS))
+            assertTrue(session.updateAudioOutputs(outputs))
+            assertEquals(listOf(outputs), media.audioOutputUpdates)
+            assertFalse(media.closed)
+        } finally { assertTrue(session.closeAndAwait(2_000).completed) }
+        assertFalse(session.updateAudioOutputs(outputs))
+    }
+    @Test
     fun onlyEstablishedBluetoothBootstrappedWifiDirectSessionsAreRemembered() {
         for (method in listOf(CarLifeConnectionMethods.WIFI_DIRECT, CarLifeConnectionMethods.HOTSPOT, CarLifeConnectionMethods.USB)) {
             val stream = BlockingScriptedStream(authenticate = true)
@@ -55,7 +75,7 @@ class CarLifeSessionTest {
                 microphoneEnabled = false,
                 usbDevice = if (method == CarLifeConnectionMethods.USB) usbDevice() else null,
                 wirelessEndpointProvider = if (method == CarLifeConnectionMethods.USB) null else endpoint)
-            val session = DefaultCarLifeSession(request = request,
+            val session = DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(), request = request,
                 handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
                 openStream = { stream },
                 openTransport = { CarLifeUsbFrameTransport(stream) },
@@ -168,7 +188,7 @@ class CarLifeSessionTest {
             microphoneEnabled = false,
             wirelessEndpointProvider = endpoint,
         )
-        val session = CarLifeProjectionSession(DefaultCarLifeSession(
+        val session = CarLifeProjectionSession(DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(),
             request = request,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             openStream = { error("unused") },
@@ -355,7 +375,7 @@ class CarLifeSessionTest {
             locationReportingEnabled = true,
             locationSource = com.geekplay.vehicle.location.VehicleLocationSource { null },
         )
-        val session = DefaultCarLifeSession(
+        val session = DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(),
             request = request,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             openStream = { stream },
@@ -567,7 +587,7 @@ class CarLifeSessionTest {
             microphoneEnabled = false,
             wirelessEndpointProvider = endpoint,
         )
-        val session = DefaultCarLifeSession(
+        val session = DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(),
             request = request,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             openStream = { error("unused") },
@@ -615,7 +635,7 @@ class CarLifeSessionTest {
             displaySize = DisplaySize(1920, 720),
             microphoneEnabled = false,
         )
-        return DefaultCarLifeSession(
+        return DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(),
             request = request,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             openStream = {
@@ -725,6 +745,8 @@ class CarLifeSessionTest {
         private val onClose: () -> Unit = {},
     ) : CarLifeSessionMedia {
         val metricUpdates = mutableListOf<com.geekplay.media.MediaMetricsMonitor?>()
+        val audioOutputUpdates = mutableListOf<com.geekplay.vehicle.audio.AudioOutputSettings>()
+        override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = audioOutputUpdates.add(settings)
         override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) { metricUpdates += monitor }
         val accepted = mutableListOf<CarLifeFrame>()
         val touches = mutableListOf<Touch>()

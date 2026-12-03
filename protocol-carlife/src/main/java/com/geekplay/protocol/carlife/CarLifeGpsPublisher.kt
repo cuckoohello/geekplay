@@ -24,6 +24,7 @@ internal object NoOpCarLifeGpsPublisher : CarLifeGpsPublisher {
 internal class DefaultCarLifeGpsPublisher(
     private val source: VehicleLocationSource,
     private val sender: CarLifeFrameSender,
+    private val reportingObserver: com.geekplay.vehicle.location.LocationReportingObserver? = null,
     private val elapsedRealtimeMillis: () -> Long = SystemClock::elapsedRealtime,
     private val maximumFixAgeMillis: Long = MAXIMUM_FIX_AGE_MILLIS,
     private val minimumSendIntervalMillis: Long = MINIMUM_SEND_INTERVAL_MILLIS,
@@ -48,6 +49,7 @@ internal class DefaultCarLifeGpsPublisher(
             if (reportingEnabled != enabled) {
                 reportingEnabled = enabled
                 lastSentElapsedRealtimeMillis = null
+                reportingObserver?.onReportingRequested(enabled)
             }
             reconcileSubscriptionLocked()
         }
@@ -61,6 +63,7 @@ internal class DefaultCarLifeGpsPublisher(
             started = false
             reportingEnabled = false
             lastSentElapsedRealtimeMillis = null
+            reportingObserver?.onReportingRequested(false)
             current
         }
         owned?.closeBestEffort()
@@ -85,7 +88,10 @@ internal class DefaultCarLifeGpsPublisher(
                     ),
                 ),
             )
-            if (sent) lastSentElapsedRealtimeMillis = now
+            if (sent) {
+                lastSentElapsedRealtimeMillis = now
+                reportingObserver?.onLocationSent()
+            }
         }
     }
 

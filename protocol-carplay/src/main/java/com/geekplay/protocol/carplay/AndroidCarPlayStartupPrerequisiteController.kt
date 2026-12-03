@@ -19,18 +19,12 @@ data class CarPlayStartupPrerequisiteState(
     val microphoneAvailable: Boolean,
     val preciseLocationAvailable: Boolean,
     val vpnConsentAvailable: Boolean,
-    val awaitingMicrophonePermission: Boolean = false,
     val awaitingLocationPermission: Boolean = false,
     val awaitingVpnConsent: Boolean = false,
 )
 
 /** Typed outcomes that require protocol-presentation or settings decisions by the host. */
 sealed interface CarPlayStartupPrerequisiteEvent {
-    data class MicrophonePermissionResolved(
-        val granted: Boolean,
-        val requestedForGainTest: Boolean,
-    ) : CarPlayStartupPrerequisiteEvent
-
     data class LocationPermissionResolved(
         val preciseLocationGranted: Boolean,
         val approximateLocationGranted: Boolean,
@@ -57,7 +51,6 @@ class AndroidCarPlayStartupPrerequisiteController(
     )
         private set
 
-    private var microphoneRequestedForGainTest = false
 
     private val vpnConsent =
         activity.registerForActivityResult(
@@ -70,24 +63,6 @@ class AndroidCarPlayStartupPrerequisiteController(
             onEvent(
                 CarPlayStartupPrerequisiteEvent.VpnConsentResolved(
                     granted = state.vpnConsentAvailable,
-                ),
-            )
-        }
-
-    private val microphonePermission =
-        activity.registerForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            val requestedForGainTest = microphoneRequestedForGainTest
-            microphoneRequestedForGainTest = false
-            state = state.copy(
-                microphoneAvailable = granted,
-                awaitingMicrophonePermission = false,
-            )
-            onEvent(
-                CarPlayStartupPrerequisiteEvent.MicrophonePermissionResolved(
-                    granted = granted,
-                    requestedForGainTest = requestedForGainTest,
                 ),
             )
         }
@@ -131,30 +106,6 @@ class AndroidCarPlayStartupPrerequisiteController(
                 Manifest.permission.ACCESS_COARSE_LOCATION,
             ),
         )
-    }
-
-    /**
-     * Returns true when the gain test may start immediately. Otherwise a typed microphone result
-     * event is emitted after the user answers the permission request.
-     */
-    fun requestMicrophoneForGainTest(): Boolean {
-        refresh()
-        if (state.microphoneAvailable) return true
-        microphoneRequestedForGainTest = true
-        requestMicrophonePermission(forGainTest = true)
-        return false
-    }
-
-    fun cancelMicrophoneGainTestRequest() {
-        microphoneRequestedForGainTest = false
-    }
-
-    private fun requestMicrophonePermission(forGainTest: Boolean) {
-        if (state.microphoneAvailable || state.awaitingMicrophonePermission) return
-        microphoneRequestedForGainTest =
-            microphoneRequestedForGainTest || forGainTest
-        state = state.copy(awaitingMicrophonePermission = true)
-        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun requestVpnConsent() {

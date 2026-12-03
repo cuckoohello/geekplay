@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":platform-android"))
     implementation(libs.androidx.core)
     implementation(libs.androidx.media3.container)
+    implementation(libs.androidx.media3.session)
     implementation(libs.concentus)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")

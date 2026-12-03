@@ -24,7 +24,7 @@ class AutomaticUpdateCheckSettingsTest {
         val old = codec.decode(mapOf("schemaVersion" to 9, "product" to mapOf("debug_logs_enabled" to true)))
         assertTrue(old.document.product.host.automaticUpdateCheckEnabled)
         assertTrue(old.document.product.host.debugLogsEnabled)
-        assertEquals(10, codec.encode(old.document)["schemaVersion"])
+        assertEquals(SettingsDocumentCodec.CURRENT_VERSION, codec.encode(old.document)["schemaVersion"])
         assertEquals(true, (codec.jsonSchema()["default"] as Map<*, *>)["product"].let { (it as Map<*, *>)["automatic_update_check_enabled"] })
     }
 }

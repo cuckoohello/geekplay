@@ -111,7 +111,7 @@ class CarLifeSessionCryptoDispatchTest {
         peer: CarLifeFrameTransport,
         handshake: CarLifeHandshake,
         media: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia,
-    ) = DefaultCarLifeSession(
+    ) = DefaultCarLifeSession(context = org.robolectric.RuntimeEnvironment.getApplication(),
         request = CarLifeLaunchRequest(
             usbDevice = if (usb) Shadow.newInstanceOf(UsbDevice::class.java) else null,
             connectionMethod = if (usb) CarLifeConnectionMethods.USB else CarLifeConnectionMethods.HOTSPOT,

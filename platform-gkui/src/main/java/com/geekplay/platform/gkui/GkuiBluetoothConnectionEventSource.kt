@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,16 +47,19 @@ internal class GkuiBluetoothConnectionEventSource(
         ) {
             return null
         }
-        runCatching {
-            val vendorContext = appContext.createPackageContext(
+        val vendorContext = runCatching {
+            val info = appContext.packageManager.getApplicationInfo(GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE, 0)
+            check(GkuiRuntimeVerifier.isSystemApplication(info)) { "ECARX Bluetooth broadcast source is not a system application" }
+            appContext.createPackageContext(
                 GkuiRuntimeVerifier.ECARX_BLUETOOTH_PACKAGE,
                 Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY,
             )
-            intent.setExtrasClassLoader(vendorContext.classLoader)
-        }
+        }.onFailure { Log.w("GeekPlayBluetooth", "ECARX connection broadcast unavailable", it) }.getOrNull() ?: return null
+        // E01 broadcasts include an ECARX BluetoothDevice; old Android unpacks the whole Bundle.
+        intent.setExtrasClassLoader(vendorContext.classLoader)
         val state = runCatching {
             intent.getIntExtra(EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
-        }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED)
+        }.onFailure { Log.w("GeekPlayBluetooth", "Could not read ECARX connection state", it) }.getOrNull() ?: return null
         return gkuiBluetoothConnectionState(intent.action, state)
     }
 

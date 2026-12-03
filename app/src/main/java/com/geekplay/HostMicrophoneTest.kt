@@ -5,43 +5,43 @@ import android.util.Log
 import com.geekplay.media.MicrophoneLevelMonitor
 import java.io.Closeable
 
-internal data class CarPlayMicrophoneTestState(
+internal data class HostMicrophoneTestState(
     val running: Boolean = false,
     val peakPercent: Int = 0,
     val failed: Boolean = false,
 )
 
-internal interface CarPlayMicrophoneMonitor : Closeable {
+internal interface HostMicrophoneMonitor : Closeable {
     fun start(): Boolean
 }
 
 /**
- * Owns the CarPlay settings microphone recorder and its asynchronous result state.
+ * Owns the shared settings microphone recorder and its asynchronous result state.
  *
- * Permission requests remain in the CarPlay prerequisite controller. This component does not own
+ * Permission requests remain in HostStore. This component does not own
  * a projection session, settings persistence or UI navigation.
  */
-internal class CarPlayMicrophoneTest(
+internal class HostMicrophoneTest(
     context: Context,
     private val gainPercent: () -> Int,
     private val isActive: () -> Boolean,
-    private val onChanged: (CarPlayMicrophoneTestState) -> Unit,
+    private val onChanged: (HostMicrophoneTestState) -> Unit,
     private val monitorFactory: (
         gainPercent: () -> Int,
         onPeakPercent: (Int) -> Unit,
         onStopped: (Throwable?) -> Unit,
-    ) -> CarPlayMicrophoneMonitor = { gain, onPeak, onStopped ->
-        AndroidCarPlayMicrophoneMonitor(context, gain, onPeak, onStopped)
+    ) -> HostMicrophoneMonitor = { gain, onPeak, onStopped ->
+        AndroidHostMicrophoneMonitor(context, gain, onPeak, onStopped)
     },
 ) : Closeable {
-    var state = CarPlayMicrophoneTestState()
+    var state = HostMicrophoneTestState()
         private set
 
-    private var monitor: CarPlayMicrophoneMonitor? = null
+    private var monitor: HostMicrophoneMonitor? = null
 
     fun start() {
         if (monitor != null || !isActive()) return
-        lateinit var next: CarPlayMicrophoneMonitor
+        lateinit var next: HostMicrophoneMonitor
         next = monitorFactory(
             gainPercent,
             { peak ->
@@ -55,14 +55,14 @@ internal class CarPlayMicrophoneTest(
                 if (monitor !== next) return@monitorFactory
                 monitor = null
                 if (error != null) Log.e(TAG, "microphone gain test failed", error)
-                update(CarPlayMicrophoneTestState(failed = error != null))
+                update(HostMicrophoneTestState(failed = error != null))
             },
         )
         monitor = next
-        update(CarPlayMicrophoneTestState(running = true))
+        update(HostMicrophoneTestState(running = true))
         if (!next.start()) {
             if (monitor === next) monitor = null
-            update(CarPlayMicrophoneTestState(failed = true))
+            update(HostMicrophoneTestState(failed = true))
         }
     }
 
@@ -70,34 +70,35 @@ internal class CarPlayMicrophoneTest(
         val active = monitor
         monitor = null
         active?.close()
-        update(CarPlayMicrophoneTestState())
+        update(HostMicrophoneTestState())
     }
 
     override fun close() = stop()
 
-    private fun update(next: CarPlayMicrophoneTestState) {
+    private fun update(next: HostMicrophoneTestState) {
         if (state == next) return
         state = next
         onChanged(next)
     }
 
     private companion object {
-        const val TAG = "CarPlayMicrophoneTest"
+        const val TAG = "HostMicrophoneTest"
         const val PEAK_RENDER_STEP = 2
     }
 }
 
-private class AndroidCarPlayMicrophoneMonitor(
+private class AndroidHostMicrophoneMonitor(
     context: Context,
     gainPercent: () -> Int,
     onPeakPercent: (Int) -> Unit,
     onStopped: (Throwable?) -> Unit,
-) : CarPlayMicrophoneMonitor {
+) : HostMicrophoneMonitor {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val delegate = MicrophoneLevelMonitor(
         context = context,
         gainPercent = gainPercent,
-        onPeakPercent = onPeakPercent,
-        onStopped = onStopped,
+        onPeakPercent = { peak -> handler.post { onPeakPercent(peak) } },
+        onStopped = { error -> handler.post { onStopped(error) } },
     )
 
     override fun start(): Boolean = delegate.start()

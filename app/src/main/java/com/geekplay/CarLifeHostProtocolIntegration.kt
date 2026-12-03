@@ -203,9 +203,9 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
                 },
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
-                speechAudioRoutes = environment.platform.projection.speechAudioRoutes,
                 navigationGuidanceSink =
                     environment.platform.projection.navigationGuidanceSink,
+                locationReportingObserver = environment.locationReportingObserver,
                 onWirelessSessionEstablished = { address, name ->
                     environment.onWirelessSessionEstablished(request.connectionMethod, address, name)
                 },

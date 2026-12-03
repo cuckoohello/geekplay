@@ -14,10 +14,10 @@ internal class AndroidCarLifeSessionMedia(
     initialVideoInfo: CarLifeVideoEncoderInfo,
     private val sender: CarLifeFrameSender,
     microphoneEnabled: Boolean,
+    microphoneGainPercent: Int = com.geekplay.configuration.ProjectionAudioSettings.DEFAULT_MICROPHONE_GAIN_PERCENT,
     mainMediaAudioBufferDurationMs: Int,
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
-    assistantStreamType: Int = android.media.AudioManager.STREAM_MUSIC,
-    audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
 ) : CarLifeSessionMedia {
     private val surfaceLock = Any()
     private val closed = AtomicBoolean(false)
@@ -46,9 +46,7 @@ internal class AndroidCarLifeSessionMedia(
         context = context.applicationContext,
         mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
         navigationAudioOutputPlan = navigationAudioOutputPlan,
-        assistantStreamType = assistantStreamType,
-        mediaStreamType = audioChannels.media ?: android.media.AudioManager.STREAM_MUSIC,
-        navigationChannel = audioChannels.navigation,
+        audioOutputs = audioOutputs,
     )
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = initialVideoInfo,
@@ -57,7 +55,7 @@ internal class AndroidCarLifeSessionMedia(
         audioRenderer = audioRenderer,
         microphone =
             if (microphoneEnabled) {
-                AndroidCarLifeMicrophone(context.applicationContext, sender)
+                AndroidCarLifeMicrophone(context.applicationContext, sender, microphoneGainPercent = microphoneGainPercent)
             } else {
                 NoOpCarLifeMicrophone
             },
@@ -84,6 +82,12 @@ internal class AndroidCarLifeSessionMedia(
     override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean {
         if (closed.get()) return false
         audioRenderer.updateNavigationAudioOutputPlan(plan)
+        return true
+    }
+
+    override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean {
+        if (closed.get()) return false
+        audioRenderer.updateAudioOutputs(settings)
         return true
     }
 

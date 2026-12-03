@@ -7,6 +7,7 @@ import com.geekplay.projection.ProtocolId
 data class SettingsChangeImpact(
     val restartProjection: Boolean,
     val updateNavigationAudio: Boolean = false,
+    val updateAudioFocus: Boolean = false,
 )
 
 fun evaluateSettingsChange(
@@ -25,11 +26,13 @@ fun evaluateSettingsChange(
                 after.projection.activeRuntimeSelection() ||
                 before.location != after.location ||
                 before.performance != after.performance ||
-                before.audio.channels != after.audio.channels ||
+                before.audio.microphoneGainPercent != after.audio.microphoneGainPercent ||
+                !before.audio.outputs.hasSameChannels(after.audio.outputs) ||
                 previousMode != nextMode ||
                 nextMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT && before.manualHotspot != after.manualHotspot ||
                 after.projection.selectedProtocol in changedProtocolSettings,
         updateNavigationAudio = before.audio.navigationAudioPolicy != after.audio.navigationAudioPolicy,
+        updateAudioFocus = before.audio.outputs != after.audio.outputs && before.audio.outputs.hasSameChannels(after.audio.outputs),
     )
 }
 

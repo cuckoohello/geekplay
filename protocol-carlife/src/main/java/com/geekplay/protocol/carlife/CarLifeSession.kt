@@ -12,7 +12,6 @@ import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
 import android.view.Surface
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.media.MainMediaAudioBuffer
@@ -95,6 +94,7 @@ interface CarLifeSession : VehicleInputSink {
     fun observeUsbDisconnect(observer: () -> Unit) = Unit
     fun updateAppearance(appearance: HostAppearance)
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun attachPresentation(observer: CarLifeSessionObserver): CarLifePresentation
     fun closeAndAwait(warningTimeoutMillis: Long): CarLifeCloseResult
 }
@@ -126,8 +126,9 @@ data class CarLifeLaunchRequest(
     val connectionMethod: ConnectionMethodKey,
     val displaySize: DisplaySize,
     val microphoneEnabled: Boolean = true,
+    val microphoneGainPercent: Int = com.geekplay.configuration.ProjectionAudioSettings.DEFAULT_MICROPHONE_GAIN_PERCENT,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    val audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE,
     val locationReportingEnabled: Boolean = false,
@@ -165,7 +166,7 @@ object CarLifeSessionFactory {
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
         navigationGuidanceSink: NavigationGuidanceSink? = null,
-        speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+        locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)? = null,
         onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
     ): CarLifeSession {
         val appContext = context.applicationContext
@@ -191,6 +192,7 @@ object CarLifeSessionFactory {
             }
         }
         return DefaultCarLifeSession(
+            context = appContext,
             request = request,
             onWirelessSessionEstablished = {
                 request.wirelessEndpointProvider?.connectedBluetoothDevice?.let { device ->
@@ -213,18 +215,18 @@ object CarLifeSessionFactory {
                     initialVideoInfo = videoInfo,
                     sender = sender,
                     microphoneEnabled = request.microphoneEnabled,
+                    microphoneGainPercent = request.microphoneGainPercent,
                     mainMediaAudioBufferDurationMs =
                         request.mainMediaAudioBufferDurationMs,
                     navigationAudioOutputPlan = navigationAudioOutputPlan,
-                    assistantStreamType = request.audioChannels.assistant ?: speechAudioRoutes.assistant ?: android.media.AudioManager.STREAM_MUSIC,
-                    audioChannels = request.audioChannels,
+                    audioOutputs = request.audioOutputs,
                 )
             },
             navigationGuidanceSink = navigationGuidanceSink.takeIf { request.hudEnabled },
             gpsPublisherFactory = { sender ->
                 if (request.locationReportingEnabled) {
                     request.locationSource?.let { source ->
-                        DefaultCarLifeGpsPublisher(source, sender)
+                        DefaultCarLifeGpsPublisher(source, sender, locationReportingObserver?.invoke())
                     } ?: NoOpCarLifeGpsPublisher
                 } else {
                     NoOpCarLifeGpsPublisher
@@ -346,6 +348,7 @@ internal object CarLifeHandshakeConfigCompiler {
 internal interface CarLifeSessionMedia : Closeable {
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
     fun updateNavigationAudioOutputPlan(plan: com.geekplay.platform.android.audio.NavigationAudioOutputPlan): Boolean = false
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun accept(frame: CarLifeFrame)
     fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
     fun attachSurface(surface: Surface)
@@ -412,6 +415,7 @@ private class ExecutorCarLifePresentationDispatcher : CarLifePresentationDispatc
 }
 
 internal class DefaultCarLifeSession(
+    private val context: Context,
     private val request: CarLifeLaunchRequest,
     private val onWirelessSessionEstablished: () -> Unit = {},
     private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
@@ -467,7 +471,8 @@ internal class DefaultCarLifeSession(
             nanoTime = nanoTime,
         )
     }
-    private val vehicleInput = CarLifeVehicleInputMapper(::sendHardKey)
+    private val mediaState = CarLifeMediaState()
+    private val vehicleInput = CarLifeVehicleInputMapper({ mediaState.playing }, ::sendHardKey)
     private val frameWriter = CarLifeFrameWriter(
         resolve = resolve@{ frame ->
             transport?.pendingWrite(handshake.encodeFrame(frame))
@@ -502,6 +507,11 @@ internal class DefaultCarLifeSession(
     override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(operationLock) {
         if (closeRequested.get() || !synchronized(stateLock) { sessionActive }) return@synchronized false
         media.updateNavigationAudioOutputPlan(navigationAudioAdapter.apply(policy))
+    }
+
+    override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = synchronized(operationLock) {
+        if (closeRequested.get() || !synchronized(stateLock) { sessionActive }) return@synchronized false
+        media.updateAudioOutputs(settings)
     }
 
     override fun observeUsbDisconnect(observer: () -> Unit) {
@@ -612,6 +622,13 @@ internal class DefaultCarLifeSession(
                     return
                 }
                 if (handshake.established) {
+                    try {
+                        if (mediaState.accept(frame)) {
+                            com.geekplay.media.ProjectionMediaSessionBridge.publish(this, mediaState.nowPlaying)
+                        }
+                    } catch (error: CarLifeProtocolException) {
+                        debug("Invalid CarLife media metadata: ${error.message}")
+                    }
                     navigationGuidance?.accept(frame)
                     media.accept(frame)
                 }
@@ -666,6 +683,8 @@ internal class DefaultCarLifeSession(
                     debug("GPS reporting ${if (event.enabled) "started" else "stopped"} by phone")
                 }
                 CarLifeHandshakeEvent.Established -> {
+                    com.geekplay.media.ProjectionMediaSessionBridge.attach(context, this, ::sendMediaCommand)
+                    com.geekplay.media.ProjectionMediaSessionBridge.setControlsAvailable(this, true)
                     debug("CarLife content encryption=${if (handshake.contentEncryptionEnabled) 1 else 0}")
                     themePublisher.onEstablished()
                     gpsPublisher.start()
@@ -774,6 +793,7 @@ internal class DefaultCarLifeSession(
 
     private fun finishRuntime() {
         if (!cleanupStarted.compareAndSet(false, true)) return
+        com.geekplay.media.ProjectionMediaSessionBridge.detach(context, this)
         closeRequested.set(true)
         heartbeatWorker.shutdownNow()
         frameWriter.close()
@@ -1054,6 +1074,15 @@ internal class DefaultCarLifeSession(
                 "boundaries=${snapshot.boundaries}",
         )
     }
+
+    private fun sendMediaCommand(command: com.geekplay.media.ProjectionMediaCommand): Boolean = sendHardKey(
+        when (command) {
+            com.geekplay.media.ProjectionMediaCommand.PLAY -> CarLifeHardKeyCode.MEDIA_START
+            com.geekplay.media.ProjectionMediaCommand.PAUSE -> CarLifeHardKeyCode.MEDIA_STOP
+            com.geekplay.media.ProjectionMediaCommand.NEXT -> CarLifeHardKeyCode.NEXT_TRACK
+            com.geekplay.media.ProjectionMediaCommand.PREVIOUS -> CarLifeHardKeyCode.PREVIOUS_TRACK
+        },
+    )
 
     private fun sendHardKey(keyCode: Int): Boolean {
         if (!isProtocolActive()) return false

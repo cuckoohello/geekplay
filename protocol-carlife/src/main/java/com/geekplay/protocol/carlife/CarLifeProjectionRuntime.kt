@@ -20,9 +20,10 @@ data class CarLifeProjectionStartRequest(
 class CarLifeProjectionSession(
     val session: CarLifeSession,
 ) : ProjectionSessionView<CarLifePresentation, CarLifeSessionObserver>,
-    com.geekplay.projection.runtime.NavigationAudioPolicySession {
+    com.geekplay.projection.runtime.AudioSettingsSession {
     override fun updateNavigationAudioPolicy(policy: com.geekplay.vehicle.audio.NavigationAudioPolicy): Boolean =
         session.updateNavigationAudioPolicy(policy)
+    override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = session.updateAudioOutputs(settings)
     override val connectionMethod
         get() = session.connectionMethod
     override val identity = ProjectionSessionIdentity()

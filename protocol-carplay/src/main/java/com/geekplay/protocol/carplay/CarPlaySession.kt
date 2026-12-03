@@ -29,7 +29,6 @@ import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
@@ -82,6 +81,7 @@ interface CarPlaySession : VehicleInputSink {
     fun attachPresentation(observer: CarPlaySessionObserver): CarPlayPresentation
     fun reconcile(request: CarPlayLaunchRequest)
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun closeAndAwait(warningTimeoutMillis: Long): CarPlayCloseResult
 }
 
@@ -93,7 +93,8 @@ data class CarPlayLaunchRequest(
     val capabilities: CarPlayPlatformCapabilities,
     val display: CarPlayDisplayFacts,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    val microphoneGainPercent: Int = com.geekplay.configuration.ProjectionAudioSettings.DEFAULT_MICROPHONE_GAIN_PERCENT,
+    val audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     val mainMediaAudioBufferDurationMs: Int =
         com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = AirPlayDisplaySettings.DEFAULT_FPS,
@@ -123,12 +124,11 @@ object CarPlaySessionFactory {
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
         navigationGuidanceSink: NavigationGuidanceSink? = null,
-        speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
         vehicleProfile: VehicleProfile? = null,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory? = null,
         networkOwner: RetainedHeadUnitNetworkOwner? = null,
         locationSource: com.geekplay.vehicle.location.VehicleLocationSource? = null,
-        locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)? = null,
+        locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)? = null,
         onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
     ): CarPlaySession {
         val appContext = context.applicationContext
@@ -158,8 +158,9 @@ object CarPlaySessionFactory {
                         display = nextRequest.display,
                         mainMediaAudioBufferDurationMs =
                             nextRequest.mainMediaAudioBufferDurationMs,
-                        audioChannels = nextRequest.audioChannels,
+                        audioOutputs = nextRequest.audioOutputs,
                         targetVideoFrameRate = nextRequest.targetVideoFrameRate,
+                        microphoneGainPercent = nextRequest.microphoneGainPercent,
                         locationReportingEnabled = nextRequest.locationReportingEnabled,
                         vehicleProfile = electricVehicle,
                         diagnosticLoggingEnabled = nextRequest.diagnosticLoggingEnabled,
@@ -173,7 +174,6 @@ object CarPlaySessionFactory {
                             navigationAudioAdapter.prepareOutput(nextRequest.navigationAudioPolicy)
                         },
                     navigationGuidanceSink = navigationGuidanceSink.takeIf { nextRequest.hudEnabled },
-                    speechAudioRoutes = speechAudioRoutes,
                     persistentState = persistentState,
                     wirelessBluetoothAdapterFactory = wirelessBluetoothAdapterFactory,
                     headUnitNetworkAdapterFactory = headUnitNetworkAdapterFactory,
@@ -191,14 +191,13 @@ object CarPlaySessionFactory {
         plan: CarPlayEffectivePlan,
         navigationAudioOutputPlan: NavigationAudioOutputPlan,
         navigationGuidanceSink: NavigationGuidanceSink?,
-        speechAudioRoutes: SpeechAudioRoutes,
         persistentState: CarPlayPersistentState,
         wirelessBluetoothAdapterFactory: WirelessBluetoothAdapterFactory,
         headUnitNetworkAdapterFactory: HeadUnitNetworkAdapterFactory,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
         networkOwner: RetainedHeadUnitNetworkOwner,
         locationSource: com.geekplay.vehicle.location.VehicleLocationSource?,
-        locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)?,
+        locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)?,
     ): CarPlaySessionRuntime {
         val mediaPlan = plan.media
         val display = plan.airPlayConfig.main
@@ -212,8 +211,7 @@ object CarPlaySessionFactory {
             advancedAudioChannelMapping = mediaPlan.advancedAudioChannelMapping,
             mainMediaAudioBufferDurationMs = mediaPlan.mainMediaAudioBufferDurationMs,
             navigationAudioOutputPlan = navigationAudioOutputPlan,
-            speechAudioRoutes = speechAudioRoutes,
-            audioChannels = mediaPlan.audioChannels,
+            audioOutputs = mediaPlan.audioOutputs,
             streamRoles = CarPlayMediaStreamRoles,
             microphoneUplinkFactory = MicrophoneUplinkFactory { config ->
                 CarPlayMicrophoneUplink(
@@ -322,6 +320,7 @@ internal interface CarPlaySessionRuntime : VehicleInputSink {
     fun showViewArea(index: Int): Boolean
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?)
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean = false
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun closeController()
     fun awaitControllerClosed(timeoutMillis: Long): Boolean
     fun closeMedia()
@@ -431,6 +430,14 @@ internal class DefaultCarPlaySession(
         val plan = navigationAudioAdapter.apply(policy)
         if (!runtime.updateNavigationAudioOutputPlan(plan)) return@synchronized false
         desiredRequest = desiredRequest.copy(navigationAudioPolicy = policy)
+        true
+    }
+
+    override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = synchronized(stateLock) {
+        if (closed || pendingRecovery != null || !airPlaySessionActive) return@synchronized false
+        require(desiredRequest.audioOutputs.hasSameChannels(settings)) { "Audio routes require a new session" }
+        if (!desiredRequest.settings.carBluetoothAudioEnabled && currentRuntime?.runtime?.updateAudioOutputs(settings) != true) return@synchronized false
+        desiredRequest = desiredRequest.copy(audioOutputs = settings)
         true
     }
 
@@ -1160,6 +1167,11 @@ private class AndroidCarPlaySessionRuntime(
     override fun start() = controller.start()
     override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean {
         sink.updateNavigationAudioOutputPlan(plan)
+        return true
+    }
+
+    override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean {
+        sink.updateAudioOutputs(settings)
         return true
     }
 

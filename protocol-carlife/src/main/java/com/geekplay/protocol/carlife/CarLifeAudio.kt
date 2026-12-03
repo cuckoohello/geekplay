@@ -231,30 +231,25 @@ internal object NoOpCarLifeAudioRenderer : CarLifeAudioRenderer {
 internal fun carLifeAudioFocusGain(
     stream: CarLifeAudioStream,
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
+    assistantRequestsFocus: Boolean = false,
 ): Int? = when (stream) {
     CarLifeAudioStream.MEDIA -> null
     CarLifeAudioStream.TTS -> navigationAudioOutputPlan.focusGain?.platformValue
-    CarLifeAudioStream.VOICE_RECOGNITION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+    CarLifeAudioStream.VOICE_RECOGNITION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT.takeIf { assistantRequestsFocus }
 }
 
 internal class AndroidCarLifeAudioRenderer(
     private val context: Context,
     private val mainMediaAudioBufferDurationMs: Int =
         MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-    private val mediaStreamType: Int = AudioManager.STREAM_MUSIC,
-    private val assistantStreamType: Int = AudioManager.STREAM_MUSIC,
-    private val navigationChannel: Int? = null,
+    private var audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     private var navigationAudioOutputPlan: NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
             streamType = AudioManager.STREAM_MUSIC,
             focusGain = null,
         ),
 ) : CarLifeAudioRenderer {
-    init { navigationAudioOutputPlan = resolvedNavigationPlan(navigationAudioOutputPlan) }
-
-    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = navigationChannel?.let {
-        plan.copy(streamType = it, useLegacyStream = true)
-    } ?: plan
+    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = plan.withRoute(audioOutputs.navigation)
 
     private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
     private var mediaMetricsMonitor: MediaMetricsMonitor? = null
@@ -268,10 +263,18 @@ internal class AndroidCarLifeAudioRenderer(
     @Synchronized
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
         val resolved = resolvedNavigationPlan(plan)
-        require(resolved.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
-        if (resolved == navigationAudioOutputPlan) return
-        navigationAudioOutputPlan = resolved
+        require(resolved.streamType == resolvedNavigationPlan(navigationAudioOutputPlan).streamType) { "Audio route changes need a new renderer" }
+        if (plan == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = plan
         outputs[CarLifeAudioStream.TTS]?.updateFocus(resolved.focusGain?.platformValue)
+    }
+
+    @Synchronized
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings) {
+        require(audioOutputs.hasSameChannels(settings)) { "Audio route changes need a new renderer" }
+        audioOutputs = settings
+        outputs[CarLifeAudioStream.TTS]?.updateFocus(resolvedNavigationPlan(navigationAudioOutputPlan).focusGain?.platformValue)
+        outputs[CarLifeAudioStream.VOICE_RECOGNITION]?.updateFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT.takeIf { settings.assistant.requestFocus })
     }
 
     @Synchronized
@@ -283,11 +286,11 @@ internal class AndroidCarLifeAudioRenderer(
             context = context,
             name = stream.name.lowercase(),
             streamType = when (stream) {
-                CarLifeAudioStream.MEDIA -> mediaStreamType
-                CarLifeAudioStream.TTS -> navigationAudioOutputPlan.streamType
-                CarLifeAudioStream.VOICE_RECOGNITION -> assistantStreamType
+                CarLifeAudioStream.MEDIA -> audioOutputs.media ?: AudioManager.STREAM_MUSIC
+                CarLifeAudioStream.TTS -> resolvedNavigationPlan(navigationAudioOutputPlan).streamType
+                CarLifeAudioStream.VOICE_RECOGNITION -> audioOutputs.assistant.channel ?: AudioManager.STREAM_MUSIC
             },
-            focusGain = carLifeAudioFocusGain(stream, navigationAudioOutputPlan),
+            focusGain = carLifeAudioFocusGain(stream, resolvedNavigationPlan(navigationAudioOutputPlan), audioOutputs.assistant.requestFocus),
             config = config,
             prebufferDurationMs =
                 if (stream == CarLifeAudioStream.MEDIA) {

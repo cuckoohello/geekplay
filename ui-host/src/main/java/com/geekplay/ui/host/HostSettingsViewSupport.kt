@@ -469,7 +469,7 @@ class HostSettingsControls(
         label: CharSequence,
         control: View,
         description: CharSequence? = null,
-        controlWidthDp: Int = (330 * metrics.scale).toInt(),
+        controlWidthDp: Int? = null,
     ): LinearLayout = object : LinearLayout(context) {
         init {
             gravity = Gravity.CENTER_VERTICAL
@@ -484,22 +484,75 @@ class HostSettingsControls(
                 }
             }
             addView(copy, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(control, LayoutParams(context.dp(controlWidthDp), LayoutParams.WRAP_CONTENT))
+            addView(control, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val width = MeasureSpec.getSize(widthMeasureSpec)
-            val stacked = width < context.dp(520)
+            val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+            val width = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
+            val copyView = getChildAt(0) as LinearLayout
+            val titleView = copyView.getChildAt(0)
+            val contentView = getChildAt(1)
+            val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            titleView.measure(unspecified, unspecified)
+            contentView.measure(unspecified, unspecified)
+            val preferredControlWidth = controlWidthDp?.let(context::dp) ?: contentView.measuredWidth
+            val gap = context.dp(24)
+            // Measure the actual pair before deciding whether the row needs a second line.
+            val stacked = widthMode != MeasureSpec.UNSPECIFIED &&
+                (width < context.dp(520) || titleView.measuredWidth + gap + preferredControlWidth > width)
             orientation = if (stacked) VERTICAL else HORIZONTAL
             val copy = getChildAt(0).layoutParams as LayoutParams
-            copy.width = if (stacked) LayoutParams.MATCH_PARENT else 0
-            copy.weight = if (stacked) 0f else 1f
+            copy.width = if (stacked) LayoutParams.MATCH_PARENT else if (widthMode == MeasureSpec.UNSPECIFIED) LayoutParams.WRAP_CONTENT else 0
+            copy.weight = if (stacked || widthMode == MeasureSpec.UNSPECIFIED) 0f else 1f
             val action = getChildAt(1).layoutParams as LayoutParams
-            action.width = if (stacked) LayoutParams.MATCH_PARENT else context.dp(controlWidthDp)
-            action.marginStart = if (stacked) 0 else context.dp(24)
+            action.width = if (stacked) LayoutParams.MATCH_PARENT else preferredControlWidth
+            action.marginStart = if (stacked) 0 else gap
             action.topMargin = if (stacked) context.dp(8) else 0
+            action.resolveLayoutDirection(layoutDirection)
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
+    }
+
+    /** Shared value-and-action layout; neither child competes for a fixed control slot. */
+    fun valueActionRow(label: CharSequence, value: TextView, action: View): LinearLayout {
+        value.gravity = Gravity.END
+        val content = object : LinearLayout(context) {
+            init {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                value.measure(unspecified, unspecified)
+                action.measure(unspecified, unspecified)
+                val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+                    Int.MAX_VALUE
+                } else MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
+                val gap = context.dp(12)
+                val stack = value.measuredWidth + action.measuredWidth + gap > available
+                orientation = if (stack) VERTICAL else HORIZONTAL
+                val valueParams = value.layoutParams as LayoutParams
+                valueParams.width = if (stack) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+                val actionParams = action.layoutParams as LayoutParams
+                actionParams.width = if (stack) minOf(action.measuredWidth, available.coerceAtLeast(0)) else LayoutParams.WRAP_CONTENT
+                actionParams.marginStart = if (stack) 0 else gap
+                actionParams.topMargin = if (stack) gap else 0
+                // Old Android needs relative margins resolved before the intrinsic-size pass.
+                actionParams.resolveLayoutDirection(layoutDirection)
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
+        return settingRow(label, content)
+    }
+
+    private fun choiceControlWidthDp(labels: List<CharSequence>, slots: Int, paddingDp: Int): Int {
+        val paint = text("", metrics.noteSizeSp, palette.primaryText, bold = true).paint
+        val widest = labels.maxOfOrNull { paint.measureText(it.toString()) } ?: 0f
+        val required = (widest + context.dp(paddingDp)) * slots + context.dp(6) * (slots - 1)
+        return maxOf((330 * metrics.scale).toInt(), kotlin.math.ceil(required / context.resources.displayMetrics.density).toInt())
     }
 
     fun <Value : Any> segmented(
@@ -536,11 +589,11 @@ class HostSettingsControls(
             }
             styleChoice(button, value == active)
             buttons[value] = button
-            row.addView(button, LinearLayout.LayoutParams(0, context.dp(metrics.actionHeightDp), 1f).apply {
+            row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (index > 0) marginStart = context.dp(6)
             })
         }
-        return settingRow(label, row)
+        return settingRow(label, row, controlWidthDp = choiceControlWidthDp(options.map { it.second }, options.size, 20))
     }
 
     fun <Value : Any> dropdown(
@@ -582,7 +635,8 @@ class HostSettingsControls(
             updateSelection(options.indexOfFirst { it.first == selected }.coerceAtLeast(0))
             onValueSelected = { position -> options.getOrNull(position)?.let { onSelected(it.first) } }
         }
-        return settingRow(label, spinner, description)
+        return settingRow(label, spinner, description,
+            controlWidthDp = choiceControlWidthDp(options.map { it.second }, 1, 60))
     }
 
     fun <Value : Any> choices(
@@ -760,7 +814,7 @@ class HostSettingsControls(
             }
             addTextChangedListener(afterTextChanged(onChanged))
         }
-        return settingRow(label, editor)
+        return settingRow(label, editor, controlWidthDp = (330 * metrics.scale).toInt())
     }
 
     fun action(

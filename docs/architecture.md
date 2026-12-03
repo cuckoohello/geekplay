@@ -147,6 +147,16 @@ CarPlay microphone encryption, packet framing and uplink remain in the CarPlay v
 injected through a narrow `MicrophoneUplinkFactory`, so the extraction does not move Apple behavior
 into a generic utility module.
 
+Android system media presentation is shared through `ProjectionMediaSessionService` in
+`media-runtime`. Each protocol translates its metadata and PLAY/PAUSE/NEXT/PREVIOUS commands at
+its own boundary. CarPlay retains iAP2 accumulation and artwork transfer identifiers;
+`CarLifeMediaState` consumes media information, progress and phone-reported music status.
+CarLife steering-wheel play/pause uses that reported state, not an optimistic local toggle.
+Without a reported playback state, the toggle does not guess which command to send.
+`LocationReportingObserver` in `vehicle-domain` likewise records explicit phone requests and
+accepted GPS sends for both protocols; enabling location or prewarming the source is not proof
+that location has been delivered to the phone.
+
 Optional media diagnostics are shared by CarPlay and CarLife. `HostStore` owns one
 `HostMediaMetricsController`, including the monitor, overlay visibility, sizing and shell-remount
 lifetime. `HostMediaMetricsOverlayView` lives in `ui-host` and only reads immutable snapshots.
@@ -295,11 +305,14 @@ Platform selection is indexed rather than probe-based:
 
 1. `HeadUnitBuildIdentity` captures the immutable Android `Build` fields once.
 2. Its normalized brand and fingerprint namespace form a `HeadUnitPlatformRouteKey`.
-3. `HeadUnitPlatformRouter` performs one map lookup to select a platform candidate.
-4. The router finds the exact static profile in the product catalog and passes it to that candidate.
-   The platform verifies trusted package/service evidence for declared capabilities.
-5. A missing route, missing exact profile or failed trusted verification falls back to standard
-   Android. No other vendor implementation is tried.
+3. `HeadUnitPlatformRouter` finds the exact static profile in the product catalog.
+4. The router performs one map lookup to select a platform candidate and passes the matched
+   profile to it. The platform supplies evidence for capabilities that need live verification;
+   private services retain their own authenticity and interface-token checks.
+5. A missing route or unavailable implementation uses standard Android ports while preserving
+   the matched profile's identity and defaults, without enabling private capabilities. An unknown
+   build uses the generic Android profile. No other vendor implementation is tried, and an
+   unrelated OEM Bluetooth package is not a gate for the entire profile.
 
 Route keys must be unique at router construction. They are candidate selectors, not proof that
 private platform capabilities are safe to use.
@@ -341,13 +354,18 @@ the host hides the toggle and the protocols do not subscribe to HUD guidance. Th
 name the AMap implementation.
 
 E01's OEM navigation audio route uses Android AudioFocus to identify navigation on stream 10.
-It requests `MAY_DUCK` during navigation in both `MIX` and `DUCK` modes and releases it when the
-navigation stream ends. The audio policy switch sets `NAVI_MIX_SWITCH` to `0` for direct mixing
+Its adapter supplies `MAY_DUCK` in both `MIX` and `DUCK` modes; the common navigation focus
+switch permits the actual request while the stream is active, and focus is released at its end.
+The audio policy switch sets `NAVI_MIX_SWITCH` to `0` for direct mixing
 or `1` for automatic ducking. Valid system values initialize the switch and are not overwritten
 at session startup. The adapter reads back after a user change; an unreadable or mismatched value
-does not confirm it. E01's `facts.audio` declares stream 9 for Siri and CarLife voice, stream 6 for CarPlay calls, and
-stream 10 with focus required for navigation mixing.
-Speech requests transient focus on its playback stream; calls take priority over Siri. A held focus on E01 does not
+does not confirm it. E01's `facts.audio` supplies default channels 9 for Siri/CarLife voice,
+6 for CarPlay calls, and 10 for navigation, with all three public focus switches enabled.
+The same typed `AudioOutputSettings` model flows through shared `audio_outputs` persistence,
+both launch plans, sessions, and media outputs. Users can override channels (0 through 19) and
+focus switches. Channel changes require a new renderer; focus-only edits apply live without
+rewriting the mixing switch. There are no old audio-key migrations or channel-20 special cases.
+Enabled speech requests transient focus on its playback stream; calls take priority over Siri. A held focus on E01 does not
 mean music is being ducked. This exception applies to E01's OEM adapter, not the standard
 Android audio route.
 
@@ -466,7 +484,7 @@ localize that status, but there is one presentation field and one connection pha
 experience.
 Protocol-only actions are also open by protocol rather than a sealed union owned by the shared UI
 model. `HostProtocolCommand` is an opaque protocol-ID-bearing marker; the CarPlay UI vertical owns
-its artwork, safe-area and microphone command variants. Shared safe-area chrome receives semantic
+its artwork and safe-area command variants. Shared safe-area chrome receives semantic
 callbacks in its editor state, so adding another protocol tool does not require editing
 `host-ui-model` or GeekPlay command branches.
 Connection discovery is grouped in `HostConnectionDiscoveryUiState`, rather than flattening
@@ -478,11 +496,11 @@ options in its registration. They also carry method-specific connection help, so
 never infer iPhone/Android instructions from a generic wired/wireless kind. USB summaries are
 assembled from each enabled protocol capability instead of hard-coded product or phone-family copy.
 Protocol-only settings presentation is carried as opaque `HostProtocolSettingsUiState`. The
-CarPlay UI vertical owns its concrete display, artwork, safe-area, codec and microphone fields;
+CarPlay UI vertical owns its concrete display, artwork, safe-area and codec fields;
 the GeekPlay UI consumes only semantic editor callbacks and protocol-built item models. Adding
 another protocol no longer expands a flat shared settings-state schema.
 Protocol UI state also exposes a protocol-owned structure key: stable fields rebuild the settings
-layout, while high-frequency values such as microphone level refresh through semantic item models
+layout, while high-frequency values such as the shared microphone level refresh in place
 without the UI casting to a shipped protocol type.
 Manual-hotspot validation copy is one product-settings concern shared by every protocol and is
 mapped by `ManualHotspotErrorPresenter`. This is an intentional shared abstraction over the same
@@ -520,10 +538,13 @@ start a session or own failure presentation.
 The CarPlay host also uses one small, protocol-specific hotspot presenter for status folding and
 localized summaries. It is not a cross-protocol state machine: CarLife retains its own network
 status because its transport and initiation semantics differ.
-The settings-only microphone recorder is another concrete CarPlay sidecar. Permission sequencing
-stays in the existing CarPlay prerequisite controller; `CarPlayMicrophoneTest` owns only recorder
-lifetime, bounded peak updates and failure state, and does not become a generic protocol tool
-framework.
+The settings-only microphone recorder is shared. `HostStore` owns permission sequencing and one
+`HostMicrophoneTest`, including recorder lifetime, bounded peak updates and failure state. Testing
+is available only in idle settings and stops on page exit, save/cancel, connection or backgrounding.
+`ProductSettings.audio.microphoneGainPercent` is the single 80-200 percent setting (default 100).
+The test reads the draft; CarPlay and CarLife apply the saved value to their own uplinks when the
+session is built. Changing the gain therefore rebuilds the session rather than pretending to be a
+runtime update. There is no second CarPlay gain field or old-field migration path.
 Measured display size, debounce and maximum-size persistence are owned by
 `CarPlayDisplayController`. It returns a typed change decision to the coordinator instead of
 starting or reconciling sessions itself. Every accepted orientation change creates a replacement

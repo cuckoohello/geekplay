@@ -149,6 +149,25 @@ class CarPlaySessionTest {
     }
 
     @Test
+    fun liveFocusEditsReachMediaWithoutRebuildingCarPlayAndRejectChannelEdits() {
+        val runtime = FakeRuntime()
+        val request = testRequest()
+        val session = DefaultCarPlaySession(request, { runtime }, recoveryScheduler = FakeRecoveryScheduler())
+        val outputs = request.audioOutputs.withFocus(com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT, true)
+        try {
+            session.start()
+            assertFalse(session.updateAudioOutputs(outputs))
+            runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
+            assertTrue(session.updateAudioOutputs(outputs))
+            assertEquals(listOf(outputs), runtime.audioOutputUpdates)
+            assertEquals(listOf("start"), runtime.lifecycleEvents)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                session.updateAudioOutputs(outputs.with(com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT, 19))
+            }
+        } finally { session.closeAndAwait(1_000) }
+    }
+
+    @Test
     fun physicalUsbDisconnectStopsRecoveryEvenWithoutAnActivityPresentation() {
         val runtime = FakeRuntime()
         val scheduler = FakeRecoveryScheduler()
@@ -704,6 +723,10 @@ class CarPlaySessionTest {
         val vehicleInputs = mutableListOf<VehicleInput>()
         val lifecycleEvents = mutableListOf<String>()
         val navigationRoutes = mutableListOf<NavigationAudioOutputPlan>()
+        val audioOutputUpdates = mutableListOf<com.geekplay.vehicle.audio.AudioOutputSettings>()
+
+        override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean =
+            audioOutputUpdates.add(settings)
 
         override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean =
             navigationRoutes.add(plan)

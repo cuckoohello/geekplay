@@ -116,9 +116,9 @@
     <string name="host_settings_location_reporting_description">仅在已连接手机请求时共享位置，下次连接时生效。</string>
     <string name="host_settings_fullscreen">系统栏</string>
     <string name="host_settings_hide_top_bar">使用顶部显示区域</string>
-    <string name="host_settings_hide_top_bar_description">投屏与设置页：有状态栏时隐藏它并使用顶部区域；没有状态栏时布局不变</string>
+    <string name="host_settings_hide_top_bar_description">仅投屏：隐藏状态栏并使用顶部区域；不影响首页和设置页</string>
     <string name="host_settings_hide_bottom_bar">使用底部显示区域</string>
-    <string name="host_settings_hide_bottom_bar_description">投屏与设置页：有系统导航栏时隐藏它并使用底部区域；没有导航栏时布局不变</string>
+    <string name="host_settings_hide_bottom_bar_description">仅投屏：隐藏系统导航栏并使用底部区域；不影响首页和设置页</string>
     <string name="host_settings_audio">投屏音频</string>
     <string name="host_settings_audio_description">根据当前车机调节缓冲和麦克风输入。</string>
     <string name="host_settings_audio_buffer">主媒体缓冲</string>
@@ -338,7 +338,7 @@
     <string name="host_audio_role_assistant">语音助手</string>
     <string name="host_audio_role_phone">通话</string>
     <string name="host_audio_channels">音频通道</string>
-    <string name="host_audio_channels_description">选择 1–20 通道并试听 3 秒，下次连接生效</string>
+    <string name="host_audio_channels_description">选择通道试听 3 秒，试听时调节车机音量，确认声道是否正确</string>
     <string name="host_audio_channel_value">通道 %1$d</string>
     <string name="host_audio_channel_current">当前选择 %1$d</string>
     <string name="host_audio_channel_system_default">系统默认</string>
@@ -353,7 +353,7 @@
     <string name="host_audio_sample_stopped">试听结束 · 已释放焦点</string>
     <string name="host_audio_sample_focus_rejected">未获音频焦点 · 未播放，保留当前选择</string>
     <string name="host_audio_sample_failed">通道 %1$d 无法试听：%2$s</string>
-    <string name="host_audio_sample_volume_hint">试听时请调节车机音量，观察哪个音量条、哪路声音发生变化</string>
+    <string name="host_audio_sample_volume_hint">试听时请调节车机音量，确认声道是否正确</string>
     <string name="host_device_info">车机信息</string>
     <string name="host_device_info_note">车型识别与系统信息</string>
     <string name="host_device_scope">本机</string>
@@ -427,4 +427,15 @@
     <string name="host_update_home_available">有更新</string>
     <string name="host_update_home_pending_install">待安装</string>
     <string name="host_update_view">查看软件更新</string>
+    <string name="host_audio_focus_role">%1$s音频焦点</string>
+    <string name="host_audio_focus_navigation_note">允许按当前车机的导航混音策略申请焦点</string>
+    <string name="host_audio_focus_speech_note">音频活动期间申请临时焦点，结束时释放</string>
+    <string name="host_audio_focus_duck_dependency">关闭导航焦点后，压低音乐可能不生效；标准 Android 依赖压低焦点，原车平台使用自己的混音开关</string>
+    <string name="host_settings_microphone_gain">麦克风增益</string>
+    <string name="host_settings_microphone_test">测试麦克风</string>
+    <string name="host_settings_microphone_stop">停止测试</string>
+    <string name="host_settings_microphone_permission_required">需要麦克风权限</string>
+    <string name="host_settings_microphone_listening">正在监听</string>
+    <string name="host_settings_microphone_test_failed">麦克风测试失败，请检查权限与录音设备</string>
+    <string name="host_settings_microphone_ready">未开始测试</string>
 </resources>

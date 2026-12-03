@@ -35,7 +35,7 @@ class GkuiRuntimeVerifierTest {
     }
 
     @Test
-    fun userInstalledPackageFailsTrustedGkuiVerification() {
+    fun userInstalledBluetoothPackageDoesNotInvalidateTheMatchedProfile() {
         installEcarxPackage(flags = 0)
 
         val resolved = GkuiRuntimeVerifier.verifyRuntime(
@@ -43,7 +43,18 @@ class GkuiRuntimeVerifierTest {
             e01Profile,
         )
 
-        assertTrue(resolved == null)
+        assertTrue(requireNotNull(resolved).availableCapabilities.contains(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH))
+    }
+
+    @Test
+    fun missingBluetoothPackageDoesNotInvalidateE01AudioDefaultsOrCapabilities() {
+        val evidence = requireNotNull(GkuiRuntimeVerifier.verifyRuntime(context, e01Profile))
+        val resolved = ResolvedHeadUnitProfile(e01Profile, HeadUnitRuntimeCapabilities(evidence))
+        assertTrue(resolved.isAvailable(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH))
+        assertTrue(resolved.isAvailable(HeadUnitCapability.OEM_NAVIGATION_MIXING))
+        assertTrue(resolved.profile.audio.navigation.requestFocus)
+        assertTrue(resolved.profile.audio.phone.requestFocus)
+        assertTrue(resolved.profile.audio.assistant.requestFocus)
     }
 
     @Test
@@ -96,21 +107,8 @@ class GkuiRuntimeVerifierTest {
     }
 
     @Test
-    fun navigationMixingRequiresBothTheExactProfileAndWritePermission() {
-        val e01WithoutPermission = resolve(
-            evidence(),
-        )
-        val supported = resolve(
-            evidence(
-                systemSettingsWritable = true,
-            ),
-        )
-
-        assertFalse(
-            e01WithoutPermission.isAvailable(
-                HeadUnitCapability.OEM_NAVIGATION_MIXING,
-            ),
-        )
+    fun navigationMixingIsSelectedByProfileAndActualWritesAreCheckedByTheAdapter() {
+        val supported = resolve(evidence())
         assertTrue(supported.isAvailable(HeadUnitCapability.OEM_NAVIGATION_MIXING))
     }
 
@@ -166,12 +164,10 @@ class GkuiRuntimeVerifierTest {
 
     private fun evidence(
         softApReflectionAvailable: Boolean = false,
-        systemSettingsWritable: Boolean = false,
         rpcServiceAvailable: Boolean = false,
         extraUtilsServiceAvailable: Boolean = false,
     ) = GkuiHeadUnitEvidence(
         softApReflectionAvailable = softApReflectionAvailable,
-        systemSettingsWritable = systemSettingsWritable,
         rpcServiceAvailable = rpcServiceAvailable,
         extraUtilsServiceAvailable = extraUtilsServiceAvailable,
     )

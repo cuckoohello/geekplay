@@ -31,7 +31,6 @@ class GkuiPlatformAdapterFactoryTest {
                     profile,
                     GkuiHeadUnitEvidence(
                         softApReflectionAvailable = true,
-                        systemSettingsWritable = true,
                         rpcServiceAvailable = true,
                         extraUtilsServiceAvailable = true,
                     ),
@@ -49,8 +48,8 @@ class GkuiPlatformAdapterFactoryTest {
         assertNotNull(platform.vehicle.daytimeRunningLightController)
         assertNotNull(platform.projection.controllerMaintenanceBackend)
         assertNotNull(platform.projection.navigationGuidanceSink)
-        assertEquals(9, platform.projection.speechAudioRoutes.assistant)
-        assertEquals(6, platform.projection.speechAudioRoutes.phone)
+        assertEquals(9, platform.resolvedProfile.profile.audio.assistant.channel)
+        assertEquals(6, platform.resolvedProfile.profile.audio.phone.channel)
         assertEquals(2, platform.vehicle.inputSources.size)
     }
 

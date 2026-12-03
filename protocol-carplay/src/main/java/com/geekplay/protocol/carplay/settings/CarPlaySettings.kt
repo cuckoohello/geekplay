@@ -24,7 +24,6 @@ data class CarPlaySettings(
     val advancedAudioChannelMapping: Boolean = false,
     val carBluetoothAudioEnabled: Boolean = false,
     val audioPacketCaptureEnabled: Boolean = false,
-    val microphoneGainPercent: Int = DEFAULT_MICROPHONE_GAIN_PERCENT,
     val manufacturer: String = DEFAULT_MANUFACTURER,
     val model: String = DEFAULT_MODEL,
     val oemLabel: String = DEFAULT_OEM_LABEL,
@@ -38,11 +37,6 @@ data class CarPlaySettings(
     fun normalized(): CarPlaySettings = copy(
         displayScaleTenths =
             displayScaleTenths.coerceIn(MIN_DISPLAY_SCALE_TENTHS, MAX_DISPLAY_SCALE_TENTHS),
-        microphoneGainPercent =
-            microphoneGainPercent.coerceIn(
-                MIN_MICROPHONE_GAIN_PERCENT,
-                MAX_MICROPHONE_GAIN_PERCENT,
-            ),
         manufacturer = manufacturer.trim().ifBlank { DEFAULT_MANUFACTURER },
         model = model.trim().ifBlank { DEFAULT_MODEL },
         widthPhysicalMm =
@@ -62,9 +56,6 @@ data class CarPlaySettings(
         const val MIN_DISPLAY_SCALE_TENTHS = 3
         const val MAX_DISPLAY_SCALE_TENTHS = 10
         const val DEFAULT_DISPLAY_SCALE_TENTHS = MAX_DISPLAY_SCALE_TENTHS
-        const val MIN_MICROPHONE_GAIN_PERCENT = 80
-        const val MAX_MICROPHONE_GAIN_PERCENT = 200
-        const val DEFAULT_MICROPHONE_GAIN_PERCENT = 100
         const val MIN_PHYSICAL_SIZE_MM = 100
         const val MAX_PHYSICAL_SIZE_MM = 400
         const val PHYSICAL_SIZE_STEP_MM = 50

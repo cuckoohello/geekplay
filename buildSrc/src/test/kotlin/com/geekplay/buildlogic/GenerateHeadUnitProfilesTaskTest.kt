@@ -8,6 +8,35 @@ import org.junit.Test
 
 class GenerateHeadUnitProfilesTaskTest {
     @Test
+    fun audioSchemaUsesPublicRoutesWithZeroToNineteenChannelsAndOptionalFocus() {
+        val json = VALID_SCHEMA.replace("\"display\": {", "\"audio\": {\"navigation\": {\"channel\": 0}, \"assistant\": {\"channel\": 19, \"requestFocus\": true}}, \"display\": {")
+        val audio = requireNotNull(HeadUnitProfileSchemaParser.parse(json).models.single().facts.audio)
+        assertEquals(HeadUnitProfileSchema.AudioRoute(0, true), audio.navigation)
+        assertEquals(HeadUnitProfileSchema.AudioRoute(19, true), audio.assistant)
+        assertEquals(HeadUnitProfileSchema.AudioRoute(null, false), audio.phone)
+        for (invalid in listOf("-1", "20", "1.5", "\"10\"")) {
+            assertThrows(GradleException::class.java) { HeadUnitProfileSchemaParser.parse(json.replace("\"channel\": 0", "\"channel\": $invalid")) }
+        }
+        assertThrows(GradleException::class.java) {
+            HeadUnitProfileSchemaParser.parse(json.replace("\"assistant\"", "\"media\""))
+        }
+    }
+    @Test
+    fun videoDefaultsPreserveFalseAndRejectInvalidDeclarations() {
+        val json = VALID_SCHEMA.replace("\"display\": {", "\"video\": {\"hevcEnabledByDefault\": false}, \"display\": {")
+        val schema = HeadUnitProfileSchemaParser.parse(json)
+        assertEquals(false, schema.models.single().facts.video?.hevcEnabledByDefault)
+        val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", schema)
+        assertTrue("HeadUnitVideoProfile(hevcEnabledByDefault = false)" in generated)
+        assertEquals(null, HeadUnitProfileSchemaParser.parse(VALID_SCHEMA).models.single().facts.video)
+        for (invalid in listOf("{}", "{\"hevcEnabledByDefault\": \"false\"}", "{\"hevcEnabledByDefault\": null}")) {
+            assertThrows(GradleException::class.java) {
+                HeadUnitProfileSchemaParser.parse(json.replace("{\"hevcEnabledByDefault\": false}", invalid))
+            }
+        }
+    }
+
+    @Test
     fun vehicleFactsContainOnlyTheExplicitVehicleType() {
         for (type in listOf("ELECTRIC", "COMBUSTION", "HYBRID")) {
             val schema = HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace(
@@ -46,7 +75,7 @@ class GenerateHeadUnitProfilesTaskTest {
             schema = schema,
         )
 
-        assertEquals(2, schema.schemaVersion)
+        assertEquals(4, schema.schemaVersion)
         assertEquals("maker", schema.manufacturers.single().id)
         assertTrue(generated.contains("internal object GeneratedProfiles"))
         assertTrue(generated.contains("HeadUnitProfileId(\"maker.model.firmware\")"))
@@ -84,18 +113,18 @@ class GenerateHeadUnitProfilesTaskTest {
     fun audioFactsGenerateTypedRoutesAndOemMixingRequiresNavigationParameters() {
         val withAudio = VALID_SCHEMA.replace(
             "\"capabilities\": [\"VEHICLE_STATUS\"]",
-            """"audio": {"assistantStreamType": 9, "phoneStreamType": 6,
-              "navigation": {"streamType": 10, "focusRequiredForMix": true}},
+            """"audio": {"assistant": {"channel": 9, "requestFocus": true}, "phone": {"channel": 6, "requestFocus": true},
+              "navigation": {"channel": 10, "requestFocus": true}},
               "capabilities": ["VEHICLE_STATUS", "OEM_NAVIGATION_MIXING", "HUD_NAVIGATION"]""",
         )
         val parsed = HeadUnitProfileSchemaParser.parse(withAudio)
-        assertEquals(9, parsed.models.single().facts.audio?.assistantStreamType)
-        assertEquals(HeadUnitProfileSchema.NavigationAudio(10, true), parsed.models.single().facts.audio?.navigation)
+        assertEquals(9, parsed.models.single().facts.audio?.assistant?.channel)
+        assertEquals(HeadUnitProfileSchema.AudioRoute(10, true), parsed.models.single().facts.audio?.navigation)
         val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", parsed)
-        assertTrue("HeadUnitNavigationAudioProfile(" in generated)
+        assertTrue("AudioOutputRoute(" in generated)
         assertTrue("HeadUnitCapability.HUD_NAVIGATION" in generated)
         assertThrows(GradleException::class.java) {
-            HeadUnitProfileSchemaParser.parse(withAudio.replace("\"streamType\": 10", "\"streamType\": -1"))
+            HeadUnitProfileSchemaParser.parse(withAudio.replace("\"channel\": 10", "\"channel\": -1"))
         }
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace("VEHICLE_STATUS", "OEM_NAVIGATION_MIXING"))
@@ -107,8 +136,8 @@ class GenerateHeadUnitProfilesTaskTest {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(
                 VALID_SCHEMA.replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2, \"unexpectedAlias\": true,",
+                    "\"schemaVersion\": 4,",
+                    "\"schemaVersion\": 4, \"unexpectedAlias\": true,",
                 ),
             )
         }
@@ -219,7 +248,7 @@ class GenerateHeadUnitProfilesTaskTest {
 
         val VALID_SCHEMA = """
             {
-              "schemaVersion": 2,
+              "schemaVersion": 4,
               "manufacturers": [
                 {
                   "id": "maker",

@@ -13,7 +13,7 @@ Manual checks remain available when automatic checking is disabled. Checking
 never downloads or installs an APK automatically.
 
 The preference is `product.automatic_update_check_enabled` in the shared settings
-document (schema version 10). It changes only update checks, not projection
+document. It changes only update checks, not projection
 resources or session restart behavior. Check timestamps belong to updater
 runtime storage, not the product configuration.
 

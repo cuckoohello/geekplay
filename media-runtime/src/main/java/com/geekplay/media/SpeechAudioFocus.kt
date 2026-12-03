@@ -1,10 +1,11 @@
 package com.geekplay.media
 
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
+import android.media.AudioManager
+import com.geekplay.vehicle.audio.AudioOutputSettings
 
 /** Serialized by the media sink. Calls take priority over an overlapping assistant response. */
 internal class SpeechAudioFocus(
-    private val routes: SpeechAudioRoutes,
+    private var outputs: AudioOutputSettings,
     private val request: (Int) -> Boolean,
     private val abandon: () -> Unit,
 ) {
@@ -12,9 +13,7 @@ internal class SpeechAudioFocus(
     private var held: Int? = null
 
     fun start(id: Int, role: AudioStreamRole) {
-        if (role == AudioStreamRole.PHONE && routes.phone != null ||
-            role == AudioStreamRole.ASSISTANT && routes.assistant != null
-        ) {
+        if (role == AudioStreamRole.PHONE || role == AudioStreamRole.ASSISTANT) {
             active[id] = role
             refresh()
         } else {
@@ -31,10 +30,15 @@ internal class SpeechAudioFocus(
         refresh()
     }
 
+    fun update(settings: AudioOutputSettings) {
+        outputs = settings
+        refresh()
+    }
+
     private fun refresh() {
         val stream = when {
-            AudioStreamRole.PHONE in active.values -> routes.phone
-            AudioStreamRole.ASSISTANT in active.values -> routes.assistant
+            outputs.phone.requestFocus && AudioStreamRole.PHONE in active.values -> outputs.phone.channel ?: AudioManager.STREAM_VOICE_CALL
+            outputs.assistant.requestFocus && AudioStreamRole.ASSISTANT in active.values -> outputs.assistant.channel ?: AudioManager.STREAM_MUSIC
             else -> null
         }
         if (stream == held) return

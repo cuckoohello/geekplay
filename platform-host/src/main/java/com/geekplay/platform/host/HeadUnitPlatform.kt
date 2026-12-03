@@ -3,7 +3,6 @@ package com.geekplay.platform.host
 import android.app.Application
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothAdapterFactory
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
@@ -38,7 +37,6 @@ data class ProjectionPlatformPorts(
     val navigationGuidanceSink: NavigationGuidanceSink? = null,
     val recoveryBackend: ProjectionRecoveryBackend,
     val controllerMaintenanceBackend: ProjectionControllerMaintenanceBackend?,
-    val speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
     val headUnitHotspotMode: HeadUnitNetworkMode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
 )
 
@@ -125,19 +123,19 @@ class HeadUnitPlatformRouter(
         application: Application,
         buildIdentity: HeadUnitBuildIdentity = HeadUnitBuildIdentity.read(),
     ): ResolvedHeadUnitRegistration {
-        val registration = buildIdentity.routeKey?.let(registrationByRouteKey::get)
-            ?: return standardRegistration()
         val profile = profileFor(buildIdentity) ?: return standardRegistration()
-        val evidence = registration.verifyRuntime(application, profile) ?: return standardRegistration()
+        val registration = buildIdentity.routeKey?.let(registrationByRouteKey::get)
+            ?: return standardRegistration(profile)
+        val evidence = registration.verifyRuntime(application, profile) ?: return standardRegistration(profile)
         return ResolvedHeadUnitRegistration(
             profile = ResolvedHeadUnitProfile(profile, HeadUnitRuntimeCapabilities(evidence)),
             registration = registration,
         )
     }
 
-    private fun standardRegistration(): ResolvedHeadUnitRegistration =
+    private fun standardRegistration(profile: HeadUnitProfile = HeadUnitProfiles.STANDARD_ANDROID): ResolvedHeadUnitRegistration =
         ResolvedHeadUnitRegistration(
-            ResolvedHeadUnitProfile(HeadUnitProfiles.STANDARD_ANDROID),
+            ResolvedHeadUnitProfile(profile),
             null,
         )
 }
@@ -158,10 +156,7 @@ fun compileHeadUnitPlatformPlan(
         }
     }
 
-    profile.declaredCapabilities.forEach(::requireProvider)
-    require(!resolved.declares(HeadUnitCapability.OEM_NAVIGATION_MIXING) || profile.audio.navigation != null) {
-        "OEM navigation mixing requires a navigation audio route on ${profile.id.value}"
-    }
+    if (registration != null) profile.declaredCapabilities.forEach(::requireProvider)
     require(
         !resolved.declares(HeadUnitCapability.VEHICLE_STATUS) ||
             profile.vehicle != null,
@@ -170,7 +165,7 @@ fun compileHeadUnitPlatformPlan(
     }
 
     val enabledCapabilities = profile.declaredCapabilities.filterTo(mutableSetOf()) { capability ->
-        resolved.isAvailable(capability)
+        registration != null && resolved.isAvailable(capability)
     }
 
     return HeadUnitPlatformPlan(

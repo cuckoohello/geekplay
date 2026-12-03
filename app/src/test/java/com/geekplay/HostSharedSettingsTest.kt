@@ -12,7 +12,7 @@ import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsSnapshot
-import com.geekplay.projection.runtime.NavigationAudioPolicySession
+import com.geekplay.projection.runtime.AudioSettingsSession
 import com.geekplay.projection.runtime.ProjectionRuntimeCatalog
 import com.geekplay.projection.runtime.ProjectionRuntimeKey
 import com.geekplay.projection.runtime.ProjectionSession
@@ -49,6 +49,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = ProjectionHostApplication::class)
 class HostSharedSettingsTest {
+    @Test
+    fun focusOnlyEditsApplyToEitherProtocolWithoutWritingThePlatformMixingSwitch() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).create()
+        val product = testProductSettings()
+        val sessions = listOf(ProtocolId("carplay"), ProtocolId("carlife")).map {
+            Session(product.projection.methodKeyFor(it))
+        }
+        val application = ProjectionApplication(runtimeCatalog = ProjectionRuntimeCatalog(sessions.map { session ->
+            TypedProjectionRuntimeRegistration(ProjectionRuntimeKey(session.protocolId, Request::class.java, Session::class.java)) { session }
+        }))
+        val persistence = object : SettingsPersistence {
+            var document = SettingsDocument(product, ProtocolSettingsSnapshot.EMPTY)
+            override fun load() = document
+            override fun save(value: SettingsDocument) { document = value }
+        }
+        val composition = (RuntimeEnvironment.getApplication() as ProjectionHostApplication).hostComposition()
+        HostStore(activity.get(), composition.copy(projectionApplication = application, settingsStore = persistence,
+            navigationAudioAdapter = com.geekplay.platform.android.audio.NavigationAudioAdapter {
+                error("A focus edit must not write the platform mixing switch")
+            })).use { store ->
+            store.settings.beginEdit()
+            val connected = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)
+            for (session in sessions) {
+                assertTrue(application.start(Request(session.connectionMethod)) is StartProjectionResult.Started)
+                session.observer.onActive()
+                val before = store.settings.draftProduct.audio
+                val outputs = before.outputs.withFocus(com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT,
+                    !before.outputs.assistant.requestFocus)
+                val command = HostSettingsCommand.ChangeAudio(before.copy(outputs = outputs))
+                assertTrue(store.applySettingsCommand(command, connected) { error("Unexpected rejection: $it") })
+                assertTrue(store.applySettingsCommand(command, connected) { error("Unexpected rejection: $it") })
+                assertEquals(listOf(outputs), session.focusUpdates)
+                assertTrue(session.applied.isEmpty())
+                assertFalse(store.applySettingsCommand(HostSettingsCommand.ChangeAudio(before.copy(outputs =
+                    outputs.with(com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT, 19))), connected) { error("Unexpected rejection: $it") })
+                assertTrue(store.persistSettingsDraft())
+                assertEquals(outputs, persistence.document.product.audio.outputs)
+                application.stopProtocol(session.protocolId, 0)
+            }
+        }
+        activity.destroy()
+    }
     @Test
     fun ordinaryAndPlatformVoiceKeysShareTheSettingAndForegroundPolicyWhileReleaseIsPreserved() {
         val activity = Robolectric.buildActivity(FocusedActivity::class.java).create()
@@ -238,16 +280,22 @@ class HostSharedSettingsTest {
 
     private data class Request(override val connectionMethod: ConnectionMethodKey) : ProjectionStartRequest
 
-    private class Session(override val connectionMethod: ConnectionMethodKey) : ProjectionSession, NavigationAudioPolicySession {
+    private class Session(override val connectionMethod: ConnectionMethodKey) : ProjectionSession, AudioSettingsSession {
         override val identity = ProjectionSessionIdentity()
         val inputs = mutableListOf<VehicleInput>()
         lateinit var observer: ProjectionSessionLifecycleObserver
         override val inputSink = VehicleInputSink { inputs += it; true }
         val applied = mutableListOf<NavigationAudioPolicy>()
+        val focusUpdates = mutableListOf<com.geekplay.vehicle.audio.AudioOutputSettings>()
         var allowOverride = true
 
         override fun start(observer: ProjectionSessionLifecycleObserver) { this.observer = observer }
         override fun closeAndAwait(warningTimeoutMillis: Long) = ProjectionSessionCloseResult(true, false)
+        override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean {
+            if (!allowOverride) return false
+            focusUpdates += settings
+            return true
+        }
         override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean {
             if (!allowOverride) return false
             applied += policy

@@ -104,15 +104,19 @@ internal data class HeadUnitProfileSchema(
         val capabilities: List<String> = emptyList(),
         val vehicle: Vehicle? = null,
         val audio: Audio? = null,
+        val video: Video? = null,
     )
+
+    data class Video(val hevcEnabledByDefault: Boolean)
 
     data class Audio(
-        val assistantStreamType: Int?,
-        val phoneStreamType: Int?,
-        val navigation: NavigationAudio?,
+        val media: Int? = null,
+        val navigation: AudioRoute = AudioRoute(requestFocus = true),
+        val assistant: AudioRoute = AudioRoute(),
+        val phone: AudioRoute = AudioRoute(),
     )
 
-    data class NavigationAudio(val streamType: Int, val focusRequiredForMix: Boolean)
+    data class AudioRoute(val channel: Int? = null, val requestFocus: Boolean = false)
 
     data class Display(
         val widthPixels: Int? = null,
@@ -325,6 +329,7 @@ internal object HeadUnitProfileSchemaParser {
             "capabilities",
             "vehicle",
             "audio",
+            "video",
         )
         return HeadUnitProfileSchema.Facts(
             display = node["display"]?.let { parseDisplay(it, "$path.display") },
@@ -346,27 +351,32 @@ internal object HeadUnitProfileSchemaParser {
                 parseVehicle(it, "$path.vehicle")
             },
             audio = node["audio"]?.let { parseAudio(it, "$path.audio") },
+            video = node["video"]?.let {
+                val fields = it.objectValue("$path.video")
+                fields.requireOnly("$path.video", "hevcEnabledByDefault")
+                HeadUnitProfileSchema.Video(fields.optionalBoolean("hevcEnabledByDefault", "$path.video")
+                    ?: throw GradleException("$path.video.hevcEnabledByDefault is required"))
+            },
         )
     }
 
     private fun parseAudio(value: JsonValue, path: String): HeadUnitProfileSchema.Audio {
         val node = value.objectValue(path)
-        node.requireOnly(path, "assistantStreamType", "phoneStreamType", "navigation")
-        val navigation = node["navigation"]?.let { value ->
-            val navPath = "$path.navigation"
-            val fields = value.objectValue(navPath)
-            fields.requireOnly(navPath, "streamType", "focusRequiredForMix")
-            HeadUnitProfileSchema.NavigationAudio(
-                fields.int("streamType", navPath),
-                fields.optionalBoolean("focusRequiredForMix", navPath) ?: false,
-            )
+        node.requireOnly(path, "media", "navigation", "assistant", "phone")
+        fun route(name: String, focusDefault: Boolean): HeadUnitProfileSchema.AudioRoute {
+            val fields = node[name]?.objectValue("$path.$name") ?: emptyMap()
+            fields.requireOnly("$path.$name", "channel", "requestFocus")
+            val channel = fields.optionalInt("channel", "$path.$name")
+            if (channel != null && channel !in 0..19) throw GradleException("$path.$name.channel must be in 0..19")
+            return HeadUnitProfileSchema.AudioRoute(channel, fields.optionalBoolean("requestFocus", "$path.$name") ?: focusDefault)
         }
-        val assistant = node.optionalInt("assistantStreamType", path)
-        val phone = node.optionalInt("phoneStreamType", path)
-        if (listOfNotNull(assistant, phone, navigation?.streamType).any { it < 0 }) {
-            throw GradleException("$path stream types must be non-negative")
+        val media = node["media"]?.objectValue("$path.media")?.let { fields ->
+            fields.requireOnly("$path.media", "channel")
+            fields.optionalInt("channel", "$path.media")?.also {
+                if (it !in 0..19) throw GradleException("$path.media.channel must be in 0..19")
+            }
         }
-        return HeadUnitProfileSchema.Audio(assistant, phone, navigation)
+        return HeadUnitProfileSchema.Audio(media, route("navigation", true), route("assistant", false), route("phone", false))
     }
 
     private fun parseDisplay(
@@ -495,7 +505,7 @@ internal object HeadUnitProfileSchemaParser {
             )
             val capabilities = facts.flatMap { it.capabilities }
             val effectiveAudio = facts.asReversed().firstNotNullOfOrNull { it.audio }
-            if ("OEM_NAVIGATION_MIXING" in capabilities && effectiveAudio?.navigation == null) {
+            if ("OEM_NAVIGATION_MIXING" in capabilities && effectiveAudio == null) {
                 throw GradleException("Variant ${variant.profileId} needs audio.navigation for OEM_NAVIGATION_MIXING")
             }
             val duplicateCapabilities = capabilities
@@ -637,7 +647,7 @@ internal object HeadUnitProfileSchemaParser {
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
 
-    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CURRENT_SCHEMA_VERSION = 4
     private val ID = Regex("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?")
     private val PROFILE_ID = Regex("[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?")
     private val ORIENTATIONS = setOf("ADAPTIVE", "FIXED_LANDSCAPE", "FIXED_PORTRAIT")
@@ -663,8 +673,9 @@ internal object HeadUnitProfileKotlinGenerator {
         appendLine("package $packageName")
         appendLine()
         appendLine("import com.geekplay.vehicle.DisplaySize")
-        appendLine("import com.geekplay.vehicle.HeadUnitAudioProfile")
-        appendLine("import com.geekplay.vehicle.HeadUnitNavigationAudioProfile")
+        appendLine("import com.geekplay.vehicle.audio.AudioOutputSettings")
+        appendLine("import com.geekplay.vehicle.audio.AudioOutputRoute")
+        appendLine("import com.geekplay.vehicle.HeadUnitVideoProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitCapability")
         appendLine("import com.geekplay.vehicle.HeadUnitDisplayProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitFact")
@@ -869,16 +880,17 @@ internal object HeadUnitProfileKotlinGenerator {
         }
         facts.audio?.let { audio ->
             appendLine("${indent}    audio = HeadUnitFact.Override(")
-            appendLine("${indent}        HeadUnitAudioProfile(")
-            appendLine("${indent}            assistantStreamType = ${audio.assistantStreamType},")
-            appendLine("${indent}            phoneStreamType = ${audio.phoneStreamType},")
-            audio.navigation?.let { navigation ->
-                appendLine("${indent}            navigation = HeadUnitNavigationAudioProfile(")
-                appendLine("${indent}                streamType = ${navigation.streamType},")
-                appendLine("${indent}                focusRequiredForMix = ${navigation.focusRequiredForMix},")
-                appendLine("${indent}            ),")
+            appendLine("${indent}        AudioOutputSettings(")
+            appendLine("${indent}            media = ${audio.media},")
+            listOf("navigation" to audio.navigation, "assistant" to audio.assistant, "phone" to audio.phone).forEach { (role, route) ->
+                appendLine("${indent}            $role = AudioOutputRoute(channel = ${route.channel}, requestFocus = ${route.requestFocus}),")
             }
             appendLine("${indent}        ),")
+            appendLine("${indent}    ),")
+        }
+        facts.video?.let { video ->
+            appendLine("${indent}    video = HeadUnitFact.Override(")
+            appendLine("${indent}        HeadUnitVideoProfile(hevcEnabledByDefault = ${video.hevcEnabledByDefault}),")
             appendLine("${indent}    ),")
         }
         facts.vehicle?.let { status ->

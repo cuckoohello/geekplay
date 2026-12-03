@@ -12,7 +12,8 @@ class CarLifeVehicleInputMapperTest {
     @Test
     fun mapsMediaAndVoiceSemanticsToCarLifeHardKeys() {
         val sent = mutableListOf<Int>()
-        val mapper = CarLifeVehicleInputMapper { keyCode ->
+        var playing: Boolean? = true
+        val mapper = CarLifeVehicleInputMapper({ playing }) { keyCode ->
             sent += keyCode
             true
         }
@@ -20,6 +21,7 @@ class CarLifeVehicleInputMapperTest {
         assertTrue(mapper.submit(VehicleInput.MediaPrevious))
         assertTrue(mapper.submit(VehicleInput.MediaNext))
         assertTrue(mapper.submit(VehicleInput.MediaPlayPause))
+        playing = false
         assertTrue(mapper.submit(VehicleInput.MediaPlayPause))
         assertTrue(mapper.submit(VehicleInput.VoiceAssistant))
         assertTrue(mapper.submit(VehicleInput.VoiceButton(VehicleButtonPhase.PRESSED)))
@@ -41,10 +43,11 @@ class CarLifeVehicleInputMapperTest {
     }
 
     @Test
-    fun failedPlayPauseDoesNotAdvanceLocalToggleState() {
+    fun phoneStateRemainsAuthoritativeAfterEitherSuccessfulOrFailedCommands() {
         val attempted = mutableListOf<Int>()
         var accept = false
-        val mapper = CarLifeVehicleInputMapper { keyCode ->
+        var playing: Boolean? = true
+        val mapper = CarLifeVehicleInputMapper({ playing }) { keyCode ->
             attempted += keyCode
             accept
         }
@@ -52,9 +55,14 @@ class CarLifeVehicleInputMapperTest {
         assertFalse(mapper.submit(VehicleInput.MediaPlayPause))
         accept = true
         assertTrue(mapper.submit(VehicleInput.MediaPlayPause))
+        assertTrue(mapper.submit(VehicleInput.MediaPlayPause))
+        playing = false
+        assertTrue(mapper.submit(VehicleInput.MediaPlayPause))
+        playing = null
+        assertFalse(mapper.submit(VehicleInput.MediaPlayPause))
 
         assertEquals(
-            listOf(CarLifeHardKeyCode.MEDIA_STOP, CarLifeHardKeyCode.MEDIA_STOP),
+            listOf(CarLifeHardKeyCode.MEDIA_STOP, CarLifeHardKeyCode.MEDIA_STOP, CarLifeHardKeyCode.MEDIA_STOP, CarLifeHardKeyCode.MEDIA_START),
             attempted,
         )
     }
@@ -62,7 +70,8 @@ class CarLifeVehicleInputMapperTest {
     @Test
     fun mapsBackPressAndRejectsUnsupportedCarLifeControls() {
         val sent = mutableListOf<Int>()
-        val mapper = CarLifeVehicleInputMapper { keyCode ->
+        var playing: Boolean? = true
+        val mapper = CarLifeVehicleInputMapper({ playing }) { keyCode ->
             sent += keyCode
             true
         }

@@ -138,7 +138,6 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                     environment.platform.projection.networkFactory,
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
-                speechAudioRoutes = environment.platform.projection.speechAudioRoutes,
                 navigationGuidanceSink =
                     environment.platform.projection.navigationGuidanceSink,
                 vehicleProfile =

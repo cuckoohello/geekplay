@@ -3,16 +3,15 @@ package com.geekplay.platform.gkui
 import com.geekplay.platform.host.HeadUnitPlatformRouteKey
 import com.geekplay.platform.host.compileHeadUnitPlatformPlan
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
-import com.geekplay.vehicle.HeadUnitAudioProfile
+import com.geekplay.vehicle.audio.AudioOutputSettings
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitCapabilityProfile
 import com.geekplay.vehicle.HeadUnitModelId
-import com.geekplay.vehicle.HeadUnitNavigationAudioProfile
+import com.geekplay.vehicle.audio.AudioOutputRoute
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitProfileId
 import com.geekplay.vehicle.HeadUnitRuntimeCapabilities
 import com.geekplay.vehicle.HeadUnitRuntimeEvidence
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -38,8 +37,9 @@ class GkuiNavigationCompositionTest {
     fun e01ProfileSuppliesAudioRoutesAndHud() {
         val composition = compose(e01Profile)
         assertNotNull(composition.projection.navigationGuidanceSink)
-        assertEquals(SpeechAudioRoutes(assistant = 9, phone = 6), composition.projection.speechAudioRoutes)
-        assertEquals(HeadUnitNavigationAudioProfile(10, true), composition.resolvedProfile.profile.audio.navigation)
+        assertEquals(AudioOutputRoute(9, true), composition.resolvedProfile.profile.audio.assistant)
+        assertEquals(AudioOutputRoute(6, true), composition.resolvedProfile.profile.audio.phone)
+        assertEquals(AudioOutputRoute(10, true), composition.resolvedProfile.profile.audio.navigation)
         assertEquals(HeadUnitNetworkMode.MANUAL_HOTSPOT, composition.projection.headUnitHotspotMode)
         val withSoftAp = compose(e01Profile, HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL)
         assertEquals(HeadUnitNetworkMode.SYSTEM_HOTSPOT, withSoftAp.projection.headUnitHotspotMode)
@@ -53,10 +53,10 @@ class GkuiNavigationCompositionTest {
             identity = e01.identity.copy(model = HeadUnitModelId("test")),
             capabilities = HeadUnitCapabilityProfile(),
             vehicle = null,
-            audio = HeadUnitAudioProfile(assistantStreamType = 8),
+            audio = AudioOutputSettings(assistant = AudioOutputRoute(8, true)),
         )
         val composition = compose(other)
-        assertEquals(SpeechAudioRoutes(assistant = 8), composition.projection.speechAudioRoutes)
+        assertEquals(AudioOutputRoute(8, true), composition.resolvedProfile.profile.audio.assistant)
         assertNull(composition.projection.navigationGuidanceSink)
         assertEquals(HeadUnitNetworkMode.MANUAL_HOTSPOT, composition.projection.headUnitHotspotMode)
     }

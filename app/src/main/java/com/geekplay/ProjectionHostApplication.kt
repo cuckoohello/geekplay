@@ -213,13 +213,6 @@ class ProjectionHostApplication : Application() {
         locationReporting = locationSharing,
         wirelessAutoConnectDevices = wirelessAutoConnectDevices,
         appUpdateController = appUpdateController,
-        audioChannelDefaults = com.geekplay.vehicle.audio.AudioOutputChannels(
-            media = android.media.AudioManager.STREAM_MUSIC,
-            navigation = resolvedHeadUnitProfile.profile.audio.navigation?.streamType?.takeIf { it in 1..20 }
-                ?: android.media.AudioManager.STREAM_MUSIC,
-            assistant = resolvedHeadUnitProfile.profile.audio.assistantStreamType?.takeIf { it in 1..20 },
-            phone = resolvedHeadUnitProfile.profile.audio.phoneStreamType?.takeIf { it in 1..20 },
-        ),
     )
 
     val projectionApplication: ProjectionApplication by lazy {

@@ -76,7 +76,8 @@ internal class CarPlayLaunchRequestFactory(
                 icon = iconProvider.load(),
             ),
             navigationAudioPolicy = facts.productSettings.audio.navigationAudioPolicy,
-            audioChannels = facts.productSettings.audio.channels,
+            microphoneGainPercent = facts.productSettings.audio.microphoneGainPercent,
+            audioOutputs = facts.productSettings.audio.outputs,
             hudEnabled = facts.productSettings.host.hudEnabled,
             mainMediaAudioBufferDurationMs =
                 facts.productSettings.performance.mainMediaAudioBufferDurationMs,

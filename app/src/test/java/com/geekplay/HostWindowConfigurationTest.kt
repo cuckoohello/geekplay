@@ -180,7 +180,6 @@ class HostWindowConfigurationTest {
                     "protocol-carplay/src/main/java/com/geekplay/protocol/carplay/" +
                         "AndroidCarPlayStartupPrerequisiteController.kt",
                 markers = listOf(
-                    "RequestPermission()",
                     "RequestMultiplePermissions()",
                     "CarPlayVpnService.prepare(",
                     "private fun requestVpnConsent(",
@@ -225,6 +224,12 @@ class HostWindowConfigurationTest {
         val sourceDirectory =
             projectRoot().resolve("app/src/main/java/com/geekplay")
         val store = sourceDirectory.resolve("HostProtocolCoordinator.kt").readText()
+        assertTrue("Shared microphone permission and test must have one host owner",
+            "HostSettingsCommand.ToggleMicrophoneTest ->" in store &&
+                "wirelessPermissions.request(listOf(android.Manifest.permission.RECORD_AUDIO))" in store)
+        assertTrue("Protocol startup must not retain a second gain-test permission path",
+            "requestMicrophoneForGainTest" !in projectFile(
+                "protocol-carplay/src/main/java/com/geekplay/protocol/carplay/AndroidCarPlayStartupPrerequisiteController.kt").readText())
         val controller = sourceDirectory.resolve("HostSettingsController.kt").readText()
         assertTrue("HostStore must own one settings controller", "val settings by lazy" in store)
         listOf(
@@ -1700,7 +1705,7 @@ class HostWindowConfigurationTest {
         }
         assertTrue(
             "SettingsDocument owns the settings schema version",
-            "const val CURRENT_VERSION = 10" in
+            "const val CURRENT_VERSION = ${com.geekplay.configuration.SettingsDocumentCodec.CURRENT_VERSION}" in
                 projectFile(
                     "product-settings/src/main/java/com/geekplay/configuration/" +
                         "SettingsDocument.kt",

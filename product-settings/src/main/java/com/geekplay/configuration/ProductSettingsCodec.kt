@@ -27,7 +27,8 @@ object ProductSettingsCodec {
         "main_media_audio_buffer_duration_ms"
     private const val KEY_FPS = "display_fps"
     private const val KEY_NAVIGATION_AUDIO_POLICY = "navigation_audio_policy"
-    private const val AUDIO_CHANNEL = "audio_channel."
+    private const val KEY_MICROPHONE_GAIN_PERCENT = "microphone_gain_percent"
+    private const val AUDIO_OUTPUTS = "audio_outputs"
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
     private const val KEY_STEERING_WHEEL_MAPPINGS_PRESENT = "steering_wheel_mappings_present"
     private const val KEY_STEERING_WHEEL_MAPPING_PREFIX = "steering_wheel_mapping."
@@ -63,10 +64,11 @@ object ProductSettingsCodec {
                 ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP,
             ),
             KEY_NAVIGATION_AUDIO_POLICY to settingsEnum<com.geekplay.vehicle.audio.NavigationAudioPolicy>(),
-            "${AUDIO_CHANNEL}media" to SettingsSchema.IntegerValue(1, 20),
-            "${AUDIO_CHANNEL}navigation" to SettingsSchema.IntegerValue(1, 20),
-            "${AUDIO_CHANNEL}assistant" to SettingsSchema.IntegerValue(1, 20),
-            "${AUDIO_CHANNEL}phone" to SettingsSchema.IntegerValue(1, 20),
+            KEY_MICROPHONE_GAIN_PERCENT to SettingsSchema.IntegerValue(
+                ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT,
+                ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT,
+            ),
+            AUDIO_OUTPUTS to AudioOutputSettingsCodec.schema,
             KEY_LOCATION_REPORTING_ENABLED to SettingsSchema.BooleanValue,
             KEY_STEERING_WHEEL_MAPPINGS_PRESENT to SettingsSchema.BooleanValue,
         ),
@@ -130,17 +132,14 @@ object ProductSettingsCodec {
                 ),
             ),
             audio = ProjectionAudioSettings(
+                microphoneGainPercent = compatible.int(KEY_MICROPHONE_GAIN_PERCENT, audioDefaults.microphoneGainPercent),
                 navigationAudioPolicy =
                     compatible.enum(
                         KEY_NAVIGATION_AUDIO_POLICY,
                         audioDefaults.navigationAudioPolicy,
                     ),
-                channels = com.geekplay.vehicle.audio.AudioOutputChannels(
-                    media = (compatible["${AUDIO_CHANNEL}media"] as? Number)?.toInt() ?: audioDefaults.channels.media,
-                    navigation = (compatible["${AUDIO_CHANNEL}navigation"] as? Number)?.toInt() ?: audioDefaults.channels.navigation,
-                    assistant = (compatible["${AUDIO_CHANNEL}assistant"] as? Number)?.toInt() ?: audioDefaults.channels.assistant,
-                    phone = (compatible["${AUDIO_CHANNEL}phone"] as? Number)?.toInt() ?: audioDefaults.channels.phone,
-                ),
+                outputs = AudioOutputSettingsCodec.decode((compatible[AUDIO_OUTPUTS] as? Map<*, *>)
+                    ?.entries?.associate { it.key as String to it.value }.orEmpty(), audioDefaults.outputs),
             ),
             location = ProjectionLocationSettings(
                 reportingEnabled =
@@ -197,12 +196,11 @@ object ProductSettingsCodec {
                 performance.mainMediaAudioBufferDurationMs,
             KEY_FPS to performance.targetVideoFrameRate,
             KEY_NAVIGATION_AUDIO_POLICY to audio.navigationAudioPolicy.name,
+            KEY_MICROPHONE_GAIN_PERCENT to audio.microphoneGainPercent,
+            AUDIO_OUTPUTS to AudioOutputSettingsCodec.encode(audio.outputs),
             KEY_LOCATION_REPORTING_ENABLED to normalized.location.reportingEnabled,
             KEY_STEERING_WHEEL_MAPPINGS_PRESENT to true,
         ).apply {
-            com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
-                audio.channels[role]?.let { put(AUDIO_CHANNEL + role.name.lowercase(java.util.Locale.ROOT), it) }
-            }
             normalized.steeringWheel.keyMappings.forEach { (keyCode, command) ->
                 put("$KEY_STEERING_WHEEL_MAPPING_PREFIX$keyCode", command.name)
             }

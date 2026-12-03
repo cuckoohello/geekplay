@@ -43,7 +43,6 @@ import com.geekplay.projection.ProjectionProblem
 import com.geekplay.protocol.carplay.toProjectionProblem
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.media.MainMediaAudioBuffer
-import com.geekplay.media.MicrophoneGain
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
 import com.geekplay.media.host.HostPointerFrame
 import com.geekplay.media.host.HostProtocolPresentationMountController
@@ -52,7 +51,6 @@ import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.recovery.ProjectionRecoveryState
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostCommandCallbacks
-import com.geekplay.ui.host.HostMicrophoneTestUiState
 import com.geekplay.ui.host.HostSettingsUiState
 import com.geekplay.ui.host.HostUiCallbacks
 import com.geekplay.ui.host.HostUiShell
@@ -75,6 +73,7 @@ import java.util.concurrent.Executors
 internal class CarPlayProtocolCoordinator(
     private val activity: ProjectionHostActivity,
 ) : ContextWrapper(activity), HostProtocolCoordinator {
+    override val usesHostAudioOutput: Boolean get() = !carPlaySettings.carBluetoothAudioEnabled
     override val projectionScreenActive: Boolean get() = sessionController.screenStreamActive
 
     override val protocolId: ProtocolId = CARPLAY_PROTOCOL_ID
@@ -151,20 +150,6 @@ internal class CarPlayProtocolCoordinator(
     )
     private val hostUi: HostUiShell?
         get() = activity.hostStore.mountedHostUi
-    private val microphoneTestDelegate = lazy {
-        CarPlayMicrophoneTest(
-            context = applicationContext,
-            gainPercent = { microphoneGainPercent },
-            isActive = { menuOpen && !isDestroyed },
-            onChanged = {
-                runOnUiThread {
-                    if (!isDestroyed) renderSettingsUi()
-                }
-            },
-        )
-    }
-    private val microphoneTest: CarPlayMicrophoneTest
-        get() = microphoneTestDelegate.value
     private val advancedAudioChannelMappingSupported: Boolean
         get() = resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
     private val productSettings
@@ -193,8 +178,7 @@ internal class CarPlayProtocolCoordinator(
         get() = performanceSettings.targetVideoFrameRate
     private val displayScaleTenths: Int
         get() = carPlaySettings.displayScaleTenths
-    private val microphoneGainPercent: Int
-        get() = carPlaySettings.microphoneGainPercent
+
     private val manufacturer: String
         get() = carPlaySettings.manufacturer
     private val model: String
@@ -322,8 +306,7 @@ internal class CarPlayProtocolCoordinator(
             if (menuOpen) {
                 finalizeSettingsForActiveReturn()
             }
-            stopMicrophoneGainTest()
-            remountHostUi()
+                remountHostUi()
             renderHostUi()
             return
         }
@@ -482,22 +465,6 @@ internal class CarPlayProtocolCoordinator(
         event: CarPlayStartupPrerequisiteEvent,
     ) {
         when (event) {
-            is CarPlayStartupPrerequisiteEvent.MicrophonePermissionResolved -> {
-                hostLogger.append(
-                    if (event.granted) {
-                        "Microphone permission granted"
-                    } else {
-                        "Microphone permission denied"
-                    },
-                )
-                startProjectionSessionServiceIfRequested()
-                requestStartupPrerequisites()
-                if (event.granted && event.requestedForGainTest && menuOpen) {
-                    startMicrophoneGainTest()
-                } else {
-                    renderSettingsUi()
-                }
-            }
             is CarPlayStartupPrerequisiteEvent.LocationPermissionResolved -> {
                 if (event.preciseLocationGranted) {
                     hostLogger.append("Location permission granted")
@@ -576,7 +543,6 @@ internal class CarPlayProtocolCoordinator(
     override fun onMediaMuteStateChanged() = renderHostUi()
 
     override fun onStop() {
-        stopMicrophoneGainTest()
         // The controller, USB/iAP2 link, and VPN attachment intentionally outlive the UI.
     }
 
@@ -599,7 +565,6 @@ internal class CarPlayProtocolCoordinator(
     }
 
     override fun close() {
-        stopMicrophoneGainTest()
         recoveryUiController.close()
         artworkPicker.close()
         stopTransactionController.close()
@@ -655,25 +620,6 @@ internal class CarPlayProtocolCoordinator(
             onCancel = ::closeSafeAreaEditor,
             onClose = ::closeSafeAreaEditor,
         )
-        val microphoneState =
-            if (microphoneTestDelegate.isInitialized()) {
-                microphoneTest.state
-            } else {
-                CarPlayMicrophoneTestState()
-            }
-        val microphoneStatus = when {
-            startupPrerequisites.state.awaitingMicrophonePermission ->
-                getString(R.string.carplay_settings_microphone_permission_required)
-            microphoneState.failed ->
-                getString(R.string.carplay_settings_microphone_test_failed)
-            microphoneState.running ->
-                getString(R.string.carplay_settings_microphone_listening)
-            else ->
-                getString(
-                    R.string.carplay_settings_value_percent,
-                    microphoneState.peakPercent,
-                )
-        }
         return activity.hostStore.buildSettingsUiState(
             protocolUiState = CarPlayProtocolSettingsUiState(
                 displayPreview = displayPreviewText(),
@@ -681,16 +627,9 @@ internal class CarPlayProtocolCoordinator(
                 assetsEditable = true,
                 artwork = settingsAssets.artwork(useDraft = menuOpen),
                 safeAreaEditor = editorState,
-                microphone = HostMicrophoneTestUiState(
-                    enabled = menuOpen && projectionApplication.phase == ProjectionPhase.IDLE &&
-                        !carPlaySettings.carBluetoothAudioEnabled,
-                    running = microphoneState.running,
-                    peakPercent = microphoneState.peakPercent,
-                    status = microphoneStatus,
-                ),
                 advancedAudioMappingSupported = advancedAudioChannelMappingSupported,
                 softwareHevcDecoderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
-                usesHostAudioOutput = !carPlaySettings.carBluetoothAudioEnabled,
+                usesHostAudioOutput = usesHostAudioOutput,
             ),
             hotspotSummary = hotspotPresenter.summary(
                 wirelessEnabled(),
@@ -761,11 +700,11 @@ internal class CarPlayProtocolCoordinator(
             HostSettingsCommand.Save -> saveSettingsAndReconnect()
             HostSettingsCommand.Cancel -> cancelSettingsEdits()
             HostSettingsCommand.EndTransientInteraction -> {
-                stopMicrophoneGainTest()
                 renderSettingsUi()
             }
             is HostSettingsCommand.SelectAudioChannel,
             HostSettingsCommand.StopAudioChannelSample,
+            HostSettingsCommand.ToggleMicrophoneTest,
             is HostSettingsCommand.ChangeAudio -> renderSettingsUi()
             is HostSettingsCommand.ObserveLocationPage -> Unit
             is HostSettingsCommand.ChangeAutomaticUpdateCheck -> renderSettingsUi()
@@ -845,14 +784,6 @@ internal class CarPlayProtocolCoordinator(
             }
             CarPlayHostCommand.OpenSafeAreaEditor -> openSafeAreaEditor()
             CarPlayHostCommand.ResetSafeArea -> resetSafeAreaForCurrentSize()
-            CarPlayHostCommand.ToggleMicrophoneTest -> {
-                if (microphoneTestDelegate.isInitialized() && microphoneTest.state.running) {
-                    stopMicrophoneGainTest()
-                } else {
-                    startMicrophoneGainTest()
-                }
-                renderSettingsUi()
-            }
             else -> hostLogger.append(
                 "Ignored unknown CarPlay host command ${command::class.java.name}",
             )
@@ -951,7 +882,6 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun applyCarPlaySettingsDraft(value: CarPlaySettings) {
-        if (value.carBluetoothAudioEnabled) stopMicrophoneGainTest()
         settingsController.editProtocol {
             it.with(CarPlaySettings.KEY, value.normalized())
         }
@@ -971,24 +901,6 @@ internal class CarPlayProtocolCoordinator(
         syncAirPlayDarkMode()
         renderSettingsUi()
         refreshDisplaySizeAfterLayout()
-    }
-
-    private fun startMicrophoneGainTest() {
-        if (!menuOpen || projectionApplication.phase != ProjectionPhase.IDLE ||
-            carPlaySettings.carBluetoothAudioEnabled
-        ) {
-            return
-        }
-        if (!startupPrerequisites.requestMicrophoneForGainTest()) {
-            renderSettingsUi()
-            return
-        }
-        microphoneTest.start()
-    }
-
-    private fun stopMicrophoneGainTest() {
-        startupPrerequisites.cancelMicrophoneGainTestRequest()
-        if (microphoneTestDelegate.isInitialized()) microphoneTest.stop()
     }
 
     private fun currentActivitySize(): DisplaySize? {
@@ -1412,7 +1324,6 @@ internal class CarPlayProtocolCoordinator(
             ))
             return
         }
-        stopMicrophoneGainTest()
         activity.hostStore.beginSettingsEdit()
         settingsAssets.begin(
             displaySize = currentActivitySize(),
@@ -1532,7 +1443,6 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun finishSettingsMenu(prefix: String) {
-        stopMicrophoneGainTest()
         renderHostUi()
         hostLogger.append(prefix)
     }
@@ -1545,7 +1455,6 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun onStopTransactionStarting(operation: CarPlayStopOperation) {
-        stopMicrophoneGainTest()
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
         if (operation == CarPlayStopOperation.Disconnect) {
             connectionStart.pause()

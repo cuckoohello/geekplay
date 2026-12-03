@@ -57,7 +57,7 @@ data class CarPlayMediaPlan(
     val mainMediaAudioBufferDurationMs: Int,
     val microphoneGainPercent: Int,
     val audioPacketCaptureEnabled: Boolean,
-    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    val audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
 )
 
 data class CarPlayEffectivePlan(
@@ -77,7 +77,8 @@ object CarPlayPlanCompiler {
         mainMediaAudioBufferDurationMs: Int =
             com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
         targetVideoFrameRate: Int = AirPlayDisplaySettings.DEFAULT_FPS,
-        audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+        audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+        microphoneGainPercent: Int = com.geekplay.configuration.ProjectionAudioSettings.DEFAULT_MICROPHONE_GAIN_PERCENT,
         locationReportingEnabled: Boolean = false,
         vehicleProfile: VehicleProfile? = null,
         diagnosticLoggingEnabled: Boolean = false,
@@ -190,9 +191,9 @@ object CarPlayPlanCompiler {
                     capabilities.advancedAudioChannelMappingSupported &&
                     !carPlay.carBluetoothAudioEnabled,
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
-            microphoneGainPercent = carPlay.microphoneGainPercent,
+            microphoneGainPercent = microphoneGainPercent,
             audioPacketCaptureEnabled = carPlay.audioPacketCaptureEnabled && !carPlay.carBluetoothAudioEnabled,
-            audioChannels = if (carPlay.carBluetoothAudioEnabled) com.geekplay.vehicle.audio.AudioOutputChannels() else audioChannels,
+            audioOutputs = if (carPlay.carBluetoothAudioEnabled) com.geekplay.vehicle.audio.AudioOutputSettings() else audioOutputs,
         )
         return CarPlayEffectivePlan(runtimeConfig, airPlayConfig, media)
     }

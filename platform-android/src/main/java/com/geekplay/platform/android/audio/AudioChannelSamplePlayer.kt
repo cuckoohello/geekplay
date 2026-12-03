@@ -32,7 +32,7 @@ class AudioChannelSamplePlayer(
 
     @Suppress("DEPRECATION")
     fun play(channel: Int): AudioChannelSampleResult {
-        require(channel in 1..20)
+        require(channel in com.geekplay.vehicle.audio.MIN_AUDIO_OUTPUT_CHANNEL..com.geekplay.vehicle.audio.MAX_AUDIO_OUTPUT_CHANNEL)
         close()
         try {
             focusHeld = audio.requestAudioFocus(focusListener, channel, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

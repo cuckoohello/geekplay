@@ -608,7 +608,7 @@ internal class CarLifeProtocolCoordinator(
 
     private fun buildSettingsUiState(): HostSettingsUiState {
         return activity.hostStore.buildSettingsUiState(
-            protocolUiState = EmptyHostProtocolSettingsUiState,
+            protocolUiState = CarLifeHostSettingsUiState,
             hotspotSummary =
                 if (
                     effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS
@@ -670,6 +670,7 @@ internal class CarLifeProtocolCoordinator(
             is HostSettingsCommand.ForgetAutoConnectDevice -> render()
             is HostSettingsCommand.SelectAudioChannel,
             HostSettingsCommand.StopAudioChannelSample,
+            HostSettingsCommand.ToggleMicrophoneTest,
             is HostSettingsCommand.ChangeAudio,
             is HostSettingsCommand.ChangeConnectionPreferences -> render()
             is HostSettingsCommand.SetProtocolEnabled,
@@ -1047,8 +1048,9 @@ internal class CarLifeProtocolCoordinator(
                 displaySize = displayController.size ?: return,
                 microphoneEnabled =
                     startupPrerequisites.state.microphoneAvailable,
+                microphoneGainPercent = audioSettings.microphoneGainPercent,
                 navigationAudioPolicy = audioSettings.navigationAudioPolicy,
-                audioChannels = audioSettings.channels,
+                audioOutputs = audioSettings.outputs,
                 mainMediaAudioBufferDurationMs =
                     performanceSettings.mainMediaAudioBufferDurationMs,
                 targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1090,8 +1092,9 @@ internal class CarLifeProtocolCoordinator(
             connectionMethod = effectiveCarLifeMethod(),
             displaySize = size,
             microphoneEnabled = startupPrerequisites.state.microphoneAvailable,
+            microphoneGainPercent = audioSettings.microphoneGainPercent,
             navigationAudioPolicy = audioSettings.navigationAudioPolicy,
-                audioChannels = audioSettings.channels,
+                audioOutputs = audioSettings.outputs,
             mainMediaAudioBufferDurationMs =
                 performanceSettings.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1282,4 +1285,8 @@ internal class CarLifeProtocolCoordinator(
         const val TAG = "CarLifeHost"
         const val SESSION_CLOSE_TIMEOUT_MILLIS = 4_000L
     }
+}
+
+private object CarLifeHostSettingsUiState : com.geekplay.ui.host.HostProtocolSettingsUiState {
+    override val reportsLocationSharingStatus: Boolean = true
 }

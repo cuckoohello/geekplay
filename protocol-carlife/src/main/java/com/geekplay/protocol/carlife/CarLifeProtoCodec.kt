@@ -90,6 +90,18 @@ internal data class CarLifeHardKey(
     val keyCode: Int,
 )
 
+internal data class CarLifeMediaInfo(
+    val source: String,
+    val song: String,
+    val artist: String,
+    val album: String,
+    val artwork: ByteArray,
+    val durationMillis: Int,
+    val playlistCount: Int,
+    val songId: String,
+    val mode: Int,
+)
+
 internal data class CarLifeSubscriptionModule(
     val moduleId: Int,
     val supported: Boolean? = null,
@@ -419,6 +431,24 @@ internal object CarLifeProtoCodec {
         }
         return CarLifeSubscriptionList(modules)
     }
+
+    fun decodeMediaInfo(payload: ByteArray): CarLifeMediaInfo {
+        val fields = ProtoFields.parse(payload)
+        return CarLifeMediaInfo(
+            source = fields.requiredString(1),
+            song = fields.requiredString(2),
+            artist = fields.requiredString(3),
+            album = fields.requiredString(4),
+            artwork = fields.repeatedBytes(5).lastOrNull()
+                ?: throw CarLifeProtocolException("Missing CarLife media artwork field"),
+            durationMillis = fields.requiredInt32(6),
+            playlistCount = fields.requiredInt32(7),
+            songId = fields.requiredString(8),
+            mode = fields.requiredInt32(9),
+        )
+    }
+
+    fun decodeMediaProgress(payload: ByteArray): Int = ProtoFields.parse(payload).requiredInt32(1)
 
     fun decodeModuleStatusList(payload: ByteArray): CarLifeModuleStatusList {
         val fields = ProtoFields.parse(payload)

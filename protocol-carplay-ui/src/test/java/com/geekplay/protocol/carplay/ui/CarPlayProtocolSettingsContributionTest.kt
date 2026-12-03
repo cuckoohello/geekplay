@@ -32,6 +32,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class CarPlayProtocolSettingsContributionTest {
+    @Test
+    fun hevcDefaultOffStillAllowsAnExplicitUserExperiment() {
+        var snapshot = state().copy(protocolSettings = state().protocolSettings.with(CarPlaySettings.KEY, CarPlaySettings(hevcEnabled = false)))
+        val environment = HostProtocolSettingsEnvironment(context, { snapshot }, { change ->
+            snapshot = snapshot.copy(protocolSettings = snapshot.protocolSettings.applying(change))
+        }, {}, HostProtocolSettingsOptions())
+        val contribution = CarPlayProtocolSettingsContribution()
+        fun toggle() = contribution.build(HostProtocolSettingsSection.DISPLAY, environment).groups.flatMap { it.items }
+            .filterIsInstance<HostProtocolSettingsItemModel.Toggle>().single { it.label == context.getString(R.string.host_settings_hevc) }
+        assertFalse(toggle().checked)
+        toggle().onChanged(true)
+        assertTrue(toggle().checked)
+        assertTrue(snapshot.protocolSettings.require(CarPlaySettings.KEY).hevcEnabled)
+    }
+
+    @Test
+    fun bluetoothAudioOptionUsesTheShortLocalizedLabel() {
+        val contribution = CarPlayProtocolSettingsContribution()
+        for ((locale, label) in listOf(java.util.Locale.SIMPLIFIED_CHINESE to "原车蓝牙", java.util.Locale.US to "Vehicle Bluetooth")) {
+            val configuration = android.content.res.Configuration(context.resources.configuration).apply { setLocale(locale) }
+            val localized = context.createConfigurationContext(configuration)
+            val environment = HostProtocolSettingsEnvironment(
+                context = localized, stateProvider = { state() }, onProtocolSettingsChanged = {}, onCommand = {},
+                options = HostProtocolSettingsOptions(),
+            )
+            val mode = contribution.build(HostProtocolSettingsSection.AUDIO_OUTPUT, environment)
+                .groups.single().items.filterIsInstance<HostProtocolSettingsItemModel.Segmented>().single()
+            assertEquals(label, mode.options[1].label)
+        }
+    }
+
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
 
@@ -55,7 +86,7 @@ class CarPlayProtocolSettingsContributionTest {
         mode().onSelected(1)
         assertEquals(1, mode().selectedIndex)
         assertTrue(contribution.build(HostProtocolSettingsSection.AUDIO_OUTPUT, environment).groups.single().items
-            .filterIsInstance<HostProtocolSettingsItemModel.Text>().single().value.contains("Media keys stay with the car"))
+            .filterIsInstance<HostProtocolSettingsItemModel.Text>().single().value.contains("select the Bluetooth audio source"))
         assertEquals(product, state.draft)
         assertTrue(state.protocolSettings.require(CarPlaySettings.KEY).carBluetoothAudioEnabled)
         mode().onSelected(0)
@@ -136,7 +167,7 @@ class CarPlayProtocolSettingsContributionTest {
     }
 
     @Test
-    fun protocolUiStateDefensivelyCopiesArtworkAndSeparatesDynamicMeterFromStructure() {
+    fun protocolUiStateDefensivelyCopiesArtworkAndSeparatesDisplayCopyFromStructure() {
         val original = byteArrayOf(1, 2, 3)
         val first = carPlayUiState(artwork = original)
         original[0] = 99
@@ -144,12 +175,11 @@ class CarPlayProtocolSettingsContributionTest {
         assertTrue(copy.contentEquals(byteArrayOf(1, 2, 3)))
 
         val second = CarPlayProtocolSettingsUiState(
-            displayPreview = "",
+            displayPreview = "Changed summary",
             safeAreaSummary = "",
             assetsEditable = true,
             artwork = byteArrayOf(1, 2, 3),
             safeAreaEditor = null,
-            microphone = HostMicrophoneTestUiState(peakPercent = 80),
             advancedAudioMappingSupported = true,
             softwareHevcDecoderSupported = true,
         )
@@ -236,7 +266,6 @@ class CarPlayProtocolSettingsContributionTest {
         assetsEditable = true,
         artwork = artwork,
         safeAreaEditor = safeAreaEditor,
-        microphone = HostMicrophoneTestUiState(),
         advancedAudioMappingSupported = true,
         softwareHevcDecoderSupported = true,
     )

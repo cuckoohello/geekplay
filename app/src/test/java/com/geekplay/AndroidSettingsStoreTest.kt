@@ -36,7 +36,7 @@ class AndroidSettingsStoreTest {
         ))
         store.save(enabled)
         val raw = JSONObject(file.readText())
-        assertEquals(10, raw.getInt("schemaVersion"))
+        assertEquals(com.geekplay.configuration.SettingsDocumentCodec.CURRENT_VERSION, raw.getInt("schemaVersion"))
         assertTrue(raw.getJSONObject("protocols").getJSONObject("carplay").getBoolean("car_bluetooth_audio_enabled"))
         assertEquals(enabled, AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration)).load())
     }

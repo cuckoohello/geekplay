@@ -342,10 +342,12 @@ sealed interface HostSettingsCommand : HostUiCommand {
         val role: com.geekplay.vehicle.audio.AudioOutputRole,
         val channel: Int,
     ) : HostSettingsCommand {
-        init { require(channel in 1..20) }
+        init { require(channel in com.geekplay.vehicle.audio.MIN_AUDIO_OUTPUT_CHANNEL..com.geekplay.vehicle.audio.MAX_AUDIO_OUTPUT_CHANNEL) }
     }
 
     data object StopAudioChannelSample : HostSettingsCommand
+
+    data object ToggleMicrophoneTest : HostSettingsCommand
 
     data class ObserveLocationPage(val visible: Boolean) : HostSettingsCommand
 

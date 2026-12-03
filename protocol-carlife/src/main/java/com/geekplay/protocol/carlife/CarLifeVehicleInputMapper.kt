@@ -6,9 +6,9 @@ import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.input.VehicleNavigationButton
 
 internal class CarLifeVehicleInputMapper(
+    private val isMediaPlaying: () -> Boolean?,
     private val sendHardKey: (Int) -> Boolean,
 ) : VehicleInputSink {
-    private var mediaPlaying = true
 
     @Synchronized
     override fun submit(input: VehicleInput): Boolean =
@@ -37,16 +37,8 @@ internal class CarLifeVehicleInputMapper(
         }
 
     private fun toggleMedia(): Boolean {
-        val nextPlaying = !mediaPlaying
-        val sent = sendHardKey(
-            if (nextPlaying) {
-                CarLifeHardKeyCode.MEDIA_START
-            } else {
-                CarLifeHardKeyCode.MEDIA_STOP
-            },
-        )
-        if (sent) mediaPlaying = nextPlaying
-        return sent
+        val playing = isMediaPlaying() ?: return false
+        return sendHardKey(if (playing) CarLifeHardKeyCode.MEDIA_STOP else CarLifeHardKeyCode.MEDIA_START)
     }
 
     private fun mapNavigationButton(input: VehicleInput.NavigationButton): Boolean =
