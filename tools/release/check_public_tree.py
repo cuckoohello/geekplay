@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Fail CI if private, distribution, or retired release files enter the source tree."""
+from pathlib import Path
+import re
+import subprocess
+
+root = Path(__file__).resolve().parents[2]
+names = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).decode().split('\0')
+blocked_suffixes = {'.pk8', '.p7b', '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.apk', '.aab'}
+blocked_paths = set()
+private_block = re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{40,}')
+failures = []
+for name in filter(None, names):
+    path = root / name
+    if not path.is_file():
+        continue
+    if (
+        name in blocked_paths
+        or '.private' in path.relative_to(root).parts
+        or path.suffix.lower() in blocked_suffixes
+    ):
+        failures.append(name)
+    elif private_block.search(path.read_bytes()):
+        failures.append(name)
+if failures:
+    raise SystemExit(
+        'Private, distribution, or retired release files are forbidden in the public tree:\n'
+        + '\n'.join(failures)
+    )
+print('Public tree check passed: no private, distribution, or retired release files.')

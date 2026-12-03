@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
 ### 新增
 
 - 统一的 GeekPlay 连接体验，支持有线和无线 CarPlay，以及 USB、Wi-Fi Direct 和车机热点 CarLife。

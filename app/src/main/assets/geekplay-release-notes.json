@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "versionName": "1.0.0",
+      "releaseNotes": {
+        "en": "First GeekPlay release: unified CarPlay and CarLife connection UI, vehicle-profile defaults, shared audio channel and focus settings, wireless auto-connect, diagnostics, and verified software updates. Requires Android 5.0 or newer.",
+        "zh-CN": "GeekPlay 首次发布：统一 CarPlay 与 CarLife 连接界面、车型默认配置、公共音频声道与焦点设置、无线自动连接、车机诊断及经过校验的软件更新。支持 Android 5.0 及以上系统。"
+      }
+    }
+  ]
+}

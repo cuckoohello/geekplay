@@ -1,0 +1,258 @@
+name: Publish GeekPlay to GitHub, Gitee and R2
+
+on:
+  push:
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing vX.Y.Z tag to publish or resume
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geekplay-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'cuckoohello/geekplay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    env:
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PREFIX: ${{ vars.R2_PREFIX }}
+      R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
+      GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
+      GITEE_TARGET_COMMITISH: ${{ vars.GITEE_TARGET_COMMITISH }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+      INPUT_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
+      - name: Resolve immutable release source and targets
+        id: target
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+){2}$ ]] || { echo 'Release tag must be vX.Y.Z' >&2; exit 1; }
+          source_commit="$(git rev-parse "$tag^{commit}")"
+          test "$(git rev-parse HEAD)" = "$source_commit"
+          test "$R2_BUCKET" = release
+          test "$R2_PREFIX" = geekplay
+          test "$GITEE_OWNER" = cuckoohello
+          test "$GITEE_REPO" = geekplay-releases
+          test "$GITEE_TARGET_COMMITISH" = main
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]
+          [[ "$R2_PUBLIC_BASE_URL" == https://* ]]
+          test -n "$ANDROID_SIGNING_CERT_SHA256"
+          version="${tag#v}"
+          mkdir -p "$RUNNER_TEMP/canonical-release"
+          {
+            echo "tag=$tag"
+            echo "source_commit=$source_commit"
+            echo "apk_name=geekplay-$version.apk"
+            echo "manifest_name=geekplay-$version.json"
+            echo "directory=$RUNNER_TEMP/canonical-release"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check public tree and publication tests
+        run: |
+          python3 tools/release/check_public_tree.py
+          python3 -m unittest discover -s tools/release -p 'test_*.py'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Materialize private signing and MFi inputs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
+          MFI_CERTIFICATE_P7B_BASE64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in ANDROID_KEYSTORE_BASE64 MFI_IDENTITY_PK8_BASE64 MFI_CERTIFICATE_P7B_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!name}" || { echo "Missing release environment secret: $name" >&2; exit 1; }
+          done
+          mkdir -p app/src/main/assets/offline-mfi
+          printf '%s' "$MFI_IDENTITY_PK8_BASE64" | base64 --decode > app/src/main/assets/offline-mfi/identity.pk8
+          printf '%s' "$MFI_CERTIFICATE_P7B_BASE64" | base64 --decode > app/src/main/assets/offline-mfi/certificate.p7b
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/geekplay-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/geekplay-release.jks" >> "$GITHUB_ENV"
+      - name: Recover an existing immutable R2 bundle
+        id: checkpoint
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          key="$R2_PREFIX/$APK_NAME"
+          aws s3api list-objects-v2 --endpoint-url "$endpoint" --bucket "$R2_BUCKET" --prefix "$key" > "$RUNNER_TEMP/r2-existing.json"
+          if jq -e --arg key "$key" 'any(.Contents[]?; .Key == $key)' "$RUNNER_TEMP/r2-existing.json" >/dev/null; then
+            aws s3 cp --endpoint-url "$endpoint" --only-show-errors "s3://$R2_BUCKET/$key" "$DIRECTORY/$APK_NAME"
+            aws s3 cp --endpoint-url "$endpoint" --only-show-errors "s3://$R2_BUCKET/$R2_PREFIX/$MANIFEST_NAME" "$DIRECTORY/$MANIFEST_NAME"
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'reuse=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test, lint and build signed release APK
+        if: steps.checkpoint.outputs.reuse != 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          ./gradlew test :app:lintRelease :app:assembleRelease verifyArchitectureBoundaries --stacktrace
+          ./gradlew -p buildSrc test --stacktrace
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$DIRECTORY/$APK_NAME"
+          python3 tools/release/create_update_manifest.py \
+            --apk "$DIRECTORY/$APK_NAME" --output "$DIRECTORY/$MANIFEST_NAME" \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            --release-notes app/src/main/assets/geekplay-release-notes.json --source-commit "$SOURCE_COMMIT"
+      - name: Verify canonical APK, version, signer and packaged inputs
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          python3 tools/release/verify_release.py \
+            --apk "$DIRECTORY/$APK_NAME" --manifest "$DIRECTORY/$MANIFEST_NAME" \
+            --tag "$TAG" --source-commit "$SOURCE_COMMIT" \
+            --certificate-sha256 "$ANDROID_SIGNING_CERT_SHA256" \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+            --auth-assets app/src/main/assets/offline-mfi
+      - name: Stage immutable R2 files without replacing previous bytes
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          for name in "$APK_NAME" "$MANIFEST_NAME"; do
+            key="$R2_PREFIX/$name"
+            aws s3api list-objects-v2 --endpoint-url "$endpoint" --bucket "$R2_BUCKET" --prefix "$key" > "$RUNNER_TEMP/r2-check.json"
+            if jq -e --arg key "$key" 'any(.Contents[]?; .Key == $key)' "$RUNNER_TEMP/r2-check.json" >/dev/null; then
+              aws s3 cp --endpoint-url "$endpoint" --only-show-errors "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/r2-compare"
+              cmp "$DIRECTORY/$name" "$RUNNER_TEMP/r2-compare"
+            else
+              content_type=application/json
+              [[ "$name" == *.apk ]] && content_type=application/vnd.android.package-archive
+              aws s3 cp --endpoint-url "$endpoint" --only-show-errors --content-type "$content_type" \
+                --cache-control 'public,max-age=31536000,immutable' "$DIRECTORY/$name" "s3://$R2_BUCKET/$key"
+            fi
+            curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 120 \
+              "$R2_PUBLIC_BASE_URL/$key?verify=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/r2-public"
+            cmp "$DIRECTORY/$name" "$RUNNER_TEMP/r2-public"
+          done
+      - name: Publish and verify GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/github-release.json" 2> "$RUNNER_TEMP/github-query.err"; then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/github-query.err"; then
+            python3 - "$DIRECTORY" > "$RUNNER_TEMP/release-notes.md" <<'PY'
+          import json, pathlib, sys
+          manifest = json.loads(next(pathlib.Path(sys.argv[1]).glob('*.json')).read_text())
+          print(manifest['releaseNotes']['zh-CN'] + '\n\n' + manifest['releaseNotes']['en'])
+          print('\nSHA-256: ' + manifest['sha256'] + '\nSource commit: ' + manifest['sourceCommit'])
+          PY
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "GeekPlay ${TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md"
+          else
+            cat "$RUNNER_TEMP/github-query.err" >&2
+            exit 1
+          fi
+          for file in "$DIRECTORY"/*; do
+            name="$(basename "$file")"
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/github-release.json"
+            if jq -e --arg name "$name" 'any(.assets[]?; .name == $name)' "$RUNNER_TEMP/github-release.json" >/dev/null; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/github-compare" --clobber
+              cmp "$file" "$RUNNER_TEMP/github-compare/$name"
+            else
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/github-verify" --clobber
+            cmp "$file" "$RUNNER_TEMP/github-verify/$name"
+          done
+      - name: Publish and verify Gitee assets
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+        run: |
+          python3 tools/release/publish_gitee_release.py --owner "$GITEE_OWNER" --repo "$GITEE_REPO" publish \
+            --tag "$TAG" --target-commitish "$GITEE_TARGET_COMMITISH" --source-commit "$SOURCE_COMMIT" \
+            --apk "$DIRECTORY/$APK_NAME" --manifest "$DIRECTORY/$MANIFEST_NAME"
+      - name: Publish and verify R2 latest manifest
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          key="$R2_PREFIX/latest.json"
+          aws s3api list-objects-v2 --endpoint-url "$endpoint" --bucket "$R2_BUCKET" --prefix "$key" > "$RUNNER_TEMP/r2-latest.json"
+          if jq -e --arg key "$key" 'any(.Contents[]?; .Key == $key)' "$RUNNER_TEMP/r2-latest.json" >/dev/null; then
+            aws s3 cp --endpoint-url "$endpoint" --only-show-errors "s3://$R2_BUCKET/$key" "$RUNNER_TEMP/previous-latest.json"
+          fi
+          aws s3 cp --endpoint-url "$endpoint" --only-show-errors --content-type application/json --cache-control no-store \
+            "$DIRECTORY/$MANIFEST_NAME" "s3://$R2_BUCKET/$key"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 120 \
+            "$R2_PUBLIC_BASE_URL/$key?verify=$GITHUB_RUN_ID" -o "$RUNNER_TEMP/published-latest.json"
+          cmp "$DIRECTORY/$MANIFEST_NAME" "$RUNNER_TEMP/published-latest.json"
+          echo 'GitHub, Gitee and R2 artifacts verified; latest.json updated.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain canonical files and previous latest metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-${{ steps.target.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/canonical-release/*
+            ${{ runner.temp }}/previous-latest.json
+          if-no-files-found: ignore
