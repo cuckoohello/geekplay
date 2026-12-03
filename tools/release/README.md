@@ -1,7 +1,6 @@
 # Release helpers
 
-These reusable CI helpers publish and verify the same APK across GitHub, Gitee and
-R2. They use Python's standard library; the workflow also uses `gh`, AWS CLI,
+These reusable CI helpers publish and verify the same APK on GitHub and Gitee. They use Python's standard library; the workflow also uses `gh`, AWS CLI,
 `aapt`, and `apksigner` supplied by the runner/Android SDK.
 
 - `check_public_tree.py`: checks tracked files, never ignored local credentials.

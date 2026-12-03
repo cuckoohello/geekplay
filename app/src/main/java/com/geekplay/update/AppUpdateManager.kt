@@ -78,89 +78,44 @@ internal sealed interface AppUpdateSource {
 
 internal class AppUpdateManager(
     private val context: Context,
-    private val sources: List<AppUpdateSource> = DEFAULT_SOURCES,
+    private val source: AppUpdateSource? = DEFAULT_SOURCE,
     private val transport: AppUpdateTransport = HttpsAppUpdateTransport(),
     private val packageInspector: AppPackageInspector = AndroidAppPackageInspector(context),
 ) {
     val isEnabled: Boolean
-        get() = sources.isNotEmpty()
+        get() = source != null
 
     val installationAllowed: Boolean
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
 
     fun check(preferredLanguage: String): AppUpdateCheckResult {
-        if (sources.isEmpty()) return AppUpdateCheckResult.Disabled
+        val activeSource = source ?: return AppUpdateCheckResult.Disabled
         val installed = try {
             packageInspector.installed()
         } catch (error: Throwable) {
-            return AppUpdateCheckResult.Failure(
-                AppUpdateFailureKind.INVALID_RESPONSE,
-                error.message ?: error.javaClass.simpleName,
-            )
+            return AppUpdateCheckResult.Failure(AppUpdateFailureKind.INVALID_RESPONSE,
+                error.message ?: error.javaClass.simpleName)
         }
-        var invalidResponseDetail: String? = null
-        var networkDetail: String? = null
-        sources.forEachIndexed { index, source ->
-            try {
-                var giteeTag: String? = null
-                val manifestUrl = when (source) {
-                    is AppUpdateSource.DirectManifest -> source.url
-                    is AppUpdateSource.GiteeLatestRelease -> {
-                        val releaseJson =
-                            transport.readText(source.url, MAX_GITEE_RELEASE_BYTES)
-                        GiteeReleaseCodec.latestManifest(releaseJson, source.url).also {
-                            giteeTag = it.tag
-                        }.url
-                    }
+        return try {
+            var giteeTag: String? = null
+            val manifestUrl = when (activeSource) {
+                is AppUpdateSource.DirectManifest -> activeSource.url
+                is AppUpdateSource.GiteeLatestRelease -> {
+                    val releaseJson = transport.readText(activeSource.url, MAX_GITEE_RELEASE_BYTES)
+                    GiteeReleaseCodec.latestManifest(releaseJson, activeSource.url).also { giteeTag = it.tag }.url
                 }
-                val json = transport.readText(manifestUrl, MAX_MANIFEST_BYTES)
-                val decodedRelease = AppUpdateManifestCodec.decode(
-                    json,
-                    manifestUrl,
-                    preferredLanguage,
-                )
-                giteeTag?.let { tag ->
-                    require(tag == "v${decodedRelease.versionName}") {
-                        "Gitee release tag does not match manifest version"
-                    }
-                }
-                val release = decodedRelease.copy(
-                    fallbackApkUrls = sources
-                        .drop(index + 1)
-                        .mapNotNull { fallback ->
-                            (fallback as? AppUpdateSource.DirectManifest)?.url
-                        }
-                        .map { fallbackManifestUrl ->
-                            AppUpdateManifestCodec.resolveApkUrl(
-                                fallbackManifestUrl,
-                                decodedRelease.apkFile,
-                            )
-                        },
-                )
-                return AppUpdateCheckResult.Success(
-                    AppUpdateManifestCodec.decide(
-                        release = release,
-                        installedPackageName = installed.packageName,
-                        installedVersionCode = installed.versionCode,
-                        deviceSdk = Build.VERSION.SDK_INT,
-                    ),
-                )
-            } catch (error: IOException) {
-                networkDetail = source.failureDetail(error)
-            } catch (error: Throwable) {
-                invalidResponseDetail = source.failureDetail(error)
             }
-        }
-        return if (invalidResponseDetail != null) {
-            AppUpdateCheckResult.Failure(
-                AppUpdateFailureKind.INVALID_RESPONSE,
-                requireNotNull(invalidResponseDetail),
-            )
-        } else {
-            AppUpdateCheckResult.Failure(
-                AppUpdateFailureKind.NETWORK,
-                networkDetail ?: "All update sources failed",
-            )
+            val release = AppUpdateManifestCodec.decode(
+                transport.readText(manifestUrl, MAX_MANIFEST_BYTES), manifestUrl, preferredLanguage)
+            giteeTag?.let { tag ->
+                require(tag == "v${release.versionName}") { "Gitee release tag does not match manifest version" }
+            }
+            AppUpdateCheckResult.Success(AppUpdateManifestCodec.decide(release, installed.packageName,
+                installed.versionCode, Build.VERSION.SDK_INT))
+        } catch (error: IOException) {
+            AppUpdateCheckResult.Failure(AppUpdateFailureKind.NETWORK, activeSource.failureDetail(error))
+        } catch (error: Throwable) {
+            AppUpdateCheckResult.Failure(AppUpdateFailureKind.INVALID_RESPONSE, activeSource.failureDetail(error))
         }
     }
 
@@ -178,54 +133,20 @@ internal class AppUpdateManager(
         updateDirectory.listFiles()?.forEach { it.delete() }
         val partial = File(updateDirectory, ".partial-${release.apkFile}")
         val complete = File(updateDirectory, release.apkFile)
-        var invalidApkDetail: String? = null
-        var networkDetail: String? = null
-        (listOf(release.apkUrl) + release.fallbackApkUrls)
-            .distinctBy { it.toExternalForm() }
-            .forEach { downloadUrl ->
-                partial.delete()
-                complete.delete()
-                try {
-                    transport.download(
-                        url = downloadUrl,
-                        destination = partial,
-                        expectedBytes = release.sizeBytes,
-                        onProgress = onProgress,
-                    )
-                    val actualSize = partial.length()
-                    val actualSha256 = sha256(partial)
-                    val installed = packageInspector.installed()
-                    val downloaded = packageInspector.archive(partial)
-                    AppUpdateManifestCodec.validateDownloadedApk(
-                        release = release,
-                        installed = installed,
-                        downloaded = downloaded,
-                        actualSha256 = actualSha256,
-                        actualSizeBytes = actualSize,
-                    )
-                    check(partial.renameTo(complete)) {
-                        "Could not finalize the downloaded APK"
-                    }
-                    return AppUpdateDownloadResult.Success(complete)
-                } catch (error: IOException) {
-                    networkDetail = downloadUrl.failureDetail(error)
-                } catch (error: Throwable) {
-                    invalidApkDetail = downloadUrl.failureDetail(error)
-                } finally {
-                    partial.delete()
-                }
-            }
-        complete.delete()
-        return if (invalidApkDetail != null) {
-            AppUpdateDownloadResult.Failure(
-                AppUpdateFailureKind.INVALID_APK,
-                requireNotNull(invalidApkDetail),
-            )
-        } else {
-            AppUpdateDownloadResult.Failure(
-                AppUpdateFailureKind.NETWORK,
-                networkDetail ?: "All update downloads failed",
-            )
+        return try {
+            transport.download(release.apkUrl, partial, release.sizeBytes, onProgress)
+            AppUpdateManifestCodec.validateDownloadedApk(release, packageInspector.installed(),
+                packageInspector.archive(partial), sha256(partial), partial.length())
+            check(partial.renameTo(complete)) { "Could not finalize the downloaded APK" }
+            AppUpdateDownloadResult.Success(complete)
+        } catch (error: IOException) {
+            complete.delete()
+            AppUpdateDownloadResult.Failure(AppUpdateFailureKind.NETWORK, release.apkUrl.failureDetail(error))
+        } catch (error: Throwable) {
+            complete.delete()
+            AppUpdateDownloadResult.Failure(AppUpdateFailureKind.INVALID_APK, release.apkUrl.failureDetail(error))
+        } finally {
+            partial.delete()
         }
     }
 
@@ -270,10 +191,8 @@ internal class AppUpdateManager(
     }
 
     companion object {
-        val DEFAULT_SOURCES: List<AppUpdateSource> = listOf(
-            AppUpdateSource.GiteeLatestRelease(URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")),
-            AppUpdateSource.DirectManifest(URL("https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev/geekplay/latest.json")),
-        )
+        val DEFAULT_SOURCE: AppUpdateSource = AppUpdateSource.GiteeLatestRelease(
+            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest"))
         private const val UPDATE_CACHE_DIRECTORY = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val MAX_MANIFEST_BYTES = 64 * 1024
