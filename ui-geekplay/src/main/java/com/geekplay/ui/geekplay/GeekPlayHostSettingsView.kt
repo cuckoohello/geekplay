@@ -4,13 +4,13 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -37,7 +37,6 @@ import com.geekplay.ui.host.R
 import com.geekplay.ui.host.clearHostSettingsListeners
 import com.geekplay.ui.host.dp
 import com.geekplay.ui.host.hostLayoutSpec
-import com.geekplay.ui.host.hostProductLogo
 import com.geekplay.ui.host.hostSettingsDivider
 import com.geekplay.ui.host.hostSettingsStateBackground
 import com.geekplay.ui.host.hostSettingsStructureKey
@@ -89,7 +88,7 @@ fun horizontalScrollToReveal(
 class GeekPlayHostSettingsView(
     private val context: Context,
     initialState: HostSettingsUiState,
-    private val palette: HostSettingsPalette,
+    private var palette: HostSettingsPalette,
     private val commands: HostCommandCallbacks,
 ) : HostSettingsView {
     private enum class Category(
@@ -138,8 +137,10 @@ class GeekPlayHostSettingsView(
             val contentSpec = if (layoutSpec.usesThreePaneContent) layoutSpec.detailPane() else layoutSpec
             contentSpec.settingsMetrics
         },
+        sectionHeadingsVisible = { !layoutSpec.usesThreePaneContent },
     )
     private var state = initialState
+    private var settingsModified = false
     private var selectedCategory = Category.CONNECTION
     private var selectedGroupId: String? = null
     private var groupList: LinearLayout? = null
@@ -152,11 +153,14 @@ class GeekPlayHostSettingsView(
     private var compactNavigation: HorizontalScrollView? = null
     private var workspace: ScrollView? = null
     private val scrollState = HostSettingsScrollState<ScrollDestination>()
+    private val groupListScrollByCategory = mutableMapOf<Category, Int>()
     private var layoutRebuildPending = false
     private var safeAreaEditor: HostSafeAreaEditorView? = null
+    private var finishEditor: (() -> Unit)? = null
+    private var locationPageVisible = false
     private val draftController = HostSettingsDraftController(
         state = { state },
-        publish = { state = it },
+        publish = { settingsModified = true; render(it) },
         commands = commands,
     )
     override val view = FrameLayout(context).apply {
@@ -200,7 +204,10 @@ class GeekPlayHostSettingsView(
                 val next = context.hostLayoutSpec(width, height)
                 val geometryChanged = next.layoutKey != layoutSpec.layoutKey
                 layoutSpec = next
-                if (geometryChanged) scheduleLayoutRebuild()
+                // An IME height change must not replace the focused editor and close its input session.
+                if (geometryChanged && (width != oldRight - oldLeft || view.findFocus() !is EditText)) {
+                    scheduleLayoutRebuild()
+                }
             }
         }
     private val layoutRebuild = Runnable {
@@ -214,10 +221,19 @@ class GeekPlayHostSettingsView(
     }
 
     override fun render(state: HostSettingsUiState) {
+        if (this.state.draft.audio != state.draft.audio) settingsModified = true
+        val nextPalette = geekPlayHostPalette(context, state.draft.host.appearance)
+        val paletteChanged = palette != nextPalette
+        val appearanceChanged = this.state.draft.host.appearance != state.draft.host.appearance
         val structureChanged =
             this.state.hostSettingsStructureKey() != state.hostSettingsStructureKey()
         this.state = state
-        if (structureChanged) {
+        if (paletteChanged) {
+            palette = nextPalette
+            controls.palette = nextPalette
+            view.setBackgroundColor(palette.background)
+        }
+        if (structureChanged || paletteChanged || appearanceChanged) {
             rebuild()
         } else {
             refreshDynamicContent()
@@ -251,16 +267,24 @@ class GeekPlayHostSettingsView(
     }
 
     override fun navigateBack(): Boolean {
+        finishEditor?.let { it(); return true }
+        commands.settings(HostSettingsCommand.EndTransientInteraction)
         commands.settings(HostSettingsCommand.Save)
         return true
     }
 
     override fun close() {
+        if (locationPageVisible) {
+            locationPageVisible = false
+            commands.settings(HostSettingsCommand.ObserveLocationPage(false))
+        }
+        pages.close()
         view.removeOnLayoutChangeListener(layoutListener)
         view.removeCallbacks(layoutRebuild)
         layoutRebuildPending = false
         clearHostSettingsListeners(view)
         safeAreaEditor = null
+        finishEditor = null
     }
 
     private fun scheduleLayoutRebuild() {
@@ -278,6 +302,7 @@ class GeekPlayHostSettingsView(
         groupList = null
         detailPane = null
         safeAreaEditor = null
+        finishEditor = null
         val editor = state.protocolUiState.editor
         if (editor != null) {
             view.addView(buildEditor(editor), matchParent())
@@ -292,6 +317,14 @@ class GeekPlayHostSettingsView(
             )
         }
         restoreScrollPositions()
+        notifyLocationPageVisibility()
+    }
+
+    private fun notifyLocationPageVisibility() {
+        val visible = view.findViewWithTag<View>(com.geekplay.ui.host.HostSettingsDynamicView.LOCATION_STATUS) != null
+        if (visible == locationPageVisible) return
+        locationPageVisible = visible
+        commands.settings(HostSettingsCommand.ObserveLocationPage(visible))
     }
 
     /**
@@ -307,7 +340,7 @@ class GeekPlayHostSettingsView(
         val list = LinearLayout(context).apply {
             id = R.id.host_settings_group_list
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(palette.navigation)
+            setBackgroundColor(palette.surface)
         }
         val detail = FrameLayout(context).apply {
             id = R.id.host_settings_detail_pane
@@ -333,7 +366,7 @@ class GeekPlayHostSettingsView(
                                 context.dp(10),
                             )
                             setBackgroundColor(palette.navigation)
-                            addView(buildBrandHeader(topBar = false))
+                            addView(buildReturnHeader(topBar = false))
                             addView(
                                 ScrollView(context).apply {
                                     // Fill the viewport so the category rows can share the rail
@@ -416,9 +449,9 @@ class GeekPlayHostSettingsView(
                     title = group.title,
                     note = group.note,
                     palette = palette,
-                    metrics = layoutSpec.settingsMetrics,
+                    metrics = controls.metrics,
                     selected = group.id == selected,
-                    minimumHeightDp = layoutSpec.settingsMetrics.listRowHeightDp,
+                    minimumHeightDp = controls.metrics.listRowHeightDp,
                     onClick = { selectGroup(group.id) },
                 ).apply { tag = group.id },
                 LinearLayout.LayoutParams(
@@ -431,6 +464,8 @@ class GeekPlayHostSettingsView(
             ScrollView(context).apply {
                 isFillViewport = false
                 addView(rows)
+                val position = groupListScrollByCategory[selectedCategory] ?: 0
+                post { if (parent === container) scrollTo(0, position) }
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -452,9 +487,9 @@ class GeekPlayHostSettingsView(
                     spec = layoutSpec.detailPane(),
                     controls = controls,
                 ) {
-                    addConnectionEditNotice()
                     group.render(this)
                     pages.enforceTransientEditLock(this)
+                    addConnectionEditNotice()
                 },
             )
         }
@@ -470,6 +505,7 @@ class GeekPlayHostSettingsView(
         val groups = currentGroups()
         if (groupId == effectiveGroupId(groups)) return
         captureScrollPositions()
+        commands.settings(HostSettingsCommand.EndTransientInteraction)
         selectedGroupId = groupId
         val list = groupList ?: run { rebuild(); return }
         groups.forEach { group ->
@@ -480,25 +516,17 @@ class GeekPlayHostSettingsView(
                     context = context,
                     normalColor = if (selected) palette.accentSurface else android.graphics.Color.TRANSPARENT,
                     focusedColor = palette.accentSurface,
-                    outlineColor = if (selected) palette.accent else android.graphics.Color.TRANSPARENT,
+                    outlineColor = android.graphics.Color.TRANSPARENT,
                     radiusDp = 8,
                 )
                 (row.getChildAt(0) as? TextView)?.apply {
                     setTextColor(
                         if (selected) palette.accentSurfaceText else palette.primaryText,
                     )
-                    typeface = Typeface.create(
-                        if (selected) "sans-serif-medium" else "sans-serif",
-                        Typeface.NORMAL,
-                    )
                 }
                 row.findViewById<TextView>(R.id.host_settings_group_note)?.setTextColor(
-                    if (selected) palette.accentSurfaceText else palette.secondaryText,
+                    palette.secondaryText,
                 )
-                (row.getChildAt(row.childCount - 1) as? ImageView)?.imageTintList =
-                    ColorStateList.valueOf(
-                        if (selected) palette.accentSurfaceText else palette.secondaryText,
-                    )
             }
         }
         detailPane?.let(::renderDetailPane)
@@ -515,13 +543,40 @@ class GeekPlayHostSettingsView(
         val selected = groups.firstOrNull { it.id == selectedId } ?: return
         val scroll = buildDetailScroll(selected)
         pane.addView(
-            scroll,
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(LinearLayout(context).apply {
+                    val inset = context.dp(layoutSpec.detailPane().contentHorizontalPaddingDp)
+                    setPadding(inset, 0, inset, 0)
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(controls.text(selected.title, maxOf(22f, 38f * controls.metrics.scale), palette.primaryText, bold = true),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    selected.scopeLabel?.let { scope ->
+                        addView(controls.text(scope, controls.metrics.noteSizeSp, palette.secondaryText).apply {
+                            id = R.id.host_settings_scope
+                            maxWidth = context.dp((layoutSpec.detailPaneWidthDp * 0.48f).toInt())
+                            maxLines = 2
+                            gravity = Gravity.END
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = context.dp(16)
+                        })
+                    }
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(maxOf(44, (80 * controls.metrics.scale).toInt()))))
+                addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                addView(controls.text(if (settingsModified) context.getString(R.string.host_settings_modified) else "", controls.metrics.noteSizeSp, palette.secondaryText).apply {
+                    id = R.id.host_settings_feedback
+                    val inset = context.dp(layoutSpec.detailPane().contentHorizontalPaddingDp)
+                    setPadding(inset, 0, inset, 0)
+                    gravity = Gravity.CENTER_VERTICAL
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp((36 * controls.metrics.scale).toInt().coerceAtLeast(22))))
+            },
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ),
         )
         workspace = scroll
+        notifyLocationPageVisibility()
     }
 
     private fun buildWideSettings(): View {
@@ -556,7 +611,7 @@ class GeekPlayHostSettingsView(
                                 context.dp(if (layoutSpec.isShortLandscape) 4 else 10),
                             )
                             setBackgroundColor(palette.navigation)
-                            addView(buildBrandHeader(topBar = false))
+                            addView(buildReturnHeader(topBar = false))
                             addView(
                                 ScrollView(context).apply {
                                     isFillViewport = true
@@ -626,7 +681,7 @@ class GeekPlayHostSettingsView(
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(
-                buildBrandHeader(topBar = true),
+                buildReturnHeader(topBar = true),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     context.dp(layoutSpec.toolbarHeightDp),
@@ -650,56 +705,30 @@ class GeekPlayHostSettingsView(
         }
     }
 
-    private fun buildBrandHeader(
+    private fun buildReturnHeader(
         topBar: Boolean,
-        onReturn: () -> Unit = { commands.settings(HostSettingsCommand.Save) },
-    ): View =
-        LinearLayout(context).apply {
-            id = R.id.host_settings_brand
-            contentDescription = context.getString(
-                R.string.host_settings_brand_return,
-                state.productIdentity.displayName,
-            )
-            minimumHeight = context.dp(44)
-            isFocusable = true
-            setOnClickListener { onReturn() }
-            val stackedHeader = !topBar && layoutSpec.railWidthDp < 128
-            orientation =
-                if (stackedHeader) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = if (stackedHeader) Gravity.CENTER else Gravity.CENTER_VERTICAL
-            setPadding(
-                context.dp(if (topBar) 14 else 6),
-                context.dp(if (layoutSpec.isShortLandscape) 2 else 6),
-                context.dp(if (topBar) 12 else 6),
-                context.dp(if (layoutSpec.isShortLandscape) 2 else 6),
-            )
-            // The product logo lives in the rail header at every window size, because the rail is
-            // now the single persistent navigation chrome.
-            addView(
-                hostProductLogo(context, state.productIdentity.displayName),
-                LinearLayout.LayoutParams(
-                    context.dp(if (stackedHeader) 28 else 32),
-                    context.dp(if (stackedHeader) 28 else 32),
-                ),
-            )
-            if (!stackedHeader) {
-                addView(
-                    hostSettingsTitle(
-                        context,
-                        state.productIdentity.displayName,
-                        palette.primaryText,
-                        if (topBar) 18f else 17f,
-                    ),
-                    LinearLayout.LayoutParams(
-                        if (topBar) ViewGroup.LayoutParams.WRAP_CONTENT else 0,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        if (topBar) 0f else 1f,
-                    ).apply {
-                        marginStart = context.dp(if (topBar) 10 else 6)
-                    },
-                )
-            }
+        title: String = context.getString(R.string.host_settings_title),
+        onReturn: () -> Unit = { navigateBack() },
+    ): View = LinearLayout(context).apply {
+        id = R.id.host_settings_back
+        contentDescription = context.getString(R.string.host_settings_return_previous)
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = context.dp((56 * controls.metrics.scale).toInt().coerceAtLeast(44))
+        setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
+        isFocusable = true
+        background = hostSettingsStateBackground(context, android.graphics.Color.TRANSPARENT, palette.accentSurface, android.graphics.Color.TRANSPARENT, 8)
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_dp_back)
+            imageTintList = ColorStateList.valueOf(palette.primaryText)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(context.dp((28 * controls.metrics.scale).toInt().coerceAtLeast(20)), context.dp((28 * controls.metrics.scale).toInt().coerceAtLeast(20))))
+        if (topBar || !layoutSpec.usesIconOnlyNavigation) {
+            addView(controls.text(title, 20f * controls.metrics.scale.coerceAtLeast(0.7f), palette.primaryText),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(8) })
         }
+        setOnClickListener { onReturn() }
+    }
 
     private fun buildNavigation(vertical: Boolean): LinearLayout =
         LinearLayout(context).apply {
@@ -765,7 +794,7 @@ class GeekPlayHostSettingsView(
             )
             background = navigationBackground(selected)
             val iconSize = context.dp(
-                if (vertical) layoutSpec.settingsMetrics.railIconDp else 24,
+                if (vertical) controls.metrics.railIconDp else 24,
             )
             addView(
                 ImageView(context).apply {
@@ -781,7 +810,7 @@ class GeekPlayHostSettingsView(
                 val label = context.getString(category.titleResource)
                 val labelSize = if (vertical) {
                     // Rail categories scale with the rail so a labelled rail never truncates.
-                    (layoutSpec.railWidthDp * 0.2f).coerceIn(12f, 32f)
+                    (25 * controls.metrics.scale).coerceAtLeast(14f)
                 } else {
                     if (layoutSpec.isShortLandscape) 14f else 15f
                 }
@@ -847,6 +876,7 @@ class GeekPlayHostSettingsView(
     private fun switchCategory(category: Category) {
         if (category == selectedCategory) return
         captureScrollPositions()
+        commands.settings(HostSettingsCommand.EndTransientInteraction)
         selectedCategory = category
         selectedGroupId = null
         refreshNavigationSelection()
@@ -886,23 +916,13 @@ class GeekPlayHostSettingsView(
     }
 
     private fun navigationBackground(selected: Boolean): android.graphics.drawable.Drawable =
-        if (layoutSpec.isUltraWide720Landscape) {
-            GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(if (selected) palette.accentSurface else palette.navigation)
-                if (selected) {
-                    setStroke(context.dp(3), palette.accent)
-                }
-            }
-        } else {
             hostSettingsStateBackground(
                 context = context,
                 normalColor = if (selected) palette.accentSurface else palette.navigation,
                 focusedColor = palette.accentSurface,
-                outlineColor = if (selected) palette.accent else palette.navigation,
+                outlineColor = android.graphics.Color.TRANSPARENT,
                 radiusDp = 8,
             )
-        }
 
     private fun replaceWorkspace() {
         val previous = workspace ?: run {
@@ -932,30 +952,9 @@ class GeekPlayHostSettingsView(
                     spec = layoutSpec,
                     controls = controls,
                 ) {
-                    addConnectionEditNotice()
-                    when (selectedCategory) {
-                        Category.CONNECTION -> {
-                            pages.addConnectionControl(this)
-                        }
-                        Category.DRIVING -> {
-                            pages.addDriving(this)
-                            pages.addLocation(this)
-                            if (pages.hudPresent()) pages.addHud(this)
-                        }
-                        Category.DISPLAY ->
-                            pages.addDisplay(this, includeAdvancedCodec = true)
-                        Category.SOUND ->
-                            pages.addAudio(this)
-                        Category.SYSTEM -> {
-                            pages.addAppearance(this)
-                            pages.addStartup(this)
-                            pages.addIdentity(this)
-                            pages.addDiagnostics(this)
-                            pages.addLanguage(this)
-                            pages.addAbout(this, includeExit = true)
-                        }
-                    }
+                    currentGroups().forEach { it.render(this) }
                     pages.enforceTransientEditLock(this)
+                    addConnectionEditNotice()
                 }
             )
         }.also {
@@ -964,12 +963,21 @@ class GeekPlayHostSettingsView(
         }
 
     private fun LinearLayout.addConnectionEditNotice() {
-        if (state.connection.phase in setOf(HostConnectionPhase.CONNECTING, HostConnectionPhase.STOPPING)) {
-            addView(controls.text(context.getString(R.string.host_settings_edits_locked), 16f, palette.secondaryText))
+        if (state.connection.disconnectEnabled || state.connection.phase in setOf(HostConnectionPhase.CONNECTING, HostConnectionPhase.STOPPING, HostConnectionPhase.CONNECTED)) {
+            fun hasLockedControl(root: View): Boolean =
+                (root.getTag(R.id.host_settings_session_edit_lock) == true && !root.isEnabled &&
+                    (root is android.widget.CompoundButton || root is android.widget.Spinner || root is android.widget.EditText || root is Button)) ||
+                    (root is ViewGroup && (0 until root.childCount).any { hasLockedControl(root.getChildAt(it)) })
+            if (hasLockedControl(this)) {
+                addView(controls.text(context.getString(R.string.host_settings_edits_locked), controls.metrics.noteSizeSp, palette.secondaryText), 0)
+            }
         }
     }
 
     private fun captureScrollPositions() {
+        (groupList?.getChildAt(0) as? ScrollView)?.let {
+            groupListScrollByCategory[selectedCategory] = it.scrollY
+        }
         scrollState.capture(
             destination = displayedDestination,
             navigationX = compactNavigation?.scrollX,
@@ -1015,6 +1023,8 @@ class GeekPlayHostSettingsView(
     }
 
     private fun refreshDynamicContent() {
+        view.findViewById<TextView>(R.id.host_settings_feedback)?.text =
+            if (settingsModified) context.getString(R.string.host_settings_modified) else ""
         updateStatus(
             tag = HostSettingsDynamicView.CONNECTION_STATUS,
             value = state.connection.status,
@@ -1046,57 +1056,110 @@ class GeekPlayHostSettingsView(
     }
 
     private fun buildEditor(editorState: HostSafeAreaEditorUiState): View {
-        val editor = HostSafeAreaEditorView(context, palette.accent) { area ->
+        val editors = linkedMapOf<Int, android.widget.EditText>()
+        var resettingInsets = false
+        fun updateInsets(area: com.geekplay.vehicle.DisplayArea) {
+            val values = listOf(area.left, area.top, editorState.sourceSize.widthPixels - area.right, editorState.sourceSize.heightPixels - area.bottom)
+            editors.forEach { (index, editor) ->
+                if (!editor.hasFocus()) editor.setText(values[index].toString())
+            }
+        }
+        val canvas = HostSafeAreaEditorView(context, palette.accent) { area ->
             editorState.onChange(area)
-        }.also {
-            safeAreaEditor = it
+            updateInsets(area)
+        }.also { safeAreaEditor = it }
+        fun commit(index: Int) {
+            val area = canvas.currentAreaForSource() ?: return
+            val requested = editors[index]?.text?.toString()?.toIntOrNull() ?: return
+            val width = editorState.sourceSize.widthPixels
+            val height = editorState.sourceSize.heightPixels
+            val next = when (index) {
+                0 -> area.copy(left = requested.coerceIn(0, area.right - 1))
+                1 -> area.copy(top = requested.coerceIn(0, area.bottom - 1))
+                2 -> area.copy(right = (width - requested.coerceIn(0, width - area.left - 1)))
+                else -> area.copy(bottom = (height - requested.coerceIn(0, height - area.top - 1)))
+            }
+            if (next != area) {
+                canvas.setArea(next, editorState.sourceSize)
+                editorState.onChange(next)
+            }
+            updateInsets(next)
         }
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, context.dp(if (layoutSpec.isCompact) 12 else 18), 0)
-            setBackgroundColor(palette.navigation)
-            addView(
-                buildBrandHeader(topBar = true, onReturn = editorState.onClose),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
-            addView(
-                hostSettingsTitle(
-                    context,
-                    context.getString(R.string.host_settings_safe_area),
-                    palette.primaryText,
-                    20f,
-                ),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    marginStart = context.dp(12)
-                },
-            )
+        canvas.onInteractionStarted = {
+            editors.keys.filter { editors[it]?.hasFocus() == true }.forEach(::commit)
+            canvas.requestFocus()
         }
-        return LinearLayout(context).apply {
+        fun finish() {
+            editors.keys.forEach(::commit)
+            editorState.onClose()
+        }
+        finishEditor = ::finish
+        val insetControls = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
+            setBackgroundColor(palette.surface)
+            val labels = listOf(R.string.host_settings_area_left, R.string.host_settings_area_top, R.string.host_settings_area_right, R.string.host_settings_area_bottom)
+            val columns = if (layoutSpec.widthDp < 700) 2 else 4
+            labels.chunked(columns).forEachIndexed { rowIndex, rowLabels ->
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    rowLabels.forEachIndexed { columnIndex, label ->
+                        val index = rowIndex * columns + columnIndex
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(controls.text(context.getString(label), controls.metrics.noteSizeSp, palette.secondaryText))
+                            val editor = android.widget.EditText(context).apply {
+                                contentDescription = context.getString(label)
+                                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                                isSingleLine = true
+                                textSize = controls.metrics.noteSizeSp
+                                setTextColor(palette.primaryText)
+                                minimumHeight = context.dp(44)
+                                setOnFocusChangeListener { _, focused -> if (!focused && !resettingInsets) commit(index) }
+                                setOnEditorActionListener { _, action, _ ->
+                                    if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                                        commit(index)
+                                        clearFocus()
+                                        true
+                                    } else false
+                                }
+                            }
+                            editors[index] = editor
+                            addView(editor)
+                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(12) })
+                    }
+                })
+            }
+            addView(controls.action(context.getString(R.string.host_settings_area_full)) {
+                val area = com.geekplay.vehicle.DisplayArea(0, 0, editorState.sourceSize.widthPixels, editorState.sourceSize.heightPixels)
+                resettingInsets = true
+                editors.values.forEach { it.clearFocus() }
+                resettingInsets = false
+                canvas.setArea(area, editorState.sourceSize)
+                editorState.onChange(area)
+                updateInsets(area)
+            })
+        }
+        return FrameLayout(context).apply {
             setBackgroundColor(palette.background)
-            addView(
-                header,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    context.dp(layoutSpec.toolbarHeightDp),
-                ),
-            )
-            addView(
-                editor,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                ),
-            )
-            post { editor.setArea(editorState.area, editorState.sourceSize) }
+            addView(canvas, matchParent())
+            addView(buildReturnHeader(topBar = true, title = context.getString(R.string.host_settings_safe_area), onReturn = ::finish),
+                FrameLayout.LayoutParams(context.dp((layoutSpec.widthDp - 180).toInt().coerceIn(80, 240)), context.dp(56), Gravity.TOP or Gravity.START).apply {
+                    leftMargin = context.dp(16); topMargin = context.dp(16)
+                })
+            addView(controls.action(context.getString(R.string.host_settings_done), primary = true, onClick = ::finish),
+                FrameLayout.LayoutParams(context.dp(132), context.dp(56), Gravity.TOP or Gravity.END).apply {
+                    rightMargin = context.dp(16); topMargin = context.dp(16)
+                })
+            addView(insetControls, FrameLayout.LayoutParams(
+                if (layoutSpec.widthDp < 700) ViewGroup.LayoutParams.MATCH_PARENT else context.dp(minOf(900, layoutSpec.widthDp.toInt())),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ).apply { bottomMargin = context.dp(16) })
+            canvas.setArea(editorState.area, editorState.sourceSize)
+            updateInsets(editorState.area)
         }
     }
-
 
     private fun matchParent(): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(

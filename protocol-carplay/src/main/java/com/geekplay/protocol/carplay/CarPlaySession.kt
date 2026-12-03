@@ -3,6 +3,7 @@ package com.geekplay.protocol.carplay
 import android.content.Context
 import android.view.Surface
 import com.geekplay.airplay.AirPlayContact
+import com.geekplay.airplay.AirPlayDisplaySettings
 import com.geekplay.airplay.AirPlaySession
 import com.geekplay.airplay.AirPlaySessionListener
 import com.geekplay.airplay.CarPlayMediaEngine
@@ -92,9 +93,10 @@ data class CarPlayLaunchRequest(
     val capabilities: CarPlayPlatformCapabilities,
     val display: CarPlayDisplayFacts,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
+    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
     val mainMediaAudioBufferDurationMs: Int =
         com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-    val targetVideoFrameRate: Int = 60,
+    val targetVideoFrameRate: Int = AirPlayDisplaySettings.DEFAULT_FPS,
     val locationReportingEnabled: Boolean = false,
     val diagnosticLoggingEnabled: Boolean = false,
     val preferredWirelessDeviceAddress: String? = null,
@@ -125,6 +127,9 @@ object CarPlaySessionFactory {
         vehicleProfile: VehicleProfile? = null,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory? = null,
         networkOwner: RetainedHeadUnitNetworkOwner? = null,
+        locationSource: com.geekplay.vehicle.location.VehicleLocationSource? = null,
+        locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)? = null,
+        onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
     ): CarPlaySession {
         val appContext = context.applicationContext
         require((vehicleProfile == null) == (vehicleStatusSourceFactory == null)) {
@@ -140,6 +145,7 @@ object CarPlaySessionFactory {
         return DefaultCarPlaySession(
             initialRequest = request,
             navigationAudioAdapter = navigationAudioAdapter,
+            onWirelessSessionEstablished = onWirelessSessionEstablished,
             createRuntime = { nextRequest ->
                 createRuntime(
                     context = appContext,
@@ -152,6 +158,7 @@ object CarPlaySessionFactory {
                         display = nextRequest.display,
                         mainMediaAudioBufferDurationMs =
                             nextRequest.mainMediaAudioBufferDurationMs,
+                        audioChannels = nextRequest.audioChannels,
                         targetVideoFrameRate = nextRequest.targetVideoFrameRate,
                         locationReportingEnabled = nextRequest.locationReportingEnabled,
                         vehicleProfile = electricVehicle,
@@ -172,6 +179,8 @@ object CarPlaySessionFactory {
                     headUnitNetworkAdapterFactory = headUnitNetworkAdapterFactory,
                     vehicleStatusSourceFactory = vehicleStatusSourceFactory.takeIf { electricVehicle != null },
                     networkOwner = sharedNetworkOwner,
+                    locationSource = locationSource,
+                    locationReportingObserver = locationReportingObserver,
                 )
             },
         )
@@ -188,6 +197,8 @@ object CarPlaySessionFactory {
         headUnitNetworkAdapterFactory: HeadUnitNetworkAdapterFactory,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
         networkOwner: RetainedHeadUnitNetworkOwner,
+        locationSource: com.geekplay.vehicle.location.VehicleLocationSource?,
+        locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)?,
     ): CarPlaySessionRuntime {
         val mediaPlan = plan.media
         val display = plan.airPlayConfig.main
@@ -202,6 +213,7 @@ object CarPlaySessionFactory {
             mainMediaAudioBufferDurationMs = mediaPlan.mainMediaAudioBufferDurationMs,
             navigationAudioOutputPlan = navigationAudioOutputPlan,
             speechAudioRoutes = speechAudioRoutes,
+            audioChannels = mediaPlan.audioChannels,
             streamRoles = CarPlayMediaStreamRoles,
             microphoneUplinkFactory = MicrophoneUplinkFactory { config ->
                 CarPlayMicrophoneUplink(
@@ -214,7 +226,11 @@ object CarPlaySessionFactory {
         )
         val locationProvider =
             if (plan.runtimeConfig.locationReportingEnabled) {
-                AndroidCarPlayLocationProvider(context)
+                AndroidCarPlayLocationProvider(
+                    context,
+                    source = locationSource ?: com.geekplay.platform.android.location.AndroidVehicleLocationSource(context),
+                    reportingObserver = locationReportingObserver?.invoke(),
+                )
             } else {
                 null
             }
@@ -336,6 +352,7 @@ internal class DefaultCarPlaySession(
     private val recoveryScheduler: CarPlayRecoveryScheduler =
         ExecutorCarPlayRecoveryScheduler(),
     private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
+    private val onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
 ) : CarPlaySession {
     private val stateLock = Any()
     private val operationLock = Any()
@@ -350,6 +367,8 @@ internal class DefaultCarPlaySession(
     private var activePresentation: DefaultCarPlayPresentation? = null
     private var lastStatus: CarPlayStatus? = null
     private var airPlaySessionActive = false
+    private var wirelessSessionRemembered = false
+    private var phoneName: String? = null
     private val activeScreenStreams = linkedSetOf<Int>()
 
     override val connectionMethod: ConnectionMethodKey
@@ -509,6 +528,12 @@ internal class DefaultCarPlaySession(
         var decoderFailureAttachment: Closeable? = null
         try {
             val listener = object : AirPlaySessionListener {
+                override fun onDeviceInfo(session: AirPlaySession, info: com.geekplay.airplay.AirPlayDeviceInfo) {
+                    synchronized(stateLock) {
+                        if (isCurrentLocked(id)) phoneName = info.name
+                    }
+                }
+
                 override fun onSessionActive(session: AirPlaySession) {
                     handleSessionActive(id)
                 }
@@ -567,11 +592,19 @@ internal class DefaultCarPlaySession(
     }
 
     private fun handleSessionActive(runtimeId: Long) {
+        var rememberedDevice: Pair<String, String?>? = null
         val observer = synchronized(stateLock) {
             if (!isCurrentLocked(runtimeId)) return
             airPlaySessionActive = true
+            if (!wirelessSessionRemembered && desiredRequest.connectionMethod == CarPlayConnectionMethods.WIRELESS) {
+                desiredRequest.preferredWirelessDeviceAddress?.let { address ->
+                    wirelessSessionRemembered = true
+                    rememberedDevice = address to phoneName
+                }
+            }
             activePresentation?.observer
         }
+        rememberedDevice?.let { (address, name) -> onWirelessSessionEstablished(address, name) }
         observer?.onSessionActive()
         currentAttachment(runtimeId)?.let(::replayNightMode)
     }

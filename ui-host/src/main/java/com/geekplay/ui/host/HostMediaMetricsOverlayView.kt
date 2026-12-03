@@ -1,4 +1,4 @@
-package com.geekplay.protocol.carplay.ui
+package com.geekplay.ui.host
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -10,18 +10,27 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
-import com.geekplay.airplay.AirPlayDisplaySettings
+import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.media.MediaMetricsMonitor
 import java.util.Locale
 import kotlin.math.ceil
 
 /** Draws the current media metrics snapshot without owning any media-side state. */
 @SuppressLint("ViewConstructor")
-class CarPlayMediaMetricsOverlayView(
+class HostMediaMetricsOverlayView(
     context: Context,
-    private val monitor: MediaMetricsMonitor,
-    private val fpsAxisMax: () -> Float = { AirPlayDisplaySettings.DEFAULT_FPS.toFloat() },
+    private val snapshotProvider: () -> MediaMetricsMonitor.Snapshot,
+    private val fpsAxisMax: () -> Float = { ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE.toFloat() },
 ) : View(context) {
+    var collapsed: Boolean = false
+        set(value) {
+            field = value
+            contentDescription = context.getString(
+                if (value) R.string.host_ui_metrics_expand else R.string.host_ui_metrics_collapse,
+            )
+            invalidate()
+        }
+
     private val density = resources.displayMetrics.density
     private val backgroundPaint = Paint().apply {
         // Matches the debug log overlay so the two panels read as one family.
@@ -58,20 +67,21 @@ class CarPlayMediaMetricsOverlayView(
     private val fpsPath = Path()
     private val panelRect = RectF()
     private val chartRect = RectF()
-    private var snapshot = monitor.snapshot()
+    private var snapshot = snapshotProvider()
     private val refresh = object : Runnable {
         override fun run() {
             if (!isShown) return
-            snapshot = monitor.snapshot()
+            snapshot = snapshotProvider()
             invalidate()
             postDelayed(this, MediaMetricsMonitor.DEFAULT_UPDATE_INTERVAL_MILLIS)
         }
     }
 
     init {
-        isClickable = false
-        isFocusable = false
+        isClickable = true
+        isFocusable = true
         isFocusableInTouchMode = false
+        contentDescription = context.getString(R.string.host_ui_metrics_collapse)
     }
 
     override fun onAttachedToWindow() {
@@ -94,6 +104,17 @@ class CarPlayMediaMetricsOverlayView(
         super.onDraw(canvas)
         panelRect.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRect(panelRect, backgroundPaint)
+
+        if (collapsed) {
+            val label = context.getString(R.string.host_ui_metrics_short)
+            canvas.drawText(
+                label,
+                (width - valuePaint.measureText(label)) / 2f,
+                (height - valuePaint.ascent() - valuePaint.descent()) / 2f,
+                valuePaint,
+            )
+            return
+        }
 
         val current = snapshot
         val padding = dp(8f)
@@ -264,8 +285,8 @@ class CarPlayMediaMetricsOverlayView(
      */
     private fun resolvedFpsAxisMax(): Float = fpsAxisMax()
         .takeIf { it.isFinite() && it > 0f }
-        ?.coerceIn(AirPlayDisplaySettings.MIN_FPS.toFloat(), AirPlayDisplaySettings.MAX_FPS.toFloat())
-        ?: AirPlayDisplaySettings.DEFAULT_FPS.toFloat()
+        ?.coerceIn(ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE.toFloat(), ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE.toFloat())
+        ?: ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE.toFloat()
 
     private fun formatAxis(value: Float): String = String.format(Locale.US, "%.0f", value)
 

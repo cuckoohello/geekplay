@@ -82,6 +82,15 @@ and motorcycle transports are not imported.
 
 ## Runtime libraries
 
+The application-update manifest, Gitee release lookup, HTTPS download and Android
+installer code is adapted from the GPL-3.0 WirelessDiPlay implementation in
+`cuckoohello/geekplay` at `9b4ed2f6e53b1648b3b8501e8b8c2280c16c72e7`.
+GeekPlay retains its Gitee and Cloudflare R2 update endpoints. Automatic checks,
+shared update state and the GeekPlay update UI are implemented here.
+
+- Material Icons USB symbol: Google, Apache License 2.0, from
+  [Material Design Icons](https://github.com/google/material-design-icons).
+  The complete license is packaged at `assets/third-party/apache-2.0-LICENSE.txt`.
 - AndroidX and Media3: Android Open Source Project, Apache License 2.0.
   The complete Apache 2.0 license is packaged at
   `assets/third-party/apache-2.0-LICENSE.txt`.

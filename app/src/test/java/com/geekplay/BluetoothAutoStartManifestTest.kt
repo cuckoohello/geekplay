@@ -25,7 +25,7 @@ class BluetoothAutoStartManifestTest {
             ),
         )
         assertFalse(receiver.contains("BOND_STATE_CHANGED"))
-        assertFalse(receiver.contains("ACL_DISCONNECTED"))
+        assertTrue(receiver.contains("android.bluetooth.device.action.ACL_DISCONNECTED"))
         assertFalse(
             receiver.contains(
                 Regex("""[a-z]+[.][a-z]+[.]service"""),

@@ -127,7 +127,7 @@ internal data class HeadUnitProfileSchema(
 
     data class Performance(
         val mainMediaAudioBufferDurationMs: Int = 300,
-        val targetVideoFrameRate: Int = 60,
+        val targetVideoFrameRate: Int = 30,
     )
 
     data class Vehicle(
@@ -412,7 +412,7 @@ internal object HeadUnitProfileSchemaParser {
         val node = value.objectValue(path)
         node.requireOnly(path, "mainMediaAudioBufferDurationMs", "targetVideoFrameRate")
         val audioBuffer = node.optionalInt("mainMediaAudioBufferDurationMs", path) ?: 300
-        val frameRate = node.optionalInt("targetVideoFrameRate", path) ?: 60
+        val frameRate = node.optionalInt("targetVideoFrameRate", path) ?: 30
         if (audioBuffer <= 0 || frameRate <= 0) {
             throw GradleException("$path performance values must be positive")
         }

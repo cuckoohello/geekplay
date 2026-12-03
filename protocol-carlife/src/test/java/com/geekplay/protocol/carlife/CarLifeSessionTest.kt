@@ -43,6 +43,62 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [28])
 class CarLifeSessionTest {
     @Test
+    fun onlyEstablishedBluetoothBootstrappedWifiDirectSessionsAreRemembered() {
+        for (method in listOf(CarLifeConnectionMethods.WIFI_DIRECT, CarLifeConnectionMethods.HOTSPOT, CarLifeConnectionMethods.USB)) {
+            val stream = BlockingScriptedStream(authenticate = true)
+            val records = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String?>>()
+            val endpoint = object : CarLifeWirelessEndpointProvider {
+                override fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit) = "192.168.43.2"
+                override fun close() = Unit
+            }
+            val request = CarLifeLaunchRequest(connectionMethod = method, displaySize = DisplaySize(1920, 720),
+                microphoneEnabled = false,
+                usbDevice = if (method == CarLifeConnectionMethods.USB) usbDevice() else null,
+                wirelessEndpointProvider = if (method == CarLifeConnectionMethods.USB) null else endpoint)
+            val session = DefaultCarLifeSession(request = request,
+                handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+                openStream = { stream },
+                openTransport = { CarLifeUsbFrameTransport(stream) },
+                createMedia = { sender, _ -> RecordingMedia(sender) },
+                presentationDispatcher = DirectPresentationDispatcher(),
+                onWirelessSessionEstablished = { records += "AA:BB:CC:DD:EE:01" to "My Android" })
+            val observer = RecordingObserver()
+            session.attachPresentation(observer)
+            assertTrue(records.isEmpty())
+            try {
+                session.start()
+                assertTrue(observer.active.await(2, TimeUnit.SECONDS))
+                assertEquals(if (method == CarLifeConnectionMethods.WIFI_DIRECT) 1 else 0, records.size)
+                session.attachPresentation(RecordingObserver())
+                assertEquals(if (method == CarLifeConnectionMethods.WIFI_DIRECT) 1 else 0, records.size)
+            } finally { assertTrue(session.closeAndAwait(2_000).completed) }
+        }
+    }
+
+    @Test
+    fun onlyTheCurrentPresentationCanOwnTheMediaMetricsMonitor() {
+        lateinit var media: RecordingMedia
+        val session = session(BlockingScriptedStream(), createMedia = { sender, _ ->
+            RecordingMedia(sender).also { media = it }
+        })
+        val firstMonitor = com.geekplay.media.MediaMetricsMonitor()
+        val secondMonitor = com.geekplay.media.MediaMetricsMonitor()
+        try {
+            val first = session.attachPresentation(RecordingObserver())
+            first.setMediaMetricsMonitor(firstMonitor)
+            val second = session.attachPresentation(RecordingObserver())
+            second.setMediaMetricsMonitor(secondMonitor)
+            first.setMediaMetricsMonitor(null)
+            first.close()
+            assertEquals(listOf(firstMonitor, null, secondMonitor), media.metricUpdates)
+            second.close()
+            assertEquals(listOf(firstMonitor, null, secondMonitor, null), media.metricUpdates)
+            second.setMediaMetricsMonitor(firstMonitor)
+            assertEquals(4, media.metricUpdates.size)
+        } finally { assertTrue(session.closeAndAwait(1_000).completed) }
+    }
+
+    @Test
     fun physicalUsbDisconnectReachesRuntimeOwnerWithoutAPresentation() {
         lateinit var onDetach: () -> Unit
         var unregisters = 0
@@ -668,6 +724,8 @@ class CarLifeSessionTest {
         private val sender: CarLifeFrameSender,
         private val onClose: () -> Unit = {},
     ) : CarLifeSessionMedia {
+        val metricUpdates = mutableListOf<com.geekplay.media.MediaMetricsMonitor?>()
+        override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) { metricUpdates += monitor }
         val accepted = mutableListOf<CarLifeFrame>()
         val touches = mutableListOf<Touch>()
         var videoInfo: CarLifeVideoEncoderInfo? = null

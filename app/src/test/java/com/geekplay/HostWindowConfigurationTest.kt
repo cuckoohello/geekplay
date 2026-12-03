@@ -910,7 +910,8 @@ class HostWindowConfigurationTest {
             "settingsSupportController.submitMaintenance(",
             "projectionControllerConfirmation.showRepair(onUnavailable)",
             "projectionControllerConfirmation.show(onUnavailable)",
-            "onExitRequested = applicationExitConfirmation::show",
+            "settings.isEditing && delegate?.canExitApplication() == true",
+            "else applicationExitConfirmation.show()",
             "private val applicationExitConfirmationDelegate = lazy",
         ).forEach { ownershipMarker ->
             assertTrue(
@@ -1167,6 +1168,8 @@ class HostWindowConfigurationTest {
             "connectionDiscoveryPresenter.selectCandidate(",
             "fun refreshConnectionCandidates(",
             "connectionDiscoveryPresenter.refreshCandidates(method)",
+            "fun refreshSelectedConnectionCandidates(",
+            "HostConnectionHomeResolver.preferredMethod(",
         ).forEach { ownershipMarker ->
             assertTrue(
                 "HostStore is missing discovery command ownership: $ownershipMarker",
@@ -1177,7 +1180,7 @@ class HostWindowConfigurationTest {
             val source = file.readText()
             listOf(
                 "activity.hostStore.selectConnectionCandidate(",
-                "activity.hostStore.refreshConnectionCandidates(",
+                "activity.hostStore.refreshSelectedConnectionCandidates(",
             ).forEach { storeBoundary ->
                 assertTrue(
                     "${file.name} must consume discovery boundary $storeBoundary",
@@ -1595,7 +1598,8 @@ class HostWindowConfigurationTest {
         )
         assertTrue(
             "home must resolve the persisted exact connection method",
-            "configuredMethod?.let(state.connection::capability)" in homeResolver,
+            "projection.methodKeyOrNull(protocol)" in homeResolver &&
+                "configuredMethod?.let(connection::capability)" in homeResolver,
         )
         assertTrue(
             "settings must resolve the persisted exact method independently per protocol",
@@ -1696,7 +1700,7 @@ class HostWindowConfigurationTest {
         }
         assertTrue(
             "SettingsDocument owns the settings schema version",
-            "const val CURRENT_VERSION = 5" in
+            "const val CURRENT_VERSION = 10" in
                 projectFile(
                     "product-settings/src/main/java/com/geekplay/configuration/" +
                         "SettingsDocument.kt",

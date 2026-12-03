@@ -4,7 +4,6 @@ import android.content.Context
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
-import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
 import com.geekplay.projection.ConnectionMethodDescriptor
 import com.geekplay.projection.ConnectionMethodId
@@ -117,12 +116,12 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         override val method = CarPlayConnectionMethods.WIRELESS
         override val bluetoothEndpoint = WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL
 
-        override fun canStart(
-            context: Context,
-            connectedDevices: List<WirelessBluetoothDevice>,
-        ): Boolean =
-            CarPlaySessionFactory.hasKnownWirelessController(context) &&
-                connectedDevices.isNotEmpty()
+        override fun selectDevice(context: Context, bluetoothAddress: String) {
+            CarPlayWirelessDeviceStore(context).select(CarPlayWirelessDeviceStore.CANDIDATE_ID_PREFIX + bluetoothAddress)
+        }
+
+        override fun selectedAddress(context: Context): String? =
+            CarPlayWirelessDeviceStore(context).selectedAddress()
     }
     val runtime = object : HostProtocolRuntimeFactory {
         override val protocolId = registration.protocolId
@@ -147,6 +146,11 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                 vehicleStatusSourceFactory =
                     environment.platform.vehicle.statusSourceFactory,
                 networkOwner = environment.retainedNetworkOwner,
+                locationSource = environment.locationSource,
+                locationReportingObserver = environment.locationReportingObserver,
+                onWirelessSessionEstablished = { address, name ->
+                    environment.onWirelessSessionEstablished(request.connectionMethod, address, name)
+                },
             )
         }
     }

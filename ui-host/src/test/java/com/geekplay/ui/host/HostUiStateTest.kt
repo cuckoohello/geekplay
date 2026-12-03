@@ -42,7 +42,7 @@ class HostUiStateTest {
 
         assertTrue(visibility.gestureLayer)
         assertTrue(visibility.stage)
-        assertTrue(visibility.settingsButton)
+        assertFalse(visibility.settingsButton)
         assertFalse(visibility.logs)
         assertFalse(visibility.settings)
         assertFalse(visibility.safeAreaEditor)
@@ -60,12 +60,12 @@ class HostUiStateTest {
     }
 
     @Test
-    fun debugLogsReplaceStageWhileDisconnected() {
+    fun debugLogsKeepTheHomeUnderneathSoCollapsingRevealsTheConnectionActions() {
         val visibility = HostUiVisibility.resolve(state(debugLogsEnabled = true))
 
         assertTrue(visibility.logs)
-        assertFalse(visibility.stage)
-        assertTrue(visibility.settingsButton)
+        assertTrue(visibility.stage)
+        assertFalse(visibility.settingsButton)
     }
 
     @Test

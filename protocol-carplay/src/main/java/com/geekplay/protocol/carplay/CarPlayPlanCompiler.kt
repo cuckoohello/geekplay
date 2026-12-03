@@ -57,6 +57,7 @@ data class CarPlayMediaPlan(
     val mainMediaAudioBufferDurationMs: Int,
     val microphoneGainPercent: Int,
     val audioPacketCaptureEnabled: Boolean,
+    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
 )
 
 data class CarPlayEffectivePlan(
@@ -75,7 +76,8 @@ object CarPlayPlanCompiler {
         display: CarPlayDisplayFacts,
         mainMediaAudioBufferDurationMs: Int =
             com.geekplay.media.MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-        targetVideoFrameRate: Int = 60,
+        targetVideoFrameRate: Int = AirPlayDisplaySettings.DEFAULT_FPS,
+        audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
         locationReportingEnabled: Boolean = false,
         vehicleProfile: VehicleProfile? = null,
         diagnosticLoggingEnabled: Boolean = false,
@@ -190,6 +192,7 @@ object CarPlayPlanCompiler {
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
             microphoneGainPercent = carPlay.microphoneGainPercent,
             audioPacketCaptureEnabled = carPlay.audioPacketCaptureEnabled && !carPlay.carBluetoothAudioEnabled,
+            audioChannels = if (carPlay.carBluetoothAudioEnabled) com.geekplay.vehicle.audio.AudioOutputChannels() else audioChannels,
         )
         return CarPlayEffectivePlan(runtimeConfig, airPlayConfig, media)
     }

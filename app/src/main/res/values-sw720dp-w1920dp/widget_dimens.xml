@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match the OEM wide head-unit widget ladder without changing phone widgets. -->
+    <dimen name="projection_widget_header_icon_size">49dp</dimen>
+    <dimen name="projection_widget_header_text_size">24sp</dimen>
+    <dimen name="projection_widget_status_text_size">49sp</dimen>
+    <dimen name="projection_widget_identity_text_size">30sp</dimen>
+    <dimen name="projection_widget_detail_text_size">30sp</dimen>
+    <dimen name="projection_widget_copy_spacing">12dp</dimen>
+    <dimen name="projection_widget_action_row_height">132dp</dimen>
+    <dimen name="projection_widget_action_icon_size">79dp</dimen>
+    <dimen name="projection_widget_action_icon_padding">8dp</dimen>
+    <dimen name="projection_widget_action_text_size">26sp</dimen>
+    <dimen name="projection_widget_action_label_spacing">8dp</dimen>
+    <dimen name="projection_widget_disconnect_text_size">26sp</dimen>
+</resources>

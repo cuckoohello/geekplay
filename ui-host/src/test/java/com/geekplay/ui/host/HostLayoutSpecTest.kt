@@ -82,7 +82,7 @@ class HostLayoutSpecTest {
 
     @Test
     fun threePaneContentRequiresRoomForAFullDetailRow() {
-        val narrow = spec(1_323, 925, 1f)
+        val narrow = spec(800, 480, 1f)
         val wide = spec(1_920, 720, 1f)
 
         assertFalse(narrow.usesThreePaneContent)
@@ -91,11 +91,11 @@ class HostLayoutSpecTest {
             "detail pane ${wide.detailPaneWidthDp}dp must hold a full GKUI row",
             wide.detailPaneWidthDp >= 1_054,
         )
-        val boundary = (1_400..1_920).first { spec(it, 720, 1f).usesThreePaneContent }
+        val boundary = (800..1_920).first { spec(it, 720, 1f).usesThreePaneContent }
         assertFalse(spec(boundary - 1, 720, 1f).usesThreePaneContent)
         (boundary..1_920).forEach { width ->
             val detail = spec(width, 720, 1f).detailPane()
-            assertTrue(detail.settingsWorkspaceWidthDp - 2 * detail.contentHorizontalPaddingDp >= 1_054)
+            assertTrue(detail.settingsWorkspaceWidthDp - 2 * detail.contentHorizontalPaddingDp >= 520)
         }
     }
 

@@ -41,6 +41,9 @@ class AndroidCarLifeWirelessEndpointProvider(
         phoneAddress: String,
     ) -> Unit,
 ) : CarLifeWirelessEndpointProvider {
+    @Volatile
+    override var connectedBluetoothDevice: WirelessBluetoothDevice? = null
+        private set
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val resourceLock = Any()
@@ -196,6 +199,7 @@ class AndroidCarLifeWirelessEndpointProvider(
                     },
                     isCancelled = closed::get,
                 ).awaitPhoneAddress(remainingMillis)
+                connectedBluetoothDevice = selected
                 onWifiSession(selected.name, selected.address, result.phoneAddress)
                 retainConnection = true
                 return result.phoneAddress

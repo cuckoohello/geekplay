@@ -20,6 +20,10 @@ class CarLifeHostPresentation(
     override val protocolId: ProtocolId = CARLIFE_PROTOCOL_ID
     private val closed = AtomicBoolean(false)
 
+    fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        if (!closed.get()) delegate.setMediaMetricsMonitor(monitor)
+    }
+
     override fun replaceSurface(surface: Surface?) {
         if (!closed.get()) delegate.replaceSurface(surface)
     }

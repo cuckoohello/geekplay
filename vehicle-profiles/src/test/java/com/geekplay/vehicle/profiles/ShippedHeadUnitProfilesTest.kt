@@ -67,6 +67,7 @@ class ShippedHeadUnitProfilesTest {
         )
         val profile = requireNotNull(ShippedHeadUnitProfiles.profileFor(build))
         assertEquals("geely.e01.ge13.gkui", profile.id.value)
+        assertEquals(30, profile.performance.targetVideoFrameRate)
         assertEquals(VehicleType.ELECTRIC, profile.vehicle?.type)
         assertTrue(profile.capabilities.manufacturer.isEmpty())
         assertTrue(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in profile.capabilities.model)

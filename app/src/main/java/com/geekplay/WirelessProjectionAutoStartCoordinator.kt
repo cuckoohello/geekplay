@@ -2,26 +2,28 @@ package com.geekplay
 
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 import android.util.Log
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.application.ProjectionApplication
 import com.geekplay.configuration.ProductSettings
+import com.geekplay.configuration.WirelessAutoConnectDevice
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothReadiness
 import java.util.concurrent.Executor
+import java.util.Locale
 
 internal fun wirelessProjectionAutoStartDecision(
     phase: ProjectionPhase,
-    selectedMethod: ConnectionMethodKey,
+    device: WirelessAutoConnectDevice,
     policyMethod: ConnectionMethodKey,
-    policyAllowsStart: Boolean,
-): ConnectionMethodKey? =
-    selectedMethod.takeIf {
+    methodEnabled: Boolean,
+    connectedAddresses: Set<String>,
+): WirelessAutoConnectDevice? =
+    device.takeIf {
         phase == ProjectionPhase.IDLE &&
-            selectedMethod == policyMethod &&
-            policyAllowsStart
+            device.method == policyMethod && methodEnabled &&
+            connectedAddresses.any { it.equals(device.bluetoothAddress, ignoreCase = true) }
     }
 
 internal class WirelessProjectionAutoStartCoordinator(
@@ -30,27 +32,23 @@ internal class WirelessProjectionAutoStartCoordinator(
     private val settings: () -> ProductSettings,
     private val registrations: HostProtocolRegistrationCatalog,
     private val bluetoothFactory: WirelessBluetoothAdapterFactory,
+    private val devices: WirelessAutoConnectDeviceStore,
     private val worker: Executor,
-    private val nowElapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+    private val callbackExecutor: Executor = Executor { it.run() },
+    private val reloadDiscovery: (ConnectionMethodKey) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val launchLock = Any()
-    private var lastLaunchAt = Long.MIN_VALUE
-    private var lastEvaluationAt = Long.MIN_VALUE
+    private val attemptedAddresses = mutableSetOf<String>()
+    private var userDisconnectGeneration = 0L
     private var evaluationInProgress = false
 
     fun onTrustedBluetoothConnected(onComplete: () -> Unit = {}) {
         synchronized(launchLock) {
-            val now = nowElapsedRealtime()
-            if (
-                evaluationInProgress ||
-                lastEvaluationAt != Long.MIN_VALUE &&
-                now - lastEvaluationAt < EVALUATION_THROTTLE_MILLIS
-            ) {
+            if (evaluationInProgress) {
                 onComplete()
                 return
             }
-            lastEvaluationAt = now
             evaluationInProgress = true
         }
         try {
@@ -76,40 +74,54 @@ internal class WirelessProjectionAutoStartCoordinator(
         }
     }
 
-    private fun evaluate() {
-        if (projectionApplication.userDisconnected) return
-        if (projectionApplication.phase != ProjectionPhase.IDLE) return
-        val currentSettings = settings()
-        val selectedMethod =
-            currentSettings.projection.methodKeyFor(
-                currentSettings.projection.selectedProtocol,
-            )
-        if (!currentSettings.projection.isMethodEnabled(selectedMethod)) return
-        val policy =
-            registrations.wirelessAutoStartPolicy(selectedMethod)
-                ?: return
-        val connected = bluetoothFactory.create(appContext).use { adapter ->
-            if (adapter.readiness() != WirelessBluetoothReadiness.READY) return
-            adapter.devices(
-                LIVE_DEVICE_TIMEOUT_MILLIS,
-                policy.bluetoothEndpoint,
-            ).filter { it.connected }
+    fun onTrustedBluetoothDisconnected() {
+        onTrustedBluetoothConnected()
+    }
+
+    fun onUserDisconnected() {
+        val remembered = devices.devices()
+        synchronized(launchLock) {
+            userDisconnectGeneration++
+            attemptedAddresses.addAll(remembered.map { it.bluetoothAddress })
         }
-        val decision = wirelessProjectionAutoStartDecision(
-            phase = projectionApplication.phase,
-            selectedMethod = selectedMethod,
-            policyMethod = policy.method,
-            policyAllowsStart = policy.canStart(appContext, connected),
-        )
-        val method = decision ?: return
-        if (projectionApplication.userDisconnected) return
-        if (!claimLaunch()) return
-        if (registrations.registration(method.protocol) == null) return
-        appContext.startActivity(
-            Intent(appContext, ProjectionHostActivity::class.java)
+    }
+
+    private fun evaluate() {
+        val disconnectGeneration = synchronized(launchLock) { userDisconnectGeneration }
+        val currentSettings = settings()
+        val remembered = devices.devices()
+        val liveAddresses = mutableSetOf<String>()
+        val candidates = remembered.groupBy(WirelessAutoConnectDevice::method).flatMap { (method, records) ->
+            val policy = registrations.wirelessAutoStartPolicy(method) ?: return@flatMap emptyList()
+            val connected = bluetoothFactory.create(appContext).use { adapter ->
+                if (adapter.readiness() != WirelessBluetoothReadiness.READY) return
+                adapter.devices(LIVE_DEVICE_TIMEOUT_MILLIS, policy.bluetoothEndpoint)
+                    .filter { it.connected }.map { it.address.uppercase(Locale.US) }.toSet()
+            }
+            liveAddresses += connected
+            records.mapNotNull { device ->
+                wirelessProjectionAutoStartDecision(projectionApplication.phase, device, policy.method,
+                    currentSettings.projection.isMethodEnabled(method), connected)
+            }
+        }
+        // A profile disconnect is not a phone disconnect while another profile remains connected.
+        synchronized(launchLock) { attemptedAddresses.retainAll(liveAddresses) }
+        // There is no automatic multi-phone priority or protocol fallback.
+        val device = candidates.singleOrNull() ?: return
+        val policy = registrations.wirelessAutoStartPolicy(device.method) ?: return
+        if (!synchronized(launchLock) { attemptedAddresses.add(device.bluetoothAddress) }) return
+        callbackExecutor.execute {
+            if (synchronized(launchLock) { userDisconnectGeneration != disconnectGeneration }) return@execute
+            if (devices.devices().none { it == device } || projectionApplication.phase != ProjectionPhase.IDLE ||
+                !settings().projection.isMethodEnabled(device.method)) return@execute
+            if (projectionApplication.userDisconnected && !projectionApplication.allowExplicitConnection()) return@execute
+            try {
+                policy.selectDevice(appContext, device.bluetoothAddress)
+                reloadDiscovery(device.method)
+                appContext.startActivity(Intent(appContext, ProjectionHostActivity::class.java)
                 .putProjectionLaunchTarget(
                     ProjectionLaunchTarget(
-                        method,
+                        device.method,
                         ProjectionLaunchTrigger.WIRELESS_AUTO_START,
                     ),
                 )
@@ -118,26 +130,17 @@ internal class WirelessProjectionAutoStartCoordinator(
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP,
                 ),
-        )
-    }
-
-    private fun claimLaunch(): Boolean = synchronized(launchLock) {
-        val now = nowElapsedRealtime()
-        if (
-            lastLaunchAt != Long.MIN_VALUE &&
-            now - lastLaunchAt < DUPLICATE_LAUNCH_WINDOW_MILLIS
-        ) {
-            false
-        } else {
-            lastLaunchAt = now
-            true
+                )
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Wireless projection auto-start failed", error)
+                android.widget.Toast.makeText(appContext, com.geekplay.ui.host.R.string.host_settings_auto_devices_start_failed,
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     private companion object {
         private const val LIVE_DEVICE_TIMEOUT_MILLIS = 3_000L
-        private const val EVALUATION_THROTTLE_MILLIS = 3_000L
-        private const val DUPLICATE_LAUNCH_WINDOW_MILLIS = 10_000L
         private const val TAG = "ProjectionAutoStart"
     }
 }

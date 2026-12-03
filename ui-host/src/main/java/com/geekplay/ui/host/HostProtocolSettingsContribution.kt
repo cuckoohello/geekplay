@@ -11,6 +11,7 @@ enum class HostProtocolSettingsSection {
     DRIVING,
     LOCATION,
     DISPLAY,
+    DISPLAY_LAYOUT,
     SAFE_AREA,
     AUDIO,
     AUDIO_OUTPUT,
@@ -55,6 +56,21 @@ sealed interface HostProtocolSettingsItemModel {
         val onChanged: (Boolean) -> Unit,
         override val topMarginDp: Int = 0,
     ) : HostProtocolSettingsItemModel
+
+    class Dropdown(
+        val label: String,
+        options: List<String>,
+        val selectedIndex: Int,
+        val onSelected: (Int) -> Unit,
+        override val topMarginDp: Int = 0,
+        val description: String? = null,
+    ) : HostProtocolSettingsItemModel {
+        val options: List<String> = Collections.unmodifiableList(ArrayList(options))
+        init {
+            require(options.isNotEmpty()) { "Dropdown settings require options" }
+            require(selectedIndex in options.indices) { "Dropdown selection must reference an option" }
+        }
+    }
 
     class Segmented(
         val label: String,
@@ -150,6 +166,7 @@ sealed interface HostProtocolSettingsItemModel {
         val chooseAction: HostProtocolSettingsActionModel,
         val resetAction: HostProtocolSettingsActionModel,
         override val topMarginDp: Int = 0,
+        val label: String = "",
     ) : HostProtocolSettingsItemModel {
         private val artworkSnapshot = artwork?.copyOf()
 
@@ -168,6 +185,8 @@ data class HostProtocolSettingsActionModel(
     val danger: Boolean = false,
     val enabled: Boolean = true,
     val onClick: () -> Unit,
+    val buttonLabel: String? = null,
+    val description: String? = null,
 )
 
 enum class HostProtocolSettingsActionOrientation {

@@ -1,5 +1,7 @@
 package com.geekplay.airplay
 
+import com.geekplay.configuration.ProjectionPerformanceSettings
+
 enum class AirPlayPhysicalSizeBasis {
     WIDTH,
     HEIGHT,
@@ -12,10 +14,10 @@ data class AirPlayPhysicalSizeMm(
 
 /** User-adjustable display values with the same stepped ranges used by the settings UI. */
 object AirPlayDisplaySettings {
-    const val MIN_FPS = 30
-    const val MAX_FPS = 60
-    const val FPS_STEP = 5
-    const val DEFAULT_FPS = MAX_FPS
+    const val MIN_FPS = ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE
+    const val MAX_FPS = ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE
+    const val FPS_STEP = ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP
+    const val DEFAULT_FPS = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE
 
     const val MIN_WIDTH_PHYSICAL_MM = 100
     const val MAX_WIDTH_PHYSICAL_MM = 400

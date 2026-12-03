@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="projection_widget_content_padding">12dp</dimen>
+    <dimen name="projection_widget_header_icon_size">20dp</dimen>
+    <dimen name="projection_widget_header_text_size">18sp</dimen>
+    <dimen name="projection_widget_status_text_size">26sp</dimen>
+    <dimen name="projection_widget_identity_text_size">13sp</dimen>
+    <dimen name="projection_widget_detail_text_size">14sp</dimen>
+    <dimen name="projection_widget_copy_spacing">6dp</dimen>
+    <dimen name="projection_widget_action_row_height">80dp</dimen>
+    <dimen name="projection_widget_action_icon_size">52dp</dimen>
+    <dimen name="projection_widget_action_icon_padding">14dp</dimen>
+    <dimen name="projection_widget_action_text_size">13sp</dimen>
+    <dimen name="projection_widget_action_label_spacing">4dp</dimen>
+    <dimen name="projection_widget_disconnect_text_size">16sp</dimen>
+</resources>

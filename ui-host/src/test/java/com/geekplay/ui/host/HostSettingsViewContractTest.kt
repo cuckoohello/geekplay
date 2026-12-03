@@ -22,6 +22,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Spinner
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
@@ -68,6 +69,58 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class HostSettingsViewContractTest {
+    @Test
+    @Config(sdk = [23, 28])
+    fun protocolDeviceListsAreSeparateAndForgettingKeepsTheWorkspaceStable() {
+        val profile = LayoutCase(1920, 720, DisplayMetrics.DENSITY_DEFAULT, LinearLayout.VERTICAL, 160, true)
+        val viewContext = sizedContext(profile)
+        val carplay = ProtocolId("carplay")
+        val carlife = ProtocolId("carlife")
+        val iphone = com.geekplay.configuration.WirelessAutoConnectDevice("AA:BB:CC:DD:EE:01", "My iPhone", wirelessMethod(carplay))
+        val androidPhone = com.geekplay.configuration.WirelessAutoConnectDevice("AA:BB:CC:DD:EE:02", "My Android", wirelessMethod(carlife))
+        val initial = state().copy(
+            autoConnectDevices = listOf(iphone, androidPhone),
+            autoConnectDescriptions = mapOf(carplay to "Known wireless CarPlay devices", carlife to "Known Wi-Fi Direct devices"),
+            autoConnectEmptyDescriptions = mapOf(carplay to "Connect manually to add a device", carlife to "Connect with Wi-Fi Direct to add a device"),
+        )
+        val (settings, commands) = createSettingsView(viewContext, initial)
+        try {
+            settings.view.layoutAt(1920, 720)
+            shadowOf(Looper.getMainLooper()).idle()
+            settings.restoreNavigationDestination("CONNECTION#protocol-carplay")
+            settings.view.layoutAt(1920, 720)
+            assertTrue(settings.view.visibleText().contains(iphone.name))
+            assertFalse(settings.view.visibleText().contains(androidPhone.name))
+            val workspace = settings.view.findViewById<View>(R.id.host_settings_workspace)
+            settings.view.findButton(viewContext.getString(R.string.host_settings_auto_devices_forget)).performClick()
+            val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+            assertTrue(commands.none { it is HostSettingsCommand.ForgetAutoConnectDevice })
+            settings.view.findButton(viewContext.getString(R.string.host_settings_auto_devices_forget)).performClick()
+            org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+                .getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(HostSettingsCommand.ForgetAutoConnectDevice(carplay, iphone.bluetoothAddress),
+                commands.filterIsInstance<HostSettingsCommand.ForgetAutoConnectDevice>().single())
+            settings.render(initial.copy(autoConnectDevices = listOf(androidPhone)))
+            assertTrue(workspace === settings.view.findViewById<View>(R.id.host_settings_workspace))
+            assertTrue(settings.view.visibleText().contains(viewContext.getString(R.string.host_settings_auto_devices_empty)))
+            settings.restoreNavigationDestination("CONNECTION#protocol-carlife")
+            settings.view.layoutAt(1920, 720)
+            assertTrue(settings.view.visibleText().contains(androidPhone.name))
+            assertFalse(settings.view.visibleText().contains(iphone.name))
+            assertWorkspaceWithinHorizontalBounds(settings.view, "auto-connect devices")
+        } finally { settings.close() }
+    }
+
+    @Test
+    fun forgettingAnActiveDeviceIsAllowedWithoutUnlockingConnectionSettings() {
+        val protocol = ProtocolId("carplay")
+        val connection = state().connection.copy(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)
+        assertTrue(connection.allowsSettingsChange(HostSettingsCommand.ForgetAutoConnectDevice(protocol, "AA:BB:CC:DD:EE:01"), testHostSettings()))
+        assertFalse(connection.allowsSettingsChange(HostSettingsCommand.SetProtocolEnabled(protocol, false), testHostSettings()))
+    }
+
     private val productIdentity = ProductIdentity("Test Product", "test-product")
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
@@ -123,7 +176,7 @@ class HostSettingsViewContractTest {
                         settings.view.findTagged(category).performClick()
                         settings.view.layoutAt(size.widthPixels, size.heightPixels)
                         assertWorkspaceHasMeasuredText(settings.view, "$label $category")
-                        val brand = settings.view.findViewById<View>(R.id.host_settings_brand)
+                        val brand = settings.view.findViewById<View>(R.id.host_settings_back)
                         val bounds = Rect().also {
                             brand.getDrawingRect(it)
                             (settings.view as ViewGroup).offsetDescendantRectToMyCoords(brand, it)
@@ -132,8 +185,10 @@ class HostSettingsViewContractTest {
                             bounds.right <= size.widthPixels && bounds.bottom <= size.heightPixels)
                         assertTrue("$label brand touch target", brand.width >= viewContext.dp(44) && brand.height >= viewContext.dp(44))
                     }
-                    settings.view.findViewById<View>(R.id.host_settings_brand).performClick()
-                    assertEquals(listOf(HostSettingsCommand.Save), intents)
+                    settings.view.findViewById<View>(R.id.host_settings_back).performClick()
+                    assertEquals(listOf(HostSettingsCommand.Save), intents.filter {
+                        it != HostSettingsCommand.EndTransientInteraction && it !is HostSettingsCommand.ObserveLocationPage
+                    })
                     settings.close()
 
                     val home = GeekPlayWaitingUi(viewContext, onOpenSettings = {}, onConnectionCommand = {})
@@ -163,6 +218,22 @@ class HostSettingsViewContractTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "mdpi")
+    fun wiredConnectionIconIncludesItsArrowAndLeftUsbBranch() {
+        val icon = requireNotNull(androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_connection_usb))
+        val bitmap = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            icon.setBounds(0, 0, 24, 24)
+            icon.draw(android.graphics.Canvas(bitmap))
+            assertTrue("USB arrow is missing", android.graphics.Color.alpha(bitmap.getPixel(11, 2)) > 200)
+            assertTrue("USB left branch is missing", android.graphics.Color.alpha(bitmap.getPixel(6, 8)) > 200)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun geekPlayKeepsItsFiveSettingsCategories() {
         val geekPlay = createSettingsView().first
 
@@ -172,6 +243,34 @@ class HostSettingsViewContractTest {
         )
         assertTrue(geekPlay.view.findTagged("CONNECTION").isSelected)
         geekPlay.close()
+    }
+
+    @Test
+    fun systemBarInsetsDoNotShrinkTheWindowProvidedSettingsAreaAgain() {
+        val settings = createSettingsView().first
+        val shell = GeekPlayHostUiShell(
+            context = context, productIdentity = productIdentity, settingsView = settings,
+            callbacks = noOpCallbacks(), palette = geekPlayHostPalette(dark = true), videoOutput = HostVideoOutput.TEXTURE,
+        )
+        shell.render(HostUiState(settingsOpen = true, safeAreaEditorOpen = false, debugLogsEnabled = false, projection = testProjectionSettings()))
+        val chrome = settings.view.parent as View
+        val insets = androidx.core.view.WindowInsetsCompat.Builder()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(), androidx.core.graphics.Insets.of(0, 50, 0, 80))
+            .build()
+        val noInsets = androidx.core.view.WindowInsetsCompat.Builder()
+            .setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(), androidx.core.graphics.Insets.NONE).build()
+        for (availableHeight in listOf(590, 640, 670, 720)) {
+            for (dispatchedInsets in listOf(insets, noInsets, insets)) {
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(chrome, dispatchedInsets)
+                shell.root.layoutAt(1920, availableHeight)
+                assertEquals(1920, settings.view.width)
+                assertEquals(availableHeight, settings.view.height)
+                assertEquals(0, settings.view.top)
+                assertEquals(0, chrome.paddingTop)
+                assertEquals(0, chrome.paddingBottom)
+            }
+        }
+        shell.close()
     }
 
     @Test
@@ -188,7 +287,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun geekPlayBrandReturnsAndSavesTheCurrentDraftDirectly() {
+    fun standardReturnSavesTheCurrentDraftDirectly() {
         val (settingsView, intents) = createSettingsView(
 
         )
@@ -199,7 +298,7 @@ class HostSettingsViewContractTest {
                 "CarLife",
             ),
         ).performClick()
-        settingsView.view.findViewById<View>(R.id.host_settings_brand)
+        settingsView.view.findViewById<View>(R.id.host_settings_back)
             .performClick()
         assertTrue(settingsView.navigateBack())
 
@@ -226,23 +325,23 @@ class HostSettingsViewContractTest {
 
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
-    fun clickingEitherTheBrandLogoOrTextReturnsWithoutASeparateBackButton() {
+    fun clickingTheReturnArrowOrSettingsLabelUsesTheSameBackAction() {
         val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
             .setup()
         val (settingsView, intents) = createSettingsView(activity.get())
         activity.get().setContentView(settingsView.view)
         settingsView.view.layoutAt(1_920, 720)
-        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_brand)
+        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_back)
         assertTrue(brand.isClickable)
         assertTrue(brand.isFocusable)
         assertEquals(
-            context.getString(R.string.host_settings_brand_return, productIdentity.displayName),
+            context.getString(R.string.host_settings_return_previous),
             brand.contentDescription,
         )
         assertFalse(brand.descendants().any { it is ImageButton })
         val logo = brand.descendants().filterIsInstance<ImageView>().single()
         val title = brand.descendants().filterIsInstance<TextView>().single()
-        assertEquals(productIdentity.displayName, title.text.toString())
+        assertEquals(context.getString(R.string.host_settings_title), title.text.toString())
         for (target in listOf(logo, title)) {
             val bounds = Rect()
             target.getDrawingRect(bounds)
@@ -258,7 +357,7 @@ class HostSettingsViewContractTest {
             down.recycle()
             up.recycle()
         }
-        assertEquals(listOf(HostSettingsCommand.Save, HostSettingsCommand.Save), intents)
+        assertEquals(listOf(HostSettingsCommand.EndTransientInteraction, HostSettingsCommand.Save, HostSettingsCommand.EndTransientInteraction, HostSettingsCommand.Save), intents)
         settingsView.close()
         activity.pause().stop().destroy()
     }
@@ -272,10 +371,13 @@ class HostSettingsViewContractTest {
             .toList()
         assertTrue(geekPlayLabels.contains("CarPlay"))
         assertTrue(geekPlayLabels.contains("CarLife"))
-        assertTrue(geekPlayLabels.contains("CarPlay wired connection"))
-        assertTrue(geekPlayLabels.contains("CarLife wired connection"))
-        assertTrue(geekPlayLabels.contains("CarPlay wireless connection"))
-        assertTrue(geekPlayLabels.contains("CarLife wireless connection"))
+        assertEquals(2, geekPlayLabels.count { it == context.getString(R.string.host_settings_wired_label) })
+        assertEquals(2, geekPlayLabels.count { it == context.getString(R.string.host_settings_wireless_label) })
+        val switches = geekPlay.view.descendants().filterIsInstance<Switch>().toList()
+        for (protocol in listOf("CarPlay", "CarLife")) {
+            assertTrue(switches.any { it.contentDescription == context.getString(R.string.host_settings_protocol_wired_enabled, protocol) })
+            assertTrue(switches.any { it.contentDescription == context.getString(R.string.host_settings_protocol_wireless_enabled, protocol) })
+        }
         assertTrue(
             geekPlay.view.descendants()
                 .filterIsInstance<Button>()
@@ -671,20 +773,11 @@ class HostSettingsViewContractTest {
         )
         val (settingsView, intents) = createSettingsView( initialState = initial)
 
-        val direct = settingsView.view.findButton(
-            context.getString(R.string.host_settings_wifi_p2p),
-        )
-        val hotspotButton = settingsView.view.findButton(
-            context.getString(R.string.host_settings_local_only_hotspot),
-        )
-        val manual = settingsView.view.findButton(
-            context.getString(R.string.host_settings_manual_hotspot),
-        )
-        assertEquals(direct.parent, hotspotButton.parent)
-        assertEquals(direct.parent, manual.parent)
-        assertTrue(direct.topIn(settingsView.view) == hotspotButton.topIn(settingsView.view))
-        assertTrue(direct.topIn(settingsView.view) == manual.topIn(settingsView.view))
-        hotspotButton.performClick()
+        val selection = settingsView.view.descendants().filterIsInstance<Spinner>()
+            .single { it.contentDescription == context.getString(R.string.host_settings_wifi_session) }
+        assertEquals(3, selection.count)
+        selection.setSelection(1)
+        shadowOf(Looper.getMainLooper()).idle()
 
         val change = HostSettingsCommand.ChangeConnectionPreferences(
             methodKey = hotspot,
@@ -701,7 +794,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun geekPlaySettingsLogoAppearsInTheRailHeaderAtEverySize() {
+    fun settingsNavigationHasNoProductBrandingAtAnySize() {
         val orientations = listOf(
             // The rail is the persistent navigation chrome, so its header owns the product logo
             // at every window size.
@@ -713,7 +806,7 @@ class HostSettingsViewContractTest {
                 expectedRailWidthDp = 72,
                 expectsColumns = false,
                 expectsIconOnlyNavigation = true,
-            ) to 1,
+            ) to 0,
             LayoutCase(
                 widthPixels = 1_920,
                 heightPixels = 1_080,
@@ -722,7 +815,7 @@ class HostSettingsViewContractTest {
                 expectedRailWidthDp = 96,
                 expectsColumns = false,
                 expectsIconOnlyNavigation = false,
-            ) to 1,
+            ) to 0,
         )
 
         orientations.forEach { (profile, expectedLogoCount) ->
@@ -742,11 +835,7 @@ class HostSettingsViewContractTest {
                 settingsView.view.descendants()
                     .count { it.contentDescription == productLogoDescription },
             )
-            assertTrue(
-                settingsView.view.descendants()
-                    .filterIsInstance<TextView>()
-                    .none { it.text == settingsSubtitle },
-            )
+            assertNotNull(settingsView.view.findViewById<View>(R.id.host_settings_back))
             settingsView.render(
                 state().copy(
                     protocolUiState = carPlayUiState(
@@ -785,34 +874,23 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun safeAreaEditorOccupiesLayoutBetweenChrome() {
+    fun safeAreaEditorUsesTheWholeWindowWithControlsOverlaid() {
         val (settingsView, _) = createSettingsView()
-        settingsView.render(
-            state().copy(
-                protocolUiState = carPlayUiState(
-                    safeAreaEditor = HostSafeAreaEditorUiState(
-                        sourceSize = DisplaySize(1_920, 1_080),
-                        area = DisplayArea(100, 80, 1_800, 1_000),
-                    ),
-                ),
-            ),
-        )
-
-        val editor = settingsView.view.descendants()
-            .filterIsInstance<HostSafeAreaEditorView>()
-            .single()
-        val parent = editor.parent as LinearLayout
-        val editorIndex = parent.indexOfChild(editor)
-        assertTrue(editorIndex > 0)
-        assertEquals(parent.childCount - 1, editorIndex)
-        assertEquals(0, (editor.layoutParams as LinearLayout.LayoutParams).height)
-        assertEquals(1f, (editor.layoutParams as LinearLayout.LayoutParams).weight)
-
+        settingsView.render(state().copy(protocolUiState = carPlayUiState(
+            HostSafeAreaEditorUiState(DisplaySize(1920, 720), DisplayArea(0, 0, 1920, 720)),
+        )))
+        settingsView.view.layoutAt(1920, 720)
+        val editor = settingsView.view.descendants().filterIsInstance<HostSafeAreaEditorView>().single()
+        assertTrue(editor.parent is android.widget.FrameLayout)
+        assertEquals(0, editor.left)
+        assertEquals(0, editor.top)
+        assertEquals(settingsView.view.width, editor.width)
+        assertEquals(settingsView.view.height, editor.height)
         settingsView.close()
     }
 
     @Test
-    fun safeAreaBrandReturnsOnlyToSettings() {
+    fun safeAreaReturnClosesOnlyTheEditor() {
         var closeCount = 0
         val (settingsView, intents) = createSettingsView()
         settingsView.render(
@@ -827,9 +905,9 @@ class HostSettingsViewContractTest {
             ),
         )
         settingsView.view.layoutAt(320, 640)
-        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_brand)
+        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_back)
         val title = brand.descendants().filterIsInstance<TextView>().single()
-        assertEquals(productIdentity.displayName, title.text.toString())
+        assertEquals(context.getString(R.string.host_settings_safe_area), title.text.toString())
         assertTrue(title.width > 0 && title.height > 0)
         assertTrue(brand.width >= context.dp(44) && brand.height >= context.dp(44))
         assertFalse(settingsView.view.descendants().any { it is ImageButton })
@@ -1072,6 +1150,35 @@ class HostSettingsViewContractTest {
     }
 
     @Test
+    fun returnMethodUsesTheSameDefaultAndCommandsForCarPlayAndCarLife() {
+        for (protocol in listOf("carplay", "carlife")) {
+            val (view, commands) = createSettingsView(initialState = state().copy(settingsProtocol = ProtocolId(protocol)))
+            view.view.findTagged("DRIVING").performClick()
+            val button = view.view.descendants().filterIsInstance<Button>().single {
+                it.contentDescription == context.getString(R.string.host_settings_return_button)
+            }
+            val gesture = view.view.descendants().filterIsInstance<Button>().single {
+                it.contentDescription == context.getString(R.string.host_settings_return_three_finger)
+            }
+            assertTrue(button.isSelected)
+            assertFalse(gesture.isSelected)
+            gesture.performClick()
+            assertTrue(gesture.isSelected)
+            assertFalse(button.isSelected)
+            assertEquals(
+                com.geekplay.configuration.ProjectionReturnMethod.THREE_FINGER_SWIPE,
+                commands.filterIsInstance<HostSettingsCommand.ChangeHost>().last().value.returnMethod,
+            )
+            button.performClick()
+            assertEquals(
+                com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,
+                commands.filterIsInstance<HostSettingsCommand.ChangeHost>().last().value.returnMethod,
+            )
+            view.close()
+        }
+    }
+
+    @Test
     fun carLifeDisplayShowsSharedPerformanceWithoutCarPlayOnlyControls() {
         val initial = state().copy(
             draft = testProductSettings(
@@ -1163,6 +1270,38 @@ class HostSettingsViewContractTest {
         assertEquals(608f, shell.videoContentBounds!!.height(), 0f)
         assertEquals(656f, shell.videoContentBounds!!.top, 0f)
         shell.close()
+    }
+
+    @Test
+    fun logCollapseSurvivesTheActualUiMountReplacementUsedWhenCancellingSettings() {
+        val mount = com.geekplay.ui.geekplay.GeekPlayUiMountController(context)
+        val uiState = HostUiState(
+            settingsOpen = false,
+            safeAreaEditorOpen = false,
+            debugLogsEnabled = true,
+            projection = testProjectionSettings(),
+            connection = HostConnectionUiState(capabilities = allConnectionCapabilities()),
+        )
+        val first = mount.mount(state(), HostVideoOutput.TEXTURE, noOpCallbacks())
+        first.render(uiState)
+        first.root.layoutAt(800, 480)
+        first.root.descendants().single {
+            it.contentDescription == context.getString(R.string.host_ui_logs_collapse)
+        }.performClick()
+        assertTrue(first.debugLogsCollapsed)
+
+        val replacement = mount.mount(state(HostAppearance.DARK), HostVideoOutput.TEXTURE, noOpCallbacks())
+        replacement.render(uiState)
+        replacement.root.layoutAt(480, 800)
+        assertTrue(replacement.debugLogsCollapsed)
+        val panel = replacement.root.descendants().single {
+            it.contentDescription == context.getString(R.string.host_ui_logs_expand)
+        }
+        assertEquals(context.dp(72), panel.width)
+        assertEquals(context.dp(48), panel.height)
+        panel.performClick()
+        assertFalse(replacement.debugLogsCollapsed)
+        mount.close()
     }
 
     @Test
@@ -1341,7 +1480,7 @@ class HostSettingsViewContractTest {
             initialState = state(HostAppearance.DARK),
         )
         settingsView.view.findTagged(
-            "SYSTEM",
+            "DISPLAY",
         ).performClick()
         val appearanceSection = settingsView.view.findSection(
             context.getString(R.string.host_settings_appearance),
@@ -1385,6 +1524,95 @@ class HostSettingsViewContractTest {
         listener.onItemSelected(spinner, null, 0, 0)
         assertEquals(listOf("second", "first"), selected)
         clearHostSettingsListeners(dropdown)
+    }
+
+    @Test
+    fun changedDropdownStateStillAppliesWithoutReportingAUserEdit() {
+        val selected = mutableListOf<String>()
+        val controls = HostSettingsControls(context, geekPlayHostPalette(dark = true))
+        val dropdown = controls.dropdown(
+            label = "Interface",
+            options = listOf("first" to "First", "second" to "Second"),
+            selected = "first",
+            onSelected = selected::add,
+        )
+        val spinner = dropdown.descendants().filterIsInstance<HostSettingsSpinner>().single()
+        spinner.updateSelection(1)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, spinner.selectedItemPosition)
+        assertTrue(selected.isEmpty())
+        requireNotNull(spinner.onItemSelectedListener).onItemSelected(spinner, null, 0, 0)
+        assertEquals(listOf("first"), selected)
+        clearHostSettingsListeners(dropdown)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h320dp-land-mdpi")
+    fun choosingAThemeRecolorsTheExistingSettingsViewImmediatelyAndKeepsItsPosition() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val viewContext = activity
+        val (settings, commands) = createSettingsView(viewContext, state(HostAppearance.DARK))
+        val originalView = settings.view
+        activity.setContentView(originalView)
+        settings.view.findTagged("DISPLAY").performClick()
+        settings.view.layoutAt(360, 320)
+        val destination = settings.navigationDestination()
+        val workspace = settings.view.findViewById<ScrollView>(R.id.host_settings_workspace)
+        workspace.scrollTo(0, 60)
+        val position = workspace.scrollY
+        assertTrue(position > 0)
+        for (appearance in listOf(HostAppearance.LIGHT, HostAppearance.DARK, HostAppearance.LIGHT)) {
+            val label = if (appearance == HostAppearance.DARK) R.string.host_settings_appearance_dark else R.string.host_settings_appearance_light
+            settings.view.findButton(viewContext.getString(label)).performClick()
+            settings.view.layoutAt(360, 320)
+            assertTrue(originalView === settings.view)
+            assertEquals(geekPlayHostPalette(appearance == HostAppearance.DARK).background,
+                (settings.view.background as ColorDrawable).color)
+            val title = settings.view.descendants().filterIsInstance<TextView>().single {
+                it.text.toString() == viewContext.getString(R.string.host_settings_appearance)
+            }
+            assertEquals(geekPlayHostPalette(appearance == HostAppearance.DARK).primaryText, title.currentTextColor)
+            assertEquals(destination, settings.navigationDestination())
+            assertEquals(position, settings.view.findViewById<ScrollView>(R.id.host_settings_workspace).scrollY)
+            assertEquals(appearance, commands.filterIsInstance<HostSettingsCommand.ChangeHost>().last().value.appearance)
+        }
+        settings.close()
+        activity.finish()
+    }
+
+    @Test
+    fun automaticAndLightSelectionsRefreshEvenWhenTheyResolveToTheSameColors() {
+        val (settings, _) = createSettingsView(initialState = state(HostAppearance.LIGHT))
+        settings.view.findTagged("DISPLAY").performClick()
+        settings.render(state(HostAppearance.AUTO))
+        assertTrue(settings.view.findButton(context.getString(R.string.host_settings_appearance_auto)).isSelected)
+        assertFalse(settings.view.findButton(context.getString(R.string.host_settings_appearance_light)).isSelected)
+        settings.close()
+    }
+
+    @Test
+    fun applyingHostThemesUpdatesHomeButKeepsTheSameShellAndVideoView() {
+        val mount = com.geekplay.ui.geekplay.GeekPlayUiMountController(context)
+        val shell = mount.mount(state(HostAppearance.DARK), HostVideoOutput.DIRECT_SURFACE, noOpCallbacks())
+        val video = shell.videoView
+        val surface = (video as ViewGroup).getChildAt(0)
+        val home = HostUiState(
+            settingsOpen = false, safeAreaEditorOpen = false, debugLogsEnabled = false,
+            projection = testProjectionSettings(),
+            connection = HostConnectionUiState(capabilities = allConnectionCapabilities()),
+        )
+        for (appearance in listOf(HostAppearance.LIGHT, HostAppearance.DARK, HostAppearance.LIGHT)) {
+            mount.render(home, appearance)
+            shell.root.layoutAt(800, 480)
+            assertTrue(shell === mount.current)
+            assertTrue(video === shell.videoView)
+            assertTrue(surface === (shell.videoView as ViewGroup).getChildAt(0))
+            val card = shell.root.findTagged(HOST_WIRED_PATH_CARD_TAG)
+            val homeView = generateSequence(card as View) { it.parent as? View }
+                .first { (it.background as? ColorDrawable)?.color == geekPlayHostPalette(appearance == HostAppearance.DARK).background }
+            assertTrue(homeView.width > 0)
+        }
+        mount.close()
     }
 
     @Test
@@ -1571,7 +1799,7 @@ class HostSettingsViewContractTest {
 
         assertEquals(View.VISIBLE, wired.visibility)
         assertEquals(View.VISIBLE, wireless.visibility)
-        assertTrue(wired.leftIn(waiting.view) < wireless.leftIn(waiting.view))
+        assertTrue(wireless.leftIn(waiting.view) < wired.leftIn(waiting.view))
         // Brand, protocol and settings share one toolbar row, so the two paths get the whole
         // remaining width instead of sharing it with a protocol rail.
         assertTrue(brand.rightIn(waiting.view) < selectedProtocol.leftIn(waiting.view))
@@ -1580,7 +1808,7 @@ class HostSettingsViewContractTest {
         assertTrue(brand.topIn(waiting.view) < selectedProtocol.bottomIn(waiting.view))
         assertTrue(
             "The toolbar must not consume a quarter of the ultrawide home",
-            wiredCard.leftIn(waiting.view) <= profile.widthPixels * 0.05f,
+            wirelessCard.leftIn(waiting.view) <= profile.widthPixels * 0.05f,
         )
         assertEquals(wiredCard.topIn(waiting.view), wirelessCard.topIn(waiting.view))
         assertEquals(wiredCard.bottomIn(waiting.view), wirelessCard.bottomIn(waiting.view))
@@ -1658,12 +1886,12 @@ class HostSettingsViewContractTest {
             it.text == viewContext.getString(R.string.host_ui_wireless_connection)
         }
         val explanation = wirelessCard.descendants().filterIsInstance<TextView>().first {
-            it.text == viewContext.getString(R.string.host_ui_pair_phone_description) &&
+            it.text == viewContext.getString(R.string.host_ui_refresh_devices_help) &&
                 it.visibility == View.VISIBLE
         }
         // Test useful relationships, not the arbitrary sizes of two empty boxes.
-        assertNotNull(wiredCard.background)
-        assertNotNull(wirelessCard.background)
+        assertNull(wiredCard.background)
+        assertNull(wirelessCard.background)
         assertEquals(wiredTitle.topIn(waiting.view), wirelessTitle.topIn(waiting.view))
         assertTrue(protocol.bottomIn(waiting.view) < wiredTitle.topIn(waiting.view))
         assertTrue(settings.bottomIn(waiting.view) < wirelessTitle.topIn(waiting.view))
@@ -1673,15 +1901,15 @@ class HostSettingsViewContractTest {
         ) <= 4)
         assertTrue(kotlin.math.abs(wirelessCard.width - wiredCard.width) <= 1)
         assertEquals(wirelessCard.height, wiredCard.height)
-        assertTrue(wiredCard.bottomIn(waiting.view) in (profile.heightPixels - 32)..profile.heightPixels)
+        assertEquals(72, profile.heightPixels - wiredCard.bottomIn(waiting.view))
         assertTrue(wirelessCard.leftIn(waiting.view) < wiredCard.leftIn(waiting.view))
-        assertEquals(180, primaryAction.measuredWidth)
-        assertEquals(68, primaryAction.measuredHeight)
+        assertEquals(360, primaryAction.measuredWidth)
+        assertEquals(72, primaryAction.measuredHeight)
         assertTrue(explanation.bottomIn(waiting.view) <= primaryAction.topIn(waiting.view))
         assertTrue(primaryAction.bottomIn(waiting.view) < profile.heightPixels - 48)
         val pair = waiting.view.findButton(viewContext.getString(R.string.host_ui_pair_phone))
-        assertEquals(260, pair.measuredWidth)
-        assertEquals(68, pair.measuredHeight)
+        assertEquals(360, pair.measuredWidth)
+        assertEquals(72, pair.measuredHeight)
         pair.performClick()
         assertEquals(1, pairRequests)
         assertTrue(commands.isEmpty())
@@ -1930,7 +2158,7 @@ class HostSettingsViewContractTest {
             ),
         )
         waiting.view.findButton(
-            viewContext.getString(R.string.host_ui_connect_selected_device),
+            viewContext.getString(R.string.host_ui_connect_now),
         ).performClick()
         assertEquals(
             listOf(HostConnectionCommand.Start(method, candidate.id)),
@@ -1976,7 +2204,7 @@ class HostSettingsViewContractTest {
                 waiting.render(ready)
                 waiting.view.layoutAt(width, height)
                 val connect = waiting.view.findButton(
-                    viewContext.getString(R.string.host_ui_connect_selected_device),
+                    viewContext.getString(R.string.host_ui_connect_now),
                 )
                 assertTrue(connect.isEnabled)
                 assertTrue(connect.width > 0)
@@ -2006,7 +2234,7 @@ class HostSettingsViewContractTest {
                         "protocol=$protocol viewport=${waiting.view.width}x${waiting.view.height} " +
                             "density=${viewContext.resources.displayMetrics.density} " +
                             "params=${retry.layoutParams.width}",
-                        260,
+                        360,
                         retry.width,
                     )
                     assertTrue(retry.bottomIn(waiting.view) < height)
@@ -2062,22 +2290,19 @@ class HostSettingsViewContractTest {
 
         assertTrue(
             waiting.view.descendants().filterIsInstance<TextView>().any {
-                it.visibility == View.VISIBLE &&
+                it.effectivelyVisible() &&
                     it.text == "Wired CarPlay" &&
                     it.contentDescription == "Wired CarPlay"
             },
         )
         assertTrue(
             waiting.view.descendants().filterIsInstance<TextView>().none {
-                it.visibility == View.VISIBLE &&
+                it.effectivelyVisible() &&
                     it.contentDescription ==
                     viewContext.getString(R.string.host_ui_wireless_connection)
             },
         )
-        assertEquals(
-            View.GONE,
-            waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).visibility,
-        )
+        assertFalse(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
         waiting.close()
     }
 
@@ -2130,7 +2355,7 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun shippedShellsKeepSettingsDiscoverableDuringProjection() {
+    fun shippedShellsRevealTheReturnButtonOnATapDuringProjection() {
         var settingsRequests = 0
         val settingsView = createSettingsView().first
         val callbacks = HostUiCallbacks(
@@ -2162,6 +2387,8 @@ class HostSettingsViewContractTest {
             ),
         )
 
+        shell.root.layoutAt(360, 640)
+        tapProjection(shell.root)
         val visibleSettings = shell.root.descendants()
             .filterIsInstance<ImageButton>()
             .single {
@@ -2208,6 +2435,7 @@ class HostSettingsViewContractTest {
         )
         shell.root.layoutAt(360, 640)
 
+        tapProjection(shell.root)
         val notice = shell.root.descendants()
             .filterIsInstance<TextView>()
             .single {
@@ -2354,11 +2582,8 @@ class HostSettingsViewContractTest {
             ),
         )
 
-        val selector = waiting.view.descendants()
-            .filterIsInstance<Spinner>()
-            .single { it.tag == HOST_CANDIDATE_DROPDOWN_TAG }
-        assertFalse(selector.isEnabled)
-        assertEquals("Phone · Paired", selector.selectedItem.toString())
+        assertTrue(waiting.view.descendants().none { it is Spinner && it.tag == HOST_CANDIDATE_DROPDOWN_TAG })
+        assertTrue(waiting.view.descendants().filterIsInstance<TextView>().any { it.text == "Phone" })
         assertEquals(
             emptyList<HostConnectionCommand>(),
             intents,
@@ -2766,7 +2991,7 @@ class HostSettingsViewContractTest {
         val stage = waiting.view.descendants()
             .filterIsInstance<TextView>()
             .single { it.text.toString() == failure }
-        val statusTexts = waiting.view.descendants().filterIsInstance<TextView>()
+        val statusTexts = waiting.view.descendants().filterIsInstance<TextView>().filter { it.effectivelyVisible() }
 
         assertEquals(1, retry.lineCount)
         assertEquals(
@@ -2775,20 +3000,11 @@ class HostSettingsViewContractTest {
                 it.text == "Wireless CarPlay"
             },
         )
-        assertEquals(
-            1,
-            statusTexts.count {
-                it.text == viewContext.getString(R.string.host_ui_connection_needs_attention)
-            },
-        )
-        assertTrue(
-            statusTexts.any {
-                it.text == viewContext.getString(R.string.host_ui_wired_connection)
-            },
-        )
+        assertEquals(geekPlayHostPalette(dark = true).danger, stage.currentTextColor)
+        assertTrue(statusTexts.none { it.text == viewContext.getString(R.string.host_ui_wired_connection) })
         assertEquals(settings.measuredWidth, settings.measuredHeight)
         assertTrue(settings.measuredWidth >= viewContext.dp(40))
-        assertTrue(retry.measuredWidth >= viewContext.dp(220))
+        assertTrue(retry.measuredWidth >= viewContext.dp(150))
         assertCenteredImage(settings)
         assertTrue(stage.lineCount <= 4)
         @Suppress("DEPRECATION")
@@ -2948,6 +3164,15 @@ class HostSettingsViewContractTest {
             onLayoutSizeChanged = { _, _ -> },
             commands = collectingCommands(mutableListOf()),
         )
+
+    private fun tapProjection(root: View) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0, 16, action, 180f, 200f, 0)
+            try { root.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        root.layoutAt(root.width, root.height)
+    }
 
     private fun allConnectionCapabilities(
         setupAction: HostConnectionSetupAction? = null,
@@ -3191,7 +3416,7 @@ class HostSettingsViewContractTest {
         assertTrue("$label workspace height", workspace.measuredHeight > 0)
         val visibleText = workspace.descendants()
             .filterIsInstance<TextView>()
-            .filter { it.text.isNotBlank() && it.visibility == View.VISIBLE }
+            .filter { it.text.isNotBlank() && it.effectivelyVisible() }
             .toList()
         assertTrue("$label has no text", visibleText.isNotEmpty())
         val unmeasured = visibleText.filter { it.measuredHeight <= 0 }
@@ -3351,8 +3576,11 @@ class HostSettingsViewContractTest {
     private fun View.visibleText(): String =
         descendants()
             .filterIsInstance<TextView>()
-            .filter { it.visibility == View.VISIBLE }
+            .filter { it.effectivelyVisible() }
             .joinToString(separator = "\n") { it.text.toString() }
+
+    private fun View.effectivelyVisible(): Boolean =
+        visibility == View.VISIBLE && ((parent as? View)?.effectivelyVisible() ?: true)
 
     private fun View.findButton(text: String): Button =
         descendants()

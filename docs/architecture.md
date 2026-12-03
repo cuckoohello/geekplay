@@ -147,6 +147,15 @@ CarPlay microphone encryption, packet framing and uplink remain in the CarPlay v
 injected through a narrow `MicrophoneUplinkFactory`, so the extraction does not move Apple behavior
 into a generic utility module.
 
+Optional media diagnostics are shared by CarPlay and CarLife. `HostStore` owns one
+`HostMediaMetricsController`, including the monitor, overlay visibility, sizing and shell-remount
+lifetime. `HostMediaMetricsOverlayView` lives in `ui-host` and only reads immutable snapshots.
+The active protocol presentation attaches the monitor to its video sink and main-media audio
+output; retired presentations cannot replace or clear another presentation's monitor.
+`AudioTrackMetrics` supplies the same local PCM-buffer and hardware-timestamp accounting to both
+audio paths. Navigation and assistant audio remain separate and do not contribute to the
+main-media audio readout. The FPS axis uses the shared target frame-rate setting, not AirPlay values.
+
 Encoded video uses one `VideoPayload` ownership contract for both protocols. CarPlay decrypts
 into size-classed storage retained by a stream-local pool (at most 16 MiB and 12 buffers per
 bucket); CarLife wraps its already owned access units without another copy. Only `length` bytes
@@ -519,10 +528,6 @@ Measured display size, debounce and maximum-size persistence are owned by
 `CarPlayDisplayController`. It returns a typed change decision to the coordinator instead of
 starting or reconciling sessions itself. Every accepted orientation change creates a replacement
 runtime so CarPlay renegotiates the exact rectangular display.
-CarPlay's optional media-metrics timeline and overlay view are owned by
-`CarPlayMediaMetricsOverlayController`. It preserves one monitor across host-shell remounts,
-rebinds only the current CarPlay presentation and owns overlay sizing/visibility; it is not a
-generic debug-overlay registry because its monitor and axes are AirPlay-specific.
 CarPlay's host-side session attachment is owned by the concrete `CarPlaySessionController`. It
 keeps one presentation mount, observer generation, aggregate screen-stream state and asynchronous
 stop transaction while delegating the one resource lease to `ProjectionApplication`. Launch

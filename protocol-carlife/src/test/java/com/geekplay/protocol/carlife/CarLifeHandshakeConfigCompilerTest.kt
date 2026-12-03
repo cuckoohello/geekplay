@@ -31,7 +31,7 @@ class CarLifeHandshakeConfigCompilerTest {
         assertEquals(config.receiverIdentifier, java.util.UUID.fromString(config.receiverIdentifier).toString())
         assertNull(config.deviceInfo.bluetoothAddress)
         assertEquals("4.0.0", config.deviceInfo.carlifeVersion)
-        assertEquals(CarLifeVideoEncoderInfo(1920, 720, 60), config.videoEncoderInfo)
+        assertEquals(CarLifeVideoEncoderInfo(1920, 720, 30), config.videoEncoderInfo)
         assertEquals(
             listOf(
                 CarLifeFeatureConfig("CONNECT_TYPE", 2),
@@ -54,21 +54,23 @@ class CarLifeHandshakeConfigCompilerTest {
             ),
         )
 
-        assertEquals(CarLifeVideoEncoderInfo(1920, 720, 60), config.videoEncoderInfo)
+        assertEquals(CarLifeVideoEncoderInfo(1920, 720, 30), config.videoEncoderInfo)
     }
 
     @Test
     fun sharedTargetFrameRateReachesThePhoneEncoderRequest() {
-        val config = CarLifeHandshakeConfigCompiler.compile(
-            CarLifeLaunchRequest(
-                usbDevice = usbDevice(),
-                connectionMethod = CarLifeConnectionMethods.USB,
-                displaySize = DisplaySize(1280, 720),
-                targetVideoFrameRate = 45,
-            ),
-        )
+        for (fps in listOf(15, 25, 45, 60)) {
+            val config = CarLifeHandshakeConfigCompiler.compile(
+                CarLifeLaunchRequest(
+                    usbDevice = usbDevice(),
+                    connectionMethod = CarLifeConnectionMethods.USB,
+                    displaySize = DisplaySize(1280, 720),
+                    targetVideoFrameRate = fps,
+                ),
+            )
 
-        assertEquals(CarLifeVideoEncoderInfo(1280, 720, 45), config.videoEncoderInfo)
+            assertEquals(CarLifeVideoEncoderInfo(1280, 720, fps), config.videoEncoderInfo)
+        }
     }
 
     @Test

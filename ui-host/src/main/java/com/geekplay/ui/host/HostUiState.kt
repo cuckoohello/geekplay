@@ -40,8 +40,9 @@ data class HostUiVisibility(
             return HostUiVisibility(
                 gestureLayer = !modalOpen,
                 logs = state.debugLogsEnabled && !modalOpen,
-                stage = !state.debugLogsEnabled && !modalOpen && !projectionVisible,
-                settingsButton = !modalOpen,
+                stage = !modalOpen && !projectionVisible,
+                settingsButton = !modalOpen && projectionVisible &&
+                    state.returnMethod == com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,
                 settings = modalOpen,
                 safeAreaEditor = state.safeAreaEditorOpen,
             )

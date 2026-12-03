@@ -63,6 +63,21 @@ class CarLifeSessionControllerTest {
     )
 
     @Test
+    fun metricsReachOnlyTheCurrentlyAttachedPresentation() {
+        val session = FakeCarLifeSession(DisplaySize(1280, 720))
+        sessions += session
+        controller.start(wirelessRequest(session.displaySize))
+        val monitor = com.geekplay.media.MediaMetricsMonitor()
+        controller.setMediaMetricsMonitor(monitor)
+        assertEquals(listOf(monitor), session.metricUpdates)
+        controller.stop()
+        controller.setMediaMetricsMonitor(com.geekplay.media.MediaMetricsMonitor())
+        assertEquals(listOf(monitor), session.metricUpdates)
+        shadowOf(Looper.getMainLooper()).idle()
+        controller.close()
+    }
+
+    @Test
     fun startOwnsOneCarLifePresentationAndPublishesTypedState() {
         val session = FakeCarLifeSession(DisplaySize(1_280, 720))
         sessions += session
@@ -206,6 +221,7 @@ class CarLifeSessionControllerTest {
         var closeCalls = 0
         val closeResults = ArrayDeque<CarLifeCloseResult>()
         lateinit var observer: CarLifeSessionObserver
+        val metricUpdates = mutableListOf<com.geekplay.media.MediaMetricsMonitor?>()
 
         override fun start() {
             startCalls += 1
@@ -219,6 +235,7 @@ class CarLifeSessionControllerTest {
             attachCalls += 1
             this.observer = observer
             return object : CarLifePresentation {
+                override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) { metricUpdates += monitor }
                 override fun replaceSurface(surface: Surface?) = Unit
                 override fun detachSurface(surface: Surface) = Unit
                 override fun sendTouch(

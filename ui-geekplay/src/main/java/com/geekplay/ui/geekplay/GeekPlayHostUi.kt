@@ -1,13 +1,14 @@
 package com.geekplay.ui.geekplay
 
 import android.content.Context
-import android.content.res.Configuration
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.ui.host.HostCommandCallbacks
 import com.geekplay.ui.host.HostSettingsUiState
 import com.geekplay.ui.host.HostSettingsView
 import com.geekplay.ui.host.HostUiCallbacks
 import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.HostVideoOutput
+import com.geekplay.ui.host.HostUiState
 
 object GeekPlayHostUi {
     fun createSettingsView(
@@ -18,10 +19,7 @@ object GeekPlayHostUi {
     ): HostSettingsView = GeekPlayHostSettingsView(
         context = context,
         initialState = initialState,
-        palette = geekPlayHostPalette(initialState.draft.host.appearance.resolveDark(
-            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES,
-        )),
+        palette = geekPlayHostPalette(context, initialState.draft.host.appearance),
         commands = commands,
     ).also { it.restoreNavigationDestination(navigationDestination) }
 
@@ -32,10 +30,7 @@ object GeekPlayHostUi {
         videoOutput: HostVideoOutput = HostVideoOutput.TEXTURE,
         callbacks: HostUiCallbacks,
     ): HostUiShell {
-        val palette = geekPlayHostPalette(settingsState.draft.host.appearance.resolveDark(
-            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES,
-        ))
+        val palette = geekPlayHostPalette(context, settingsState.draft.host.appearance)
         return GeekPlayHostUiShell(
             context, settingsState.productIdentity,
             createSettingsView(context, settingsState, settingsNavigationDestination, callbacks.commands),
@@ -59,9 +54,17 @@ class GeekPlayUiMountController(private val context: Context) : AutoCloseable {
             context, settingsState, settingsNavigationDestination, videoOutput, callbacks,
         )
         val previous = current
+        next.debugLogsCollapsed = previous?.debugLogsCollapsed ?: false
         current = next
         previous?.close()
         return next
+    }
+
+    fun render(state: HostUiState, appearance: HostAppearance) {
+        current?.let { shell ->
+            shell.setPalette(geekPlayHostPalette(context, appearance))
+            shell.render(state)
+        }
     }
 
     override fun close() {

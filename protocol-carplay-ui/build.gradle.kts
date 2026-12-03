@@ -22,7 +22,6 @@ android {
 
 dependencies {
     implementation(project(":product-settings"))
-    implementation(project(":media-runtime"))
     implementation(project(":projection-model"))
     implementation(project(":protocol-carplay"))
     implementation(project(":ui-host"))

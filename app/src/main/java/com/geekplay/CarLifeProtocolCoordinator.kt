@@ -31,12 +31,10 @@ import com.geekplay.configuration.ProjectionAudioSettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
-import com.geekplay.platform.android.location.AndroidVehicleLocationSource
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
-import com.geekplay.media.host.HostPointerAction
 import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
@@ -133,6 +131,7 @@ internal class CarLifeProtocolCoordinator(
         onSessionAttachedAccepted = { displaySize ->
             connectionStart.markStartConsumed()
             displayController.attach(displaySize)
+            activity.hostStore.attachMediaMetrics()
         },
         onRecoveryHandoff = ::render,
         shouldPresentStoppedSession = {
@@ -316,6 +315,7 @@ internal class CarLifeProtocolCoordinator(
         val launchTarget = intent.projectionLaunchTargetFor(
             protocolId,
             ProjectionLaunchTrigger.USER_OPEN,
+            ProjectionLaunchTrigger.USER_SETTINGS,
             ProjectionLaunchTrigger.USER_START,
             ProjectionLaunchTrigger.WIRELESS_AUTO_START,
             ProjectionLaunchTrigger.USB_ATTACH,
@@ -358,6 +358,10 @@ internal class CarLifeProtocolCoordinator(
         )
 
         startupPrerequisites.refresh()
+        if (launchTarget?.trigger == ProjectionLaunchTrigger.USER_SETTINGS) {
+            openSettings()
+            return
+        }
         requestStartupPrerequisites()
 
         if (adoptSession()) {
@@ -515,14 +519,15 @@ internal class CarLifeProtocolCoordinator(
 
     override fun onMediaMuteStateChanged() = render()
 
+    override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        sessionController.setMediaMetricsMonitor(monitor)
+    }
+
     override fun onConfigurationChanged(configuration: Configuration) {
-        val previousHostDark = hostSettings.appearance.resolveDark(systemDarkMode)
         systemDarkMode =
             configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
-        if (previousHostDark != hostSettings.appearance.resolveDark(systemDarkMode)) {
-            remountHostUi()
-        }
+        render()
         activity.hostStore.applySystemBars()
         hostUi?.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         hostUi?.videoView?.post {
@@ -649,6 +654,7 @@ internal class CarLifeProtocolCoordinator(
                 if (command.value.appearance != previous.host.appearance) {
                     sessionController.updateAppearance(command.value.appearance)
                 }
+                if (command.value.mediaMetricsEnabled != previous.host.mediaMetricsEnabled) render()
             }
             is HostSettingsCommand.ChangeLocation -> {
                 if (command.value.reportingEnabled && !startupPrerequisites.state.preciseLocationAvailable) {
@@ -658,6 +664,12 @@ internal class CarLifeProtocolCoordinator(
             is HostSettingsCommand.ChangeProtocolSettings -> Unit
             HostSettingsCommand.Save -> saveSettings()
             HostSettingsCommand.Cancel -> cancelSettings()
+            HostSettingsCommand.EndTransientInteraction -> render()
+            is HostSettingsCommand.ObserveLocationPage -> Unit
+            is HostSettingsCommand.ChangeAutomaticUpdateCheck -> render()
+            is HostSettingsCommand.ForgetAutoConnectDevice -> render()
+            is HostSettingsCommand.SelectAudioChannel,
+            HostSettingsCommand.StopAudioChannelSample,
             is HostSettingsCommand.ChangeAudio,
             is HostSettingsCommand.ChangeConnectionPreferences -> render()
             is HostSettingsCommand.SetProtocolEnabled,
@@ -681,15 +693,15 @@ internal class CarLifeProtocolCoordinator(
                         persistWhenIdle = !settingsOpen,
                     ) == null
                 ) return
-                connectionStart.pause()
-                if (!settingsOpen && command.protocolId != protocolId) {
-                    activity.switchProtocol(ProjectionLaunchTarget(
-                        productSettings.projection.methodKeyFor(command.protocolId),
-                        ProjectionLaunchTrigger.USER_OPEN,
-                    ))
-                    return
+                if (settingsOpen) {
+                    connectionStart.pause()
+                } else {
+                    connectionStart.pauseForHomeSelection()
+                    activity.rememberHomeSelection(projectionSettings.methodKeyFor(command.protocolId))
+                    connectionPresenter.updateStage(getString(com.geekplay.ui.host.R.string.host_ui_not_connected))
                 }
                 render()
+                if (!settingsOpen) activity.hostStore.refreshSelectedConnectionCandidates(buildConnectionUiState())
             }
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
             HostConnectionCommand.Disconnect -> disconnectProjectionFromSettings()
@@ -762,6 +774,12 @@ internal class CarLifeProtocolCoordinator(
 
     private fun openSettings() {
         if (settingsOpen || switchingProtocol) return
+        if (projectionApplication.phase == ProjectionPhase.IDLE && projectionSettings.selectedProtocol != protocolId) {
+            activity.switchProtocol(ProjectionLaunchTarget(
+                projectionSettings.methodKeyFor(projectionSettings.selectedProtocol), ProjectionLaunchTrigger.USER_SETTINGS,
+            ))
+            return
+        }
         activity.hostStore.beginSettingsEdit()
         activity.hostStore.applySystemBars()
         render()
@@ -769,9 +787,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun refreshWirelessCarLifeCandidates() {
-        activity.hostStore.refreshConnectionCandidates(
-            CarLifeConnectionMethods.WIFI_DIRECT,
-        )
+        activity.hostStore.refreshSelectedConnectionCandidates(buildConnectionUiState())
     }
 
     private fun startProjectionFromHome(intent: HostConnectionCommand.Start) {
@@ -846,7 +862,7 @@ internal class CarLifeProtocolCoordinator(
         activity.hostStore.updateSteeringWheelBindings(next.steeringWheel)
         activity.hostStore.cancelSteeringWheelLearning()
         val impact = commit.impact
-        if (impact.remountHostUi) remountHostUi() else render()
+        render()
         if (impact.restartProjection && sessionController.hasConnection) {
             restartCarLife(clearVideoGeometry = false)
         } else {
@@ -1032,6 +1048,7 @@ internal class CarLifeProtocolCoordinator(
                 microphoneEnabled =
                     startupPrerequisites.state.microphoneAvailable,
                 navigationAudioPolicy = audioSettings.navigationAudioPolicy,
+                audioChannels = audioSettings.channels,
                 mainMediaAudioBufferDurationMs =
                     performanceSettings.mainMediaAudioBufferDurationMs,
                 targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1039,7 +1056,7 @@ internal class CarLifeProtocolCoordinator(
                     startupPrerequisites.state.preciseLocationAvailable,
                 locationSource =
                     if (productSettings.location.reportingEnabled) {
-                        AndroidVehicleLocationSource(applicationContext)
+                        activity.hostStore.vehicleLocationSource
                     } else {
                         null
                     },
@@ -1074,6 +1091,7 @@ internal class CarLifeProtocolCoordinator(
             displaySize = size,
             microphoneEnabled = startupPrerequisites.state.microphoneAvailable,
             navigationAudioPolicy = audioSettings.navigationAudioPolicy,
+                audioChannels = audioSettings.channels,
             mainMediaAudioBufferDurationMs =
                 performanceSettings.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1081,7 +1099,7 @@ internal class CarLifeProtocolCoordinator(
                 startupPrerequisites.state.preciseLocationAvailable,
             locationSource =
                 if (productSettings.location.reportingEnabled) {
-                    AndroidVehicleLocationSource(applicationContext)
+                    activity.hostStore.vehicleLocationSource
                 } else {
                     null
                 },
@@ -1224,6 +1242,7 @@ internal class CarLifeProtocolCoordinator(
                 projection = connectionStart.projectionForDisplay(projectionSettings),
                 connection = buildConnectionUiState(),
                 mediaMuted = activity.hostStore.isMediaMuted(),
+                returnMethod = hostSettings.returnMethod,
             )
         }
     }
@@ -1249,19 +1268,6 @@ internal class CarLifeProtocolCoordinator(
                 true
             }
             CarLifeTouchAction.CONSUME -> true
-            CarLifeTouchAction.CANCEL_PROJECTION_AND_OPEN_SETTINGS -> {
-                presentationMountController.sendPointerFrame(
-                    AndroidHostPointerFrameMapper.map(
-                        event = event,
-                        viewWidth = view.width,
-                        viewHeight = view.height,
-                        contentBounds = bounds,
-                        actionOverride = HostPointerAction.CANCEL,
-                    ),
-                )
-                openSettings()
-                true
-            }
         }
     }
 

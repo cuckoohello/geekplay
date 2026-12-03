@@ -73,16 +73,21 @@ internal interface HostWirelessAutoStartPolicy {
     val method: ConnectionMethodKey
     val bluetoothEndpoint: WirelessBluetoothEndpoint
 
-    fun canStart(
-        context: Context,
-        connectedDevices: List<WirelessBluetoothDevice>,
-    ): Boolean
+    fun selectDevice(context: Context, bluetoothAddress: String)
+    fun selectedAddress(context: Context): String?
+    fun deviceListDescription(context: Context): String =
+        context.getString(HostUiR.string.host_settings_auto_devices_description)
+    fun emptyListDescription(context: Context): String =
+        context.getString(HostUiR.string.host_settings_auto_devices_empty_description)
 }
 
 internal data class HostProtocolRuntimeEnvironment(
     val context: Context,
     val platform: HeadUnitPlatformComposition,
     val retainedNetworkOwner: RetainedHeadUnitNetworkOwner,
+    val locationSource: com.geekplay.vehicle.location.VehicleLocationSource? = null,
+    val locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)? = null,
+    val onWirelessSessionEstablished: (ConnectionMethodKey, String, String?) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -480,6 +485,9 @@ internal class HostProtocolRegistrationCatalog(
     ): HostWirelessAutoStartPolicy? =
         integrationsById[method.protocol]?.autoStart
             ?.takeIf { it.method == method }
+
+    fun wirelessAutoStartPolicies(): List<HostWirelessAutoStartPolicy> =
+        integrationsById.values.mapNotNull { it.autoStart }
 
     fun selectMethod(
         method: ConnectionMethodKey,

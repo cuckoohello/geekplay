@@ -13,6 +13,7 @@ import com.geekplay.recovery.sourceMethodOrNull
 
 internal enum class ProjectionLaunchTrigger {
     USER_OPEN,
+    USER_SETTINGS,
     USER_RETURN,
     USER_START,
     USB_ATTACH,

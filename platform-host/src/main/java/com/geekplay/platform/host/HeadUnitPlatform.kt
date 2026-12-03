@@ -81,7 +81,7 @@ interface HeadUnitPlatformRegistration {
     fun observe(
         application: Application,
         profile: HeadUnitProfile,
-        onTrustedPhoneConnected: () -> Unit,
+        onTrustedPhoneConnectionChanged: (Boolean) -> Unit,
     ): Closeable? = null
 }
 

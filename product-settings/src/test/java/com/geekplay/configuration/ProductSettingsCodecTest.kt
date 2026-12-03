@@ -7,10 +7,71 @@ import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.vehicle.input.VehicleInputCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProductSettingsCodecTest {
+    @Test
+    fun audioChannelsRoundTripEveryAllowedValueWithoutChangingOldDefaults() {
+        val defaults = testProductSettings()
+        for (channel in 1..20) {
+            val channels = com.geekplay.vehicle.audio.AudioOutputChannels(channel, channel, channel, channel)
+            val settings = defaults.copy(audio = defaults.audio.copy(channels = channels))
+            assertTrue(ProductSettingsCodec.schema.accepts(ProductSettingsCodec.encode(settings)))
+            assertEquals(settings, ProductSettingsCodec.decode(ProductSettingsCodec.encode(settings), defaults))
+        }
+        val codec = SettingsDocumentCodec(SettingsDocument(defaults, com.geekplay.projection.ProtocolSettingsSnapshot.EMPTY), emptyList())
+        val previous = codec.decode(mapOf("schemaVersion" to 7, "product" to mapOf("display_fps" to 45)))
+        assertEquals(45, previous.document.product.performance.targetVideoFrameRate)
+        assertEquals(com.geekplay.vehicle.audio.AudioOutputChannels(), previous.document.product.audio.channels)
+        assertTrue(previous.discardedPaths.isEmpty())
+        assertEquals(10, codec.encode(previous.document)["schemaVersion"])
+        for (invalid in listOf(0, 21, -1)) {
+            assertFalse(ProductSettingsCodec.schema.accepts(mapOf("audio_channel.media" to invalid)))
+            assertNull(ProductSettingsCodec.decode(mapOf("audio_channel.media" to invalid), defaults).audio.channels.media)
+        }
+    }
+    @Test
+    fun returnMethodDefaultsToButtonAndRoundTripsBothChoices() {
+        val defaults = testProductSettings()
+        assertEquals(ProjectionReturnMethod.SCREEN_BUTTON, ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults).host.returnMethod)
+        for (method in ProjectionReturnMethod.entries) {
+            val value = defaults.copy(host = defaults.host.copy(returnMethod = method))
+            val encoded = ProductSettingsCodec.encode(value)
+            assertEquals(method.name, encoded["projection_return_method"])
+            assertEquals(value, ProductSettingsCodec.decode(encoded, defaults))
+        }
+    }
+
+    @Test
+    fun frameRateDefaultsTo30AndRoundTripsTheExpandedRange() {
+        val defaults = testProductSettings()
+        assertEquals(30, ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults).performance.targetVideoFrameRate)
+        for (fps in 15..60 step 5) {
+            val settings = defaults.copy(performance = defaults.performance.copy(targetVideoFrameRate = fps))
+            val encoded = ProductSettingsCodec.encode(settings)
+            assertTrue(ProductSettingsCodec.schema.accepts(encoded))
+            assertEquals(fps, ProductSettingsCodec.decode(encoded, defaults).performance.targetVideoFrameRate)
+        }
+        assertEquals(15, defaults.performance.copy(targetVideoFrameRate = 1).normalized().targetVideoFrameRate)
+        assertEquals(20, defaults.performance.copy(targetVideoFrameRate = 18).normalized().targetVideoFrameRate)
+        assertEquals(60, defaults.performance.copy(targetVideoFrameRate = 100).normalized().targetVideoFrameRate)
+    }
+
+    @Test
+    fun previousSchemaKeepsAnExplicitFrameRateRatherThanReplacingItWithTheNewDefault() {
+        val defaults = SettingsDocument(testProductSettings(), com.geekplay.projection.ProtocolSettingsSnapshot.EMPTY)
+        val codec = SettingsDocumentCodec(defaults, emptyList())
+        val read = codec.decode(mapOf(
+            "schemaVersion" to 5,
+            "product" to mapOf("display_fps" to 60),
+        ))
+        assertEquals(60, read.document.product.performance.targetVideoFrameRate)
+        assertTrue(read.discardedPaths.isEmpty())
+        assertEquals(10, codec.encode(read.document)["schemaVersion"])
+    }
+
     @Test
     fun voiceKeyTakeoverIsOnePublicSettingAndMissingValuesPreserveTheEnabledDefault() {
         val defaults = testProductSettings()
@@ -59,7 +120,7 @@ class ProductSettingsCodecTest {
                 appearance = HostAppearance.DARK,
                 debugLogsEnabled = true,
                 mediaMetricsEnabled = true,
-                moreGesturesToSettings = true,
+                returnMethod = ProjectionReturnMethod.THREE_FINGER_SWIPE,
                 autoStartOnBoot = true,
                 hideTopBar = false,
                 hideBottomBar = false,

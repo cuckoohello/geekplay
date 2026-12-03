@@ -90,7 +90,7 @@ diagnostics provider or diagnostics page is required for these features.
 | --- | --- | --- |
 | Voice and call audio | `facts.audio` values specify the observed Android streams. | Compose those streams into the media routes. The protocol maps its traffic to assistant/phone roles; it does not assign vehicle stream numbers. |
 | Existing head-unit hotspot | Declare `OEM_PRIVATE_SOFT_AP_CONTROL` only where the original hotspot can be managed. | Supply the network adapter and publish `SYSTEM_HOTSPOT`. The common host resolves `HEAD_UNIT_HOTSPOT` once for each connection. Without this adapter, the same choice uses the shared manual configuration. Protocols may supply their own Wi-Fi Direct credentials; they do not pick the hotspot backend. |
-| Navigation mixing | Declare `OEM_NAVIGATION_MIXING` with `audio.navigation`. `focusRequiredForMix` is a routing fact, not the user's ducking preference. | Read/write the system choice in the adapter and verify changes by reading it back. Use the profile's stream and focus requirement when building the audio route. GKUI's `NAVI_MIX_SWITCH` is not a schema field. |
+| Navigation mixing | Declare `OEM_NAVIGATION_MIXING` with `audio.navigation`. `focusRequiredForMix` is a routing fact, not the user's ducking preference. | Read/write the system choice in the adapter and verify changes by reading it back. Set `NavigationAudioAdapter.supportsPolicyReadback = true` when this is supported; `readPolicy()` supplies the settings switch's initial state, and `null` means that the active state is unknown. Use the profile's stream and focus requirement when building the audio route. GKUI's `NAVI_MIX_SWITCH` is not a schema field. |
 | HUD | Declare `HUD_NAVIGATION` where the vehicle can display projection guidance. | Provide a `NavigationGuidanceSink`; GKUI uses AMap broadcast, but other platforms may deliver the same guidance differently. Without a sink, the app hides the toggle and does not subscribe to HUD guidance. |
 
 `settings.json` is separate: it stores user choices, not vehicle capability declarations or live OEM credentials. Do not add import code for pre-release storage layouts.
@@ -102,3 +102,19 @@ diagnostics provider or diagnostics page is required for these features.
 - On the target head unit, exercise CarPlay and CarLife connection paths that the profile actually declares. Check system hotspot acquisition and restoration; call/assistant hardware volume, navigation mixing in both positions, and HUD output/clear when supported. When replacing an installed APK, compare its SHA-256 with the local file. Do not claim that an emulator or a full test pass proves an OEM audio route, controller, or display works on the vehicle.
 
 See [the architecture overview](architecture.md) for module boundaries and the settings document contract.
+
+## Collecting information for a new vehicle
+
+Open **Settings -> System -> Head-unit information** and select **Copy information**.
+The JSON includes the detected profile, the raw Android build fields used for matching,
+and actual display/window dimensions, even when no vehicle profile matches.
+It excludes device serials, network credentials
+and location coordinates, and is never uploaded automatically. A copied report is
+matching evidence, not a profile to import blindly or a way to enable private capabilities.
+
+The H.265 result is an explicit hardware decoder `configure()/start()` test for the
+current screen size, not an advertised capability or a sustained-playback benchmark.
+Run it only while projection is disconnected. **Driving -> Location sharing** shows
+location availability, coordinates, accuracy and fix age. Expired coordinates are labeled
+as the previous position; the phone-sharing status is separate from
+the enable switch and requires a real phone request and a successful location write.

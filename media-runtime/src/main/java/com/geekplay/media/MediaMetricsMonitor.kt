@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicLongArray
  * [Snapshot.fps] is the count of frames released to the video Surface during the previous second.
  * [Snapshot.videoLatencyMs] is the one-second average from arrival at
  * [AndroidMediaSink.onVideoFrame] until that frame is released to the Surface.
- * [Snapshot.audioLatencyMs] is the one-second average of locally buffered PCM: total frames
+ * [Snapshot.audioLatencyMs] is the one-second average of locally buffered main-media PCM: total frames
  * written to AudioTrack minus its playback-head position.
  * [Snapshot.audioOutputLatencyMs] additionally carries the hardware-timestamp estimate when
  * AudioTrack provides one.

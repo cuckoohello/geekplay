@@ -73,6 +73,11 @@ internal class ProtocolConnectionStartState(
         gate = StartGate.PAUSED
     }
 
+    fun pauseForHomeSelection() {
+        transientMethod = null
+        pause()
+    }
+
     fun startFromHome(
         kind: ConnectionMethodKind,
         startsOwnedProtocol: Boolean,

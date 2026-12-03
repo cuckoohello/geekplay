@@ -5,7 +5,6 @@ import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 
 data class SettingsChangeImpact(
-    val remountHostUi: Boolean,
     val restartProjection: Boolean,
     val updateNavigationAudio: Boolean = false,
 )
@@ -21,17 +20,16 @@ fun evaluateSettingsChange(
     val previousMode = before.networkFor(selectedMethod).wirelessHotspotMode
     val nextMode = after.networkFor(selectedMethod).wirelessHotspotMode
     return SettingsChangeImpact(
-        remountHostUi =
-            before.host.appearance != after.host.appearance,
         restartProjection =
             before.projection.activeRuntimeSelection() !=
                 after.projection.activeRuntimeSelection() ||
                 before.location != after.location ||
                 before.performance != after.performance ||
+                before.audio.channels != after.audio.channels ||
                 previousMode != nextMode ||
                 nextMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT && before.manualHotspot != after.manualHotspot ||
                 after.projection.selectedProtocol in changedProtocolSettings,
-        updateNavigationAudio = before.audio != after.audio,
+        updateNavigationAudio = before.audio.navigationAudioPolicy != after.audio.navigationAudioPolicy,
     )
 }
 

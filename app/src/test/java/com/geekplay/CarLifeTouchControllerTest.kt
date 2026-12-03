@@ -49,7 +49,8 @@ class CarLifeTouchControllerTest {
     }
 
     @Test
-    fun thirdContactCancelsProjectionAndOpensSettings() {
+    fun threeFingerSwipeIsForwardedWithoutAHostReturnTrigger() {
+        val down = event(MotionEvent.ACTION_DOWN, listOf(200f to 200f))
         val pointerDown = event(
             MotionEvent.ACTION_POINTER_DOWN or
                 (2 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
@@ -60,11 +61,15 @@ class CarLifeTouchControllerTest {
             ),
         )
 
-        assertEquals(
-            CarLifeTouchAction.CANCEL_PROJECTION_AND_OPEN_SETTINGS,
-            controller.onTouch(pointerDown, content),
-        )
+        val move = event(MotionEvent.ACTION_MOVE, listOf(200f to 300f, 300f to 300f, 400f to 300f))
+        val up = event(MotionEvent.ACTION_UP, listOf(200f to 300f))
+        for (touch in listOf(down, pointerDown, move, up)) {
+            assertEquals(CarLifeTouchAction.FORWARD_TO_PROJECTION, controller.onTouch(touch, content))
+        }
+        down.recycle()
         pointerDown.recycle()
+        move.recycle()
+        up.recycle()
     }
 
     private fun event(

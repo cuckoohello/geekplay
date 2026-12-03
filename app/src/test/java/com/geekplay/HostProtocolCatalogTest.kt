@@ -480,10 +480,8 @@ class HostProtocolCatalogTest {
             override val protocolId = protocol
             override val method = wirelessKey
             override val bluetoothEndpoint = WirelessBluetoothServiceEndpoints.SERIAL_PORT
-            override fun canStart(
-                context: android.content.Context,
-                connectedDevices: List<WirelessBluetoothDevice>,
-            ): Boolean = connectedDevices.isNotEmpty()
+            override fun selectDevice(context: android.content.Context, bluetoothAddress: String) = Unit
+            override fun selectedAddress(context: android.content.Context): String? = null
         }
         val catalog = HostProtocolRegistrationCatalog(
             listOf(
@@ -600,10 +598,8 @@ class HostProtocolCatalogTest {
                 ConnectionMethodId("missing-wireless-method"),
             )
             override val bluetoothEndpoint = WirelessBluetoothServiceEndpoints.SERIAL_PORT
-            override fun canStart(
-                context: android.content.Context,
-                connectedDevices: List<WirelessBluetoothDevice>,
-            ): Boolean = true
+            override fun selectDevice(context: android.content.Context, bluetoothAddress: String) = Unit
+            override fun selectedAddress(context: android.content.Context): String? = null
         }
 
         assertThrows(IllegalArgumentException::class.java) {

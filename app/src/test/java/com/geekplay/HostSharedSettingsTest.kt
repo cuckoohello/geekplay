@@ -68,6 +68,7 @@ class HostSharedSettingsTest {
         val composition = (RuntimeEnvironment.getApplication() as ProjectionHostApplication).hostComposition()
         HostStore(activity.get(), composition.copy(projectionApplication = application, settingsStore = persistence)).use { store ->
             store.mount(object : HostProtocolCoordinator {
+                override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) = Unit
                 override val protocolId = session.protocolId
                 override val projectionScreenActive = true
                 override fun onCreate(intent: Intent) = Unit
@@ -134,6 +135,7 @@ class HostSharedSettingsTest {
                     ).use { store ->
                         var started = false
                         store.mount(object : HostProtocolCoordinator {
+                            override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) = Unit
                             override val protocolId = protocol
                             override fun onCreate(intent: Intent) {
                                 assertEquals(expected, activity.get().requestedOrientation)

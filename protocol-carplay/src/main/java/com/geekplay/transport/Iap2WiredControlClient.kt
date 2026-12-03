@@ -194,6 +194,7 @@ class Iap2WiredControlClient(
             Iap2LocationMessages.locationInformation(sentence),
             CONTROL_SEND_TIMEOUT_MILLIS,
         )
+        provider.onLocationSent()
         return true
     }
 
@@ -204,6 +205,7 @@ class Iap2WiredControlClient(
         if (provider == null) return false
         return try {
             provider.start().also { started ->
+                provider.onReportingRequested(started)
                 if (!started) onProgress("iap2 location provider did not start")
             }
         } catch (error: Exception) {

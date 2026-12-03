@@ -18,6 +18,7 @@ import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.media.TouchDispatchMetrics
 import com.geekplay.configuration.HostAppearance
+import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.vehicle.DisplaySize
@@ -68,6 +69,7 @@ interface CarLifeSessionObserver {
 }
 
 interface CarLifePresentation : Closeable {
+    fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
     fun replaceSurface(surface: Surface?)
     fun detachSurface(surface: Surface)
     fun sendTouch(
@@ -115,6 +117,7 @@ fun ConnectionMethodKey.carLifeTransportMode(): CarLifeTransportMode =
 
 interface CarLifeWirelessEndpointProvider : Closeable {
     val networkRestoreFailure: CarLifeConnectionException? get() = null
+    val connectedBluetoothDevice: com.geekplay.network.WirelessBluetoothDevice? get() = null
     fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit): String
 }
 
@@ -124,8 +127,9 @@ data class CarLifeLaunchRequest(
     val displaySize: DisplaySize,
     val microphoneEnabled: Boolean = true,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
+    val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
     val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-    val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
+    val targetVideoFrameRate: Int = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE,
     val locationReportingEnabled: Boolean = false,
     val locationSource: VehicleLocationSource? = null,
     val appearance: HostAppearance = HostAppearance.AUTO,
@@ -162,6 +166,7 @@ object CarLifeSessionFactory {
             StandardAndroidNavigationAudioAdapter,
         navigationGuidanceSink: NavigationGuidanceSink? = null,
         speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+        onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
     ): CarLifeSession {
         val appContext = context.applicationContext
         val navigationAudioOutputPlan =
@@ -187,6 +192,11 @@ object CarLifeSessionFactory {
         }
         return DefaultCarLifeSession(
             request = request,
+            onWirelessSessionEstablished = {
+                request.wirelessEndpointProvider?.connectedBluetoothDevice?.let { device ->
+                    onWirelessSessionEstablished(device.address, device.name)
+                }
+            },
             navigationAudioAdapter = navigationAudioAdapter,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
             watchUsbDevice = request.usbDevice?.let { device ->
@@ -206,7 +216,8 @@ object CarLifeSessionFactory {
                     mainMediaAudioBufferDurationMs =
                         request.mainMediaAudioBufferDurationMs,
                     navigationAudioOutputPlan = navigationAudioOutputPlan,
-                    assistantStreamType = speechAudioRoutes.assistant ?: android.media.AudioManager.STREAM_MUSIC,
+                    assistantStreamType = request.audioChannels.assistant ?: speechAudioRoutes.assistant ?: android.media.AudioManager.STREAM_MUSIC,
+                    audioChannels = request.audioChannels,
                 )
             },
             navigationGuidanceSink = navigationGuidanceSink.takeIf { request.hudEnabled },
@@ -333,6 +344,7 @@ internal object CarLifeHandshakeConfigCompiler {
 }
 
 internal interface CarLifeSessionMedia : Closeable {
+    fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
     fun updateNavigationAudioOutputPlan(plan: com.geekplay.platform.android.audio.NavigationAudioOutputPlan): Boolean = false
     fun accept(frame: CarLifeFrame)
     fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
@@ -401,6 +413,7 @@ private class ExecutorCarLifePresentationDispatcher : CarLifePresentationDispatc
 
 internal class DefaultCarLifeSession(
     private val request: CarLifeLaunchRequest,
+    private val onWirelessSessionEstablished: () -> Unit = {},
     private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
     private val handshake: CarLifeHandshake,
     private val openStream: (UsbDevice) -> BlockingDuplexByteStream,
@@ -847,10 +860,13 @@ internal class DefaultCarLifeSession(
     }
 
     private fun reportSessionActive() {
+        var rememberDevice = false
         val observer = synchronized(stateLock) {
+            rememberDevice = !sessionActive && request.connectionMethod == CarLifeConnectionMethods.WIFI_DIRECT
             sessionActive = true
             activePresentation?.observer
         }
+        if (rememberDevice) onWirelessSessionEstablished()
         observer?.onSessionActive()
     }
 
@@ -923,6 +939,14 @@ internal class DefaultCarLifeSession(
                 if (activePresentation === presentation) activePresentation = null
             }
         }
+
+    private fun setMediaMetricsMonitor(
+        presentation: DefaultCarLifePresentation,
+        monitor: com.geekplay.media.MediaMetricsMonitor?,
+    ) = synchronized(operationLock) {
+        if (activePresentation !== presentation || (closeRequested.get() && monitor != null)) return@synchronized
+        media.setMediaMetricsMonitor(monitor)
+    }
 
     private fun sendTouch(
         presentation: DefaultCarLifePresentation,
@@ -1059,6 +1083,10 @@ internal class DefaultCarLifeSession(
         var surface: Surface? = null
         private var retired = false
 
+        override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+            if (!retired) session.setMediaMetricsMonitor(this, monitor)
+        }
+
         override fun replaceSurface(surface: Surface?) {
             if (!retired) session.replaceSurface(this, surface)
         }
@@ -1090,6 +1118,7 @@ internal class DefaultCarLifeSession(
         fun retire() {
             if (retired) return
             retired = true
+            session.setMediaMetricsMonitor(this, null)
             surface?.let(session::detachRetiredSurface)
             surface = null
         }
@@ -1130,5 +1159,3 @@ internal class DefaultCarLifeSession(
         const val HEARTBEAT_INTERVAL_MILLIS = 1_000L
     }
 }
-
-private const val DEFAULT_TARGET_VIDEO_FRAME_RATE = 60

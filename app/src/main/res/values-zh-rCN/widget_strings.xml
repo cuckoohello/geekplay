@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="projection_widget_label">GeekPlay 投屏</string>
+    <string name="projection_widget_unknown">手机投屏</string>
+    <string name="projection_widget_idle">未连接</string>
+    <string name="projection_widget_connecting">连接中</string>
+    <string name="projection_widget_connecting_hint">打开 GeekPlay 查看连接进度</string>
+    <string name="projection_widget_step_device">准备手机</string>
+    <string name="projection_widget_step_network">准备网络</string>
+    <string name="projection_widget_step_authentication">验证连接</string>
+    <string name="projection_widget_step_starting">启动投屏</string>
+    <string name="projection_widget_recovering">打开 GeekPlay 查看恢复进度</string>
+    <string name="projection_widget_connected">已连接</string>
+    <string name="projection_widget_stopping">正在断开</string>
+    <string name="projection_widget_failed">连接失败</string>
+    <string name="projection_widget_unknown_hint">打开 GeekPlay 查看连接状态</string>
+    <string name="projection_widget_open_hint">打开 GeekPlay 连接手机</string>
+    <string name="projection_widget_waiting_usb">等待 USB 手机</string>
+    <string name="projection_widget_return_hint">返回已连接的投屏画面</string>
+    <string name="projection_widget_wait">请稍候</string>
+    <string name="projection_widget_open">打开</string>
+    <string name="projection_widget_return">返回投屏</string>
+    <string name="projection_widget_busy">处理中</string>
+    <string name="projection_widget_cancel">取消</string>
+    <string name="projection_widget_disconnect">断开</string>
+</resources>

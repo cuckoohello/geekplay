@@ -59,8 +59,6 @@
     <string name="carplay_settings_hevc_description">HEVC H.265 视频传输</string>
     <string name="carplay_settings_hevc_software_decoder">HEVC 软件解码器</string>
     <string name="carplay_settings_hevc_software_decoder_description">使用软件 HEVC 解码器</string>
-    <string name="carplay_settings_more_gestures">设置页快捷手势</string>
-    <string name="carplay_settings_more_gestures_description">从左侧边缘单指下滑以打开设置</string>
     <string name="carplay_settings_open_bluetooth">打开系统蓝牙设置</string>
     <string name="carplay_settings_exit_application">退出应用</string>
     <string name="exit_application_confirm_title">退出 GeekPlay？</string>
@@ -131,8 +129,8 @@
     <string name="projection_settings_error_password_nul">热点密码包含 U+0000</string>
     <string name="projection_settings_error_open_password">开放网络的密码必须为空</string>
     <string name="projection_settings_error_secure_password">WPA2/WPA3 密码必须为 8–63 个字符</string>
-    <string name="carplay_settings_hotspot_state_off">关闭</string>
-    <string name="carplay_settings_hotspot_state_stopped">已停止</string>
+    <string name="carplay_settings_hotspot_state_not_in_use">未用于投屏</string>
+    <string name="carplay_settings_network_wired">当前为有线连接</string>
     <string name="carplay_settings_hotspot_state_waiting_wifi">正在等待 Wi-Fi</string>
     <string name="carplay_settings_hotspot_state_waiting_bluetooth">正在等待蓝牙</string>
     <string name="carplay_settings_hotspot_state_starting">正在启动</string>
@@ -143,7 +141,7 @@
     <string name="carplay_settings_hotspot_state_active">已连接</string>
     <string name="carplay_settings_hotspot_state_starting_airplay">正在启动 AirPlay 服务</string>
     <string name="carplay_settings_hotspot_state_error">错误</string>
-    <string name="carplay_settings_hotspot_summary">无线热点：%1$s</string>
+    <string name="carplay_settings_hotspot_summary">%1$s：%2$s</string>
     <string name="carplay_settings_hotspot_ssid_value">SSID：%1$s</string>
     <string name="carplay_settings_hotspot_backend_value">后端：%1$s</string>
     <string name="carplay_settings_hotspot_band_value">频段：%1$s</string>
@@ -262,4 +260,6 @@
     <string name="carlife_recovery_confirm_message">GeekPlay 会先临时测试已校验的投屏控制器候选，成功后才替换系统投屏控制器。车机可能重启。请保持车辆供电并勿关闭应用。</string>
     <string name="carlife_recovery_stopping">正在安全停止 CarLife</string>
     <string name="carlife_recovery_reconnecting">正在重新连接无线 CarLife</string>
+    <string name="carplay_settings_preview_connection_waiting">等待连接</string>
+    <string name="carplay_settings_preview_requested_canvas">请求画布：%1$d × %2$d</string>
 </resources>

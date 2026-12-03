@@ -966,6 +966,7 @@ class ProjectionApplicationTest {
     }
 
     private class FakeCarLifePresentation : CarLifePresentation {
+        override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) = Unit
         override fun replaceSurface(surface: Surface?) = Unit
         override fun detachSurface(surface: Surface) = Unit
         override fun sendTouch(

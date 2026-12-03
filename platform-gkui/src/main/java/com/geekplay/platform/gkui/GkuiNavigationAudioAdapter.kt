@@ -14,6 +14,8 @@ class GkuiNavigationAudioAdapter private constructor(
     private val writeSystemSetting: (String, Int) -> Boolean,
     private val readSystemSetting: (String) -> Int,
 ) : NavigationAudioAdapter {
+    override val supportsPolicyReadback: Boolean get() = true
+
     constructor(context: Context, route: HeadUnitNavigationAudioProfile) : this(
         route = route,
         writeSystemSetting = { key, value ->

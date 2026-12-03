@@ -129,8 +129,23 @@ class WirelessProjectionAutoStartPolicyTest {
     ): ConnectionMethodKey? =
         wirelessProjectionAutoStartDecision(
             phase = phase,
-            selectedMethod = method,
+            device = com.geekplay.configuration.WirelessAutoConnectDevice("AA:BB:CC:DD:EE:01", "My phone", method),
             policyMethod = policyMethod,
-            policyAllowsStart = allowed,
-        )
+            methodEnabled = allowed,
+            connectedAddresses = setOf("AA:BB:CC:DD:EE:01"),
+        )?.method
+
+    @Test fun anotherConnectedBluetoothPhoneDoesNotStartTheRememberedDevice() {
+        val device = com.geekplay.configuration.WirelessAutoConnectDevice("AA:BB:CC:DD:EE:01", "Known iPhone", CarPlayConnectionMethods.WIRELESS)
+        assertEquals(null, wirelessProjectionAutoStartDecision(ProjectionPhase.IDLE, device,
+            CarPlayConnectionMethods.WIRELESS, true, setOf("AA:BB:CC:DD:EE:02")))
+        assertEquals(device, wirelessProjectionAutoStartDecision(ProjectionPhase.IDLE, device,
+            CarPlayConnectionMethods.WIRELESS, true, setOf("aa:bb:cc:dd:ee:01")))
+    }
+
+    @Test fun disconnectedAndIntermediateBluetoothStatesAreDistinctFromConnected() {
+        assertEquals(false, androidBluetoothConnectionState(Intent(BluetoothDevice.ACTION_ACL_DISCONNECTED)))
+        assertEquals(null, androidBluetoothConnectionState(Intent(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            .putExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_CONNECTING)))
+    }
 }

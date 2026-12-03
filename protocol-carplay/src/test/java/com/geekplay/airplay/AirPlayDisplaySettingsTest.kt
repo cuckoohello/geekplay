@@ -5,6 +5,17 @@ import org.junit.Test
 
 class AirPlayDisplaySettingsTest {
     @Test
+    fun frameRateDefaultsTo30AndSupports15Through60() {
+        assertEquals(30, AirPlayDisplayConfig(1920, 720).fps)
+        assertEquals(15, AirPlayDisplaySettings.sanitizeFps(0))
+        assertEquals(20, AirPlayDisplaySettings.sanitizeFps(18))
+        assertEquals(25, AirPlayDisplaySettings.sanitizeFps(25))
+        assertEquals(60, AirPlayDisplaySettings.sanitizeFps(100))
+        assertEquals(0, AirPlayDisplaySettings.fpsProgress(15))
+        assertEquals(9, AirPlayDisplaySettings.fpsProgress(60))
+    }
+
+    @Test
     fun maximumObservedWidthScalesPhysicalSizeWithCurrentActivityWidth() {
         val size = AirPlayDisplaySettings.resolvePhysicalSizeMm(
             currentWidthPixels = 768,

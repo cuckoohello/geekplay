@@ -2,6 +2,7 @@ package com.geekplay.ui.geekplay
 
 import android.content.Context
 import com.geekplay.configuration.ProductIdentity
+import com.geekplay.configuration.HostAppearance
 import com.geekplay.ui.host.BaseHostUiShell
 import com.geekplay.ui.host.HostConnectionCommand
 import com.geekplay.ui.host.HostConnectionHomeUi
@@ -13,6 +14,12 @@ import com.geekplay.ui.host.HostUiCallbacks
 import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostWaitingUi
+
+internal fun geekPlayHostPalette(context: Context, appearance: HostAppearance): HostSettingsPalette =
+    geekPlayHostPalette(appearance.resolveDark(
+        context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    ))
 
 fun geekPlayHostPalette(dark: Boolean): HostSettingsPalette =
     if (dark) {
@@ -68,20 +75,21 @@ class GeekPlayHostUiShell(
     context = context,
     settingsUi = settingsView,
     callbacks = callbacks,
-    waitingUi = HostConnectionHomeUi(
+    waitingUiFactory = { palette -> HostConnectionHomeUi(
         context = context,
         productDisplayName = productIdentity.displayName,
         palette = palette,
         onOpenSettings = callbacks.onOpenSettings,
         onRetryConnection = callbacks.onRetryConnection,
         onConnectionCommand = callbacks.commands.connection,
+        onOpenSoftwareUpdates = callbacks.onOpenSoftwareUpdates,
         onSetupAction = { action ->
             when (action) {
                 HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS ->
                     callbacks.commands.maintenance(HostMaintenanceCommand.OpenBluetoothSettings)
             }
         },
-    ),
+    ) },
     palette = palette,
     videoOutput = videoOutput,
 )

@@ -1,19 +1,19 @@
 package com.geekplay
 
-import android.view.View
-import android.view.WindowManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@Suppress("DEPRECATION")
 class HostSystemBarsTest {
     @Test
-    fun settingsKeepSystemBarsVisible() {
-        assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
-            settingsOpen = true, configuredHideTopBar = true, configuredHideBottomBar = true,
-        ))
+    fun settingsUseTheConfiguredBarsEvenWithoutAnActiveConnection() {
+        for (top in listOf(false, true)) for (bottom in listOf(false, true)) {
+            for (active in listOf(false, true)) {
+                assertEquals(HostSystemBarsVisibility(top, bottom), resolveHostSystemBarsVisibility(
+                    settingsOpen = true, configuredHideTopBar = top, configuredHideBottomBar = bottom,
+                    connectionActive = active,
+                ))
+            }
+        }
     }
 
     @Test
@@ -31,57 +31,4 @@ class HostSystemBarsTest {
         ))
     }
 
-    @Test
-    fun hiddenBarsUsePreRFullscreenLayoutWithoutInsets() {
-        val plan = preRSystemBarsPlan(
-            hideTopBar = true,
-            hideBottomBar = true,
-        )
-
-        assertTrue(plan.addedWindowFlags.has(WindowManager.LayoutParams.FLAG_FULLSCREEN))
-        assertTrue(plan.addedWindowFlags.has(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS))
-        assertEquals(0, plan.clearedWindowFlags)
-        assertTrue(plan.systemUiVisibility.has(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN))
-        assertTrue(plan.systemUiVisibility.has(View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION))
-        assertTrue(plan.systemUiVisibility.has(View.SYSTEM_UI_FLAG_FULLSCREEN))
-        assertTrue(plan.systemUiVisibility.has(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION))
-        assertTrue(plan.systemUiVisibility.has(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY))
-    }
-
-    @Test
-    fun visibleBarsClearPreRFullscreenLayout() {
-        val plan = preRSystemBarsPlan(
-            hideTopBar = false,
-            hideBottomBar = false,
-        )
-
-        assertEquals(0, plan.addedWindowFlags)
-        assertTrue(plan.clearedWindowFlags.has(WindowManager.LayoutParams.FLAG_FULLSCREEN))
-        assertTrue(plan.clearedWindowFlags.has(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS))
-        assertEquals(View.SYSTEM_UI_FLAG_LAYOUT_STABLE, plan.systemUiVisibility)
-    }
-
-    @Test
-    fun partiallyHiddenBarsNeverRetainThePreRNoLimitsFallback() {
-        val topOnly = preRSystemBarsPlan(
-            hideTopBar = true,
-            hideBottomBar = false,
-        )
-        val bottomOnly = preRSystemBarsPlan(
-            hideTopBar = false,
-            hideBottomBar = true,
-        )
-
-        assertTrue(topOnly.addedWindowFlags.has(WindowManager.LayoutParams.FLAG_FULLSCREEN))
-        assertTrue(topOnly.clearedWindowFlags.has(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS))
-        assertTrue(topOnly.systemUiVisibility.has(View.SYSTEM_UI_FLAG_FULLSCREEN))
-        assertFalse(topOnly.systemUiVisibility.has(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION))
-
-        assertTrue(bottomOnly.clearedWindowFlags.has(WindowManager.LayoutParams.FLAG_FULLSCREEN))
-        assertTrue(bottomOnly.clearedWindowFlags.has(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS))
-        assertFalse(bottomOnly.systemUiVisibility.has(View.SYSTEM_UI_FLAG_FULLSCREEN))
-        assertTrue(bottomOnly.systemUiVisibility.has(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION))
-    }
-
-    private fun Int.has(flag: Int): Boolean = this and flag == flag
 }

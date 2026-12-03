@@ -240,6 +240,8 @@ data class Iap2DeviceTransportIdentifier(
 
 /** Typed codecs for power and subscription requests used during bring-up. */
 object Iap2ControlMessages {
+    const val ROUTE_GUIDANCE_COMPONENT_ID = 42
+
     fun powerSourceUpdate(
         availableCurrentMilliAmps: Int,
         charging: Boolean? = null,
@@ -263,7 +265,11 @@ object Iap2ControlMessages {
                 listOf(0, 1, 2, 3, 7).forEach(::void)
             }
         },
-        Iap2Messages.build(Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES) {},
+        Iap2Messages.build(Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES) {
+            u16(0, ROUTE_GUIDANCE_COMPONENT_ID)
+            void(1)
+            void(2)
+        },
         Iap2Messages.build(Iap2Endpoints.START_POWER_UPDATES) {
             void(4)
             void(5)

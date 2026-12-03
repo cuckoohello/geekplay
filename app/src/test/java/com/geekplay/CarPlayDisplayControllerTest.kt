@@ -88,6 +88,7 @@ class CarPlayDisplayControllerTest {
     }
 
     private class RecordingShell(context: Context) : HostUiShell {
+        override var debugLogsCollapsed = false
         override val root = android.widget.FrameLayout(context)
         override val videoView = root
         override var videoContentBounds: android.graphics.RectF? = null
@@ -95,6 +96,7 @@ class CarPlayDisplayControllerTest {
 
         override fun render(state: HostUiState) = Unit
         override fun renderSettings(state: HostSettingsUiState) = Unit
+        override fun setPalette(palette: com.geekplay.ui.host.HostSettingsPalette) = Unit
         override fun setVideoSurfaceListener(listener: HostVideoSurfaceListener?) = Unit
         override fun setVideoGeometry(geometry: HostVideoGeometry?) {
             this.geometry = geometry

@@ -178,6 +178,7 @@ class CarLifeSessionCryptoDispatchTest {
     }
 
     private class Media : CarLifeSessionMedia {
+        override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) = Unit
         val frames = CopyOnWriteArrayList<CarLifeFrame>()
         val video = CountDownLatch(1)
         override fun accept(frame: CarLifeFrame) {

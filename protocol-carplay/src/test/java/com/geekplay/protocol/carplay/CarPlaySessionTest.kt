@@ -31,6 +31,41 @@ import sun.misc.Unsafe
 
 class CarPlaySessionTest {
     @Test
+    fun onlyAnEstablishedWirelessSessionIsRememberedAndPresentationReplaysDoNotEnrollAgain() {
+        val runtime = FakeRuntime()
+        val address = "AA:BB:CC:DD:EE:01"
+        val remembered = mutableListOf<Pair<String, String?>>()
+        val request = testRequest().copy(connectionMethod = CarPlayConnectionMethods.WIRELESS,
+            preferredWirelessDeviceAddress = address)
+        val session = DefaultCarPlaySession(initialRequest = request, createRuntime = { runtime },
+            recoveryScheduler = FakeRecoveryScheduler(), onWirelessSessionEstablished = { a, n -> remembered += a to n })
+        try {
+            session.start()
+            assertTrue(remembered.isEmpty())
+            val peer = uninitializedAirPlaySession()
+            runtime.uiListener.onDeviceInfo(peer, com.geekplay.airplay.AirPlayDeviceInfo("My iPhone", "id", "mac", "iPhone"))
+            runtime.uiListener.onSessionActive(peer)
+            assertEquals(listOf(address to "My iPhone"), remembered)
+            session.attachPresentation(object : CarPlaySessionObserver {})
+            runtime.uiListener.onSessionActive(peer)
+            assertEquals(1, remembered.size)
+        } finally { session.closeAndAwait(1_000) }
+    }
+
+    @Test
+    fun wiredSessionNeverEntersTheWirelessAutoConnectList() {
+        val runtime = FakeRuntime()
+        var writes = 0
+        val session = DefaultCarPlaySession(initialRequest = testRequest(), createRuntime = { runtime },
+            recoveryScheduler = FakeRecoveryScheduler(), onWirelessSessionEstablished = { _, _ -> writes++ })
+        try {
+            session.start()
+            runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
+            assertEquals(0, writes)
+        } finally { session.closeAndAwait(1_000) }
+    }
+
+    @Test
     fun bluetoothSessionDeclinesMediaBeforeRoutingButRetainsVoiceAndKnob() {
         val runtime = FakeRuntime()
         val session = DefaultCarPlaySession(

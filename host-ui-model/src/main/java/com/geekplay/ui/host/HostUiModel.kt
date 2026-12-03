@@ -283,6 +283,9 @@ data class HostUiState(
     val projection: ProjectionSettings,
     val connection: HostConnectionUiState = HostConnectionUiState(),
     val mediaMuted: Boolean = false,
+    val appUpdate: HostAppUpdateUiState = HostAppUpdateUiState(),
+    val returnMethod: com.geekplay.configuration.ProjectionReturnMethod =
+        com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,
 ) {
     val protocolChoices: List<HostProtocolChoice> =
         connection.protocolChoices(projection)
@@ -295,7 +298,11 @@ fun HostConnectionUiState.allowsSettingsChange(
     currentHost: HostSettings,
 ): Boolean {
     if (command == HostSettingsCommand.Save || command == HostSettingsCommand.Cancel ||
-        command == HostSettingsCommand.Persist) return true
+        command == HostSettingsCommand.Persist || command == HostSettingsCommand.EndTransientInteraction ||
+        command == HostSettingsCommand.StopAudioChannelSample ||
+        command is HostSettingsCommand.ObserveLocationPage ||
+        command is HostSettingsCommand.ForgetAutoConnectDevice) return true
+    if (command is HostSettingsCommand.ChangeAutomaticUpdateCheck) return true
     if (phase == HostConnectionPhase.CONNECTING || phase == HostConnectionPhase.STOPPING) return false
     if (phase != HostConnectionPhase.CONNECTED && !disconnectEnabled) return true
     return when (command) {
@@ -309,6 +316,9 @@ fun HostConnectionUiState.allowsSettingsChange(
 }
 
 sealed interface HostSettingsCommand : HostUiCommand {
+    data class ChangeAutomaticUpdateCheck(val enabled: Boolean) : HostSettingsCommand
+    data class ForgetAutoConnectDevice(val protocolId: ProtocolId, val bluetoothAddress: String) : HostSettingsCommand
+
     data class SetProtocolEnabled(
         val protocolId: ProtocolId,
         val enabled: Boolean,
@@ -327,6 +337,17 @@ sealed interface HostSettingsCommand : HostUiCommand {
     data class ChangeAudio(
         val value: ProjectionAudioSettings,
     ) : HostSettingsCommand
+
+    data class SelectAudioChannel(
+        val role: com.geekplay.vehicle.audio.AudioOutputRole,
+        val channel: Int,
+    ) : HostSettingsCommand {
+        init { require(channel in 1..20) }
+    }
+
+    data object StopAudioChannelSample : HostSettingsCommand
+
+    data class ObserveLocationPage(val visible: Boolean) : HostSettingsCommand
 
     data class ChangeLocation(
         val value: ProjectionLocationSettings,
@@ -363,6 +384,9 @@ sealed interface HostSettingsCommand : HostUiCommand {
     data object Save : HostSettingsCommand
 
     data object Cancel : HostSettingsCommand
+
+    /** Leaving a settings page stops any temporary capture or key-learning interaction. */
+    data object EndTransientInteraction : HostSettingsCommand
 }
 
 sealed interface HostConnectionCommand : HostUiCommand {
@@ -417,6 +441,13 @@ sealed interface HostVehicleCommand : HostUiCommand {
 }
 
 sealed interface HostMaintenanceCommand : HostUiCommand {
+    data object CheckAppUpdate : HostMaintenanceCommand
+    data object DownloadAppUpdate : HostMaintenanceCommand
+    data object InstallAppUpdate : HostMaintenanceCommand
+    data object CopyHeadUnitInfo : HostMaintenanceCommand
+    data object TestHardwareHevc : HostMaintenanceCommand
+    data object OpenLanguageSettings : HostMaintenanceCommand
+
     data object OpenBluetoothSettings : HostMaintenanceCommand
 
     data object OpenApplicationSettings : HostMaintenanceCommand

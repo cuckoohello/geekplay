@@ -30,6 +30,7 @@ data class HostSettingsGroup(
     val id: String,
     val title: String,
     val note: String?,
+    val scopeLabel: String? = null,
     val render: (LinearLayout) -> Unit,
 ) {
     init {
@@ -58,36 +59,17 @@ class HostSettingsGroupCatalog(
             HostSettingsCategory.SYSTEM -> systemGroups()
         }
 
-    private fun connectionGroups(): List<HostSettingsGroup> =
-        buildList {
-            if (pages.connectionStatusPresent()) {
-                add(
-                    group(
-                        id = "connection-status",
-                        title = R.string.host_settings_group_connection_status,
-                        note = null,
-                    ) { pages.addConnectionStatus(it) },
-                )
-            }
-            pages.connectionProtocolChoices().forEach { choice ->
-                add(
-                    group(
-                        id = "protocol-${choice.protocol.value}",
-                        title = choice.displayName,
-                        note = pages.protocolGroupNote(choice.protocol),
-                    ) { pages.addProtocolConnectionSettings(it, choice) },
-                )
-            }
-            if (pages.sharedWirelessPresent()) {
-                add(
-                    group(
-                        id = "wireless-network",
-                        title = R.string.host_settings_group_wireless,
-                        note = R.string.host_settings_group_wireless_note,
-                    ) { pages.addSharedWireless(it) },
-                )
-            }
+    private fun connectionGroups(): List<HostSettingsGroup> = buildList {
+        pages.connectionProtocolChoices().forEach { choice ->
+            add(group("protocol-${choice.protocol.value}", choice.displayName, pages.protocolGroupNote(choice.protocol)) {
+                pages.addProtocolConnectionSettings(it, choice)
+            })
         }
+        add(group("connection-status", R.string.host_settings_group_connection_status, R.string.host_settings_group_connection_status_note, context.getString(R.string.host_settings_scope_current)) {
+            pages.addConnectionStatus(it)
+            if (pages.sharedWirelessPresent()) pages.addSharedWireless(it)
+        })
+    }
 
     private fun drivingGroups(): List<HostSettingsGroup> =
         buildList {
@@ -97,6 +79,7 @@ class HostSettingsGroupCatalog(
                         id = "driving-side",
                         title = R.string.host_settings_driving_side,
                         note = R.string.host_settings_group_driving_side_note,
+                        scopeLabel = pages.selectedProtocolDisplayName(),
                     ) { pages.addDrivingSide(it) },
                 )
             }
@@ -122,7 +105,7 @@ class HostSettingsGroupCatalog(
                 ) { pages.addLocation(it) },
             )
             if (pages.hudPresent()) {
-                add(group("hud", R.string.host_settings_hud, null) { pages.addHud(it) })
+                add(group("hud", R.string.host_settings_hud, R.string.host_settings_group_hud_note, context.getString(R.string.host_settings_scope_vehicle)) { pages.addHud(it) })
             }
             if (pages.vehicleLightingPresent()) {
                 add(
@@ -130,6 +113,7 @@ class HostSettingsGroupCatalog(
                         id = "vehicle-lighting",
                         title = R.string.host_settings_group_lighting,
                         note = R.string.host_settings_group_lighting_note,
+                        scopeLabel = context.getString(R.string.host_settings_scope_vehicle),
                     ) { pages.addVehicleLighting(it) },
                 )
             }
@@ -141,34 +125,39 @@ class HostSettingsGroupCatalog(
                 id = "appearance",
                 title = R.string.host_settings_group_appearance,
                 note = R.string.host_settings_group_appearance_note,
-            ) { pages.addAppearance(it) },
+            ) { pages.addAppearance(it); pages.addFullscreen(it) },
         )
         add(
             group(
                 id = "projection-quality",
                 title = R.string.host_settings_group_display_quality,
                 note = R.string.host_settings_group_display_quality_note,
+                scopeLabel = if (pages.protocolSectionPresent(HostProtocolSettingsSection.DISPLAY)) {
+                    pages.selectedProtocolDisplayName()?.let {
+                        context.getString(R.string.host_settings_scope_shared_display, it)
+                    }
+                } else context.getString(R.string.host_settings_scope_shared),
             ) {
                 pages.addProjectionQuality(it)
-                pages.addProtocolDisplay(it, includeAdvancedCodec = true)
+                pages.addProtocolDisplay(it, includeAdvancedCodec = false)
             },
         )
+        pages.protocolSectionTitle(HostProtocolSettingsSection.DISPLAY_LAYOUT)?.let { title ->
+            add(group("display-layout", title, context.getString(R.string.host_settings_group_display_layout_note), pages.selectedProtocolDisplayName()) {
+                pages.addProtocolLayout(it)
+            })
+        }
         if (pages.protocolSectionPresent(HostProtocolSettingsSection.SAFE_AREA)) {
             add(
                 group(
                     id = "safe-area",
                     title = R.string.host_settings_safe_area,
                     note = R.string.host_settings_group_safe_area_note,
+                    scopeLabel = pages.selectedProtocolDisplayName(),
                 ) { pages.addSafeArea(it) },
             )
         }
-        add(
-            group(
-                id = "system-bars",
-                title = R.string.host_settings_group_system_bars,
-                note = R.string.host_settings_group_system_bars_note,
-            ) { pages.addFullscreen(it) },
-        )
+
     }
 
     private fun soundGroups(): List<HostSettingsGroup> = buildList {
@@ -179,13 +168,14 @@ class HostSettingsGroupCatalog(
                 note = R.string.host_settings_group_audio_note,
             ) { pages.addAudioMixing(it) },
         )
-        if (pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO_OUTPUT)) {
+        run {
             add(
                 group(
                     id = "audio-output",
                     title = R.string.host_settings_group_audio_output,
                     note = R.string.host_settings_group_audio_output_note,
-                ) { pages.addAudioChannelMapping(it) },
+                    scopeLabel = context.getString(R.string.host_settings_scope_shared),
+                ) { pages.addAudioChannelMapping(it); pages.addAudioChannels(it) },
             )
         }
         if (pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)) {
@@ -194,89 +184,45 @@ class HostSettingsGroupCatalog(
                     id = "microphone",
                     title = R.string.host_settings_group_microphone,
                     note = R.string.host_settings_group_microphone_note,
+                    scopeLabel = pages.selectedProtocolDisplayName(),
                 ) { pages.addAudioOutput(it) },
             )
         }
     }
 
-    private fun systemGroups(): List<HostSettingsGroup> =
-        buildList {
-            add(
-                group(
-                    id = "language",
-                    title = R.string.host_settings_group_language,
-                    note = R.string.host_settings_group_language_note,
-                ) { pages.addLanguage(it) },
-            )
-            if (pages.protocolSectionPresent(HostProtocolSettingsSection.IDENTITY)) {
-                add(
-                    group(
-                        id = "identity",
-                        title = R.string.host_settings_group_identity,
-                        note = R.string.host_settings_group_identity_note,
-                    ) { pages.addIdentity(it) },
-                )
-            }
-            add(
-                group(
-                    id = "startup",
-                    title = R.string.host_settings_startup,
-                    note = R.string.host_settings_group_startup_note,
-                ) { pages.addStartup(it) },
-            )
-            if (pages.headUnitStatusPresent()) {
-                add(
-                    group(
-                        id = "head-unit-status",
-                        title = R.string.host_settings_group_head_unit_status,
-                        note = R.string.host_settings_group_diagnostics_note,
-                    ) { pages.addHeadUnitStatus(it) },
-                )
-            }
-            add(
-                group(
-                    id = "local-tools",
-                    title = R.string.host_settings_group_local_tools,
-                    note = null,
-                ) { pages.addLocalTools(it) },
-            )
-            if (pages.protocolSectionPresent(HostProtocolSettingsSection.ADVANCED)) {
-                add(
-                    group(
-                        id = "advanced",
-                        title = R.string.host_settings_group_advanced,
-                        note = R.string.host_settings_group_advanced_note,
-                    ) { pages.addAdvanced(it) },
-                )
-            }
-            add(
-                group(
-                    id = "about",
-                    title = R.string.host_settings_group_about,
-                    note = R.string.host_settings_group_about_note,
-                ) { pages.addAbout(it, includeExit = false) },
-            )
-            if (pages.exitPresent()) {
-                add(
-                    group(
-                        id = "exit",
-                        title = R.string.host_settings_group_exit,
-                        note = R.string.host_settings_group_exit_note,
-                    ) { pages.addExit(it) },
-                )
-            }
+    private fun systemGroups(): List<HostSettingsGroup> = buildList {
+        if (pages.headUnitInformationPresent()) {
+            add(group("head-unit-info", R.string.host_device_info, R.string.host_device_info_note,
+                context.getString(R.string.host_device_scope)) { pages.addHeadUnitInformation(it) })
         }
+        add(group("startup", R.string.host_settings_startup, R.string.host_settings_group_startup_note) { pages.addStartup(it) })
+        if (pages.protocolSectionPresent(HostProtocolSettingsSection.IDENTITY)) {
+            add(group("identity", R.string.host_settings_group_identity, R.string.host_settings_group_identity_note, pages.selectedProtocolDisplayName()) { pages.addIdentity(it) })
+        }
+        add(group("language", R.string.host_settings_group_language, R.string.host_settings_group_language_note) { pages.addLanguage(it) })
+        if (pages.headUnitStatusPresent()) {
+            add(group("head-unit-status", R.string.host_settings_group_head_unit_status, R.string.host_settings_group_diagnostics_note, context.getString(R.string.host_settings_scope_vehicle)) { pages.addHeadUnitStatus(it) })
+        }
+        add(group("local-tools", R.string.host_settings_group_local_tools, R.string.host_settings_group_local_tools_note) { pages.addLocalTools(it) })
+        if (pages.protocolSectionPresent(HostProtocolSettingsSection.ADVANCED)) {
+            add(group("advanced", R.string.host_settings_group_advanced, R.string.host_settings_group_advanced_note, pages.selectedProtocolDisplayName()) { pages.addAdvanced(it) })
+        }
+        add(group("software-update", R.string.host_update_title, R.string.host_update_group_note, null) { pages.addSoftwareUpdate(it) })
+        add(group("about", R.string.host_settings_group_about, R.string.host_settings_group_about_note, null) { pages.addAbout(it, includeExit = true) })
+    }
 
     private fun group(
         id: String,
         title: Int,
         note: Int?,
+        scopeLabel: String? = context.getString(R.string.host_settings_scope_shared),
         render: (android.widget.LinearLayout) -> Unit,
     ): HostSettingsGroup =
         HostSettingsGroup(
             id = id,
             title = context.getString(title),
             note = note?.let(context::getString),
+            scopeLabel = scopeLabel,
             render = render,
         )
 
@@ -285,7 +231,8 @@ class HostSettingsGroupCatalog(
         id: String,
         title: String,
         note: String?,
+        scopeLabel: String? = null,
         render: (android.widget.LinearLayout) -> Unit,
     ): HostSettingsGroup =
-        HostSettingsGroup(id = id, title = title, note = note, render = render)
+        HostSettingsGroup(id = id, title = title, note = note, scopeLabel = scopeLabel, render = render)
 }

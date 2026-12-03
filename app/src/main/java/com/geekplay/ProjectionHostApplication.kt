@@ -15,6 +15,7 @@ import com.geekplay.platform.byd.BydHeadUnitPlatformRegistration
 import com.geekplay.platform.gkui.GkuiHeadUnitPlatformRegistration
 import com.geekplay.platform.host.HeadUnitPlatformComposition
 import com.geekplay.platform.host.HeadUnitPlatformRouter
+import com.geekplay.platform.host.HeadUnitBuildIdentity
 import com.geekplay.platform.host.ResolvedHeadUnitRegistration
 import com.geekplay.platform.host.compileHeadUnitPlatformPlan
 import com.geekplay.platform.host.standardHeadUnitPlatformComposition
@@ -45,8 +46,11 @@ class ProjectionHostApplication : Application() {
     private var platformConnectionObservation: java.io.Closeable? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val resolvedHeadUnitRegistration: ResolvedHeadUnitRegistration by lazy {
-        headUnitPlatformRouter.resolve(this)
+        headUnitPlatformRouter.resolve(this, headUnitBuildIdentity)
     }
+    internal val headUnitBuildIdentity by lazy { HeadUnitBuildIdentity.read() }
+    internal val vehicleLocationSource by lazy { com.geekplay.platform.android.location.AndroidVehicleLocationSource(this) }
+    internal val locationSharing = LocationSharingState()
     internal val resolvedHeadUnitProfile: ResolvedHeadUnitProfile by lazy {
         resolvedHeadUnitRegistration.profile
     }
@@ -152,10 +156,36 @@ class ProjectionHostApplication : Application() {
             settings = { settingsStore.load().product },
             registrations = protocolRegistrations,
             bluetoothFactory = wirelessBluetoothFactory,
+            devices = wirelessAutoConnectDevices,
+            callbackExecutor = Executor { mainHandler.post(it) },
+            reloadDiscovery = { method -> connectionDiscoveryController.reloadCached(method) },
             worker = Executors.newSingleThreadExecutor { task ->
                 Thread(task, "projection-auto-start").apply { isDaemon = true }
             },
         )
+    }
+
+    internal val wirelessAutoConnectDevices by lazy { WirelessAutoConnectDeviceStore(settingsStore) }
+
+    private val appUpdateWorker by lazy {
+        Executors.newSingleThreadExecutor { task -> Thread(task, "app-updates").apply { isDaemon = true } }
+    }
+    internal val appUpdateController by lazy {
+        com.geekplay.update.AppUpdateController(
+            this, com.geekplay.update.AppUpdateManager(this), appUpdateWorker,
+            Executor { mainHandler.post(it) },
+        )
+    }
+
+    private fun rememberWirelessSession(method: com.geekplay.projection.ConnectionMethodKey, address: String, name: String?) {
+        try {
+            wirelessAutoConnectDevices.rememberEstablishedSession(method, address, name)
+        } catch (error: Exception) {
+            android.util.Log.w("ProjectionAutoStart", "Could not save established wireless device", error)
+            mainHandler.post {
+                android.widget.Toast.makeText(this, com.geekplay.ui.host.R.string.host_settings_auto_devices_save_failed, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     internal fun hostComposition(): HostComposition = HostComposition(
@@ -177,6 +207,19 @@ class ProjectionHostApplication : Application() {
         hudSupported = headUnitPlatform.projection.navigationGuidanceSink != null,
         wirelessBluetoothFactory = wirelessBluetoothFactory,
         displayProfile = resolvedHeadUnitProfile.profile.display,
+        headUnitBuildIdentity = headUnitBuildIdentity,
+        headUnitProfile = resolvedHeadUnitProfile.profile,
+        locationSource = vehicleLocationSource,
+        locationReporting = locationSharing,
+        wirelessAutoConnectDevices = wirelessAutoConnectDevices,
+        appUpdateController = appUpdateController,
+        audioChannelDefaults = com.geekplay.vehicle.audio.AudioOutputChannels(
+            media = android.media.AudioManager.STREAM_MUSIC,
+            navigation = resolvedHeadUnitProfile.profile.audio.navigation?.streamType?.takeIf { it in 1..20 }
+                ?: android.media.AudioManager.STREAM_MUSIC,
+            assistant = resolvedHeadUnitProfile.profile.audio.assistantStreamType?.takeIf { it in 1..20 },
+            phone = resolvedHeadUnitProfile.profile.audio.phoneStreamType?.takeIf { it in 1..20 },
+        ),
     )
 
     val projectionApplication: ProjectionApplication by lazy {
@@ -188,6 +231,9 @@ class ProjectionHostApplication : Application() {
                 context = applicationContext,
                 platform = headUnitPlatform,
                 retainedNetworkOwner = networkOwner,
+                locationSource = vehicleLocationSource,
+                locationReportingObserver = locationSharing::newObserver,
+                onWirelessSessionEstablished = ::rememberWirelessSession,
             ),
         )
         ProjectionApplication(
@@ -205,8 +251,13 @@ class ProjectionHostApplication : Application() {
             resolvedHeadUnitRegistration.registration?.observe(
                 this,
                 resolvedHeadUnitProfile.profile,
-                wirelessProjectionAutoStartCoordinator::onTrustedBluetoothConnected,
+                { connected ->
+                    if (connected) wirelessProjectionAutoStartCoordinator.onTrustedBluetoothConnected()
+                    else wirelessProjectionAutoStartCoordinator.onTrustedBluetoothDisconnected()
+                },
             )
+        projectionApplication.observeUserDisconnect(wirelessProjectionAutoStartCoordinator::onUserDisconnected)
+        wirelessProjectionAutoStartCoordinator.onTrustedBluetoothConnected()
         val vehicleInput = VehicleInputSink { input ->
             val store = foregroundHost?.hostStore
             if (store != null) {

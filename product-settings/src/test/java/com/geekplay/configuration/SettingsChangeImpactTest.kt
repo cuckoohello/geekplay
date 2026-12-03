@@ -9,10 +9,23 @@ import org.junit.Test
 
 class SettingsChangeImpactTest {
     @Test
+    fun audioChannelChangesRequireANewSessionNotAMixingHotUpdate() {
+        val before = testProductSettings()
+        val after = before.copy(audio = before.audio.copy(channels = before.audio.channels.with(com.geekplay.vehicle.audio.AudioOutputRole.MEDIA, 6)))
+        assertEquals(SettingsChangeImpact(true, false), evaluateSettingsChange(before, after))
+    }
+    @Test
+    fun returnMethodIsAHostOnlyChangeWithoutAProjectionRestart() {
+        val before = testProductSettings()
+        val after = before.copy(host = before.host.copy(returnMethod = ProjectionReturnMethod.THREE_FINGER_SWIPE))
+        assertEquals(SettingsChangeImpact(false, false), evaluateSettingsChange(before, after))
+    }
+
+    @Test
     fun voiceKeyTakeoverDoesNotRestartTheProjectionOrRemountItsUi() {
         val before = testProductSettings()
         val after = before.copy(host = before.host.copy(voiceKeyTakeoverEnabled = false))
-        assertEquals(SettingsChangeImpact(false, false, false), evaluateSettingsChange(before, after))
+        assertEquals(SettingsChangeImpact(false, false), evaluateSettingsChange(before, after))
     }
 
     @Test
@@ -36,7 +49,7 @@ class SettingsChangeImpactTest {
     }
 
     @Test
-    fun appearanceChangeRemountsWithoutRestartingProjection() {
+    fun appearanceChangeDoesNotRequireAnyProjectionRuntimeChange() {
         val previous = testProductSettings()
         val next = previous.copy(
             host = previous.host.copy(appearance = HostAppearance.LIGHT),
@@ -44,8 +57,7 @@ class SettingsChangeImpactTest {
 
         val impact = evaluateSettingsChange(previous, next)
 
-        assertTrue(impact.remountHostUi)
-        assertFalse(impact.restartProjection)
+        assertEquals(SettingsChangeImpact(false, false), impact)
     }
 
     @Test
@@ -61,7 +73,6 @@ class SettingsChangeImpactTest {
 
         val impact = evaluateSettingsChange(previous, next)
 
-        assertFalse(impact.remountHostUi)
         assertFalse(impact.restartProjection)
     }
 
@@ -82,7 +93,6 @@ class SettingsChangeImpactTest {
 
         val impact = evaluateSettingsChange(previous, next)
 
-        assertFalse(impact.remountHostUi)
         assertTrue(impact.restartProjection)
     }
 
@@ -134,7 +144,6 @@ class SettingsChangeImpactTest {
 
         val impact = evaluateSettingsChange(previous, next)
 
-        assertFalse(impact.remountHostUi)
         assertFalse(impact.restartProjection)
     }
 

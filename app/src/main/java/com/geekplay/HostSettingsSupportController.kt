@@ -3,6 +3,16 @@ package com.geekplay
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import com.geekplay.platform.android.location.AndroidVehicleLocationSource
+import com.geekplay.platform.android.location.AndroidLocationAvailability
+import com.geekplay.ui.host.HostHevcTestStatus
+import com.geekplay.ui.host.HostLocationUiState
+import com.geekplay.ui.host.HostLocationStatus
+import com.geekplay.ui.host.HostLocationProvider
+import com.geekplay.ui.host.HostLocationSharingStatus
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.ui.host.HostDaytimeRunningLightUiState
@@ -13,6 +23,7 @@ import java.io.Closeable
 internal data class HostSettingsSupportUiState(
     val daytimeRunningLight: HostDaytimeRunningLightUiState,
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceUiState,
+    val audioChannelSample: com.geekplay.ui.host.HostAudioChannelSampleUiState,
 )
 
 /**
@@ -27,11 +38,35 @@ internal class HostSettingsSupportController(
     private val daytimeRunningLight: DaytimeRunningLightCoordinator,
     private val maintenance: ProjectionControllerMaintenanceCoordinator,
     private val projectionPhase: () -> ProjectionPhase,
+    private val locationSource: AndroidVehicleLocationSource? = null,
+    private val locationReporting: LocationSharingState? = null,
 ) : Closeable {
     private val lock = Any()
     private val observers = linkedSetOf<() -> Unit>()
     private val sourceObservations: List<Closeable>
     private var closed = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var locationPageVisible = false
+    private var locationForeground = true
+    private var locationEnabled = false
+    private var locationPreview: Closeable? = null
+    private var locationAttempted = false
+    private val locationTick = object : Runnable {
+        override fun run() {
+            if (closed || !locationForeground || !locationPageVisible || !locationEnabled) return
+            publish()
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+    private var hevcTesting = false
+    private val probeWorker = lazy { java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "hevc-hardware-test").apply { isDaemon = true }
+    } }
+    private var audioChannelSample = com.geekplay.ui.host.HostAudioChannelSampleUiState()
+    private val audioSamplePlayer = com.geekplay.platform.android.audio.AudioChannelSamplePlayer(context) {
+        audioChannelSample = audioChannelSample.copy(status = com.geekplay.ui.host.HostAudioChannelSampleStatus.STOPPED)
+        publish()
+    }
 
     init {
         sourceObservations = listOf(
@@ -70,7 +105,120 @@ internal class HostSettingsSupportController(
                     failure = maintenanceState.failureType,
                     snapshot = maintenanceState.snapshot,
                 ),
+            audioChannelSample = audioChannelSample,
         )
+    }
+
+    fun playAudioChannel(channel: Int): Boolean {
+        val result = audioSamplePlayer.play(channel)
+        audioChannelSample = when (result) {
+            com.geekplay.platform.android.audio.AudioChannelSampleResult.Playing ->
+                com.geekplay.ui.host.HostAudioChannelSampleUiState(channel, com.geekplay.ui.host.HostAudioChannelSampleStatus.PLAYING)
+            com.geekplay.platform.android.audio.AudioChannelSampleResult.FocusRejected ->
+                com.geekplay.ui.host.HostAudioChannelSampleUiState(channel, com.geekplay.ui.host.HostAudioChannelSampleStatus.FOCUS_REJECTED)
+            is com.geekplay.platform.android.audio.AudioChannelSampleResult.Failed ->
+                com.geekplay.ui.host.HostAudioChannelSampleUiState(channel, com.geekplay.ui.host.HostAudioChannelSampleStatus.FAILED, result.message)
+        }
+        return result == com.geekplay.platform.android.audio.AudioChannelSampleResult.Playing
+    }
+
+    fun stopAudioChannel() {
+        audioSamplePlayer.close()
+        audioChannelSample = com.geekplay.ui.host.HostAudioChannelSampleUiState()
+        publish()
+    }
+
+    fun setLocationPageVisible(visible: Boolean, enabled: Boolean) {
+        if (closed) return
+        val changed = locationPageVisible != visible || locationEnabled != enabled
+        locationPageVisible = visible
+        locationEnabled = enabled
+        if (changed) {
+            handler.removeCallbacks(locationTick)
+            locationPreview?.close()
+            locationPreview = null
+            locationAttempted = false
+            if (locationForeground && visible && enabled) handler.post(locationTick)
+        }
+    }
+
+    fun setLocationForeground(foreground: Boolean) {
+        if (locationForeground == foreground) return
+        locationForeground = foreground
+        handler.removeCallbacks(locationTick)
+        locationPreview?.close()
+        locationPreview = null
+        locationAttempted = false
+        if (foreground && locationPageVisible && locationEnabled) handler.post(locationTick)
+    }
+
+    fun updateLocationEnabled(enabled: Boolean) {
+        val changed = locationEnabled != enabled
+        setLocationPageVisible(locationPageVisible, enabled)
+        if (changed) publish()
+    }
+
+    fun locationUiState(enabled: Boolean, sharingConnected: Boolean): HostLocationUiState {
+        setLocationPageVisible(locationPageVisible, enabled)
+        if (!enabled) return HostLocationUiState()
+        val snapshot = locationSource?.snapshot()
+        if (snapshot?.availability == AndroidLocationAvailability.PERMISSION_REQUIRED && locationPreview != null) {
+            locationPreview?.close()
+            locationPreview = null
+            locationAttempted = false
+        }
+        if (locationForeground && locationPageVisible && !locationAttempted && snapshot != null &&
+            snapshot.availability != AndroidLocationAvailability.PERMISSION_REQUIRED &&
+            snapshot.availability != AndroidLocationAvailability.UNAVAILABLE
+        ) {
+            locationAttempted = true
+            locationPreview = locationSource?.observe {}
+        }
+        val current = locationSource?.snapshot() ?: snapshot
+        val fix = current?.fix
+        val age = fix?.let { (SystemClock.elapsedRealtime() - it.receivedElapsedRealtimeMillis).coerceAtLeast(0) }
+        val status = when {
+            current == null -> HostLocationStatus.UNAVAILABLE
+            !current.hasPrecisePermission -> HostLocationStatus.PERMISSION_REQUIRED
+            current.availability == AndroidLocationAvailability.LOCATION_DISABLED -> HostLocationStatus.LOCATION_DISABLED
+            current.availability == AndroidLocationAvailability.UNAVAILABLE -> HostLocationStatus.UNAVAILABLE
+            locationPageVisible && locationAttempted && locationPreview == null -> HostLocationStatus.UNAVAILABLE
+            fix == null -> HostLocationStatus.SEARCHING
+            age != null && age > 30_000L -> HostLocationStatus.STALE
+            else -> HostLocationStatus.LOCATED
+        }
+        val sentAge = locationReporting?.lastSentAt?.let { SystemClock.elapsedRealtime() - it }
+        val sharing = when {
+            !sharingConnected -> HostLocationSharingStatus.NOT_CONNECTED
+            locationReporting?.requested != true -> HostLocationSharingStatus.WAITING_FOR_PHONE
+            status != HostLocationStatus.LOCATED || sentAge == null || sentAge !in 0..30_000L -> HostLocationSharingStatus.WAITING_FOR_FIX
+            else -> HostLocationSharingStatus.PROVIDING
+        }
+        val showCoordinates = status == HostLocationStatus.LOCATED || status == HostLocationStatus.STALE
+        return HostLocationUiState(status, fix?.provider ?: HostLocationProvider.UNKNOWN,
+            fix?.accuracyMeters, age?.div(1_000L), sharing,
+            latitudeDegrees = fix?.latitudeDegrees.takeIf { showCoordinates },
+            longitudeDegrees = fix?.longitudeDegrees.takeIf { showCoordinates })
+    }
+
+    fun hevcTestStatus(width: Int, height: Int): HostHevcTestStatus = when {
+        hevcTesting -> HostHevcTestStatus.RUNNING
+        com.geekplay.media.HardwareHevcProbe.result(width, height) == true -> HostHevcTestStatus.PASSED
+        com.geekplay.media.HardwareHevcProbe.result(width, height) == false -> HostHevcTestStatus.FAILED
+        else -> HostHevcTestStatus.NOT_TESTED
+    }
+
+    fun testHardwareHevc(width: Int, height: Int): Boolean {
+        if (closed || hevcTesting || projectionPhase() != ProjectionPhase.IDLE || width <= 0 || height <= 0) return false
+        hevcTesting = true
+        publish()
+        probeWorker.value.execute {
+            if (projectionPhase() == ProjectionPhase.IDLE) runCatching { com.geekplay.media.HardwareHevcProbe.test(width, height) }
+            handler.post {
+                if (!closed) { hevcTesting = false; publish() }
+            }
+        }
+        return true
     }
 
     fun refreshDaytimeRunningLight(): DaytimeRunningLightCommandResult =
@@ -107,6 +255,9 @@ internal class HostSettingsSupportController(
         onExternalActivityFailure: (Throwable) -> Unit,
     ) {
         when (command) {
+            HostMaintenanceCommand.OpenLanguageSettings ->
+                openActivity(Intent(Settings.ACTION_LOCALE_SETTINGS), onExternalActivityFailure)
+
             HostMaintenanceCommand.OpenBluetoothSettings ->
                 openActivity(
                     Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
@@ -129,11 +280,19 @@ internal class HostSettingsSupportController(
             HostMaintenanceCommand.ExitApplication ->
                 onExitRequested()
             HostMaintenanceCommand.EnableMicrophone,
-            HostMaintenanceCommand.EnableNotificationControls -> Unit // Handled by the Activity result owner.
+            HostMaintenanceCommand.EnableNotificationControls,
+            HostMaintenanceCommand.CheckAppUpdate,
+            HostMaintenanceCommand.DownloadAppUpdate,
+            HostMaintenanceCommand.InstallAppUpdate,
+            HostMaintenanceCommand.CopyHeadUnitInfo,
+            HostMaintenanceCommand.TestHardwareHevc -> Unit // Handled by the host window owner.
         }
     }
 
     override fun close() {
+        setLocationPageVisible(false, false)
+        if (probeWorker.isInitialized()) probeWorker.value.shutdownNow()
+        audioSamplePlayer.close()
         synchronized(lock) {
             if (closed) return
             closed = true

@@ -5,6 +5,7 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ConnectionInitiation
 import com.geekplay.projection.ConnectionStartDecision
+import com.geekplay.configuration.ProjectionSettings
 
 enum class HostConnectionPrimaryAction {
     CONNECT_SELECTED_DEVICE,
@@ -62,16 +63,12 @@ data class HostConnectionHomeModel(
 }
 
 object HostConnectionHomeResolver {
-    fun resolve(
-        state: HostUiState,
-        usbDisabledDescription: String,
-    ): HostConnectionHomeModel? {
-        val protocol = state.connection.activeMethod?.protocol
-            ?: state.projection.selectedProtocol
+    fun preferredMethod(projection: ProjectionSettings, connection: HostConnectionUiState): HostConnectionCapability? {
+        val protocol = connection.activeMethod?.protocol ?: projection.selectedProtocol
         val protocolCapabilities =
-            state.connection.capabilities.filter { it.protocol == protocol }
-        val configuredMethod = state.projection.methodKeyOrNull(protocol)
-        val configured = configuredMethod?.let(state.connection::capability)
+            connection.capabilities.filter { it.protocol == protocol }
+        val configuredMethod = projection.methodKeyOrNull(protocol)
+        val configured = configuredMethod?.let(connection::capability)
             ?.takeIf { it.protocol == protocol }
             ?: return null
         val wirelessMethods = protocolCapabilities.filter {
@@ -81,11 +78,20 @@ object HostConnectionHomeResolver {
             configured.takeIf { it.kind == ConnectionMethodKind.WIRELESS }
                 ?: wirelessMethods.firstOrNull(HostConnectionCapability::available)
                 ?: wirelessMethods.firstOrNull()
-        val method = state.connection.activeMethod
+        return connection.activeMethod
             ?.takeIf { it.protocol == protocol }
-            ?.let(state.connection::capability)
+            ?.let(connection::capability)
             ?: wirelessMethod
             ?: configured
+    }
+
+    fun resolve(
+        state: HostUiState,
+        usbDisabledDescription: String,
+    ): HostConnectionHomeModel? {
+        val method = preferredMethod(state.projection, state.connection) ?: return null
+        val protocol = method.protocol
+        val protocolCapabilities = state.connection.capabilities.filter { it.protocol == protocol }
         val kind = method.kind
         val passive = method.initiation == ConnectionInitiation.WAIT_FOR_PHONE
         val waitsForUsb = method.initiation == ConnectionInitiation.USB_ATTACH
@@ -206,11 +212,12 @@ object HostConnectionHomeResolver {
             primaryAction = primaryAction,
             primaryLabelResource = when (primaryAction) {
                 HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE ->
-                    R.string.host_ui_connect_selected_device
+                    R.string.host_ui_connect_now
                 HostConnectionPrimaryAction.START_HOTSPOT_WAIT ->
                     R.string.host_ui_start_hotspot_wait
                 HostConnectionPrimaryAction.REFRESH_DEVICES ->
-                    R.string.host_settings_refresh_devices
+                    if (discoveryPermissionRequired) R.string.host_ui_grant_permission
+                    else R.string.host_settings_refresh_devices
                 HostConnectionPrimaryAction.OPEN_SETUP ->
                     R.string.host_settings_open_bluetooth
                 HostConnectionPrimaryAction.UNAVAILABLE ->
@@ -250,8 +257,11 @@ object HostConnectionHomeResolver {
             showDisconnect = state.connection.disconnectEnabled,
             needsAttention =
                 state.connection.phase == HostConnectionPhase.FAILED ||
+                    state.connection.problem != null ||
                     discoveryFailureActionable,
-            protocolChoices = state.protocolChoices,
+            protocolChoices = state.protocolChoices.filter {
+                state.projection.isProtocolEnabled(it.protocol)
+            },
             candidates = candidates,
             selectedCandidateId = selectedCandidateId.takeUnless { passive },
             candidateSelectionVisible = selectsDevice && candidates.isNotEmpty(),

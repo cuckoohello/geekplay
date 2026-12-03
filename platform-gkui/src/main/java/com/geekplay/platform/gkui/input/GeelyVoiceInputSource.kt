@@ -48,6 +48,7 @@ class GeelyVoiceInputSource(
         this.sink = sink
         val filter = IntentFilter(ACTION_RVOICEASSIST).apply {
             priority = RECEIVER_PRIORITY
+            addCategory(Intent.CATEGORY_DEFAULT)
         }
         return try {
             ContextCompat.registerReceiver(

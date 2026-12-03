@@ -2,6 +2,7 @@ package com.geekplay.transport
 
 import com.geekplay.iap2.body.Iap2BodyReader
 import com.geekplay.iap2.catalog.Iap2Endpoints
+import com.geekplay.iap2.message.Iap2ControlMessages
 import com.geekplay.iap2.message.Iap2HidMessages
 import com.geekplay.iap2.message.Iap2Messages
 import com.geekplay.iap2.session.Iap2Session
@@ -270,6 +271,13 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         void(4)
                         void(5)
                     }
+                }
+                group(30) {
+                    u16(0, Iap2ControlMessages.ROUTE_GUIDANCE_COMPONENT_ID)
+                    string(1, "RouteGuidance")
+                    u16(2, 64)
+                    u16(4, 64)
+                    u16(6, 8)
                 }
             }
         }

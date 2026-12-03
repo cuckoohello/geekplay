@@ -113,7 +113,7 @@ data class HeadUnitNavigationAudioProfile(
 
 data class HeadUnitPerformanceProfile(
     val mainMediaAudioBufferDurationMs: Int = 300,
-    val targetVideoFrameRate: Int = 60,
+    val targetVideoFrameRate: Int = 30,
 ) {
     init {
         require(mainMediaAudioBufferDurationMs > 0)

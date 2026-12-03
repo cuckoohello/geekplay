@@ -22,6 +22,21 @@ class CarPlayPlanCompilerTest {
     private val productIdentity = ProductIdentity("Test Product", "test-product")
 
     @Test
+    fun userChannelsReachTheMediaPlanAndAreUnusedInBluetoothMode() {
+        val channels = com.geekplay.vehicle.audio.AudioOutputChannels(4, 10, 9, 6)
+        for (bluetooth in listOf(false, true)) {
+            val plan = CarPlayPlanCompiler.compile(
+                productIdentity = productIdentity,
+                settings = baseCarPlaySettings().copy(carBluetoothAudioEnabled = bluetooth),
+                capabilities = CarPlayPlatformCapabilities(22, true, false),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+                audioChannels = channels,
+            )
+            assertEquals(if (bluetooth) com.geekplay.vehicle.audio.AudioOutputChannels() else channels, plan.media.audioChannels)
+        }
+    }
+
+    @Test
     fun productListenerUses7749ForBothTransports() {
         for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
             val plan = CarPlayPlanCompiler.compile(

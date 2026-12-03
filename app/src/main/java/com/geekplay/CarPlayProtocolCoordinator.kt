@@ -111,7 +111,7 @@ internal class CarPlayProtocolCoordinator(
     )
     private val hotspotPresenter = CarPlayHotspotPresenter(this)
     private val statusPresenter = CarPlayStatusPresenter(this) { wirelessEnabled() }
-    private val connectionPresenter = CarPlayConnectionPresenter(::updateDebugOverlays)
+    private val connectionPresenter = CarPlayConnectionPresenter(::renderHostUi)
     private val airPlayIconProvider = CarPlayAirPlayIconProvider(
         context = this,
         packagedBytes = {
@@ -185,10 +185,6 @@ internal class CarPlayProtocolCoordinator(
         get() = hostSettings.appearance
     private val debugLogsEnabled: Boolean
         get() = hostSettings.debugLogsEnabled
-    private val mediaMetricsEnabled: Boolean
-        get() = hostSettings.mediaMetricsEnabled
-    private val moreGesturesToSettings: Boolean
-        get() = hostSettings.moreGesturesToSettings
     private val hideTopBar: Boolean
         get() = hostSettings.hideTopBar
     private val hideBottomBar: Boolean
@@ -219,11 +215,6 @@ internal class CarPlayProtocolCoordinator(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private val settingsGestureController by lazy {
-        CarPlaySettingsGestureController(
-            swipeDistancePixels = dp(THREE_FINGER_SWIPE_DISTANCE_DP).toFloat(),
-        )
-    }
     private val hostLoggerDelegate = lazy {
         HostSessionLogger(
             context = this,
@@ -273,7 +264,7 @@ internal class CarPlayProtocolCoordinator(
         wirelessEnabled = { wirelessEnabled() },
         moveTaskToBack = ::moveTaskToBack,
         startActivity = ::startActivity,
-        updateDebugOverlays = ::updateDebugOverlays,
+        updateDebugOverlays = ::renderHostUi,
         onSessionActiveAccepted = ::syncAirPlayDarkMode,
     )
     private val sessionControllerDelegate = lazy {
@@ -308,21 +299,6 @@ internal class CarPlayProtocolCoordinator(
     }
     private val displayController: CarPlayDisplayController
         get() = displayControllerDelegate.value
-    private val mediaMetricsControllerDelegate = lazy {
-        CarPlayMediaMetricsOverlayController(
-            context = this,
-            shell = { hostUi },
-            enabled = { mediaMetricsEnabled },
-            visible = { !menuOpen && !settingsAssets.editorActive },
-            fpsAxisMax = { fps.toFloat() },
-            setPresentationMonitor = { monitor ->
-                sessionController.setMediaMetricsMonitor(monitor)
-            },
-        )
-    }
-    private val mediaMetricsController: CarPlayMediaMetricsOverlayController
-        get() = mediaMetricsControllerDelegate.value
-
     private val videoSurfaceListener = object : HostVideoSurfaceListener {
         override fun onSurfaceAvailable(surface: Surface, width: Int, height: Int) {
             hostLogger.append("Direct video surface available")
@@ -400,6 +376,7 @@ internal class CarPlayProtocolCoordinator(
         val launchTarget = intent.projectionLaunchTargetFor(
             protocolId,
             ProjectionLaunchTrigger.USER_OPEN,
+            ProjectionLaunchTrigger.USER_SETTINGS,
             ProjectionLaunchTrigger.USER_START,
             ProjectionLaunchTrigger.WIRELESS_AUTO_START,
             ProjectionLaunchTrigger.USB_ATTACH,
@@ -421,8 +398,8 @@ internal class CarPlayProtocolCoordinator(
                 override fun handleOnBackPressed() {
                     if (menuOpen) {
                         when {
-                            settingsAssets.editorActive -> closeSafeAreaEditor()
                             hostUi?.navigateSettingsBack() == true -> Unit
+                            settingsAssets.editorActive -> closeSafeAreaEditor()
                             else -> cancelSettingsEdits()
                         }
                     } else {
@@ -438,10 +415,14 @@ internal class CarPlayProtocolCoordinator(
             "Host started; MFI target=Bundled offline assets; " +
                 "transport=${if (wirelessEnabled()) "wireless" else "wired"}",
         )
+        if (launchTarget?.trigger == ProjectionLaunchTrigger.USER_SETTINGS) {
+            openSettingsMenu()
+            return
+        }
         val reusedBackgroundSession = adoptBackgroundSession()
         if (reusedBackgroundSession) {
             ProjectionSessionService.start(applicationContext)
-            updateDebugOverlays()
+            renderHostUi()
         } else {
             startProjectionSessionServiceIfRequested()
             requestStartupPrerequisites()
@@ -588,6 +569,10 @@ internal class CarPlayProtocolCoordinator(
         renderHostUi()
     }
 
+    override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        sessionController.setMediaMetricsMonitor(monitor)
+    }
+
     override fun onMediaMuteStateChanged() = renderHostUi()
 
     override fun onStop() {
@@ -601,8 +586,9 @@ internal class CarPlayProtocolCoordinator(
         darkMode = nextDarkMode
         if (previousHostDark != hostAppearance.resolveDark(nextDarkMode)) {
             syncAirPlayDarkMode()
-            remountHostUi()
         }
+        renderSettingsUi()
+        renderHostUi()
         activity.hostStore.applySystemBars()
         hostUi?.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         hostLogger.scrollToBottom()
@@ -618,7 +604,6 @@ internal class CarPlayProtocolCoordinator(
         artworkPicker.close()
         stopTransactionController.close()
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
-        if (mediaMetricsControllerDelegate.isInitialized()) mediaMetricsController.close()
         releaseCurrentVideoSurface()
         if (sessionControllerDelegate.isInitialized()) sessionController.close()
         if (hostLoggerDelegate.isInitialized()) hostLogger.close()
@@ -634,7 +619,6 @@ internal class CarPlayProtocolCoordinator(
                 onOpenSettings = ::openSettingsMenu,
                 onRetryConnection = ::retryConnection,
                 onLayoutSizeChanged = { width, height ->
-                    mediaMetricsController.updateLayout(width, height)
                     scheduleDisplaySize(width, height)
                 },
                 commands = hostCommandCallbacks(),
@@ -644,16 +628,13 @@ internal class CarPlayProtocolCoordinator(
         shell.setVideoSurfaceListener(videoSurfaceListener)
         shell.setVideoGeometry(null)
         shell.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
-        updateDebugOverlays()
+        renderHostUi()
         return shell.root
     }
 
     private fun remountHostUi() {
         val settingsNavigationDestination =
             if (menuOpen) hostUi?.settingsNavigationDestination() else null
-        if (mediaMetricsControllerDelegate.isInitialized()) {
-            mediaMetricsController.prepareForShellReplacement()
-        }
         releaseCurrentVideoSurface()
         setContentView(buildContentView(settingsNavigationDestination))
         hostUi?.setLogText(hostLogger.renderedText())
@@ -709,8 +690,12 @@ internal class CarPlayProtocolCoordinator(
                 ),
                 advancedAudioMappingSupported = advancedAudioChannelMappingSupported,
                 softwareHevcDecoderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+                usesHostAudioOutput = !carPlaySettings.carBluetoothAudioEnabled,
             ),
-            hotspotSummary = hotspotPresenter.summary(wirelessEnabled()),
+            hotspotSummary = hotspotPresenter.summary(
+                wirelessEnabled(),
+                productSettings.networkFor(effectiveCarPlayMethod()).wirelessHotspotMode,
+            ),
             manualHotspotError = activity.hostStore.manualHotspotError(),
             connection = buildConnectionUiState(),
         )
@@ -736,11 +721,10 @@ internal class CarPlayProtocolCoordinator(
         )
 
     private fun displayPreviewText(): String {
+        if (!sessionController.hasConnection) return getString(R.string.carplay_settings_preview_connection_waiting)
         val native = displayController.activeSize ?: currentActivitySize()
-        val resolution = if (native == null) {
-            getString(R.string.carplay_settings_preview_handshake_waiting)
-        } else {
-            val negotiated = CarPlayDisplayScale.apply(
+        if (native == null) return getString(R.string.carplay_settings_preview_connection_waiting)
+        val requested = CarPlayDisplayScale.apply(
                 AirPlayDisplayConfig(
                     widthPixels = native.widthPixels,
                     heightPixels = native.heightPixels,
@@ -749,26 +733,7 @@ internal class CarPlayProtocolCoordinator(
                 ),
                 displayScaleTenths,
             )
-            getString(
-                R.string.carplay_settings_preview_handshake_dimensions,
-                native.widthPixels,
-                native.heightPixels,
-                negotiated.widthPixels,
-                negotiated.heightPixels,
-            )
-        }
-        return buildList {
-            add(resolution)
-            add(
-                getString(
-                    R.string.carplay_settings_preview_identity,
-                    normalizedManufacturer(),
-                    normalizedModel(),
-                ),
-            )
-            add(getString(R.string.carplay_settings_preview_frame_rate, fps))
-            add(safeAreaSummary())
-        }.joinToString(separator = "\n")
+        return getString(R.string.carplay_settings_preview_requested_canvas, requested.widthPixels, requested.heightPixels)
     }
 
     private fun onSettingsCommand(command: HostSettingsCommand) {
@@ -795,8 +760,23 @@ internal class CarPlayProtocolCoordinator(
             }
             HostSettingsCommand.Save -> saveSettingsAndReconnect()
             HostSettingsCommand.Cancel -> cancelSettingsEdits()
-            is HostSettingsCommand.ChangeAudio,
-            is HostSettingsCommand.ChangeConnectionPreferences -> renderSettingsUi()
+            HostSettingsCommand.EndTransientInteraction -> {
+                stopMicrophoneGainTest()
+                renderSettingsUi()
+            }
+            is HostSettingsCommand.SelectAudioChannel,
+            HostSettingsCommand.StopAudioChannelSample,
+            is HostSettingsCommand.ChangeAudio -> renderSettingsUi()
+            is HostSettingsCommand.ObserveLocationPage -> Unit
+            is HostSettingsCommand.ChangeAutomaticUpdateCheck -> renderSettingsUi()
+            is HostSettingsCommand.ForgetAutoConnectDevice -> renderSettingsUi()
+            is HostSettingsCommand.ChangeConnectionPreferences -> {
+                if (command.methodKey.protocol == protocolId &&
+                    previous.networkFor(command.methodKey).wirelessHotspotMode !=
+                    productSettings.networkFor(command.methodKey).wirelessHotspotMode
+                ) hotspotPresenter.reset()
+                renderSettingsUi()
+            }
             is HostSettingsCommand.SetProtocolEnabled,
             is HostSettingsCommand.SetConnectionKindEnabled,
             is HostSettingsCommand.ChangePerformance,
@@ -818,18 +798,15 @@ internal class CarPlayProtocolCoordinator(
                         persistWhenIdle = !menuOpen,
                     ) == null
                 ) return
-                connectionStart.pause()
-                if (!menuOpen && command.protocolId != protocolId) {
-                    activity.switchProtocol(ProjectionLaunchTarget(
-                        productSettings.projection.methodKeyFor(command.protocolId),
-                        ProjectionLaunchTrigger.USER_OPEN,
-                    ))
-                    return
-                }
                 if (menuOpen) {
+                    connectionStart.pause()
                     renderSettingsUi()
                 } else {
+                    connectionStart.pauseForHomeSelection()
+                    activity.rememberHomeSelection(projectionSettings.methodKeyFor(command.protocolId))
+                    connectionPresenter.update(getString(com.geekplay.ui.host.R.string.host_ui_not_connected))
                     renderHostUi()
+                    activity.hostStore.refreshSelectedConnectionCandidates(buildConnectionUiState())
                 }
             }
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
@@ -965,13 +942,11 @@ internal class CarPlayProtocolCoordinator(
     private fun applyHostSettingsEffects(previous: HostSettings) {
         val barsChanged =
             hideTopBar != previous.hideTopBar || hideBottomBar != previous.hideBottomBar
-        val metricsChanged = mediaMetricsEnabled != previous.mediaMetricsEnabled
         if (previous.debugLogsEnabled && !debugLogsEnabled) hostLogger.clearScreen()
         if (barsChanged) {
             activity.hostStore.applySystemBars()
             refreshDisplaySizeAfterLayout()
         }
-        if (metricsChanged) mediaMetricsController.update()
         renderHostUi()
     }
 
@@ -991,8 +966,7 @@ internal class CarPlayProtocolCoordinator(
         settingsController.cancelDraft()
         settingsAssets.discard()
         startupPrerequisites.refresh()
-        hotspotPresenter.reset(wirelessEnabled())
-        updateDebugOverlays()
+        renderHostUi()
         activity.hostStore.applySystemBars()
         syncAirPlayDarkMode()
         renderSettingsUi()
@@ -1147,7 +1121,7 @@ internal class CarPlayProtocolCoordinator(
                         getString(R.string.carplay_status_session_running)
                     },
                 )
-                updateDebugOverlays()
+                renderHostUi()
                 true
             }
         }
@@ -1249,9 +1223,7 @@ internal class CarPlayProtocolCoordinator(
     private fun attachCarPlaySession(attachment: CarPlaySessionAttachment) {
         connectionStart.markStartConsumed()
         displayController.attach(attachment.displaySize)
-        if (mediaMetricsControllerDelegate.isInitialized()) {
-            mediaMetricsController.attachPresentation()
-        }
+        activity.hostStore.attachMediaMetrics()
         syncAirPlayDarkMode()
     }
 
@@ -1434,14 +1406,19 @@ internal class CarPlayProtocolCoordinator(
 
     private fun openSettingsMenu() {
         if (menuOpen || sessionController.stopping) return
+        if (projectionApplication.phase == ProjectionPhase.IDLE && projectionSettings.selectedProtocol != protocolId) {
+            activity.switchProtocol(ProjectionLaunchTarget(
+                projectionSettings.methodKeyFor(projectionSettings.selectedProtocol), ProjectionLaunchTrigger.USER_SETTINGS,
+            ))
+            return
+        }
         stopMicrophoneGainTest()
         activity.hostStore.beginSettingsEdit()
         settingsAssets.begin(
             displaySize = currentActivitySize(),
         )
-        hotspotPresenter.reset(wirelessEnabled())
         presentationMountController.sendPointerFrame(HostPointerFrame.cancel())
-        updateDebugOverlays()
+        renderHostUi()
         activity.hostStore.applySystemBars()
         hostLogger.append("Settings opened")
         renderSettingsUi()
@@ -1449,15 +1426,7 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun refreshSelectedWirelessCandidates() {
-        val method = projectionSettings.methodKeyFor(projectionSettings.selectedProtocol)
-        val capability = buildConnectionUiState().capability(method) ?: return
-        if (
-            capability.kind == ConnectionMethodKind.WIRELESS &&
-            capability.initiation ==
-            com.geekplay.projection.ConnectionInitiation.SELECT_DEVICE
-        ) {
-            activity.hostStore.refreshConnectionCandidates(method)
-        }
+        activity.hostStore.refreshSelectedConnectionCandidates(buildConnectionUiState())
     }
 
     private fun saveSettingsAndReconnect() {
@@ -1487,7 +1456,6 @@ internal class CarPlayProtocolCoordinator(
         ) return
         activity.hostStore.updateSteeringWheelBindings(settings.steeringWheel)
         activity.hostStore.cancelSteeringWheelLearning()
-        if (impact.remountHostUi) remountHostUi()
         if (impact.restartProjection) {
             reconcileCarPlay("Settings changed; applying")
         } else {
@@ -1565,7 +1533,7 @@ internal class CarPlayProtocolCoordinator(
 
     private fun finishSettingsMenu(prefix: String) {
         stopMicrophoneGainTest()
-        updateDebugOverlays()
+        renderHostUi()
         hostLogger.append(prefix)
     }
 
@@ -1579,9 +1547,6 @@ internal class CarPlayProtocolCoordinator(
     private fun onStopTransactionStarting(operation: CarPlayStopOperation) {
         stopMicrophoneGainTest()
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
-        if (operation != CarPlayStopOperation.Disconnect) {
-            if (mediaMetricsControllerDelegate.isInitialized()) mediaMetricsController.close()
-        }
         if (operation == CarPlayStopOperation.Disconnect) {
             connectionStart.pause()
             setConnectionStage(getString(R.string.projection_status_disconnecting))
@@ -1619,7 +1584,7 @@ internal class CarPlayProtocolCoordinator(
             CarPlayStopOperation.Disconnect -> {
                 runOnUiThread {
                     if (clean) {
-                        hotspotPresenter.reset(wirelessEnabled())
+                        hotspotPresenter.reset()
                         setConnectionStage(
                             getString(R.string.projection_status_disconnected),
                         )
@@ -1647,38 +1612,15 @@ internal class CarPlayProtocolCoordinator(
 
     private fun onHostTouch(view: View, event: MotionEvent): Boolean {
         if (menuOpen) return true
-        return when (
-            settingsGestureController.onTouch(
+        presentationMountController.sendPointerFrame(
+            AndroidHostPointerFrameMapper.map(
                 event = event,
                 viewWidth = view.width,
                 viewHeight = view.height,
-                edgeGestureEnabled = moreGesturesToSettings,
-            )
-        ) {
-            CarPlaySettingsGestureAction.FORWARD_TO_PROJECTION -> {
-                presentationMountController.sendPointerFrame(
-                    AndroidHostPointerFrameMapper.map(
-                        event = event,
-                        viewWidth = view.width,
-                        viewHeight = view.height,
-                        contentBounds = hostUi?.videoContentBounds,
-                    ),
-                )
-                true
-            }
-            CarPlaySettingsGestureAction.CONSUME -> true
-            CarPlaySettingsGestureAction.CANCEL_PROJECTION_TOUCHES -> {
-                presentationMountController.sendPointerFrame(
-                    HostPointerFrame.cancel(view.width, view.height),
-                )
-                hostLogger.append("Three-finger swipe tracking started")
-                true
-            }
-            CarPlaySettingsGestureAction.OPEN_SETTINGS -> {
-                openSettingsMenu()
-                true
-            }
-        }
+                contentBounds = hostUi?.videoContentBounds,
+            ),
+        )
+        return true
     }
 
     private fun setStatus(message: String, requiresAttention: Boolean = false) {
@@ -1712,22 +1654,17 @@ internal class CarPlayProtocolCoordinator(
                 projection = connectionStart.projectionForDisplay(projectionSettings),
                 connection = buildConnectionUiState(),
                 mediaMuted = activity.hostStore.isMediaMuted(),
+                returnMethod = hostSettings.returnMethod,
             )
         }
     }
 
-    private fun updateDebugOverlays() {
-        renderHostUi()
-        mediaMetricsController.update()
-    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
         const val TAG = "geekplay-carplay"
         const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
-        const val THREE_FINGER_COUNT = 3
-        const val THREE_FINGER_SWIPE_DISTANCE_DP = 72
     }
 
 }

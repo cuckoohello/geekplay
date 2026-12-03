@@ -187,12 +187,12 @@ class HostSettingsThreePaneTest {
     }
 
     @Test
-    fun narrowLabelledRailsKeepTheWholeBrandReturnActionInsideTheRail() {
+    fun narrowLabelledRailsKeepTheReturnActionInsideTheRail() {
         for (width in listOf(600, 800, 1_024)) {
             val settings = create(width = width, height = 480)
             settings.view.layoutAt(width, 480)
             val rail = settings.view.findViewById<ViewGroup>(R.id.host_settings_navigation_rail)
-            val close = rail.findViewById<View>(R.id.host_settings_brand)
+            val close = rail.findViewById<View>(R.id.host_settings_back)
             val bounds = android.graphics.Rect()
             close.getDrawingRect(bounds)
             rail.offsetDescendantRectToMyCoords(close, bounds)
@@ -261,16 +261,16 @@ class HostSettingsThreePaneTest {
         val detail = view.view.findViewById<View>(R.id.host_settings_detail_pane)
         requireNotNull(view.view.findViewWithTag<View>("DISPLAY")).performClick()
         requireNotNull(view.view.findViewWithTag<View>("projection-quality")).performClick()
-        assertTrue("Protocol display preview" in detail.texts())
+        assertTrue("Protocol display preview details" in detail.texts())
         assertEquals(null, view.view.findViewWithTag<View>("safe-area"))
 
         requireNotNull(view.view.findViewWithTag<View>("SOUND")).performClick()
         requireNotNull(view.view.findViewWithTag<View>("audio-output")).performClick()
-        assertTrue("Protocol channel mapping" in detail.texts())
-        assertFalse("Protocol microphone control" in detail.texts())
+        assertTrue("Protocol channel mapping details" in detail.texts())
+        assertFalse("Protocol microphone control details" in detail.texts())
         requireNotNull(view.view.findViewWithTag<View>("microphone")).performClick()
-        assertTrue("Protocol microphone control" in detail.texts())
-        assertFalse("Protocol channel mapping" in detail.texts())
+        assertTrue("Protocol microphone control details" in detail.texts())
+        assertFalse("Protocol channel mapping details" in detail.texts())
         view.close()
     }
 

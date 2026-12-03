@@ -8,6 +8,21 @@ import org.junit.Test
 
 class GkuiPrivateSoftApControlTest {
     @Test
+    fun legacyWpa2PskBitIsNotReportedAsWpa3() {
+        val snapshot = requireNotNull(
+            readGkuiSoftApCredentials(
+                CredentialsOnlyConfiguration(
+                    SSID = "E01-CarPlay",
+                    preSharedKey = "12345678",
+                    allowedKeyManagement = BitSet().apply { set(4) },
+                ),
+            ),
+        )
+
+        assertEquals(HeadUnitWifiSecurity.WPA2, snapshot.security)
+    }
+
+    @Test
     fun readsCredentialsEvenWhenHiddenBandAndChannelDisagree() {
         val snapshot = requireNotNull(
             readGkuiSoftApCredentials(

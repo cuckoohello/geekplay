@@ -144,8 +144,10 @@ internal class HostSettingsController(
 
     private fun persistIfChanged(next: SettingsDocument) {
         if (next == current) return
-        persistence.save(next)
-        current = next
+        // Session enrollment is not part of the UI draft and may change while settings are open.
+        current = persistence.update { latest ->
+            next.copy(wirelessAutoConnectDevices = latest.wirelessAutoConnectDevices)
+        }
     }
 
     private fun requireBaseline(): SettingsDocument =

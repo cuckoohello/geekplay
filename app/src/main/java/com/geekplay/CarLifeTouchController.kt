@@ -6,15 +6,10 @@ import android.view.MotionEvent
 internal enum class CarLifeTouchAction {
     FORWARD_TO_PROJECTION,
     CONSUME,
-    CANCEL_PROJECTION_AND_OPEN_SETTINGS,
 }
 
 /**
- * Owns CarLife's host touch-sequence validity and three-finger settings trigger.
- *
- * This remains separate from CarPlay's gesture controller: CarLife opens settings immediately on
- * the third contact and otherwise enforces a content-bounds sequence, while CarPlay recognizes
- * corner and directional gestures.
+ * Owns CarLife's content-bounds touch-sequence validity, not host navigation gestures.
  */
 internal class CarLifeTouchController {
     private var sequenceActive = false
@@ -23,14 +18,6 @@ internal class CarLifeTouchController {
         event: MotionEvent,
         contentBounds: RectF?,
     ): CarLifeTouchAction {
-        if (
-            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN &&
-            event.pointerCount >= SETTINGS_POINTER_COUNT
-        ) {
-            sequenceActive = false
-            return CarLifeTouchAction.CANCEL_PROJECTION_AND_OPEN_SETTINGS
-        }
-
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             if (contentBounds != null && !contentBounds.contains(event.x, event.y)) {
                 sequenceActive = false
@@ -48,9 +35,5 @@ internal class CarLifeTouchController {
             sequenceActive = false
         }
         return CarLifeTouchAction.FORWARD_TO_PROJECTION
-    }
-
-    private companion object {
-        const val SETTINGS_POINTER_COUNT = 3
     }
 }

@@ -40,7 +40,59 @@ class HostHomeToolbarTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     @Test
-    fun theProtocolChoiceSharesTheToolbarRowWithBrandAndSettings() {
+    fun oneEnabledProtocolHidesTheSelectorAndReenablingRestoresIt() {
+        for ((width, height) in listOf(320 to 640, 640 to 360, 1920 to 720)) {
+            for (disabled in listOf(ProtocolId("carplay"), ProtocolId("carlife"))) {
+                val waiting = home(width, height)
+                val initial = state()
+                val selected = if (disabled.value == "carplay") ProtocolId("carlife") else ProtocolId("carplay")
+                val projection = testProjectionSettings(
+                    selectedProtocol = selected,
+                    selectedMethodByProtocol = mapOf(
+                        ProtocolId("carplay") to ConnectionMethodId("wireless"),
+                        ProtocolId("carlife") to ConnectionMethodId("usb"),
+                    ),
+                )
+                waiting.render(initial.copy(projection = projection))
+                waiting.view.layoutAt(width, height)
+                val settingsButton = waiting.view.descendants().filterIsInstance<ImageButton>().single {
+                    it.contentDescription == context.getString(R.string.host_ui_open_connection_settings)
+                }
+                val settingsBounds = settingsButton.boundsIn(waiting.view)
+                val single = initial.copy(projection = projection.withProtocolEnabled(disabled, false))
+                waiting.render(single)
+                waiting.view.layoutAt(width, height)
+                val chip = waiting.view.findTagged(selected.value)
+                assertTrue("single protocol chip must be hidden", !chip.effectivelyVisible())
+                assertTrue(!waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG).effectivelyVisible())
+                assertTrue(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+                assertTrue(waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG).effectivelyVisible())
+                assertEquals("hiding protocol choices must not move settings", settingsBounds, settingsButton.boundsIn(waiting.view))
+
+                waiting.render(single.copy(projection = projection))
+                waiting.view.layoutAt(width, height)
+                assertTrue(waiting.view.findTagged(selected.value).effectivelyVisible() ||
+                    waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG).effectivelyVisible())
+                waiting.close()
+            }
+        }
+    }
+
+    @Test
+    fun temporarilyUnavailableProtocolsRemainInTheSelectorWhenEnabled() {
+        val waiting = home(640, 360)
+        val initial = state()
+        waiting.render(initial.copy(connection = initial.connection.copy(
+            capabilities = initial.connection.capabilities.map { it.copy(available = false) },
+        )))
+        waiting.view.layoutAt(640, 360)
+        assertTrue(waiting.view.findTagged("carplay").effectivelyVisible())
+        assertTrue(waiting.view.findTagged("carlife").effectivelyVisible())
+        waiting.close()
+    }
+
+    @Test
+    fun protocolChoicesStayInTheToolbarWithoutOverlappingBrandAndSettings() {
         listOf(360 to 640, 640 to 360, 800 to 480).forEach { (w, h) ->
             val waiting = home(w, h)
             waiting.render(state())
@@ -64,42 +116,35 @@ class HostHomeToolbarTest {
             val brandRow = brand.boundsIn(waiting.view)
             val protocolRow = protocol.boundsIn(waiting.view)
             val settingsRow = settings.boundsIn(waiting.view)
-            assertTrue(
-                "$w x $h: protocol must sit on the brand's row",
-                protocolRow.top < brandRow.bottom && brandRow.top < protocolRow.bottom,
-            )
-            assertTrue(
-                "$w x $h: settings must sit on the protocol's row",
-                settingsRow.top < protocolRow.bottom && protocolRow.top < settingsRow.bottom,
-            )
+            if (w >= 520) {
+                assertTrue(protocolRow.top < brandRow.bottom && brandRow.top < protocolRow.bottom)
+                assertTrue(brandRow.right <= protocolRow.left && protocolRow.right <= settingsRow.left)
+            } else {
+                assertTrue("narrow windows give protocol choices their own toolbar row", protocolRow.top >= brandRow.bottom)
+            }
+            assertTrue(settingsRow.top < brandRow.bottom && brandRow.top < settingsRow.bottom)
             assertTrue(
                 "$w x $h: the paths must start below the toolbar",
                 wired.boundsIn(waiting.view).top >= maxOf(brandRow.bottom, protocolRow.bottom),
             )
-            assertTrue(
-                "$w x $h: brand, protocol and settings must not overlap",
-                brandRow.right <= protocolRow.left && protocolRow.right <= settingsRow.left,
-            )
+            assertTrue("brand and settings must not overlap", brandRow.right <= settingsRow.left)
             waiting.close()
         }
     }
 
     @Test
-    fun narrowToolbarKeepsTheWholeProtocolDropdownVisibleAndSelectable() {
+    fun narrowToolbarKeepsBothProtocolChoicesFullyVisibleAndSelectable() {
         val commands = mutableListOf<HostConnectionCommand>()
         val waiting = home(320, 640, commands::add)
         waiting.render(state())
         waiting.view.layoutAt(320, 640)
-        val dropdown = waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG) as android.widget.Spinner
-        val parent = dropdown.parent as View
-        assertEquals(View.VISIBLE, dropdown.visibility)
-        val pickerBounds = dropdown.boundsIn(waiting.view)
-        val parentBounds = parent.boundsIn(waiting.view)
-        assertTrue("dropdown must fit its parent", parentBounds.contains(pickerBounds))
-        val label = dropdown.selectedView as TextView
-        assertTrue(label.paint.measureText(label.text.toString()) <= label.width - label.paddingLeft - label.paddingRight)
-        dropdown.setSelection(1)
-        waiting.view.layoutAt(320, 640)
+        for (protocol in listOf("carplay", "carlife")) {
+            val button = waiting.view.findTagged(protocol) as Button
+            assertTrue(button.effectivelyVisible())
+            assertTrue(android.graphics.Rect(0, 0, 320, 640).contains(button.boundsIn(waiting.view)))
+            assertEquals(0, button.layout.getEllipsisCount(0))
+        }
+        waiting.view.findTagged("carlife").performClick()
         assertEquals(listOf(HostConnectionCommand.SelectProtocol(ProtocolId("carlife"))), commands)
         waiting.close()
     }
@@ -114,7 +159,7 @@ class HostHomeToolbarTest {
         val wireless = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
         val action = waiting.view.descendants()
             .filterIsInstance<Button>()
-            .single { it.text == context.getString(R.string.host_ui_connect_selected_device) }
+            .single { it.text == context.getString(R.string.host_ui_connect_now) }
 
         val wiredBox = wired.boundsIn(waiting.view)
         val wirelessBox = wireless.boundsIn(waiting.view)
@@ -171,17 +216,18 @@ class HostHomeToolbarTest {
             assertEquals(wireless.bottom, wired.bottom)
             assertTrue(kotlin.math.abs(wireless.width() - wired.width()) <= 1)
             assertTrue("the two paths use the available width", wired.right - wireless.left >= width * .90f)
-            assertTrue("the workspace reaches the bottom margin", wired.bottom >= height - 32)
+            assertTrue("the workspace leaves the agreed action gutter", height - wired.bottom in 28..72)
             assertTrue(wired.bottom <= height && wireless.bottom <= height)
             val wiredCard = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
             assertEquals(1, wiredCard.descendants().filterIsInstance<ImageView>().count())
             val wirelessCard = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
-            val picker = wirelessCard.descendants().filterIsInstance<android.widget.Spinner>().single()
+            assertTrue(wirelessCard.descendants().filterIsInstance<TextView>().any { it.text == "Driver phone" })
+            assertTrue("one phone does not need a picker", wirelessCard.descendants().none { it is android.widget.Spinner })
             val connect = wirelessCard.descendants().filterIsInstance<Button>().single {
                 it.visibility == View.VISIBLE &&
-                    it.text == context.getString(R.string.host_ui_connect_selected_device)
+                    it.text == context.getString(R.string.host_ui_connect_now)
             }
-            assertTrue(connect.boundsIn(waiting.view).top - picker.boundsIn(waiting.view).bottom in 0..40)
+            assertTrue(connect.boundsIn(waiting.view).bottom <= wireless.bottom)
         }
         waiting.close()
     }
@@ -195,7 +241,7 @@ class HostHomeToolbarTest {
             val card = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
             val action = waiting.view.descendants()
                 .filterIsInstance<Button>()
-                .single { it.text == context.getString(R.string.host_ui_connect_selected_device) }
+                .single { it.text == context.getString(R.string.host_ui_connect_now) }
 
             val cardBox = card.boundsIn(waiting.view)
             val actionBox = action.boundsIn(waiting.view)
@@ -266,6 +312,12 @@ class HostHomeToolbarTest {
                         available = true,
                         protocolDisplayName = "CarLife",
                     ),
+                    testHostConnectionCapability(
+                        protocol = ProtocolId("carlife"),
+                        kind = ConnectionMethodKind.WIRELESS,
+                        available = true,
+                        protocolDisplayName = "CarLife",
+                    ),
                 ),
                 discovery = HostConnectionDiscoveryUiState(
                     candidates = listOf(
@@ -297,6 +349,9 @@ class HostHomeToolbarTest {
 
     private fun View.findTagged(tag: String): View =
         descendants().first { it.tag == tag }
+
+    private fun View.effectivelyVisible(): Boolean =
+        visibility == View.VISIBLE && ((parent as? View)?.effectivelyVisible() ?: true)
 
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)

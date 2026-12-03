@@ -32,6 +32,7 @@ class HeadUnitProductSettingsDefaultsTest {
                 .DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
             defaults.performance.mainMediaAudioBufferDurationMs,
         )
+        assertEquals(30, defaults.performance.targetVideoFrameRate)
     }
 
     @Test

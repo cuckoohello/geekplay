@@ -101,10 +101,10 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
     override fun observe(
         application: Application,
         profile: HeadUnitProfile,
-        onTrustedPhoneConnected: () -> Unit,
+        onTrustedPhoneConnectionChanged: (Boolean) -> Unit,
     ): Closeable? =
         if (supports(profile, HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH)) {
-            GkuiBluetoothConnectionEventSource(application, onTrustedPhoneConnected)
+            GkuiBluetoothConnectionEventSource(application, onTrustedPhoneConnectionChanged)
         } else {
             null
         }

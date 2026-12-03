@@ -15,7 +15,6 @@ object AndroidHostPointerFrameMapper {
         viewWidth: Int,
         viewHeight: Int,
         contentBounds: RectF? = null,
-        actionOverride: HostPointerAction? = null,
     ): HostPointerFrame {
         val width = (contentBounds?.width() ?: viewWidth.toFloat())
             .coerceAtLeast(1f)
@@ -23,7 +22,7 @@ object AndroidHostPointerFrameMapper {
             .coerceAtLeast(1f)
         val left = contentBounds?.left ?: 0f
         val top = contentBounds?.top ?: 0f
-        val action = actionOverride ?: event.actionMasked.toHostPointerAction()
+        val action = event.actionMasked.toHostPointerAction()
         val liftedIndex =
             if (action == HostPointerAction.POINTER_UP) event.actionIndex else -1
         val allUp = action == HostPointerAction.UP || action == HostPointerAction.CANCEL

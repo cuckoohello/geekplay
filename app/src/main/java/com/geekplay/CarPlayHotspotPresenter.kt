@@ -1,15 +1,16 @@
 package com.geekplay
 
 import android.content.Context
+import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.orchestration.CarPlayStatus
 
 internal class CarPlayHotspotPresenter(
     private val context: Context,
 ) {
-    private var status = Status(State.OFF)
+    private var status = Status(State.NOT_IN_USE)
 
-    fun reset(wirelessEnabled: Boolean) {
-        status = Status(if (wirelessEnabled) State.STOPPED else State.OFF)
+    fun reset() {
+        status = Status(State.NOT_IN_USE)
     }
 
     fun accept(protocolStatus: CarPlayStatus, wirelessEnabled: Boolean): Boolean {
@@ -37,17 +38,20 @@ internal class CarPlayHotspotPresenter(
         return true
     }
 
-    fun summary(wirelessEnabled: Boolean): String {
+    fun summary(wirelessEnabled: Boolean, hotspotMode: WirelessHotspotMode): String {
         if (!wirelessEnabled) {
-            return context.getString(
-                R.string.carplay_settings_hotspot_summary,
-                stateLabel(State.OFF),
-            )
+            return context.getString(R.string.carplay_settings_network_wired)
         }
+        val modeLabel = context.getString(when (hotspotMode) {
+            WirelessHotspotMode.WIFI_P2P -> R.string.carplay_settings_network_wifi_direct
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT -> com.geekplay.ui.host.R.string.host_settings_system_hotspot
+            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> com.geekplay.ui.host.R.string.host_settings_local_only_hotspot
+        })
         return buildList {
             add(
                 context.getString(
                     R.string.carplay_settings_hotspot_summary,
+                    modeLabel,
                     stateLabel(status.state),
                 ),
             )
@@ -77,8 +81,7 @@ internal class CarPlayHotspotPresenter(
 
     private fun stateLabel(state: State): String = context.getString(
         when (state) {
-            State.OFF -> R.string.carplay_settings_hotspot_state_off
-            State.STOPPED -> R.string.carplay_settings_hotspot_state_stopped
+            State.NOT_IN_USE -> R.string.carplay_settings_hotspot_state_not_in_use
             State.WAITING_WIFI -> R.string.carplay_settings_hotspot_state_waiting_wifi
             State.WAITING_BLUETOOTH ->
                 R.string.carplay_settings_hotspot_state_waiting_bluetooth
@@ -97,8 +100,7 @@ internal class CarPlayHotspotPresenter(
     )
 
     private enum class State {
-        OFF,
-        STOPPED,
+        NOT_IN_USE,
         WAITING_WIFI,
         WAITING_BLUETOOTH,
         STARTING,

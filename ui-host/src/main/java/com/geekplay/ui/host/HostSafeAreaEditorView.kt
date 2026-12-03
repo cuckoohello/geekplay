@@ -45,10 +45,12 @@ class HostSafeAreaEditorView(
     private var sourceSize: DisplaySize? = null
     private var activeEdge: Edge? = null
     private var areaChangedDuringGesture = false
+    var onInteractionStarted: (() -> Unit)? = null
 
     init {
         isClickable = true
         isFocusable = true
+        isFocusableInTouchMode = true
         contentDescription = context.getString(R.string.host_settings_safe_area_editor)
     }
 
@@ -118,6 +120,7 @@ class HostSafeAreaEditorView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activeEdge = nearestEdge(event.x, event.y, safe)
+                onInteractionStarted?.invoke()
                 areaChangedDuringGesture = false
                 return true
             }
@@ -200,17 +203,6 @@ class HostSafeAreaEditorView(
 
 object HostSafeAreaEditorPolicy {
     fun defaultArea(displaySize: DisplaySize): DisplayArea {
-        val left = roundFraction(displaySize.widthPixels, 1, 4)
-            .coerceIn(0, displaySize.widthPixels - 1)
-        val top = roundFraction(displaySize.heightPixels, 1, 4)
-            .coerceIn(0, displaySize.heightPixels - 1)
-        val right = roundFraction(displaySize.widthPixels, 3, 4)
-            .coerceIn(left + 1, displaySize.widthPixels)
-        val bottom = roundFraction(displaySize.heightPixels, 3, 4)
-            .coerceIn(top + 1, displaySize.heightPixels)
-        return DisplayArea(left, top, right, bottom)
+        return DisplayArea(0, 0, displaySize.widthPixels, displaySize.heightPixels)
     }
-
-    private fun roundFraction(value: Int, numerator: Int, denominator: Int): Int =
-        ((value.toLong() * numerator + denominator / 2L) / denominator).toInt()
 }

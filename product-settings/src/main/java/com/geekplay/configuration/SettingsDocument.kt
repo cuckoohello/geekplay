@@ -2,7 +2,11 @@ package com.geekplay.configuration
 
 import com.geekplay.projection.ProtocolSettingsSnapshot
 
-data class SettingsDocument(val product: ProductSettings, val protocol: ProtocolSettingsSnapshot)
+data class SettingsDocument(
+    val product: ProductSettings,
+    val protocol: ProtocolSettingsSnapshot,
+    val wirelessAutoConnectDevices: List<WirelessAutoConnectDevice> = emptyList(),
+)
 
 data class SettingsDocumentRead(val document: SettingsDocument, val discardedPaths: List<String>)
 
@@ -17,6 +21,7 @@ class SettingsDocumentCodec(
         "protocols" to SettingsSchema.ObjectValue(
             registrations.associate { it.protocolId.value to it.schema },
         ),
+        "wirelessAutoConnectDevices" to WirelessAutoConnectDeviceCodec.schema,
     ))
 
     fun decode(values: Map<String, *>): SettingsDocumentRead {
@@ -28,13 +33,15 @@ class SettingsDocumentCodec(
         registrations.forEach { registration ->
             protocol = registration.decodeInto(protocols.objectValue(registration.protocolId.value), protocol).settings
         }
-        return SettingsDocumentRead(SettingsDocument(product, protocol), discarded)
+        val devices = WirelessAutoConnectDeviceCodec.decode(accepted.objectValue("wirelessAutoConnectDevices"))
+        return SettingsDocumentRead(SettingsDocument(product, protocol, devices), discarded)
     }
 
     fun encode(value: SettingsDocument): Map<String, Any> = mapOf(
         "schemaVersion" to CURRENT_VERSION,
         "product" to ProductSettingsCodec.encode(value.product),
         "protocols" to registrations.associate { it.protocolId.value to it.encodeFrom(value.protocol) },
+        "wirelessAutoConnectDevices" to WirelessAutoConnectDeviceCodec.encode(value.wirelessAutoConnectDevices),
     )
 
     fun jsonSchema(): Map<String, Any> = schema.jsonSchema() + mapOf(
@@ -43,7 +50,7 @@ class SettingsDocumentCodec(
         "default" to encode(defaults),
     )
 
-    companion object { const val CURRENT_VERSION = 5 }
+    companion object { const val CURRENT_VERSION = 10 }
 }
 
 private fun Map<String, *>.objectValue(key: String): Map<String, *> =

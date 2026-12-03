@@ -51,6 +51,16 @@
 5. Grant transport permissions when starting a connection. Optional microphone and
    notification controls can be enabled separately in Settings.
 
+## Desktop Widget
+
+Add **GeekPlay projection** from the launcher's widget picker. The first version follows the
+E01's native 1x2 card style and shows the current connection summary, with Open/Return and
+Cancel/Disconnect actions when available. Phone selection, permissions and connection setup
+remain in the app; disconnecting projection does not toggle the vehicle hotspot or Bluetooth.
+
+The widget uses standard Android AppWidget APIs and does not replace or modify the launcher.
+Availability in an OEM launcher's widget picker must be checked on the actual head unit.
+
 ## Current progress
 
 It works 👍. It has been tested on car head units and phones. If you encounter

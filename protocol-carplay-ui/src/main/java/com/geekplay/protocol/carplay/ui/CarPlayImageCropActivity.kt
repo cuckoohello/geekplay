@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -35,6 +36,11 @@ class CarPlayImageCropActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         val uri = intent.data
         if (uri == null) {
             finish()
@@ -57,22 +63,31 @@ class CarPlayImageCropActivity : Activity() {
         }
         controls.addView(
             Button(this).apply {
-                setText(R.string.image_crop_cancel)
+                setText(R.string.image_crop_title)
+                contentDescription = getString(R.string.image_crop_cancel)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(com.geekplay.ui.host.R.drawable.ic_dp_back, 0, 0, 0)
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.TRANSPARENT)
+                textSize = 20f
                 isAllCaps = false
                 setOnClickListener {
                     setResult(RESULT_CANCELED)
                     finish()
                 }
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)),
         )
+        controls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         controls.addView(
             Button(this).apply {
                 setText(R.string.image_crop_save_square)
+                setTextColor(Color.rgb(0, 56, 38))
+                setBackgroundColor(Color.rgb(92, 214, 146))
+                textSize = 20f
                 isAllCaps = false
                 setOnClickListener { saveCrop() }
             },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            LinearLayout.LayoutParams(dp(140), dp(56)).apply {
                 marginStart = dp(12)
             },
         )
@@ -91,15 +106,15 @@ class CarPlayImageCropActivity : Activity() {
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-                ).apply { topMargin = dp(12) },
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                ).apply { bottomMargin = dp(12) },
             )
             addView(
                 controls,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM,
+                    Gravity.TOP,
                 ),
             )
         }

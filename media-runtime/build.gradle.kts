@@ -17,6 +17,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":vehicle-domain"))
     implementation(project(":platform-android"))
     implementation(libs.androidx.core)
     implementation(libs.androidx.media3.container)

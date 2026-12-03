@@ -5,7 +5,6 @@ import android.graphics.ImageFormat
 import android.media.AudioAttributes
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioManager
-import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.ImageReader
 import android.media.MediaCodec
@@ -56,7 +55,7 @@ class AndroidMediaSink(
     surface: Surface? = null,
     private val videoWidth: Int = 1280,
     private val videoHeight: Int = 720,
-    private val videoFrameRate: Int = 60,
+    private val videoFrameRate: Int = 30,
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
     private val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
@@ -69,8 +68,19 @@ class AndroidMediaSink(
     private val streamRoles: MediaStreamRoleResolver,
     private val microphoneUplinkFactory: MicrophoneUplinkFactory? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
-    private val speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+    speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
+    private val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
 ) : MediaSink {
+    private val speechAudioRoutes = SpeechAudioRoutes(
+        assistant = audioChannels.assistant ?: speechAudioRoutes.assistant,
+        phone = audioChannels.phone ?: speechAudioRoutes.phone,
+    )
+    init { navigationAudioOutputPlan = resolvedNavigationPlan(navigationAudioOutputPlan) }
+
+    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = audioChannels.navigation?.let {
+        plan.copy(streamType = it, useLegacyStream = true)
+    } ?: plan
+
     private val defaultSurface = surface
     private val screenStreamActiveChanged =
         AtomicReference<((Int, Boolean) -> Unit)?>(null)
@@ -302,6 +312,7 @@ class AndroidMediaSink(
             format,
             role,
             legacyStreamType = when (role) {
+                AudioStreamRole.MAIN_MEDIA -> audioChannels.media
                 AudioStreamRole.ASSISTANT -> speechAudioRoutes.assistant
                 AudioStreamRole.PHONE -> speechAudioRoutes.phone
                 AudioStreamRole.NAVIGATION -> navigationAudioOutputPlan.streamType
@@ -319,9 +330,10 @@ class AndroidMediaSink(
 
     @Synchronized
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
-        require(plan.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
-        if (plan == navigationAudioOutputPlan) return
-        navigationAudioOutputPlan = plan
+        val resolved = resolvedNavigationPlan(plan)
+        require(resolved.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
+        if (resolved == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = resolved
         updateNavigationFocus()
     }
 
@@ -1199,7 +1211,7 @@ private class VideoDecoder(
         const val PARKING_RETENTION_NS = 15_000_000_000L
         const val VIDEO_STATS_INTERVAL_NS = 5_000_000_000L
         const val STARTUP_FAILURE_LIMIT = 3
-        const val MIN_VIDEO_FRAME_RATE = 24
+        const val MIN_VIDEO_FRAME_RATE = 15
         const val MAX_VIDEO_FRAME_RATE = 60
         val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
     }
@@ -1288,16 +1300,7 @@ private class AudioRenderer(
     private var bufferProgress = AudioBufferProgress(frameBytes)
     private var underrunsAtPlaybackStart = 0
     private var trackBytesPerFrame = 0
-    private var totalBytesWritten = 0L
-    private var playbackHeadWraps = 0L
-    private var lastPlaybackHeadRaw = 0L
-    private var lastPlaybackHeadFrames = 0L
-    private val audioTimestamp = AudioTimestamp()
-    private var lastAudioTimestampQueryNs = 0L
-    private var timestampHeadWraps = 0L
-    private var lastTimestampHeadRaw = 0L
-    private var lastTimestampHeadFrames = 0L
-    private var latestOutputLatencyMs: Float? = null
+    private var audioMetrics: AudioTrackMetrics? = null
     private val outputWriteStats =
         if (diagnosticLoggingEnabled) AudioOutputWriteStats(System.nanoTime()) else null
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
@@ -1421,15 +1424,7 @@ private class AudioRenderer(
 
     private fun resetPlaybackAccounting() {
         bufferProgress = AudioBufferProgress(frameBytes)
-        totalBytesWritten = 0L
-        playbackHeadWraps = 0L
-        lastPlaybackHeadRaw = 0L
-        lastPlaybackHeadFrames = 0L
-        lastAudioTimestampQueryNs = 0L
-        timestampHeadWraps = 0L
-        lastTimestampHeadRaw = 0L
-        lastTimestampHeadFrames = 0L
-        latestOutputLatencyMs = null
+        audioMetrics?.reset()
     }
 
     private fun configureCodec(mime: String) {
@@ -1490,6 +1485,7 @@ private class AudioRenderer(
         track = createOutputTrack(channelMask, encoding, bufferBytes)
         // AudioTrack consumes 16-bit PCM, so frame size follows the channel mask configured above.
         trackBytesPerFrame = trackChannelCount * BYTES_PER_PCM_16_SAMPLE
+        audioMetrics = if (bufferedMainMedia) AudioTrackMetrics(format.sampleRate, trackBytesPerFrame) else null
         trackSessionId = requireNotNull(track).audioSessionId
         if (bufferedMainMedia) {
             val capacity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1818,18 +1814,9 @@ private class AudioRenderer(
             }
             if (count <= 0) break
             written += count
-            totalBytesWritten += count
-            val monitor = mediaMetricsMonitor
-            if (monitor != null) {
-                val nowNs = System.nanoTime()
-                val totalFramesWritten = totalBytesWritten / trackBytesPerFrame
-                monitor.recordAudioBuffer(
-                    totalFramesWritten = totalFramesWritten,
-                    playbackHeadFrames = playbackHeadFrames(track),
-                    sampleRate = format.sampleRate,
-                    nowNs = nowNs,
-                    outputLatencyMs = outputLatencyMs(track, totalFramesWritten, nowNs),
-                )
+            audioMetrics?.let { accounting ->
+                accounting.written(count)
+                mediaMetricsMonitor?.let { accounting.record(it, track, playbackStarted) }
             }
             if (!playbackStarted) {
                 prebufferBytes += count
@@ -1883,48 +1870,6 @@ private class AudioRenderer(
         }
     }
 
-    private fun playbackHeadFrames(track: AudioTrack): Long {
-        val raw = track.playbackHeadPosition.toLong() and UINT32_MASK
-        if (raw < lastPlaybackHeadRaw && lastPlaybackHeadRaw - raw > UINT32_HALF_RANGE) {
-            playbackHeadWraps++
-        }
-        lastPlaybackHeadRaw = raw
-        val unwrapped = playbackHeadWraps * UINT32_MODULUS + raw
-        lastPlaybackHeadFrames = maxOf(lastPlaybackHeadFrames, unwrapped)
-        return lastPlaybackHeadFrames
-    }
-
-    private fun outputLatencyMs(
-        track: AudioTrack,
-        totalFramesWritten: Long,
-        nowNs: Long,
-    ): Float? {
-        if (!playbackStarted) return null
-        if (nowNs - lastAudioTimestampQueryNs < AUDIO_TIMESTAMP_INTERVAL_NS) {
-            return latestOutputLatencyMs
-        }
-        lastAudioTimestampQueryNs = nowNs
-        if (!track.getTimestamp(audioTimestamp)) {
-            latestOutputLatencyMs = null
-            return null
-        }
-        val raw = audioTimestamp.framePosition and UINT32_MASK
-        if (raw < lastTimestampHeadRaw && lastTimestampHeadRaw - raw > UINT32_HALF_RANGE) {
-            timestampHeadWraps++
-        }
-        lastTimestampHeadRaw = raw
-        val unwrapped = timestampHeadWraps * UINT32_MODULUS + raw
-        lastTimestampHeadFrames = maxOf(lastTimestampHeadFrames, unwrapped)
-        val elapsedNs = (nowNs - audioTimestamp.nanoTime).coerceAtLeast(0L)
-        val elapsedFrames = (elapsedNs.toDouble() * format.sampleRate / NANOS_PER_SECOND).toLong()
-        val presentedFrames = minOf(totalFramesWritten, lastTimestampHeadFrames + elapsedFrames)
-        return MediaMetricsMonitor.audioLatencyMs(
-            totalFramesWritten,
-            presentedFrames,
-            format.sampleRate,
-        ).also { latestOutputLatencyMs = it }
-    }
-
     @Synchronized
     private fun release() {
         queue.clear()
@@ -1976,13 +1921,8 @@ private class AudioRenderer(
         const val MIN_START_BUFFER_BYTES = 4 * 1024
         const val PREBUFFER_WRITE_CHUNK_BYTES = 2 * 1024
         const val DECODED_BUFFER_LOG_INTERVAL = 1_500
-        const val AUDIO_TIMESTAMP_INTERVAL_NS = 200_000_000L
         const val NANOS_PER_MILLISECOND = 1_000_000L
-        const val NANOS_PER_SECOND = 1_000_000_000L
         const val BYTES_PER_PCM_16_SAMPLE = 2
-        const val UINT32_MASK = 0xffff_ffffL
-        const val UINT32_HALF_RANGE = 0x8000_0000L
-        const val UINT32_MODULUS = 0x1_0000_0000L
     }
 }
 

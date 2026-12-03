@@ -11,14 +11,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class GkuiBluetoothConnectionEventSource(
     context: Context,
-    private val onConnected: () -> Unit,
+    private val onConnectionChanged: (Boolean) -> Unit,
 ) : Closeable {
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (closed.get() || !isConnected(intent)) return
-            onConnected()
+            if (closed.get()) return
+            connectionState(intent)?.let(onConnectionChanged)
         }
     }
 
@@ -39,12 +39,12 @@ internal class GkuiBluetoothConnectionEventSource(
         runCatching { appContext.unregisterReceiver(receiver) }
     }
 
-    private fun isConnected(intent: Intent): Boolean {
+    private fun connectionState(intent: Intent): Boolean? {
         if (
             intent.action != HEADSET_CONNECTION_STATE_CHANGED &&
             intent.action != A2DP_CONNECTION_STATE_CHANGED
         ) {
-            return false
+            return null
         }
         runCatching {
             val vendorContext = appContext.createPackageContext(
@@ -56,7 +56,7 @@ internal class GkuiBluetoothConnectionEventSource(
         val state = runCatching {
             intent.getIntExtra(EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
         }.getOrDefault(BluetoothProfile.STATE_DISCONNECTED)
-        return isGkuiBluetoothConnected(intent.action, state)
+        return gkuiBluetoothConnectionState(intent.action, state)
     }
 
     private companion object {
@@ -69,7 +69,14 @@ internal class GkuiBluetoothConnectionEventSource(
 }
 
 internal fun isGkuiBluetoothConnected(action: String?, state: Int): Boolean =
-    action in setOf(
+    gkuiBluetoothConnectionState(action, state) == true
+
+internal fun gkuiBluetoothConnectionState(action: String?, state: Int): Boolean? =
+    if (action in setOf(
         "ecarx.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED",
         "ecarx.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED",
-    ) && state == BluetoothProfile.STATE_CONNECTED
+    )) when (state) {
+        BluetoothProfile.STATE_CONNECTED -> true
+        BluetoothProfile.STATE_DISCONNECTED -> false
+        else -> null
+    } else null

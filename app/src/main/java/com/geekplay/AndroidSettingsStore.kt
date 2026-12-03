@@ -13,6 +13,11 @@ import java.io.IOException
 internal interface SettingsPersistence {
     fun load(): SettingsDocument
     fun save(value: SettingsDocument)
+
+    fun update(transform: (SettingsDocument) -> SettingsDocument): SettingsDocument {
+        val current = load()
+        return transform(current).also { if (it != current) save(it) }
+    }
 }
 
 /** Atomic product/protocol settings document. */
@@ -84,6 +89,10 @@ internal class AndroidSettingsStore(
             throw error
         }
     }
+
+    @Synchronized
+    override fun update(transform: (SettingsDocument) -> SettingsDocument): SettingsDocument =
+        super.update(transform)
 
     fun schemaJson(): String = (toJsonValue(codec.jsonSchema()) as JSONObject).toString(2)
 

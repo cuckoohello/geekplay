@@ -23,6 +23,7 @@ android {
 dependencies {
     api(project(":host-ui-model"))
     api(project(":projection-model"))
+    api(project(":media-runtime"))
     implementation(project(":product-settings"))
     implementation(project(":vehicle-domain"))
     implementation(libs.androidx.core)

@@ -10,6 +10,7 @@ import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolId
 import com.geekplay.ui.geekplay.GeekPlayWaitingUi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +22,7 @@ import org.robolectric.annotation.Config
  * A connection attempt owns its own progress presentation.
  *
  * The home screen shows the two symmetric connection paths while idle. Once an attempt starts, the
- * attempt replaces the parallel paths with one ring and the four user-visible stages, so the user
+ * attempt replaces the parallel paths with four compact user-visible stages, so the user
  * never has to read protocol internals to know where the connection stopped.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -45,23 +46,19 @@ class HostConnectingStageTest {
             ),
             labels,
         )
-        assertEquals(
-            "an attempt must not compete with the idle wired path",
-            View.GONE,
-            waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).visibility,
-        )
+        assertFalse("an attempt must not compete with the idle wired path",
+            waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
         waiting.close()
     }
 
     @Test
-    fun theRingAdvancesWithTheReportedStep() {
-        listOf(
-            HostConnectionStep.DEVICE to 0.25f,
-            HostConnectionStep.NETWORK to 0.5f,
-            HostConnectionStep.AUTHENTICATION to 0.75f,
-            HostConnectionStep.STARTING to 1f,
-        ).forEach { (step, fraction) ->
-            assertEquals(fraction, hostConnectionStepFraction(step), 0.001f)
+    fun theActiveStageAdvancesWithoutInventingAPercentage() {
+        HostConnectionStep.entries.forEach { step ->
+            val stages = hostConnectionStages(context, step, false)
+            assertEquals(4, stages.size)
+            assertEquals(step.ordinal, stages.indexOfFirst { it.state == HostConnectionStage.State.ACTIVE })
+            assertTrue(stages.take(step.ordinal).all { it.state == HostConnectionStage.State.DONE })
+            assertTrue(stages.drop(step.ordinal + 1).all { it.state == HostConnectionStage.State.PENDING })
         }
     }
 
@@ -75,7 +72,7 @@ class HostConnectingStageTest {
 
         waiting.render(state(HostConnectionPhase.FAILED, step = null, needsAttention = true))
         assertTrue(stageLabels(waiting.view).isEmpty())
-        assertEquals(View.GONE, waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).visibility)
+        assertFalse(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
         waiting.close()
     }
 
@@ -95,8 +92,8 @@ class HostConnectingStageTest {
         )))
         waiting.view.layoutAt(1_280, 720)
 
-        assertEquals(View.GONE, waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).visibility)
-        val activeCard = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+        assertFalse(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+        val activeCard = waiting.view.findTagged(HOST_CONNECTION_SESSION_TAG)
         assertTrue(activeCard.descendants().any { it.contentDescription == "CarPlay over USB" })
         assertTrue(activeCard.descendants().none {
             it.contentDescription == context.getString(R.string.host_ui_wireless_connection)
@@ -254,6 +251,9 @@ class HostConnectingStageTest {
         )
         layout(0, 0, width, height)
     }
+
+    private fun View.effectivelyVisible(): Boolean =
+        visibility == View.VISIBLE && ((parent as? View)?.effectivelyVisible() ?: true)
 
     private fun View.findTagged(tag: String): View =
         descendants().first { it.tag == tag }

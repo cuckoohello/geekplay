@@ -74,7 +74,7 @@ class GenerateHeadUnitProfilesTaskTest {
                 .mainMediaAudioBufferDurationMs,
         )
         assertEquals(
-            60,
+            30,
             requireNotNull(schema.platforms.single().facts.performance)
                 .targetVideoFrameRate,
         )

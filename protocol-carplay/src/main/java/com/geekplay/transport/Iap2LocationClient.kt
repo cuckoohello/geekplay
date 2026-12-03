@@ -38,6 +38,10 @@ interface Iap2LocationProvider : AutoCloseable {
 
     fun latestNmea(): String?
 
+    fun onReportingRequested(requested: Boolean) = Unit
+
+    fun onLocationSent() = Unit
+
     override fun close() {
         stop()
     }

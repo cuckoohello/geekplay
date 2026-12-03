@@ -14,6 +14,7 @@ data class HostSettingsStructureKey(
     val methodEnabledOverrides: Map<ConnectionMethodKey, Boolean>,
     val wirelessHotspotModes: Map<ProtocolId, WirelessHotspotMode>,
     val protocolUiStructureKey: Any,
+    val hasNavigationMixingReadback: Boolean,
     val availableHotspotModes: List<WirelessHotspotMode>,
     val daytimeRunningLightSupported: Boolean,
     val projectionControllerMaintenance: HostProjectionControllerMaintenanceStructureKey,
@@ -74,6 +75,7 @@ fun HostSettingsUiState.hostSettingsStructureKey(): HostSettingsStructureKey =
                     }
                     .toMap(),
             protocolUiStructureKey = protocolUiState.structureKey,
+            hasNavigationMixingReadback = navigationMixingReadback != null,
             availableHotspotModes = availableHotspotModes,
             daytimeRunningLightSupported = daytimeRunningLight.supported,
             projectionControllerMaintenance =

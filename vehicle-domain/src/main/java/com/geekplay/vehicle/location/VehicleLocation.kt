@@ -2,6 +2,8 @@ package com.geekplay.vehicle.location
 
 import java.io.Closeable
 
+enum class VehicleLocationProvider { UNKNOWN, GPS, NETWORK, FUSED }
+
 /** One validated head-unit location fix, timestamped in both UTC and monotonic time domains. */
 data class VehicleLocationFix(
     val latitudeDegrees: Double,
@@ -14,6 +16,7 @@ data class VehicleLocationFix(
     val receivedElapsedRealtimeMillis: Long,
     val satellitesUsed: Int = 0,
     val satellitesVisible: Int = 0,
+    val provider: VehicleLocationProvider = VehicleLocationProvider.UNKNOWN,
 ) {
     init {
         require(latitudeDegrees.isFinite() && latitudeDegrees in -90.0..90.0)

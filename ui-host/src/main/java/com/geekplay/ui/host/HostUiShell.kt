@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -16,11 +17,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.graphics.drawable.DrawableCompat
+import com.geekplay.configuration.ProjectionReturnMethod
 import java.io.Closeable
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -31,6 +32,7 @@ data class HostUiCallbacks(
     val onRetryConnection: () -> Unit,
     val onLayoutSizeChanged: (width: Int, height: Int) -> Unit,
     val commands: HostCommandCallbacks,
+    val onOpenSoftwareUpdates: () -> Unit = onOpenSettings,
 )
 
 enum class HostVideoOutput {
@@ -68,9 +70,11 @@ interface HostUiShell : Closeable {
     val root: FrameLayout
     val videoView: View
     val videoContentBounds: RectF?
+    var debugLogsCollapsed: Boolean
 
     fun setVideoSurfaceListener(listener: HostVideoSurfaceListener?)
     fun setVideoGeometry(geometry: HostVideoGeometry?)
+    fun setPalette(palette: HostSettingsPalette)
     fun render(state: HostUiState)
     fun renderSettings(state: HostSettingsUiState)
     fun setLogText(text: CharSequence)
@@ -80,6 +84,7 @@ interface HostUiShell : Closeable {
     fun removeContentOverlay(view: View)
     fun navigateSettingsBack(): Boolean
     fun settingsNavigationDestination(): String?
+    fun restoreSettingsNavigationDestination(destination: String) = Unit
 }
 
 interface HostWaitingUi : Closeable {
@@ -93,10 +98,13 @@ abstract class BaseHostUiShell(
     private val context: Context,
     private val settingsUi: HostSettingsView,
     private val callbacks: HostUiCallbacks,
-    private val waitingUi: HostWaitingUi,
-    private val palette: HostSettingsPalette,
+    private val waitingUiFactory: (HostSettingsPalette) -> HostWaitingUi,
+    palette: HostSettingsPalette,
     videoOutput: HostVideoOutput,
 ) : HostUiShell {
+    private var currentPalette = palette
+    private var waitingUi = waitingUiFactory(palette)
+    private var stageMaxWidth = Int.MAX_VALUE
     private val settingsView = settingsUi.view
     override val root = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
@@ -184,22 +192,38 @@ abstract class BaseHostUiShell(
         }
     }
     private val chromeHost = FrameLayout(context)
+    private var latestState: HostUiState? = null
+    private var returnButtonVisible = false
+    private val returnGesture = HostReturnGestureController(context.dp(72).toFloat())
+    private val hideReturnButton = Runnable {
+        returnButtonVisible = false
+        updateReturnButtonVisibility()
+    }
+    private val returnTapDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onSingleTapUp(event: MotionEvent): Boolean {
+            returnButtonVisible = true
+            updateReturnButtonVisibility()
+            root.removeCallbacks(hideReturnButton)
+            root.postDelayed(hideReturnButton, 3_000L)
+            return true
+        }
+    }).apply {
+        setIsLongpressEnabled(false)
+        setOnDoubleTapListener(null)
+    }
     private val gestureLayer = View(context).apply {
         isClickable = true
-        setOnTouchListener { view, event -> callbacks.onTouch(view, event) }
+        setOnTouchListener { view, event -> onHostTouch(view, event) }
     }
     private val logView = TextView(context).apply {
-        setTextColor(palette.primaryText)
+        setTextColor(currentPalette.primaryText)
         setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
         textSize = 11f
         typeface = Typeface.MONOSPACE
         text = ""
     }
-    private val logScroll = object : ScrollView(context) {
-        override fun onInterceptTouchEvent(event: MotionEvent): Boolean = false
-        override fun onTouchEvent(event: MotionEvent): Boolean = false
-    }.apply {
-        setBackgroundColor(palette.surface)
+    private val logScroll = ScrollView(context).apply {
+        setBackgroundColor(currentPalette.surface)
         isFillViewport = false
         isFocusable = false
         addView(
@@ -211,28 +235,64 @@ abstract class BaseHostUiShell(
         )
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scrollLogsToBottom() }
     }
-    private val floatingSettingsButton = hostSettingsButton(
-        context = context,
-        backgroundColor = palette.surfaceElevated,
-        iconColor = palette.primaryText,
-        onClick = callbacks.onOpenSettings,
-    ).apply {
-        elevation = context.dp(4).toFloat()
+    final override var debugLogsCollapsed = false
+        set(value) {
+            field = value
+            logHeader.visibility = visibility(!value)
+            logScroll.visibility = visibility(!value)
+            logBadge.visibility = visibility(value)
+            logPanel.contentDescription = context.getString(
+                if (value) R.string.host_ui_logs_expand else R.string.host_ui_logs_collapse,
+            )
+            logPanel.dragHandleHeight = if (value) Int.MAX_VALUE else context.dp(44)
+            logPanel.layoutParams = logPanelLayoutParams()
+        }
+    private val logHeader = TextView(context).apply {
+        text = context.getString(R.string.host_ui_logs_title)
+        textSize = 12f
+        setTextColor(currentPalette.primaryText)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(12), 0, context.dp(12), 0)
     }
+    private val logBadge = TextView(context).apply {
+        text = context.getString(R.string.host_ui_logs_short)
+        textSize = 12f
+        setTextColor(currentPalette.primaryText)
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+    }
+    private val logPanel = HostDraggableOverlay(context).apply {
+        maximumWidthPixels = context.dp(720)
+        maximumHeightPixels = context.dp(360)
+        dragHandleHeight = context.dp(44)
+        setBackgroundColor(currentPalette.surface)
+        isFocusable = true
+        contentDescription = context.getString(R.string.host_ui_logs_collapse)
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(logHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(44)))
+            addView(logScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }, matchParent())
+        addView(logBadge, matchParent())
+        setOnClickListener {
+            debugLogsCollapsed = !debugLogsCollapsed
+        }
+    }
+    private var floatingSettingsButton: ImageButton? = null
     private val mediaMutedNotice = TextView(context).apply {
         background = hostRoundedBackground(
             context = context,
-            color = palette.surfaceElevated,
+            color = currentPalette.surfaceElevated,
             radiusDp = 12,
-            strokeColor = palette.outline,
+            strokeColor = currentPalette.outline,
         )
         val audioIcon = DrawableCompat.wrap(
             requireNotNull(context.getDrawable(R.drawable.ic_settings_audio)).mutate(),
-        ).also { DrawableCompat.setTint(it, palette.primaryText) }
+        ).also { DrawableCompat.setTint(it, currentPalette.primaryText) }
         setCompoundDrawablesRelativeWithIntrinsicBounds(audioIcon, null, null, null)
         compoundDrawablePadding = context.dp(12)
         setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
-        setTextColor(palette.primaryText)
+        setTextColor(currentPalette.primaryText)
         textSize = 14f
         text = context.getString(
             R.string.host_ui_media_muted_message,
@@ -257,23 +317,8 @@ abstract class BaseHostUiShell(
         root.addView(chromeHost, matchParent())
         chromeHost.addView(waitingUi.view, matchParent())
         chromeHost.addView(
-            logScroll,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ).apply {
-                setMargins(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
-            },
-        )
-        chromeHost.addView(
-            floatingSettingsButton,
-            FrameLayout.LayoutParams(
-                context.dp(52),
-                context.dp(52),
-                Gravity.BOTTOM or Gravity.END,
-            ).apply {
-                setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
-            },
+            logPanel,
+            logPanelLayoutParams(),
         )
         chromeHost.addView(
             mediaMutedNotice,
@@ -286,17 +331,6 @@ abstract class BaseHostUiShell(
             },
         )
         chromeHost.addView(settingsView, matchParent())
-        ViewCompat.setOnApplyWindowInsetsListener(chromeHost) { view, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(
-                systemBars.left,
-                systemBars.top,
-                systemBars.right,
-                systemBars.bottom,
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(chromeHost)
         videoView.addOnLayoutChangeListener(layoutListener)
     }
 
@@ -315,26 +349,116 @@ abstract class BaseHostUiShell(
         applyVideoGeometry()
     }
 
+    override fun setPalette(palette: HostSettingsPalette) {
+        if (currentPalette == palette) return
+        currentPalette = palette
+        chromeHost.removeView(waitingUi.view)
+        waitingUi.close()
+        waitingUi = waitingUiFactory(palette)
+        waitingUi.setStageMaxWidth(stageMaxWidth)
+        chromeHost.addView(waitingUi.view, 0, matchParent())
+        logView.setTextColor(palette.primaryText)
+        logBadge.setTextColor(palette.primaryText)
+        logPanel.setBackgroundColor(palette.surface)
+        logHeader.setTextColor(palette.primaryText)
+        logScroll.setBackgroundColor(palette.surface)
+        mediaMutedNotice.setTextColor(palette.primaryText)
+        mediaMutedNotice.background = hostRoundedBackground(context, palette.surfaceElevated, 12, palette.outline)
+        mediaMutedNotice.compoundDrawablesRelative[0]?.let { DrawableCompat.setTint(it, palette.primaryText) }
+        floatingSettingsButton?.let {
+            it.setOnClickListener(null)
+            chromeHost.removeView(it)
+        }
+        floatingSettingsButton = null
+        updateReturnButtonVisibility()
+        latestState?.let(::render)
+    }
+
     override fun render(state: HostUiState) {
         val resolved = HostUiVisibility.resolve(state)
-        val settingsButtonVisible =
-            resolved.settingsButton && (resolved.logs || !resolved.stage)
+        if (latestState?.returnMethod != state.returnMethod ||
+            state.settingsOpen || state.safeAreaEditorOpen ||
+            state.connection.phase != HostConnectionPhase.CONNECTED
+        ) {
+            returnGesture.reset()
+            root.removeCallbacks(hideReturnButton)
+            returnButtonVisible = false
+        }
+        latestState = state
         val mutedNoticeVisible =
             state.mediaMuted &&
                 state.connection.phase == HostConnectionPhase.CONNECTED &&
                 !state.settingsOpen
         waitingUi.render(state)
         gestureLayer.visibility = visibility(resolved.gestureLayer)
-        logScroll.visibility = visibility(resolved.logs)
+        logPanel.visibility = visibility(resolved.logs)
         waitingUi.view.visibility = visibility(resolved.stage)
-        floatingSettingsButton.visibility = visibility(settingsButtonVisible)
         mediaMutedNotice.visibility = visibility(mutedNoticeVisible)
+        updateReturnButtonVisibility()
+        settingsView.visibility = visibility(resolved.settings)
+    }
+
+    private fun onHostTouch(view: View, event: MotionEvent): Boolean {
+        val state = latestState
+        if (state?.settingsOpen == true || state?.safeAreaEditorOpen == true) return true
+        if (state?.connection?.phase != HostConnectionPhase.CONNECTED) {
+            return callbacks.onTouch(view, event)
+        }
+        if (state.returnMethod == ProjectionReturnMethod.SCREEN_BUTTON) {
+            val handled = callbacks.onTouch(view, event)
+            returnTapDetector.onTouchEvent(event)
+            return handled
+        }
+        return when (returnGesture.onTouch(event)) {
+            HostReturnGestureAction.FORWARD -> callbacks.onTouch(view, event)
+            HostReturnGestureAction.CANCEL_PROJECTION -> {
+                val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                try { callbacks.onTouch(view, cancel) } finally { cancel.recycle() }
+                true
+            }
+            HostReturnGestureAction.CONSUME -> true
+            HostReturnGestureAction.RETURN_TO_HOST -> {
+                callbacks.onOpenSettings()
+                true
+            }
+        }
+    }
+
+    private fun updateReturnButtonVisibility() {
+        val enabled = latestState?.let {
+            HostUiVisibility.resolve(it).settingsButton
+        } == true
+        if (!enabled) {
+            floatingSettingsButton?.let {
+                it.setOnClickListener(null)
+                chromeHost.removeView(it)
+            }
+            floatingSettingsButton = null
+        } else {
+            val button = floatingSettingsButton ?: hostSettingsButton(
+                context = context,
+                backgroundColor = currentPalette.surfaceElevated,
+                iconColor = currentPalette.primaryText,
+                onClick = callbacks.onOpenSettings,
+            ).also {
+                it.elevation = context.dp(4).toFloat()
+                floatingSettingsButton = it
+                chromeHost.addView(
+                    it,
+                    chromeHost.indexOfChild(mediaMutedNotice),
+                    FrameLayout.LayoutParams(context.dp(52), context.dp(52), Gravity.BOTTOM or Gravity.END).apply {
+                        setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
+                    },
+                )
+            }
+            button.visibility = visibility(returnButtonVisible)
+        }
+        val visible = enabled && returnButtonVisible
         (mediaMutedNotice.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
             params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.marginEnd = context.dp(if (settingsButtonVisible) 84 else 16)
+            params.marginEnd = context.dp(if (visible) 84 else 16)
             mediaMutedNotice.layoutParams = params
         }
-        settingsView.visibility = visibility(resolved.settings)
     }
 
     override fun renderSettings(state: HostSettingsUiState) {
@@ -350,20 +474,21 @@ abstract class BaseHostUiShell(
     }
 
     override fun setStageMaxWidth(widthPixels: Int) {
+        stageMaxWidth = widthPixels
         waitingUi.setStageMaxWidth(widthPixels)
     }
 
     override fun addContentOverlay(view: View, layoutParams: FrameLayout.LayoutParams) {
-        val chromeIndex = root.indexOfChild(chromeHost)
-        root.addView(
+        // Keep overlays above the home but below logs, settings and other host actions.
+        chromeHost.addView(
             view,
-            if (chromeIndex >= 0) chromeIndex else root.childCount,
+            chromeHost.indexOfChild(logPanel),
             layoutParams,
         )
     }
 
     override fun removeContentOverlay(view: View) {
-        root.removeView(view)
+        chromeHost.removeView(view)
     }
 
     override fun navigateSettingsBack(): Boolean = settingsUi.navigateBack()
@@ -371,11 +496,15 @@ abstract class BaseHostUiShell(
     override fun settingsNavigationDestination(): String? =
         settingsUi.navigationDestination()
 
+    override fun restoreSettingsNavigationDestination(destination: String) =
+        settingsUi.restoreNavigationDestination(destination)
+
     override fun close() {
+        root.removeCallbacks(hideReturnButton)
         videoView.removeOnLayoutChangeListener(layoutListener)
-        ViewCompat.setOnApplyWindowInsetsListener(chromeHost, null)
         gestureLayer.setOnTouchListener(null)
-        floatingSettingsButton.setOnClickListener(null)
+        logPanel.setOnClickListener(null)
+        floatingSettingsButton?.setOnClickListener(null)
         setVideoSurfaceListener(null)
         textureVideoView?.surfaceTextureListener = null
         surfaceVideoView?.holder?.removeCallback(surfaceCallback)
@@ -384,6 +513,15 @@ abstract class BaseHostUiShell(
         settingsUi.close()
         waitingUi.close()
     }
+
+    private fun logPanelLayoutParams(): FrameLayout.LayoutParams =
+        FrameLayout.LayoutParams(
+            if (debugLogsCollapsed) context.dp(72) else FrameLayout.LayoutParams.MATCH_PARENT,
+            if (debugLogsCollapsed) context.dp(48) else FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.BOTTOM or Gravity.START,
+        ).apply {
+            setMargins(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
+        }
 
     private fun publishVideoSurface(
         surface: Surface,

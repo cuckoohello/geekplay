@@ -11,24 +11,32 @@ import android.content.Intent
 /** Receives only public Android Bluetooth connection facts. */
 class AndroidBluetoothAutoStartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!isAndroidBluetoothConnected(intent)) return
+        val connected = androidBluetoothConnectionState(intent) ?: return
         val application =
             context.applicationContext as? ProjectionHostApplication ?: return
-        val pending = goAsync()
-        application.wirelessProjectionAutoStartCoordinator.onTrustedBluetoothConnected(
-            pending::finish,
-        )
+        if (connected) {
+            val pending = goAsync()
+            application.wirelessProjectionAutoStartCoordinator.onTrustedBluetoothConnected(pending::finish)
+        } else application.wirelessProjectionAutoStartCoordinator.onTrustedBluetoothDisconnected()
     }
 }
 
 internal fun isAndroidBluetoothConnected(intent: Intent): Boolean =
+    androidBluetoothConnectionState(intent) == true
+
+internal fun androidBluetoothConnectionState(intent: Intent): Boolean? =
     when (intent.action) {
         BluetoothDevice.ACTION_ACL_CONNECTED -> true
+        BluetoothDevice.ACTION_ACL_DISCONNECTED -> false
         BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
         BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
-        -> intent.getIntExtra(
+        -> when (intent.getIntExtra(
             BluetoothProfile.EXTRA_STATE,
-            BluetoothProfile.STATE_DISCONNECTED,
-        ) == BluetoothProfile.STATE_CONNECTED
-        else -> false
+            -1,
+        )) {
+            BluetoothProfile.STATE_CONNECTED -> true
+            BluetoothProfile.STATE_DISCONNECTED -> false
+            else -> null
+        }
+        else -> null
     }

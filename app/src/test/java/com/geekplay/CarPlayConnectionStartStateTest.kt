@@ -12,6 +12,28 @@ import org.junit.Test
 
 class CarPlayConnectionStartStateTest {
     @Test
+    fun homeSelectionClearsAUsbOverrideWithoutRequestingAnotherConnection() {
+        val state = carPlayState()
+        state.adopt(ProjectionLaunchTarget(CarPlayConnectionMethods.USB, ProjectionLaunchTrigger.USB_ATTACH))
+        state.configure(ConnectionMethodKind.USB, ProjectionLaunchTrigger.USB_ATTACH)
+        state.pauseForHomeSelection()
+        assertFalse(state.usbLaunch)
+        assertFalse(state.startRequested)
+        assertTrue(state.pausedByUser)
+        assertEquals(CarPlayConnectionMethods.WIRELESS, state.effectiveMethod(testProjectionSettings()))
+    }
+
+    @Test
+    fun settingsLaunchNeverRequestsAConnection() {
+        for (kind in ConnectionMethodKind.entries) {
+            val state = carPlayState()
+            state.configure(kind, ProjectionLaunchTrigger.USER_SETTINGS)
+            assertFalse(state.startRequested)
+            assertFalse(state.wirelessStartRequested)
+        }
+    }
+
+    @Test
     fun userOpenWirelessWaitsWithoutRequestingAStart() {
         val state = carPlayState()
 

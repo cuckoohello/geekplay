@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import com.geekplay.application.ProjectionPhase
+import com.geekplay.projection.ConnectionMethodKey
 
 /**
  * Canonical Android host lifecycle.
@@ -18,6 +20,9 @@ class ProjectionHostActivity : ComponentActivity() {
     private var pendingLaunchTarget: ProjectionLaunchTarget? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean(OPEN_SOFTWARE_UPDATES, false) == true) {
+            intent.putExtra(OPEN_SOFTWARE_UPDATES, true)
+        }
         hostStore = HostStore(
             activity = this,
             composition =
@@ -42,6 +47,10 @@ class ProjectionHostActivity : ComponentActivity() {
                 Intent(intent).putProjectionLaunchTarget(it)
             } ?: intent,
         )
+        if (launchTarget?.trigger == ProjectionLaunchTrigger.USER_SETTINGS) {
+            setIntent(Intent(intent).putProjectionLaunchTarget(launchTarget.copy(trigger = ProjectionLaunchTrigger.USER_OPEN)))
+        }
+        finishSoftwareUpdateNavigation()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,6 +76,10 @@ class ProjectionHostActivity : ComponentActivity() {
         val targetProtocol = intent.projectionLaunchTarget()?.methodKey?.protocol
         if (targetProtocol != null && targetProtocol != hostStore.protocolId) {
             if (hostStore.protocolRegistration(targetProtocol) == null) return
+            if (trigger == ProjectionLaunchTrigger.USER_OPEN && hostStore.projectionApplication.phase == ProjectionPhase.IDLE) {
+                hostStore.onNewIntent(intent)
+                return
+            }
             pendingLaunchTarget = intent.projectionLaunchTarget()
             recreate()
             return
@@ -121,6 +134,7 @@ class ProjectionHostActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(OPEN_SOFTWARE_UPDATES, intent.getBooleanExtra(OPEN_SOFTWARE_UPDATES, false))
         pendingLaunchTarget
             ?.let(outState::putProjectionLaunchTarget)
             ?: intent.projectionLaunchTarget()
@@ -142,5 +156,23 @@ class ProjectionHostActivity : ComponentActivity() {
         pendingLaunchTarget = target
         recreate()
     }
+
+    internal fun rememberHomeSelection(method: ConnectionMethodKey) {
+        setIntent(Intent(intent).putProjectionLaunchTarget(ProjectionLaunchTarget(method, ProjectionLaunchTrigger.USER_OPEN)))
+    }
+
+    internal fun openSoftwareUpdates(openSettings: () -> Unit) {
+        intent.putExtra(OPEN_SOFTWARE_UPDATES, true)
+        openSettings()
+        finishSoftwareUpdateNavigation()
+    }
+
+    private fun finishSoftwareUpdateNavigation() {
+        if (!intent.getBooleanExtra(OPEN_SOFTWARE_UPDATES, false) || !hostStore.settings.isEditing) return
+        hostStore.mountedHostUi?.restoreSettingsNavigationDestination("SYSTEM#software-update")
+        intent.removeExtra(OPEN_SOFTWARE_UPDATES)
+    }
+
+    private companion object { const val OPEN_SOFTWARE_UPDATES = "com.geekplay.OPEN_SOFTWARE_UPDATES" }
 
 }

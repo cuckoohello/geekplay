@@ -17,8 +17,9 @@ object ProductSettingsCodec {
     private const val KEY_HOST_APPEARANCE = "host_appearance"
     private const val KEY_DEBUG_LOGS_ENABLED = "debug_logs_enabled"
     private const val KEY_MEDIA_METRICS_ENABLED = "media_metrics_enabled"
-    private const val KEY_MORE_GESTURES_TO_SETTINGS = "more_gestures_to_settings"
+    private const val KEY_RETURN_METHOD = "projection_return_method"
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
+    private const val KEY_AUTOMATIC_UPDATE_CHECK = "automatic_update_check_enabled"
     private const val KEY_HIDE_TOP_BAR = "hide_top_bar"
     private const val KEY_HIDE_BOTTOM_BAR = "hide_bottom_bar"
 
@@ -26,6 +27,7 @@ object ProductSettingsCodec {
         "main_media_audio_buffer_duration_ms"
     private const val KEY_FPS = "display_fps"
     private const val KEY_NAVIGATION_AUDIO_POLICY = "navigation_audio_policy"
+    private const val AUDIO_CHANNEL = "audio_channel."
     private const val KEY_LOCATION_REPORTING_ENABLED = "location_reporting_enabled"
     private const val KEY_STEERING_WHEEL_MAPPINGS_PRESENT = "steering_wheel_mappings_present"
     private const val KEY_STEERING_WHEEL_MAPPING_PREFIX = "steering_wheel_mapping."
@@ -49,13 +51,22 @@ object ProductSettingsCodec {
             KEY_HOST_APPEARANCE to settingsEnum<HostAppearance>(),
             KEY_DEBUG_LOGS_ENABLED to SettingsSchema.BooleanValue,
             KEY_MEDIA_METRICS_ENABLED to SettingsSchema.BooleanValue,
-            KEY_MORE_GESTURES_TO_SETTINGS to SettingsSchema.BooleanValue,
+            KEY_RETURN_METHOD to settingsEnum<ProjectionReturnMethod>(),
             KEY_AUTO_START_ON_BOOT to SettingsSchema.BooleanValue,
+            KEY_AUTOMATIC_UPDATE_CHECK to SettingsSchema.BooleanValue,
             KEY_HIDE_TOP_BAR to SettingsSchema.BooleanValue,
             KEY_HIDE_BOTTOM_BAR to SettingsSchema.BooleanValue,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to SettingsSchema.IntegerValue(100, 1_000, 100),
-            KEY_FPS to SettingsSchema.IntegerValue(30, 60, 5),
+            KEY_FPS to SettingsSchema.IntegerValue(
+                ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE,
+                ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE,
+                ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP,
+            ),
             KEY_NAVIGATION_AUDIO_POLICY to settingsEnum<com.geekplay.vehicle.audio.NavigationAudioPolicy>(),
+            "${AUDIO_CHANNEL}media" to SettingsSchema.IntegerValue(1, 20),
+            "${AUDIO_CHANNEL}navigation" to SettingsSchema.IntegerValue(1, 20),
+            "${AUDIO_CHANNEL}assistant" to SettingsSchema.IntegerValue(1, 20),
+            "${AUDIO_CHANNEL}phone" to SettingsSchema.IntegerValue(1, 20),
             KEY_LOCATION_REPORTING_ENABLED to SettingsSchema.BooleanValue,
             KEY_STEERING_WHEEL_MAPPINGS_PRESENT to SettingsSchema.BooleanValue,
         ),
@@ -107,13 +118,10 @@ object ProductSettingsCodec {
                     compatible.boolean(KEY_DEBUG_LOGS_ENABLED, hostDefaults.debugLogsEnabled),
                 mediaMetricsEnabled =
                     compatible.boolean(KEY_MEDIA_METRICS_ENABLED, hostDefaults.mediaMetricsEnabled),
-                moreGesturesToSettings =
-                    compatible.boolean(
-                        KEY_MORE_GESTURES_TO_SETTINGS,
-                        hostDefaults.moreGesturesToSettings,
-                    ),
+                returnMethod = compatible.enum(KEY_RETURN_METHOD, hostDefaults.returnMethod),
                 autoStartOnBoot =
                     compatible.boolean(KEY_AUTO_START_ON_BOOT, hostDefaults.autoStartOnBoot),
+                automaticUpdateCheckEnabled = compatible.boolean(KEY_AUTOMATIC_UPDATE_CHECK, hostDefaults.automaticUpdateCheckEnabled),
                 hideTopBar = compatible.boolean(KEY_HIDE_TOP_BAR, hostDefaults.hideTopBar),
                 hideBottomBar = compatible.boolean(KEY_HIDE_BOTTOM_BAR, hostDefaults.hideBottomBar),
                 hudEnabled = compatible.boolean(KEY_HUD_ENABLED, hostDefaults.hudEnabled),
@@ -127,6 +135,12 @@ object ProductSettingsCodec {
                         KEY_NAVIGATION_AUDIO_POLICY,
                         audioDefaults.navigationAudioPolicy,
                     ),
+                channels = com.geekplay.vehicle.audio.AudioOutputChannels(
+                    media = (compatible["${AUDIO_CHANNEL}media"] as? Number)?.toInt() ?: audioDefaults.channels.media,
+                    navigation = (compatible["${AUDIO_CHANNEL}navigation"] as? Number)?.toInt() ?: audioDefaults.channels.navigation,
+                    assistant = (compatible["${AUDIO_CHANNEL}assistant"] as? Number)?.toInt() ?: audioDefaults.channels.assistant,
+                    phone = (compatible["${AUDIO_CHANNEL}phone"] as? Number)?.toInt() ?: audioDefaults.channels.phone,
+                ),
             ),
             location = ProjectionLocationSettings(
                 reportingEnabled =
@@ -174,8 +188,9 @@ object ProductSettingsCodec {
             KEY_HOST_APPEARANCE to host.appearance.name,
             KEY_DEBUG_LOGS_ENABLED to host.debugLogsEnabled,
             KEY_MEDIA_METRICS_ENABLED to host.mediaMetricsEnabled,
-            KEY_MORE_GESTURES_TO_SETTINGS to host.moreGesturesToSettings,
+            KEY_RETURN_METHOD to host.returnMethod.name,
             KEY_AUTO_START_ON_BOOT to host.autoStartOnBoot,
+            KEY_AUTOMATIC_UPDATE_CHECK to host.automaticUpdateCheckEnabled,
             KEY_HIDE_TOP_BAR to host.hideTopBar,
             KEY_HIDE_BOTTOM_BAR to host.hideBottomBar,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to
@@ -185,6 +200,9 @@ object ProductSettingsCodec {
             KEY_LOCATION_REPORTING_ENABLED to normalized.location.reportingEnabled,
             KEY_STEERING_WHEEL_MAPPINGS_PRESENT to true,
         ).apply {
+            com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
+                audio.channels[role]?.let { put(AUDIO_CHANNEL + role.name.lowercase(java.util.Locale.ROOT), it) }
+            }
             normalized.steeringWheel.keyMappings.forEach { (keyCode, command) ->
                 put("$KEY_STEERING_WHEEL_MAPPING_PREFIX$keyCode", command.name)
             }

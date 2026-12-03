@@ -196,6 +196,7 @@ enum class ManualHotspotSecurity {
 
 data class ProjectionAudioSettings(
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
+    val channels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
 )
 
 data class ProjectionLocationSettings(
@@ -279,10 +280,10 @@ data class ProjectionPerformanceSettings(
         const val MAX_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 1_000
         const val MAIN_MEDIA_AUDIO_BUFFER_DURATION_STEP_MS = 100
         const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 300
-        const val MIN_TARGET_VIDEO_FRAME_RATE = 30
+        const val MIN_TARGET_VIDEO_FRAME_RATE = 15
         const val MAX_TARGET_VIDEO_FRAME_RATE = 60
         const val TARGET_VIDEO_FRAME_RATE_STEP = 5
-        const val DEFAULT_TARGET_VIDEO_FRAME_RATE = MAX_TARGET_VIDEO_FRAME_RATE
+        const val DEFAULT_TARGET_VIDEO_FRAME_RATE = 30
 
         private fun snapToStep(
             value: Int,
@@ -314,16 +315,22 @@ enum class ManualHotspotValidationError {
     SECURE_PASSPHRASE_LENGTH,
 }
 
+enum class ProjectionReturnMethod {
+    THREE_FINGER_SWIPE,
+    SCREEN_BUTTON,
+}
+
 data class HostSettings(
     val appearance: HostAppearance = HostAppearance.AUTO,
     val debugLogsEnabled: Boolean = false,
     val mediaMetricsEnabled: Boolean = false,
-    val moreGesturesToSettings: Boolean = false,
+    val returnMethod: ProjectionReturnMethod = ProjectionReturnMethod.SCREEN_BUTTON,
     val autoStartOnBoot: Boolean = false,
     val hideTopBar: Boolean = true,
     val hideBottomBar: Boolean = true,
     val hudEnabled: Boolean = true,
     val voiceKeyTakeoverEnabled: Boolean = true,
+    val automaticUpdateCheckEnabled: Boolean = true,
 )
 
 data class ProjectionNetworkSettings(

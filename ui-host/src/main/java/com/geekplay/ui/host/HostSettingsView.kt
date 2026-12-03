@@ -22,6 +22,9 @@ import java.io.Closeable
  * UI packs. New protocols using existing settings primitives do not require generic model changes.
  */
 interface HostProtocolSettingsUiState {
+    val usesHostAudioOutput: Boolean get() = true
+    val reportsLocationSharingStatus: Boolean get() = false
+
     val editor: HostSafeAreaEditorUiState?
         get() = null
 
@@ -36,6 +39,16 @@ interface HostProtocolSettingsUiState {
 }
 
 data object EmptyHostProtocolSettingsUiState : HostProtocolSettingsUiState
+
+data class HostNavigationMixingReadback(val policy: com.geekplay.vehicle.audio.NavigationAudioPolicy?)
+
+enum class HostAudioChannelSampleStatus { IDLE, PLAYING, STOPPED, FOCUS_REJECTED, FAILED }
+
+data class HostAudioChannelSampleUiState(
+    val channel: Int? = null,
+    val status: HostAudioChannelSampleStatus = HostAudioChannelSampleStatus.IDLE,
+    val error: String? = null,
+)
 
 data class HostSettingsUiState(
     val productIdentity: ProductIdentity,
@@ -61,6 +74,17 @@ data class HostSettingsUiState(
     val headUnitHotspotNeedsCredentials: Boolean = true,
     val hudSupported: Boolean = false,
     val canEnableNotificationControls: Boolean = false,
+    val navigationMixingReadback: HostNavigationMixingReadback? = null,
+    val audioChannelDefaults: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    val audioChannelSample: HostAudioChannelSampleUiState = HostAudioChannelSampleUiState(),
+    val headUnitInfo: HostHeadUnitInfo? = null,
+    val hevcTestStatus: HostHevcTestStatus = HostHevcTestStatus.NOT_TESTED,
+    val location: HostLocationUiState = HostLocationUiState(),
+    val autoConnectDevices: List<com.geekplay.configuration.WirelessAutoConnectDevice> = emptyList(),
+    val autoConnectDescriptions: Map<com.geekplay.projection.ProtocolId, String> = emptyMap(),
+    val autoConnectEmptyDescriptions: Map<com.geekplay.projection.ProtocolId, String> = emptyMap(),
+    val activeAutoConnectDeviceAddress: String? = null,
+    val appUpdate: HostAppUpdateUiState = HostAppUpdateUiState(),
 )
 
 interface HostSettingsView : Closeable {

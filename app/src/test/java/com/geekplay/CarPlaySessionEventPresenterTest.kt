@@ -2,6 +2,7 @@ package com.geekplay
 
 import android.content.Context
 import android.content.Intent
+import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
@@ -35,7 +36,7 @@ class CarPlaySessionEventPresenterTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         connection = CarPlayConnectionPresenter { overlayUpdates += 1 }
-        hotspot = CarPlayHotspotPresenter(context).apply { reset(wirelessEnabled = true) }
+        hotspot = CarPlayHotspotPresenter(context)
     }
 
     @Test
@@ -56,8 +57,20 @@ class CarPlaySessionEventPresenterTest {
         assertTrue(connection.state.retryAvailable)
         assertEquals(ProjectionProblemCategory.NETWORK, connection.state.problem?.category)
         assertTrue(logs.single().contains("network unavailable"))
-        assertTrue(hotspot.summary(true).isNotBlank())
+        assertTrue(hotspot.summary(true, WirelessHotspotMode.WIFI_P2P).isNotBlank())
         assertEquals(2, overlayUpdates)
+    }
+
+    @Test
+    fun networkUpdatesWhileSettingsAreOpenKeepTheActiveNetworkSummary() {
+        val presenter = presenter(menuOpen = true)
+        presenter.onStatus(CarPlayStatus.HotspotReady("GeekPlay", "5 GHz", 149,
+            "02:00:00:00:00:01", "192.168.43.1", "OEM hotspot"))
+        presenter.onStatus(CarPlayStatus.WirelessActive)
+        val summary = hotspot.summary(true, WirelessHotspotMode.HEAD_UNIT_HOTSPOT)
+        assertTrue(summary.startsWith("Head-unit hotspot: Active"))
+        assertTrue(summary.contains("SSID: GeekPlay"))
+        assertFalse(summary.contains("Not used for projection"))
     }
 
     @Test
@@ -125,7 +138,7 @@ class CarPlaySessionEventPresenterTest {
         assertTrue(activities.single().categories.orEmpty().contains(Intent.CATEGORY_HOME))
     }
 
-    private fun presenter(moveToBack: Boolean = true) =
+    private fun presenter(moveToBack: Boolean = true, menuOpen: Boolean = false) =
         CarPlaySessionEventPresenter(
             context = context,
             statusPresenter = CarPlayStatusPresenter(context) { true },
@@ -135,7 +148,7 @@ class CarPlaySessionEventPresenterTest {
             logProtocol = { generation, message ->
                 protocolLogs += generation to message
             },
-            menuOpen = { false },
+            menuOpen = { menuOpen },
             wirelessEnabled = { true },
             moveTaskToBack = { moveToBack },
             startActivity = activities::add,

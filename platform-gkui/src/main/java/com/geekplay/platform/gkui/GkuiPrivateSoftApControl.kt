@@ -3,8 +3,11 @@ package com.geekplay.platform.gkui
 import android.content.Context
 import android.net.wifi.WifiManager
 import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
+import com.geekplay.platform.android.network.HeadUnitNetworkException
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
+import java.lang.reflect.InvocationTargetException
 import java.util.BitSet
 
 internal enum class GkuiRadioState {
@@ -58,7 +61,6 @@ internal class ReflectiveGkuiRadioControl(context: Context) : GkuiRadioControl {
     ): Boolean {
         val desired = if (enabled) GkuiRadioState.ENABLED else GkuiRadioState.DISABLED
         if (softApState() == desired) return true
-        val configuration = readWifiApConfiguration()
         val requested = runCatching {
             val method = allMethods().firstOrNull {
                 it.name == "setWifiApEnabled" &&
@@ -66,8 +68,16 @@ internal class ReflectiveGkuiRadioControl(context: Context) : GkuiRadioControl {
                     it.parameterTypes[1] == Boolean::class.javaPrimitiveType
             } ?: return@runCatching false
             method.isAccessible = true
-            method.invoke(wifiManager, configuration, enabled) as? Boolean ?: true
-        }.getOrDefault(false)
+            method.invoke(wifiManager, null, enabled) as? Boolean ?: true
+        }.getOrElse { error ->
+            val cause = (error as? InvocationTargetException)?.targetException ?: error
+            throw HeadUnitNetworkException(
+                HeadUnitNetworkFailureReason.HOTSPOT_UNAVAILABLE,
+                "Could not ${if (enabled) "enable" else "disable"} GKUI SoftAP: " +
+                    (cause.message ?: cause.javaClass.simpleName),
+                cause,
+            )
+        }
         if (!requested) return false
         return awaitState(deadline) { softApState() == desired }
     }
@@ -157,4 +167,5 @@ private fun readField(configuration: Any, name: String): Any? = runCatching {
 }.getOrNull()
 
 private const val WPA_PSK_KEY_MANAGEMENT_BIT = 1
-private const val WPA3_SAE_KEY_MANAGEMENT_BIT = 4
+// Legacy GKUI uses bit 4 for WPA2_PSK; Android's SAE bit is 8.
+private const val WPA3_SAE_KEY_MANAGEMENT_BIT = 8

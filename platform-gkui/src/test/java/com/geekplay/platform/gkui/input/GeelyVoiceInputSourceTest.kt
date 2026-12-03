@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import com.geekplay.vehicle.input.VehicleInput
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,6 +56,27 @@ class GeelyVoiceInputSourceTest {
     }
 
     @Test
+    fun acceptedVoiceInputWithDefaultCategoryAbortsTheOrderedOemBroadcast() {
+        val received = mutableListOf<VehicleInput>()
+        startSource { input ->
+            received += input
+            true
+        }
+        val intent = validIntent().addCategory(Intent.CATEGORY_DEFAULT)
+        val filter = shadowOf(context as android.app.Application).registeredReceivers
+            .single { it.intentFilter.hasAction(GeelyVoiceInputSource.ACTION_RVOICEASSIST) }.intentFilter
+        // Robolectric's broadcast dispatch does not enforce category matching.
+        assertNull(filter.matchCategories(intent.categories))
+        val downstream = registerDownstreamReceiver()
+
+        context.sendOrderedBroadcast(intent, null)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(VehicleInput.VoiceAssistant), received)
+        assertEquals(0, downstream.received)
+    }
+
+    @Test
     fun rejectedVoiceInputFallsThroughToTheOemReceiver() {
         val source = startSource { false }
         val downstream = registerDownstreamReceiver()
@@ -81,6 +103,7 @@ class GeelyVoiceInputSourceTest {
             receiver,
             IntentFilter(GeelyVoiceInputSource.ACTION_RVOICEASSIST).apply {
                 priority = -1_000
+                addCategory(Intent.CATEGORY_DEFAULT)
             },
             ContextCompat.RECEIVER_EXPORTED,
         )

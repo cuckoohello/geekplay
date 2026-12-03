@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import com.geekplay.media.MainMediaAudioBuffer
+import com.geekplay.media.AudioTrackMetrics
+import com.geekplay.media.MediaMetricsMonitor
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import java.io.Closeable
 import java.util.ArrayDeque
@@ -241,20 +243,35 @@ internal class AndroidCarLifeAudioRenderer(
         MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     private val mediaStreamType: Int = AudioManager.STREAM_MUSIC,
     private val assistantStreamType: Int = AudioManager.STREAM_MUSIC,
+    private val navigationChannel: Int? = null,
     private var navigationAudioOutputPlan: NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
             streamType = AudioManager.STREAM_MUSIC,
             focusGain = null,
         ),
 ) : CarLifeAudioRenderer {
+    init { navigationAudioOutputPlan = resolvedNavigationPlan(navigationAudioOutputPlan) }
+
+    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = navigationChannel?.let {
+        plan.copy(streamType = it, useLegacyStream = true)
+    } ?: plan
+
     private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
+    private var mediaMetricsMonitor: MediaMetricsMonitor? = null
+
+    @Synchronized
+    fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
+        mediaMetricsMonitor = monitor
+        outputs[CarLifeAudioStream.MEDIA]?.setMediaMetricsMonitor(monitor)
+    }
 
     @Synchronized
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
-        require(plan.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
-        if (plan == navigationAudioOutputPlan) return
-        navigationAudioOutputPlan = plan
-        outputs[CarLifeAudioStream.TTS]?.updateFocus(plan.focusGain?.platformValue)
+        val resolved = resolvedNavigationPlan(plan)
+        require(resolved.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
+        if (resolved == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = resolved
+        outputs[CarLifeAudioStream.TTS]?.updateFocus(resolved.focusGain?.platformValue)
     }
 
     @Synchronized
@@ -278,6 +295,8 @@ internal class AndroidCarLifeAudioRenderer(
                 } else {
                     AUDIO_PREBUFFER_MILLIS.toInt()
                 },
+            metrics = if (stream == CarLifeAudioStream.MEDIA) AudioTrackMetrics(config.sampleRate, config.bytesPerFrame) else null,
+            monitor = if (stream == CarLifeAudioStream.MEDIA) mediaMetricsMonitor else null,
         )
         outputs.put(stream, output)?.close()
         output.start()
@@ -311,6 +330,8 @@ internal class AndroidCarLifeAudioRenderer(
         private var focusGain: Int?,
         config: CarLifeAudioConfig,
         prebufferDurationMs: Int,
+        private val metrics: AudioTrackMetrics?,
+        monitor: MediaMetricsMonitor?,
     ) : Closeable {
         private val audioManager =
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -325,6 +346,11 @@ internal class AndroidCarLifeAudioRenderer(
         private val queue: CarLifePcmQueue
         private val droppedChunks = AtomicInteger()
         private val worker: Thread
+        @Volatile private var mediaMetricsMonitor = monitor
+
+        fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
+            mediaMetricsMonitor = monitor
+        }
 
         init {
             val channelMask = if (config.channelCount == 1) {
@@ -443,6 +469,7 @@ internal class AndroidCarLifeAudioRenderer(
                     ) {
                         runCatching { track.pause() }
                         runCatching { track.flush() }
+                        metrics?.reset()
                         bufferedBytes = 0
                         if (hasStarted) rebufferCount++
                     }
@@ -476,6 +503,10 @@ internal class AndroidCarLifeAudioRenderer(
                             continue
                         }
                         offset += written
+                        metrics?.let { accounting ->
+                            accounting.written(written)
+                            mediaMetricsMonitor?.let { accounting.record(it, track, playbackReady.get()) }
+                        }
                         if (!playbackReady.get()) bufferedBytes += written
                         if (
                             !playbackReady.get() &&

@@ -27,6 +27,8 @@ class NavigationAudioPolicyException(
  * Applies one user policy to the current head unit and returns its Android audio route.
  */
 fun interface NavigationAudioAdapter {
+    val supportsPolicyReadback: Boolean get() = false
+
     fun readPolicy(): NavigationAudioPolicy? = null
 
     fun prepareOutput(policy: NavigationAudioPolicy): NavigationAudioOutputPlan = apply(policy)

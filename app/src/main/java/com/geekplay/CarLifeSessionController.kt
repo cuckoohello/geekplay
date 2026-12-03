@@ -88,6 +88,10 @@ internal class CarLifeSessionController(
         connection?.updateAppearance(appearance)
     }
 
+    fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        connection?.presentation?.setMediaMetricsMonitor(monitor)
+    }
+
     fun start(request: CarLifeLaunchRequest): CarLifeSessionStartOutcome {
         if (closed || stopInProgress || connection != null) {
             request.closeUnusedEndpoint()

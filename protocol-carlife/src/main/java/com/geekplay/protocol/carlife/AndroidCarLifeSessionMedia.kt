@@ -17,6 +17,7 @@ internal class AndroidCarLifeSessionMedia(
     mainMediaAudioBufferDurationMs: Int,
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
     assistantStreamType: Int = android.media.AudioManager.STREAM_MUSIC,
+    audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
 ) : CarLifeSessionMedia {
     private val surfaceLock = Any()
     private val closed = AtomicBoolean(false)
@@ -25,6 +26,7 @@ internal class AndroidCarLifeSessionMedia(
         surface = null,
         videoWidth = initialVideoInfo.width,
         videoHeight = initialVideoInfo.height,
+        videoFrameRate = initialVideoInfo.frameRate,
         streamRoles = MetadataMediaStreamRoles,
     )
     private val videoLifecycle = CarLifeVideoLifecycle()
@@ -45,6 +47,8 @@ internal class AndroidCarLifeSessionMedia(
         mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
         navigationAudioOutputPlan = navigationAudioOutputPlan,
         assistantStreamType = assistantStreamType,
+        mediaStreamType = audioChannels.media ?: android.media.AudioManager.STREAM_MUSIC,
+        navigationChannel = audioChannels.navigation,
     )
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = initialVideoInfo,
@@ -69,6 +73,12 @@ internal class AndroidCarLifeSessionMedia(
 
     override fun accept(frame: CarLifeFrame) {
         if (!closed.get()) protocol.accept(frame)
+    }
+
+    override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        if (closed.get()) return
+        sink.setMediaMetricsMonitor(monitor)
+        audioRenderer.setMediaMetricsMonitor(monitor)
     }
 
     override fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean {
@@ -120,6 +130,8 @@ internal class AndroidCarLifeSessionMedia(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        sink.setMediaMetricsMonitor(null)
+        audioRenderer.setMediaMetricsMonitor(null)
         synchronized(surfaceLock) {
             surface?.let { attached ->
                 sendVideoCommands(videoLifecycle.onSurfaceUnavailable())

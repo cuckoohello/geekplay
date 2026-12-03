@@ -60,6 +60,7 @@ class CarLifeHostPresentationTest {
     )
 
     private class FakePresentation : CarLifePresentation {
+        override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) = Unit
         var touch: Touch? = null
 
         override fun replaceSurface(surface: Surface?) = Unit

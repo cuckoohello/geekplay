@@ -80,7 +80,7 @@ class HostSettingsControllerTest {
         assertEquals(product, saved.previous)
         assertEquals(changedProduct, saved.current)
         assertEquals(changedProtocol, controller.currentProtocol)
-        assertTrue(saved.impact.remountHostUi)
+        assertEquals(changedProduct.host.appearance, controller.currentProduct.host.appearance)
         assertTrue(saved.impact.restartProjection)
         assertFalse(controller.isEditing)
     }
@@ -115,7 +115,7 @@ class HostSettingsControllerTest {
 
         assertEquals(product, saved.previous)
         assertEquals(changedProduct, saved.current)
-        assertTrue(saved.impact.remountHostUi)
+        assertEquals(changedProduct.host.appearance, controller.currentProduct.host.appearance)
         assertTrue(saved.impact.restartProjection)
         assertFalse(controller.isEditing)
         assertEquals(1, persistence.writes)

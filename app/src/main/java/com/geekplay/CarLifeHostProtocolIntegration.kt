@@ -5,7 +5,6 @@ import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.configuration.ProductSettings
 import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
-import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
 import com.geekplay.platform.android.network.HeadUnitNetworkException
 import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
@@ -23,7 +22,6 @@ import com.geekplay.protocol.carlife.CarLifeProjectionRecoverySupport
 import com.geekplay.protocol.carlife.CarLifeUsbInterfaceIdentity
 import com.geekplay.protocol.carlife.CarLifeWirelessDeviceStore
 import com.geekplay.protocol.carlife.carLifeRuntimeRegistration
-import com.geekplay.protocol.carlife.canAutoStartCarLife
 import com.geekplay.protocol.carlife.selectCarLifeConnectionMethod
 import com.geekplay.ui.host.HostConnectionSetupAction
 
@@ -166,13 +164,21 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
         override val method = CarLifeConnectionMethods.WIFI_DIRECT
         override val bluetoothEndpoint = WirelessBluetoothServiceEndpoints.SERIAL_PORT
 
-        override fun canStart(
-            context: Context,
-            connectedDevices: List<WirelessBluetoothDevice>,
-        ): Boolean = canAutoStartCarLife(
-            records = CarLifeWirelessDeviceStore(context).records(),
-            connectedDevices = connectedDevices,
-        )
+        override fun selectDevice(context: Context, bluetoothAddress: String) {
+            val store = CarLifeWirelessDeviceStore(context)
+            store.select(store.records().firstOrNull { it.bluetoothAddress == bluetoothAddress }?.id ?: "bt:$bluetoothAddress")
+        }
+
+        override fun selectedAddress(context: Context): String? {
+            val store = CarLifeWirelessDeviceStore(context)
+            return store.records().firstOrNull { it.id == store.selectedId() }?.bluetoothAddress
+        }
+
+        override fun deviceListDescription(context: Context): String =
+            context.getString(com.geekplay.ui.host.R.string.host_settings_auto_devices_carlife_description)
+
+        override fun emptyListDescription(context: Context): String =
+            context.getString(com.geekplay.ui.host.R.string.host_settings_auto_devices_carlife_empty_description)
     }
     val runtime = object : HostProtocolRuntimeFactory {
         override val protocolId = registration.protocolId
@@ -200,6 +206,9 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
                 speechAudioRoutes = environment.platform.projection.speechAudioRoutes,
                 navigationGuidanceSink =
                     environment.platform.projection.navigationGuidanceSink,
+                onWirelessSessionEstablished = { address, name ->
+                    environment.onWirelessSessionEstablished(request.connectionMethod, address, name)
+                },
             )
         }
     }

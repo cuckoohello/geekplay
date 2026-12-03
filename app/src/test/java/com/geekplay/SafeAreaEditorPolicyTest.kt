@@ -8,17 +8,17 @@ import org.junit.Test
 
 class SafeAreaEditorPolicyTest {
     @Test
-    fun defaultAreaUsesQuarterInsetsFromEveryEdge() {
+    fun defaultAreaUsesTheFullRealCanvas() {
         assertEquals(
-            DisplayArea(480, 270, 1_440, 810),
+            DisplayArea(0, 0, 1_920, 1_080),
             HostSafeAreaEditorPolicy.defaultArea(DisplaySize(1_920, 1_080)),
         )
     }
 
     @Test
-    fun defaultAreaPreservesExistingRoundHalfUpPolicy() {
+    fun defaultAreaDoesNotCropSmallOrOddSizedCanvases() {
         assertEquals(
-            DisplayArea(1, 1, 2, 2),
+            DisplayArea(0, 0, 3, 3),
             HostSafeAreaEditorPolicy.defaultArea(DisplaySize(3, 3)),
         )
     }

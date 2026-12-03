@@ -27,7 +27,7 @@ data class HostLayoutKey(
  * The shared row, type and action ladder for the settings surface.
  *
  * Every value is derived from the width the content actually owns, anchored on the reference
- * head-unit window (1920dp wide, 160dp rail, 1054dp content). A window that owns less width gets a
+ * head-unit window (1920dp wide, 160dp rail, 360dp list, 1328dp content). A window that owns less width gets a
  * proportionally smaller ladder instead of a second, unrelated compact style, so the same
  * information architecture survives from a 1920x720 head unit down to a phone.
  */
@@ -54,17 +54,17 @@ data class HostSettingsMetrics(
     val railIconDp: Int,
 ) {
     companion object {
-        const val REFERENCE_CONTENT_WIDTH_DP = 1_054f
-        const val REFERENCE_ROW_HEIGHT_DP = 110
-        const val REFERENCE_SLIM_ROW_HEIGHT_DP = 90
-        const val REFERENCE_LIST_ROW_HEIGHT_DP = 90
+        const val REFERENCE_CONTENT_WIDTH_DP = 1_328f
+        const val REFERENCE_ROW_HEIGHT_DP = 96
+        const val REFERENCE_SLIM_ROW_HEIGHT_DP = 80
+        const val REFERENCE_LIST_ROW_HEIGHT_DP = 100
         const val REFERENCE_TITLE_SP = 28f
         const val REFERENCE_NOTE_SP = 22f
         const val REFERENCE_SECTION_TITLE_SP = 32f
         const val REFERENCE_ACTION_WIDTH_DP = 258
         const val REFERENCE_ACTION_HEIGHT_DP = 62
         const val REFERENCE_RAIL_ROW_HEIGHT_DP = 144
-        const val REFERENCE_RAIL_ICON_DP = 40
+        const val REFERENCE_RAIL_ICON_DP = 28
         const val MIN_SCALE = 0.5f
 
         fun of(contentWidthDp: Float, heightDp: Float, railWidthDp: Int): HostSettingsMetrics {
@@ -84,7 +84,7 @@ data class HostSettingsMetrics(
                 actionWidthDp = (REFERENCE_ACTION_WIDTH_DP * scale).toInt().coerceAtLeast(132),
                 actionHeightDp = (REFERENCE_ACTION_HEIGHT_DP * scale).toInt().coerceAtLeast(44),
                 railRowHeightDp = railRow,
-                railIconDp = (railWidthDp * 0.25f).toInt().coerceIn(24, REFERENCE_RAIL_ICON_DP),
+                railIconDp = (REFERENCE_RAIL_ICON_DP * scale).roundToInt().coerceAtLeast(16),
             )
         }
     }
@@ -185,7 +185,7 @@ data class HostLayoutSpec(
         get() =
             !isDetailPane && maxFittingGroupListWidthDp >= GROUP_LIST_MIN_WIDTH_DP
 
-    /** Group list width, scaled from the 560dp reference and capped for very wide displays. */
+    /** Group list width, scaled from the 360dp reference. */
     val listPaneWidthDp: Int
         get() =
             when {
@@ -254,6 +254,7 @@ data class HostLayoutSpec(
 
     val contentHorizontalPaddingDp: Int
         get() = when {
+            isDetailPane -> (36 * widthDp / (HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP + 72)).roundToInt().coerceIn(18, 36)
             usesTwoColumnContent -> EXPANDED_CONTENT_PADDING_DP
             isShortLandscape -> 16
             isCompact -> 14
@@ -261,7 +262,8 @@ data class HostLayoutSpec(
         }
 
     val contentVerticalPaddingDp: Int
-        get() = if (isUltraWide720Landscape) 14 else if (isCompact) 12 else 18
+        get() = if (isDetailPane) (18 * widthDp / (HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP + 72)).roundToInt().coerceIn(9, 18)
+            else if (isUltraWide720Landscape) 14 else if (isCompact) 12 else 18
 
     /** Usable window geometry, including the space lost to visible system bars. */
     val isUltraWide720Landscape: Boolean
@@ -339,14 +341,13 @@ data class HostLayoutSpec(
         private const val EXPANDED_CONTENT_PADDING_DP = 28
         private const val TWO_COLUMN_CONTENT_WIDTH_DP = 976f
 
-        /** Reference content width: 1054dp of a 1920dp window. */
-        private const val DETAIL_MIN_PANE_WIDTH_DP =
-            HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP + 2 * EXPANDED_CONTENT_PADDING_DP
+        /** The minimum detail width keeps a full label and control usable. */
+        private const val DETAIL_MIN_PANE_WIDTH_DP = 600f
         private const val PANE_DIVIDERS_WIDTH_DP = 2
-        /** 560dp of 1920dp, matching the accepted three-pane design. */
-        private const val GROUP_LIST_WIDTH_FRACTION = 0.2917f
-        private const val GROUP_LIST_MIN_WIDTH_DP = 320
-        private const val GROUP_LIST_MAX_WIDTH_DP = 560
+        /** 360dp of 1920dp, leaving most of the window to the actual controls. */
+        private const val GROUP_LIST_WIDTH_FRACTION = 0.1875f
+        private const val GROUP_LIST_MIN_WIDTH_DP = 240
+        private const val GROUP_LIST_MAX_WIDTH_DP = 360
 
 
         fun resolve(
