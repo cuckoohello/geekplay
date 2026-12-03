@@ -78,16 +78,6 @@
     <string name="carplay_settings_media_latency_description">实时显示视频延迟、帧率和音频延迟</string>
     <string name="carplay_settings_audio_capture">音频诊断抓包</string>
     <string name="carplay_settings_audio_capture_description">抓取加密 UDP 和解密后的 RTP 音频包用于诊断</string>
-    <string name="carplay_settings_microphone_gain">麦克风增益（0.8–2.0 倍）</string>
-    <string name="carplay_settings_microphone_gain_description">麦克风增益</string>
-    <string name="carplay_settings_microphone_test">测试</string>
-    <string name="carplay_settings_microphone_stop">停止</string>
-    <string name="carplay_settings_microphone_test_description">测试麦克风电平</string>
-    <string name="carplay_settings_microphone_peak">峰值电平</string>
-    <string name="carplay_settings_microphone_peak_description">麦克风峰值电平</string>
-    <string name="carplay_settings_microphone_permission_required">需要麦克风权限</string>
-    <string name="carplay_settings_microphone_listening">正在监听…</string>
-    <string name="carplay_settings_microphone_test_failed">测试失败</string>
     <string name="carplay_settings_bluetooth_unavailable">系统蓝牙设置不可用</string>
     <string name="carplay_settings_bluetooth_forbidden">无法打开系统蓝牙设置</string>
     <string name="carplay_settings_airplay_icon">AirPlay 图标</string>

@@ -86,7 +86,7 @@ internal data class HostProtocolRuntimeEnvironment(
     val platform: HeadUnitPlatformComposition,
     val retainedNetworkOwner: RetainedHeadUnitNetworkOwner,
     val locationSource: com.geekplay.vehicle.location.VehicleLocationSource? = null,
-    val locationReportingObserver: (() -> com.geekplay.location.CarPlayLocationReportingObserver)? = null,
+    val locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)? = null,
     val onWirelessSessionEstablished: (ConnectionMethodKey, String, String?) -> Unit = { _, _, _ -> },
 )
 

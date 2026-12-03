@@ -13,6 +13,7 @@ internal fun compileHeadUnitProductSettingsDefaults(
 ): ProductSettings =
     ProductSettings(
         projection = projection,
+        audio = com.geekplay.configuration.ProjectionAudioSettings(outputs = profile.audio),
         host = HostSettings(
             appearance =
                 if (profile.presentation.defaultDarkAppearance) {

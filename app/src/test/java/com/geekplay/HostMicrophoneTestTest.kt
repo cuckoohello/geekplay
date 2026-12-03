@@ -12,14 +12,39 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
-class CarPlayMicrophoneTestTest {
+class HostMicrophoneTestTest {
     private val context: Context = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun inactiveSettingsDoNotCaptureAndStoppedRecorderCallbacksCannotReviveTheTest() {
+        var active = false
+        var created = 0
+        lateinit var monitor: FakeMonitor
+        val test = HostMicrophoneTest(context, gainPercent = { 170 }, isActive = { active }, onChanged = {},
+            monitorFactory = { gain, onPeak, onStopped ->
+                assertEquals(170, gain())
+                created++
+                FakeMonitor(onPeak, onStopped).also { monitor = it }
+            })
+        test.start()
+        assertEquals(0, created)
+        active = true
+        test.start()
+        assertTrue(test.state.running)
+        test.stop()
+        active = false
+        monitor.peak(90)
+        monitor.stop(IllegalStateException("Late capture result"))
+        assertEquals(HostMicrophoneTestState(), test.state)
+        test.start()
+        assertEquals(1, created)
+    }
 
     @Test
     fun reportsBoundedPeakChangesAndResetsOnStop() {
         lateinit var monitor: FakeMonitor
-        val states = mutableListOf<CarPlayMicrophoneTestState>()
-        val test = CarPlayMicrophoneTest(
+        val states = mutableListOf<HostMicrophoneTestState>()
+        val test = HostMicrophoneTest(
             context = context,
             gainPercent = { 100 },
             isActive = { true },
@@ -44,7 +69,7 @@ class CarPlayMicrophoneTestTest {
     @Test
     fun monitorFailureBecomesTypedStateWithoutRestarting() {
         lateinit var monitor: FakeMonitor
-        val test = CarPlayMicrophoneTest(
+        val test = HostMicrophoneTest(
             context = context,
             gainPercent = { 100 },
             isActive = { true },
@@ -64,7 +89,7 @@ class CarPlayMicrophoneTestTest {
     private class FakeMonitor(
         private val onPeak: (Int) -> Unit,
         private val onStopped: (Throwable?) -> Unit,
-    ) : CarPlayMicrophoneMonitor {
+    ) : HostMicrophoneMonitor {
         var closed = false
 
         override fun start(): Boolean = true

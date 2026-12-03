@@ -1,0 +1,199 @@
+name: Publish GeekPlay to GitHub and Gitee
+
+on:
+  push:
+    tags: ["v[0-9]*.[0-9]*.[0-9]*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geekplay-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'cuckoohello/geekplay' && github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GITEE_OWNER: ${{ vars.GITEE_OWNER }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
+      GITEE_TARGET_COMMITISH: ${{ vars.GITEE_TARGET_COMMITISH }}
+      ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref }}
+      - name: Resolve immutable release source and targets
+        id: target
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+(\.[0-9]+){2}$ ]] || { echo 'Release tag must be vX.Y.Z' >&2; exit 1; }
+          source_commit="$(git rev-parse "$tag^{commit}")"
+          test "$(git rev-parse HEAD)" = "$source_commit"
+          test "$GITEE_OWNER" = cuckoohello
+          test "$GITEE_REPO" = geekplay-releases
+          test "$GITEE_TARGET_COMMITISH" = main
+          test -n "$ANDROID_SIGNING_CERT_SHA256"
+          version="${tag#v}"
+          mkdir -p "$RUNNER_TEMP/canonical-release"
+          {
+            echo "tag=$tag"
+            echo "source_commit=$source_commit"
+            echo "apk_name=geekplay-$version.apk"
+            echo "manifest_name=geekplay-$version.json"
+            echo "directory=$RUNNER_TEMP/canonical-release"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check public tree and publication tests
+        run: |
+          python3 tools/release/check_public_tree.py
+          python3 -m unittest discover -s tools/release -p 'test_*.py'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Materialize private signing and MFi inputs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          MFI_IDENTITY_PK8_BASE64: ${{ secrets.MFI_IDENTITY_PK8_BASE64 }}
+          MFI_CERTIFICATE_P7B_BASE64: ${{ secrets.MFI_CERTIFICATE_P7B_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in ANDROID_KEYSTORE_BASE64 MFI_IDENTITY_PK8_BASE64 MFI_CERTIFICATE_P7B_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!name}" || { echo "Missing release environment secret: $name" >&2; exit 1; }
+          done
+          mkdir -p app/src/main/assets/offline-mfi
+          printf '%s' "$MFI_IDENTITY_PK8_BASE64" | base64 --decode > app/src/main/assets/offline-mfi/identity.pk8
+          printf '%s' "$MFI_CERTIFICATE_P7B_BASE64" | base64 --decode > app/src/main/assets/offline-mfi/certificate.p7b
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/geekplay-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/geekplay-release.jks" >> "$GITHUB_ENV"
+      - name: Recover a complete GitHub Release bundle
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/github-checkpoint.json" 2> "$RUNNER_TEMP/github-checkpoint.err"; then
+            jq -e --arg apk "$APK_NAME" --arg manifest "$MANIFEST_NAME" \
+              'any(.assets[]?; .name == $apk) and any(.assets[]?; .name == $manifest)' \
+              "$RUNNER_TEMP/github-checkpoint.json" >/dev/null || {
+                echo 'Existing GitHub release bundle is incomplete; inspect publication artifacts before recovery' >&2
+                exit 1
+              }
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$APK_NAME" --pattern "$MANIFEST_NAME" --dir "$DIRECTORY"
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/github-checkpoint.err"; then
+            echo 'reuse=false' >> "$GITHUB_OUTPUT"
+          else
+            cat "$RUNNER_TEMP/github-checkpoint.err" >&2
+            exit 1
+          fi
+      - name: Test, lint and build signed release APK
+        if: steps.checkpoint.outputs.reuse != 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          ./gradlew test :app:lintRelease :app:assembleRelease verifyArchitectureBoundaries --stacktrace
+          ./gradlew -p buildSrc test --stacktrace
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" "$DIRECTORY/$APK_NAME"
+          python3 tools/release/create_update_manifest.py \
+            --apk "$DIRECTORY/$APK_NAME" --output "$DIRECTORY/$MANIFEST_NAME" \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            --release-notes app/src/main/assets/geekplay-release-notes.json --source-commit "$SOURCE_COMMIT"
+      - name: Verify canonical APK, version, signer and packaged inputs
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          python3 tools/release/verify_release.py \
+            --apk "$DIRECTORY/$APK_NAME" --manifest "$DIRECTORY/$MANIFEST_NAME" \
+            --tag "$TAG" --source-commit "$SOURCE_COMMIT" \
+            --certificate-sha256 "$ANDROID_SIGNING_CERT_SHA256" \
+            --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+            --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" \
+            --auth-assets app/src/main/assets/offline-mfi
+      - name: Publish and verify GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.target.outputs.tag }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/github-release.json" 2> "$RUNNER_TEMP/github-query.err"; then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/github-query.err"; then
+            python3 - "$DIRECTORY" > "$RUNNER_TEMP/release-notes.md" <<'PY'
+          import json, pathlib, sys
+          manifest = json.loads(next(pathlib.Path(sys.argv[1]).glob('*.json')).read_text())
+          print(manifest['releaseNotes']['zh-CN'] + '\n\n' + manifest['releaseNotes']['en'])
+          print('\nSHA-256: ' + manifest['sha256'] + '\nSource commit: ' + manifest['sourceCommit'])
+          PY
+            release_flags=()
+            [[ "${TAG#v}" == 0.* ]] && release_flags+=(--prerelease)
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "GeekPlay ${TAG#v}" --notes-file "$RUNNER_TEMP/release-notes.md" "${release_flags[@]}"
+          else
+            cat "$RUNNER_TEMP/github-query.err" >&2
+            exit 1
+          fi
+          for file in "$DIRECTORY"/*; do
+            name="$(basename "$file")"
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/github-release.json"
+            if jq -e --arg name "$name" 'any(.assets[]?; .name == $name)' "$RUNNER_TEMP/github-release.json" >/dev/null; then
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/github-compare" --clobber
+              cmp "$file" "$RUNNER_TEMP/github-compare/$name"
+            else
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/github-verify" --clobber
+            cmp "$file" "$RUNNER_TEMP/github-verify/$name"
+          done
+      - name: Publish and verify Gitee assets
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag }}
+          SOURCE_COMMIT: ${{ steps.target.outputs.source_commit }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+        run: |
+          python3 tools/release/publish_gitee_release.py --owner "$GITEE_OWNER" --repo "$GITEE_REPO" publish \
+            --tag "$TAG" --target-commitish "$GITEE_TARGET_COMMITISH" --source-commit "$SOURCE_COMMIT" \
+            --apk "$DIRECTORY/$APK_NAME" --manifest "$DIRECTORY/$MANIFEST_NAME"
+      - name: Retain canonical publication files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: publication-${{ steps.target.outputs.tag }}
+          path: |
+            ${{ runner.temp }}/canonical-release/*
+          if-no-files-found: ignore

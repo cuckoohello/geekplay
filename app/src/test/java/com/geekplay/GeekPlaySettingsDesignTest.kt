@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.MotionEvent
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Spinner
@@ -60,8 +61,10 @@ class GeekPlaySettingsDesignTest {
     private val size = DisplaySize(1920, 720)
 
     @Test
-    fun audioChannelPickerOffersOneToTwentyAndKeepsTheVolumeReminderVisible() = withSettings { context, view, commands ->
-        val initial = state(context).copy(audioChannelDefaults = com.geekplay.vehicle.audio.AudioOutputChannels(3, 10, 9, 6))
+    fun audioChannelPickerOffersZeroToNineteenAndKeepsTheVolumeReminderVisible() = withSettings { context, view, commands ->
+        val initial = state(context).let { initial -> initial.copy(draft = initial.draft.copy(audio = initial.draft.audio.copy(outputs =
+            com.geekplay.vehicle.audio.AudioOutputSettings(3, com.geekplay.vehicle.audio.AudioOutputRoute(10, true),
+                com.geekplay.vehicle.audio.AudioOutputRoute(9, true), com.geekplay.vehicle.audio.AudioOutputRoute(6, true))))) }
         view.render(initial)
         view.open("SOUND", "audio-output")
         view.view.descendants().filterIsInstance<Button>().single {
@@ -70,13 +73,13 @@ class GeekPlaySettingsDesignTest {
         val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
         val root = dialog.window!!.decorView
         val choices = root.descendants().filterIsInstance<Button>().filter { it.text.toString().toIntOrNull() != null }.toList()
-        assertEquals((1..20).map(Int::toString), choices.map { it.text.toString() })
+        assertEquals((0..19).map(Int::toString), choices.map { it.text.toString() })
         assertTrue(root.texts().contains(context.getString(HostR.string.host_audio_sample_volume_hint)))
         choices.single { it.text == "18" }.performClick()
         assertEquals(HostSettingsCommand.SelectAudioChannel(com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION, 18),
             commands.filterIsInstance<HostSettingsCommand.SelectAudioChannel>().single())
         view.render(initial.copy(
-            draft = initial.draft.copy(audio = initial.draft.audio.copy(channels = initial.draft.audio.channels.with(com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION, 18))),
+            draft = initial.draft.copy(audio = initial.draft.audio.copy(outputs = initial.draft.audio.outputs.with(com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION, 18))),
             audioChannelSample = com.geekplay.ui.host.HostAudioChannelSampleUiState(18, com.geekplay.ui.host.HostAudioChannelSampleStatus.PLAYING),
         ))
         assertTrue(dialog.isShowing)
@@ -89,13 +92,41 @@ class GeekPlaySettingsDesignTest {
 
     @Test
     fun connectedAudioChannelsAreLockedAndBluetoothHidesUnusedSelectors() {
-        withSettings(state = { state(it).copy(connection = state(it).connection.copy(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)) }) { _, view, _ ->
+        withSettings(state = { state(it).copy(connection = state(it).connection.copy(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)) }) { context, view, _ ->
             view.open("SOUND", "audio-output")
-            assertTrue(view.view.descendants().filterIsInstance<Button>().all { !it.isEnabled })
+            val selectors = view.view.descendants().filterIsInstance<Button>().filter { it.text == context.getString(HostR.string.host_audio_channel_choose) }.toList()
+            assertEquals(4, selectors.size)
+            assertTrue(selectors.all { !it.isEnabled })
         }
         withSettings(state = { state(it).copy(protocolUiState = protocolState(hostAudio = false)) }) { context, view, _ ->
             view.open("SOUND", "audio-output")
             assertFalse(view.view.descendants().any { it.contentDescription?.toString()?.contains(context.getString(HostR.string.host_audio_channel_choose)) == true })
+        }
+    }
+
+    @Test
+    fun connectedSpeechFocusSwitchesEditTheSharedDraftAndRefreshInPlace() = withSettings { context, view, commands ->
+        val initial = state(context).copy(connection = state(context).connection.copy(
+            phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true))
+        view.render(initial)
+        view.open("SOUND", "audio-output")
+        var draft = initial.draft
+        for ((role, label) in listOf(com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION to HostR.string.host_audio_role_navigation,
+            com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT to HostR.string.host_audio_role_assistant,
+            com.geekplay.vehicle.audio.AudioOutputRole.PHONE to HostR.string.host_audio_role_phone)) {
+            val description = context.getString(HostR.string.host_audio_focus_role, context.getString(label))
+            val row = view.view.descendants().filterIsInstance<LinearLayout>().single { it.contentDescription == description }
+            val toggle = row.descendants().filterIsInstance<android.widget.Switch>().single()
+            assertTrue(row.isEnabled)
+            val old = draft.audio.outputs.requestsFocus(role)
+            row.performClick()
+            val changed = commands.filterIsInstance<HostSettingsCommand.ChangeAudio>().last().value
+            assertEquals(!old, changed.outputs.requestsFocus(role))
+            assertTrue(draft.audio.outputs.hasSameChannels(changed.outputs))
+            draft = draft.copy(audio = changed)
+            view.render(initial.copy(draft = draft))
+            assertSame(row, view.view.descendants().filterIsInstance<LinearLayout>().single { it.contentDescription == description })
+            assertEquals(!old, toggle.isChecked)
         }
     }
 
@@ -484,7 +515,7 @@ class GeekPlaySettingsDesignTest {
 
     private fun protocolState(hostAudio: Boolean = true, editor: HostSafeAreaEditorUiState? = null) = CarPlayProtocolSettingsUiState(
         displayPreview = "Waiting for connection", safeAreaSummary = "Full canvas", assetsEditable = true, artwork = null,
-        safeAreaEditor = editor, microphone = HostMicrophoneTestUiState(enabled = true, status = "Not recording"),
+        safeAreaEditor = editor,
         advancedAudioMappingSupported = false, softwareHevcDecoderSupported = false, usesHostAudioOutput = hostAudio,
     )
 

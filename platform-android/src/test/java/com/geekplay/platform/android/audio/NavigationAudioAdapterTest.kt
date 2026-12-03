@@ -21,6 +21,24 @@ import org.robolectric.shadows.ShadowLooper
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [25])
 class NavigationAudioAdapterTest {
+    @Test
+    fun publicFocusSwitchAllowsStrategyFocusButDoesNotCreateFocusForMixing() {
+        val enabled = com.geekplay.vehicle.audio.AudioOutputRoute(0, true)
+        val disabled = enabled.copy(requestFocus = false)
+        val mix = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.MIX)
+        val duck = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.DUCK)
+        assertNull(mix.withRoute(enabled).focusGain)
+        assertNull(duck.withRoute(disabled).focusGain)
+        assertEquals(NavigationAudioFocusGain.MAY_DUCK, duck.withRoute(enabled).focusGain)
+        assertEquals(0, duck.withRoute(enabled).streamType)
+        assertTrue(duck.withRoute(enabled).useLegacyStream)
+        assertEquals(AudioManager.STREAM_MUSIC, duck.withRoute(enabled.copy(channel = null)).streamType)
+        val oemPlan = NavigationAudioOutputPlan(10, NavigationAudioFocusGain.MAY_DUCK, true)
+        val system = oemPlan.withRoute(enabled.copy(channel = null))
+        assertEquals(AudioManager.STREAM_MUSIC, system.streamType)
+        assertFalse(system.useLegacyStream)
+        assertEquals(NavigationAudioFocusGain.MAY_DUCK, system.focusGain)
+    }
     private lateinit var context: Context
     private lateinit var manager: AudioManager
     private lateinit var shadow: ShadowAudioManager

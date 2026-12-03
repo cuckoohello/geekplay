@@ -1,19 +1,14 @@
 package com.geekplay.platform.gkui
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.pm.ApplicationInfo
 import android.net.wifi.WifiManager
-import android.os.Build
-import android.provider.Settings
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitRuntimeEvidence
 import com.geekplay.vehicle.HeadUnitProfile
 
 internal data class GkuiHeadUnitEvidence(
     val softApReflectionAvailable: Boolean,
-    val systemSettingsWritable: Boolean,
     val rpcServiceAvailable: Boolean,
     val extraUtilsServiceAvailable: Boolean = false,
 )
@@ -26,12 +21,6 @@ object GkuiRuntimeVerifier {
         profile: HeadUnitProfile,
     ): HeadUnitRuntimeEvidence? {
         if (!GkuiAdapterSupport.owns(profile)) return null
-        val systemEcarxBluetooth = runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getApplicationInfo(ECARX_BLUETOOTH_PACKAGE, 0)
-        }.getOrNull()?.let(::isSystemApplication) == true
-        if (!systemEcarxBluetooth) return null
-
         val wifiManager =
             context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val softApReflectionAvailable =
@@ -47,9 +36,6 @@ object GkuiRuntimeVerifier {
             profile,
             GkuiHeadUnitEvidence(
                 softApReflectionAvailable = softApReflectionAvailable,
-                systemSettingsWritable =
-                    HeadUnitCapability.OEM_NAVIGATION_MIXING in profile.declaredCapabilities &&
-                        canWriteSystemSettings(context),
                 rpcServiceAvailable =
                     e01 &&
                         E01RpcService.serviceAvailable(),
@@ -77,7 +63,6 @@ object GkuiRuntimeVerifier {
                 add(HeadUnitCapability.OEM_PRIVATE_SOFT_AP_CONTROL)
             }
             if (
-                evidence.systemSettingsWritable &&
                 HeadUnitCapability.OEM_NAVIGATION_MIXING in profile.declaredCapabilities
             ) {
                 add(HeadUnitCapability.OEM_NAVIGATION_MIXING)
@@ -125,11 +110,4 @@ object GkuiRuntimeVerifier {
             }
     }
 
-    internal fun canWriteSystemSettings(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Settings.System.canWrite(context)
-        } else {
-            context.checkCallingOrSelfPermission(Manifest.permission.WRITE_SETTINGS) ==
-                PackageManager.PERMISSION_GRANTED
-        }
 }

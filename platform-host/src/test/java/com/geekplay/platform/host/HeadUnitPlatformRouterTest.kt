@@ -31,9 +31,7 @@ class HeadUnitPlatformRouterTest {
     fun unknownRouteUsesStandardAndroidWithoutInvokingAnyRegistration() {
         val first = FakeRegistration("first", key("first"))
         val second = FakeRegistration("second", key("second"))
-        val router = HeadUnitPlatformRouter(listOf(first, second)) {
-            error("An unknown coarse route must not query the profile catalog")
-        }
+        val router = HeadUnitPlatformRouter(listOf(first, second)) { null }
 
         val resolved = router.resolve(application, build("unknown"))
 
@@ -76,13 +74,27 @@ class HeadUnitPlatformRouterTest {
             routeKey = key("other"),
             evidence = HeadUnitRuntimeEvidence(),
         )
-        val router = HeadUnitPlatformRouter(listOf(selected, other)) { profile("selected") }
+        val matched = profile("selected").copy(audio = com.geekplay.vehicle.audio.AudioOutputSettings(
+            navigation = com.geekplay.vehicle.audio.AudioOutputRoute(10, true)))
+        val router = HeadUnitPlatformRouter(listOf(selected, other)) { matched }
 
         val resolved = router.resolve(application, build("selected"))
 
-        assertSame(HeadUnitProfiles.STANDARD_ANDROID, resolved.profile.profile)
+        assertSame(matched, resolved.profile.profile)
+        assertNull(resolved.registration)
+        assertEquals(emptySet<HeadUnitCapability>(), compileHeadUnitPlatformPlan(resolved.profile, resolved.registration).enabledCapabilities)
         assertEquals(1, selected.verifyCalls)
         assertEquals(0, other.verifyCalls)
+    }
+
+    @Test
+    fun missingPlatformImplementationPreservesMatchedProfileWithoutEnablingPrivateCapabilities() {
+        val matched = profile("unregistered")
+        val router = HeadUnitPlatformRouter(emptyList()) { matched }
+        val resolved = router.resolve(application, build("unregistered"))
+        assertSame(matched, resolved.profile.profile)
+        assertNull(resolved.registration)
+        assertEquals(emptySet<HeadUnitCapability>(), compileHeadUnitPlatformPlan(resolved.profile, null).enabledCapabilities)
     }
 
     @Test

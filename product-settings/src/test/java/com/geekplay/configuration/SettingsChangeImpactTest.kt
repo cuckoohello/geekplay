@@ -9,9 +9,19 @@ import org.junit.Test
 
 class SettingsChangeImpactTest {
     @Test
+    fun speechFocusSwitchesAreSharedLiveUpdatesWithoutChangingRoutesOrMixingPolicy() {
+        val before = testProductSettings()
+        for (role in listOf(com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION,
+            com.geekplay.vehicle.audio.AudioOutputRole.PHONE, com.geekplay.vehicle.audio.AudioOutputRole.ASSISTANT)) {
+            val outputs = before.audio.outputs.withFocus(role, !before.audio.outputs.requestsFocus(role))
+            val after = before.copy(audio = before.audio.copy(outputs = outputs))
+            assertEquals(SettingsChangeImpact(false, updateAudioFocus = true), evaluateSettingsChange(before, after))
+        }
+    }
+    @Test
     fun audioChannelChangesRequireANewSessionNotAMixingHotUpdate() {
         val before = testProductSettings()
-        val after = before.copy(audio = before.audio.copy(channels = before.audio.channels.with(com.geekplay.vehicle.audio.AudioOutputRole.MEDIA, 6)))
+        val after = before.copy(audio = before.audio.copy(outputs = before.audio.outputs.with(com.geekplay.vehicle.audio.AudioOutputRole.MEDIA, 6)))
         assertEquals(SettingsChangeImpact(true, false), evaluateSettingsChange(before, after))
     }
     @Test

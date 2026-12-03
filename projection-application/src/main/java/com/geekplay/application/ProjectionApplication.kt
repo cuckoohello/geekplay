@@ -141,9 +141,14 @@ class ProjectionApplication(
     fun updateNavigationAudioPolicy(policy: com.geekplay.vehicle.audio.NavigationAudioPolicy): Boolean =
         synchronized(lifecycleLock) {
             val session = (owner.current() as? OwnedProjectionSession)?.session ?: return@synchronized false
-            (session as? com.geekplay.projection.runtime.NavigationAudioPolicySession)
+            (session as? com.geekplay.projection.runtime.AudioSettingsSession)
                 ?.updateNavigationAudioPolicy(policy) == true
         }
+
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = synchronized(lifecycleLock) {
+        val session = (owner.current() as? OwnedProjectionSession)?.session ?: return@synchronized false
+        (session as? com.geekplay.projection.runtime.AudioSettingsSession)?.updateAudioOutputs(settings) == true
+    }
 
     val phase: ProjectionPhase
         get() = when (owner.phase) {

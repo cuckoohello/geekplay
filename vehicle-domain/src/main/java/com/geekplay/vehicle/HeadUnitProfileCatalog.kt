@@ -17,7 +17,8 @@ class HeadUnitProfileFacts(
     val performance: HeadUnitFact<HeadUnitPerformanceProfile> = HeadUnitFact.Inherit,
     val vehicle: HeadUnitFact<VehicleProfile?> = HeadUnitFact.Inherit,
     capabilities: Set<HeadUnitCapability> = emptySet(),
-    val audio: HeadUnitFact<HeadUnitAudioProfile> = HeadUnitFact.Inherit,
+    val audio: HeadUnitFact<com.geekplay.vehicle.audio.AudioOutputSettings> = HeadUnitFact.Inherit,
+    val video: HeadUnitFact<HeadUnitVideoProfile> = HeadUnitFact.Inherit,
 ) {
     val capabilities: Set<HeadUnitCapability> =
         Collections.unmodifiableSet(LinkedHashSet(capabilities))
@@ -219,7 +220,8 @@ class ProductHeadUnitProfileCatalog(
                 variant = variant.facts.capabilities,
             ),
             vehicle = layers.resolve(null, HeadUnitProfileFacts::vehicle),
-            audio = layers.resolve(HeadUnitAudioProfile(), HeadUnitProfileFacts::audio),
+            audio = layers.resolve(com.geekplay.vehicle.audio.AudioOutputSettings(), HeadUnitProfileFacts::audio),
+            video = layers.resolve(HeadUnitVideoProfile(), HeadUnitProfileFacts::video),
         )
     }
 }

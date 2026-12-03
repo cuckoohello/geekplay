@@ -2,6 +2,7 @@ package com.geekplay.platform.android.audio
 
 import android.media.AudioManager
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
+import com.geekplay.vehicle.audio.AudioOutputRoute
 
 enum class NavigationAudioFocusGain(
     val platformValue: Int,
@@ -13,10 +14,13 @@ data class NavigationAudioOutputPlan(
     val streamType: Int,
     val focusGain: NavigationAudioFocusGain?,
     val useLegacyStream: Boolean = false,
-)
-
-/** Legacy OEM routes for speech; null leaves Android's normal routing unchanged. */
-data class SpeechAudioRoutes(val assistant: Int? = null, val phone: Int? = null)
+) {
+    fun withRoute(route: AudioOutputRoute): NavigationAudioOutputPlan = copy(
+        streamType = route.channel ?: AudioManager.STREAM_MUSIC,
+        useLegacyStream = route.channel != null,
+        focusGain = focusGain.takeIf { route.requestFocus },
+    )
+}
 
 class NavigationAudioPolicyException(
     message: String,

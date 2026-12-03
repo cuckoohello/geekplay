@@ -5,10 +5,10 @@ import org.junit.Test
 
 class HostSystemBarsTest {
     @Test
-    fun settingsUseTheConfiguredBarsEvenWithoutAnActiveConnection() {
+    fun settingsAlwaysShowSystemBarsRegardlessOfProjectionPreferencesOrSession() {
         for (top in listOf(false, true)) for (bottom in listOf(false, true)) {
             for (active in listOf(false, true)) {
-                assertEquals(HostSystemBarsVisibility(top, bottom), resolveHostSystemBarsVisibility(
+                assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
                     settingsOpen = true, configuredHideTopBar = top, configuredHideBottomBar = bottom,
                     connectionActive = active,
                 ))
@@ -18,9 +18,12 @@ class HostSystemBarsTest {
 
     @Test
     fun projectingUsesTheConfiguredSystemBars() {
-        assertEquals(HostSystemBarsVisibility(true, false), resolveHostSystemBarsVisibility(
-            settingsOpen = false, configuredHideTopBar = true, configuredHideBottomBar = false,
-        ))
+        for (top in listOf(false, true)) for (bottom in listOf(false, true)) {
+            assertEquals(HostSystemBarsVisibility(top, bottom), resolveHostSystemBarsVisibility(
+                settingsOpen = false, configuredHideTopBar = top, configuredHideBottomBar = bottom,
+                connectionActive = true,
+            ))
+        }
     }
 
     @Test
@@ -28,6 +31,18 @@ class HostSystemBarsTest {
         assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
             settingsOpen = false, configuredHideTopBar = true, configuredHideBottomBar = true,
             connectionActive = false,
+        ))
+    }
+
+    @Test
+    fun leavingSettingsRestoresTheProjectionPreference() {
+        assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
+            settingsOpen = true, configuredHideTopBar = true, configuredHideBottomBar = true,
+            connectionActive = true,
+        ))
+        assertEquals(HostSystemBarsVisibility(true, true), resolveHostSystemBarsVisibility(
+            settingsOpen = false, configuredHideTopBar = true, configuredHideBottomBar = true,
+            connectionActive = true,
         ))
     }
 

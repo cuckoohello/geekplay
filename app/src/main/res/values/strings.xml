@@ -84,16 +84,6 @@
     <string name="carplay_settings_media_latency_description">Show live video latency, frame rate, and audio latency</string>
     <string name="carplay_settings_audio_capture">Audio diagnostic capture</string>
     <string name="carplay_settings_audio_capture_description">Capture encrypted UDP and decrypted RTP audio packets for diagnostics</string>
-    <string name="carplay_settings_microphone_gain">Microphone gain (0.8x–2.0x)</string>
-    <string name="carplay_settings_microphone_gain_description">Microphone gain</string>
-    <string name="carplay_settings_microphone_test">Test</string>
-    <string name="carplay_settings_microphone_stop">Stop</string>
-    <string name="carplay_settings_microphone_test_description">Test microphone level</string>
-    <string name="carplay_settings_microphone_peak">Peak level</string>
-    <string name="carplay_settings_microphone_peak_description">Microphone peak level</string>
-    <string name="carplay_settings_microphone_permission_required">Permission required</string>
-    <string name="carplay_settings_microphone_listening">Listening…</string>
-    <string name="carplay_settings_microphone_test_failed">Test failed</string>
     <string name="carplay_settings_bluetooth_unavailable">System Bluetooth settings are unavailable</string>
     <string name="carplay_settings_bluetooth_forbidden">Cannot open system Bluetooth settings</string>
     <string name="carplay_settings_airplay_icon">AirPlay icon</string>

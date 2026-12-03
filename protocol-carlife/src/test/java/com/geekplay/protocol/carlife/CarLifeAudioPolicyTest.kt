@@ -175,11 +175,12 @@ class CarLifeAudioPolicyTest {
     }
 
     @Test
-    fun voiceRecognitionKeepsTransientFocus() {
+    fun voiceRecognitionRequestsTransientFocusOnlyWhenTheSharedSwitchIsEnabled() {
         assertEquals(
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
-            carLifeAudioFocusGain(CarLifeAudioStream.VOICE_RECOGNITION, duckPlan()),
+            carLifeAudioFocusGain(CarLifeAudioStream.VOICE_RECOGNITION, duckPlan(), assistantRequestsFocus = true),
         )
+        assertNull(carLifeAudioFocusGain(CarLifeAudioStream.VOICE_RECOGNITION, duckPlan(), assistantRequestsFocus = false))
     }
 
     private fun duckPlan() = NavigationAudioOutputPlan(

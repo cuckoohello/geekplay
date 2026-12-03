@@ -26,8 +26,13 @@ class CarPlayWirelessListenersTest {
     fun attachmentOwnsBothListenerFamiliesAndDetachReleasesBoth() {
         val service = Robolectric.buildService(CarPlayVpnService::class.java).create().get()
         val port = freePort()
+        val priorThreads = Thread.getAllStackTraces().keys
         try {
             assertEquals(CarPlayVpnService.AttachResult.Started, attach(service, port))
+            val acceptors = Thread.getAllStackTraces().keys.filter {
+                it.name == "airplay-accept" && it !in priorThreads
+            }
+            assertEquals(2, acceptors.size)
             assertTrue(service.isAttached())
             for (address in listOf(ipv4, ipv6)) {
                 assertThrows(java.io.IOException::class.java) {
@@ -36,6 +41,11 @@ class CarPlayWirelessListenersTest {
             }
             service.detach()
             assertFalse(service.isAttached())
+            // Linux keeps the listening FD until its blocked accept call has unwound.
+            acceptors.forEach { thread ->
+                thread.join(1_000)
+                assertFalse("Detached listener thread must exit", thread.isAlive)
+            }
             for (address in listOf(ipv4, ipv6)) {
                 ServerSocket().use { it.bind(InetSocketAddress(address, port)) }
             }

@@ -7,6 +7,28 @@ import org.junit.Test
 
 class CarLifeGpsPublisherTest {
     @Test
+    fun sharedStatusReportsRequestsAndOnlySuccessfulGpsWrites() {
+        val source = RecordingSource()
+        val events = mutableListOf<String>()
+        var accept = false
+        val publisher = DefaultCarLifeGpsPublisher(source, CarLifeFrameSender { accept },
+            reportingObserver = object : com.geekplay.vehicle.location.LocationReportingObserver {
+                override fun onReportingRequested(requested: Boolean) { events += "requested=$requested" }
+                override fun onLocationSent() { events += "sent" }
+            }, elapsedRealtimeMillis = { 100_000L })
+        publisher.start()
+        publisher.setReportingEnabled(true)
+        source.emit(snapshot(30.0, 120.0, 100_000))
+        assertEquals(listOf("requested=true"), events)
+        accept = true
+        source.emit(snapshot(30.0, 120.0, 100_000))
+        assertEquals(listOf("requested=true", "sent"), events)
+        publisher.close()
+        assertEquals(listOf("requested=true", "sent", "requested=false"), events)
+        assertTrue(source.closed)
+    }
+
+    @Test
     fun publishesFreshGpsFixAsCarLifeCommandAtMostOncePerSecond() {
         val source = RecordingSource()
         val sent = mutableListOf<CarLifeFrame>()

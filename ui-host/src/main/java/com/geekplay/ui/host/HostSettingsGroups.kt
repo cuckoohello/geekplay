@@ -178,13 +178,13 @@ class HostSettingsGroupCatalog(
                 ) { pages.addAudioChannelMapping(it); pages.addAudioChannels(it) },
             )
         }
-        if (pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)) {
+        if (pages.hostMicrophonePresent() || pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)) {
             add(
                 group(
                     id = "microphone",
                     title = R.string.host_settings_group_microphone,
                     note = R.string.host_settings_group_microphone_note,
-                    scopeLabel = pages.selectedProtocolDisplayName(),
+                    scopeLabel = context.getString(R.string.host_settings_scope_shared),
                 ) { pages.addAudioOutput(it) },
             )
         }

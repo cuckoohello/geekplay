@@ -17,6 +17,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarPlayLaunchRequestFactoryTest {
+    @Test
+    fun exactE01DefaultsHevcOffButUserChoicesStillReachBothTransportPlans() {
+        val profile = requireNotNull(com.geekplay.vehicle.profiles.ShippedHeadUnitProfiles.profileFor(
+            com.geekplay.platform.host.HeadUnitBuildIdentity("alps", "NEUSOFT", "E01", "ge13", "GE13QJ", "NEUSOFT/ge13/GE13QJ:5.1/build", "test", 22),
+        ))
+        val defaults = HostProtocolCatalog.registrations.freshInstallProtocolSettings(profile, productIdentity).require(CarPlaySettings.KEY)
+        assertEquals(false, defaults.hevcEnabled)
+        val factory = CarPlayLaunchRequestFactory(context, iconProvider, apiLevel = 29)
+        for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
+            for (enabled in listOf(defaults.hevcEnabled, true)) {
+                val request = requireNotNull(factory.create(DisplaySize(1920, 720), facts(method, "carplay:AA:BB:CC:DD:EE:FF")
+                    .copy(settings = defaults.copy(hevcEnabled = enabled, hevcSoftwareDecoderEnabled = true))))
+                val plan = com.geekplay.protocol.carplay.CarPlayPlanCompiler.compile(productIdentity, request.settings,
+                    capabilities = request.capabilities, display = request.display, connectionMethod = method)
+                assertEquals(enabled, plan.airPlayConfig.hevc)
+                assertEquals(enabled, plan.media.preferSoftwareHevcDecoder)
+            }
+        }
+    }
+
     private val context = RuntimeEnvironment.getApplication().applicationContext
     private val productIdentity = ProductIdentity("Test Product", "test-product")
     private val iconProvider = CarPlayAirPlayIconProvider(

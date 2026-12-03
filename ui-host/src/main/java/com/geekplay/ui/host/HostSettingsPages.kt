@@ -42,6 +42,8 @@ enum class HostSettingsDynamicView {
     MEDIA_METRICS,
     DEBUG_LOGS,
     MICROPHONE_METER,
+    MICROPHONE_GAIN,
+    MICROPHONE_TEST,
     DAYTIME_RUNNING_LIGHT,
     PROJECTION_CONTROLLER_STATUS,
     PROJECTION_CONTROLLER_REFRESH,
@@ -103,6 +105,7 @@ class HostSettingsPages(
     private var audioChannelPicker: HostAudioChannelPicker? = null
     private var forgetDeviceDialog: android.app.AlertDialog? = null
     private data class AudioChannelValueTag(val role: com.geekplay.vehicle.audio.AudioOutputRole)
+    private data class AudioFocusTag(val role: com.geekplay.vehicle.audio.AudioOutputRole)
 
     fun close() {
         forgetDeviceDialog?.dismiss()
@@ -305,8 +308,7 @@ class HostSettingsPages(
                 context.getString(R.string.host_settings_auto_devices_current, device.name)
             } else device.name
             rows.addView(controls.settingRow(label, button,
-                context.getString(R.string.host_settings_auto_devices_bluetooth, device.bluetoothAddress.takeLast(5)),
-                controlWidthDp = controls.metrics.actionWidthDp))
+                context.getString(R.string.host_settings_auto_devices_bluetooth, device.bluetoothAddress.takeLast(5))))
             rows.addView(View(context).apply { setBackgroundColor(controls.palette.outline) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)))
         }
@@ -697,7 +699,7 @@ class HostSettingsPages(
                 context.getString(R.string.host_settings_ordinary_keys),
                 controls.action(context.getString(R.string.host_settings_restore_default)) {
                     commands.vehicle(HostVehicleCommand.ResetSteeringWheelMappings)
-                }, controlWidthDp = (160 * controls.metrics.scale).toInt(),
+                },
             ).apply {
                 minimumHeight = context.dp(controls.metrics.slimRowHeightDp)
                 val inset = context.dp((8 * controls.metrics.scale).toInt().coerceAtLeast(4))
@@ -711,18 +713,14 @@ class HostSettingsPages(
                     keys.isEmpty() -> context.getString(R.string.host_settings_steering_wheel_unassigned)
                     else -> keys.joinToString { "Key $it" }
                 }
-                val actions = LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(controls.text(value, controls.metrics.noteSizeSp, controls.palette.secondaryText),
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(controls.action(context.getString(if (learning) {
-                        R.string.host_settings_steering_wheel_cancel_learning
-                    } else R.string.host_settings_steering_wheel_learn)) {
-                        commands.vehicle(if (learning) HostVehicleCommand.CancelSteeringWheelLearning
-                            else HostVehicleCommand.LearnSteeringWheelCommand(command))
-                    }, LinearLayout.LayoutParams(context.dp((132 * controls.metrics.scale).toInt().coerceAtLeast(88)), ViewGroup.LayoutParams.WRAP_CONTENT))
+                val action = controls.action(context.getString(if (learning) {
+                    R.string.host_settings_steering_wheel_cancel_learning
+                } else R.string.host_settings_steering_wheel_learn)) {
+                    commands.vehicle(if (learning) HostVehicleCommand.CancelSteeringWheelLearning
+                        else HostVehicleCommand.LearnSteeringWheelCommand(command))
                 }
-                addView(controls.settingRow(steeringWheelCommandLabel(command), actions, controlWidthDp = (450 * controls.metrics.scale).toInt()).apply {
+                addView(controls.valueActionRow(steeringWheelCommandLabel(command),
+                    controls.text(value, controls.metrics.noteSizeSp, controls.palette.secondaryText), action).apply {
                     minimumHeight = context.dp(controls.metrics.slimRowHeightDp)
                     val inset = context.dp((8 * controls.metrics.scale).toInt().coerceAtLeast(4))
                     setPadding(0, inset, 0, inset)
@@ -753,6 +751,9 @@ class HostSettingsPages(
     }
 
     fun refreshProductDraft(root: View) {
+        bindSlider(root, HostSettingsDynamicView.MICROPHONE_GAIN,
+            (ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT..ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT).toList(),
+            state().draft.audio.microphoneGainPercent)
         root.findViewWithTag<HostAppUpdateSettingsView>(HOST_UPDATE_SETTINGS_TAG)?.render(state())
         locationValues().forEach { (tag, value) ->
             root.findViewWithTag<LinearLayout>(tag)?.let { row ->
@@ -770,6 +771,11 @@ class HostSettingsPages(
         }
         com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
             root.findViewWithTag<TextView>(AudioChannelValueTag(role))?.text = audioChannelText(role)
+            if (role != com.geekplay.vehicle.audio.AudioOutputRole.MEDIA) {
+                bindToggle(root, AudioFocusTag(role), state().draft.audio.outputs.requestsFocus(role)) { enabled ->
+                    onAudioChanged(state().draft.audio.copy(outputs = state().draft.audio.outputs.withFocus(role, enabled)))
+                }
+            }
         }
         audioChannelPicker?.refresh(state())
         root.findViewWithTag<TextView>(HostSettingsDynamicView.RETURN_METHOD_DESCRIPTION)?.text = returnMethodDescription()
@@ -894,7 +900,7 @@ class HostSettingsPages(
 
     private fun bindToggle(
         root: View,
-        tag: HostSettingsDynamicView,
+        tag: Any,
         checked: Boolean,
         onChanged: (Boolean) -> Unit,
     ) {
@@ -1008,9 +1014,7 @@ class HostSettingsPages(
                         else -> R.string.host_location_sharing
                     }
                     val statusRow = if (tag == HostSettingsDynamicView.LOCATION_COORDINATES) {
-                        controls.settingRow(coordinatesTitle(),
-                            controls.text(value, controls.metrics.titleSizeSp, controls.palette.secondaryText).apply { gravity = Gravity.END },
-                            controlWidthDp = (540 * controls.metrics.scale).toInt())
+                        controls.status(coordinatesTitle(), value)
                     } else controls.status(context.getString(label), value)
                     addView(statusRow.apply {
                         this.tag = tag
@@ -1079,16 +1083,12 @@ class HostSettingsPages(
                 controls.action(context.getString(R.string.host_device_info_copy)) {
                     commands.maintenance(HostMaintenanceCommand.CopyHeadUnitInfo)
                 }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION }))
-            val actions = LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(controls.text(hevcStatusText(), controls.metrics.noteSizeSp, controls.palette.secondaryText).apply {
-                    tag = HostSettingsDynamicView.HEVC_TEST_STATUS
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(controls.action(context.getString(R.string.host_device_test)) {
-                    commands.maintenance(HostMaintenanceCommand.TestHardwareHevc)
-                }.apply { tag = HostSettingsDynamicView.HEVC_TEST_ACTION; isEnabled = canTestHevc() },
-                    LinearLayout.LayoutParams(context.dp(132), ViewGroup.LayoutParams.WRAP_CONTENT))
+            val hevcValue = controls.text(hevcStatusText(), controls.metrics.noteSizeSp, controls.palette.secondaryText).apply {
+                tag = HostSettingsDynamicView.HEVC_TEST_STATUS
             }
+            val hevcAction = controls.action(context.getString(R.string.host_device_test)) {
+                commands.maintenance(HostMaintenanceCommand.TestHardwareHevc)
+            }.apply { tag = HostSettingsDynamicView.HEVC_TEST_ACTION; isEnabled = canTestHevc() }
             fun field(label: String, value: String, owner: HostSettingsDynamicView? = null) {
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1109,7 +1109,7 @@ class HostSettingsPages(
             field(context.getString(R.string.host_device_platform), "${info.platform} / ${info.systemFamily}")
             field(context.getString(R.string.host_device_screen), screenInfoText(info), HostSettingsDynamicView.HEAD_UNIT_SCREEN)
             field(context.getString(R.string.host_device_window), "${info.windowWidth} × ${info.windowHeight}", HostSettingsDynamicView.HEAD_UNIT_WINDOW)
-            addView(controls.settingRow(context.getString(R.string.host_device_hevc), actions))
+            addView(controls.valueActionRow(context.getString(R.string.host_device_hevc), hevcValue, hevcAction))
         })
     }
 
@@ -1291,7 +1291,7 @@ class HostSettingsPages(
     }
 
     private fun audioChannelText(role: com.geekplay.vehicle.audio.AudioOutputRole): String =
-        (state().draft.audio.channels[role] ?: state().audioChannelDefaults[role])?.let {
+        state().draft.audio.outputs[role]?.let {
             context.getString(R.string.host_audio_channel_value, it)
         } ?: context.getString(R.string.host_audio_channel_system_default)
 
@@ -1300,30 +1300,60 @@ class HostSettingsPages(
         parent.addBlock(controls.section(context.getString(R.string.host_audio_channels)) {
             addView(controls.text(context.getString(R.string.host_audio_channels_description), controls.metrics.noteSizeSp, controls.palette.secondaryText))
             com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
-                val action = LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(controls.text(audioChannelText(role), controls.metrics.noteSizeSp, controls.palette.secondaryText).apply { tag = AudioChannelValueTag(role) },
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(controls.action(context.getString(R.string.host_audio_channel_choose)) {
-                        audioChannelPicker?.close()
-                        audioChannelPicker = HostAudioChannelPicker(context, controls, role, commands.settings).also { it.show(state()) }
-                    }.apply {
-                        contentDescription = context.getString(R.string.host_audio_channel_role_choose, role.label(context))
-                    })
+                val value = controls.text(audioChannelText(role), controls.metrics.noteSizeSp, controls.palette.secondaryText).apply {
+                    tag = AudioChannelValueTag(role)
                 }
-                addView(controls.settingRow(role.label(context), action).apply {
+                val action = controls.action(context.getString(R.string.host_audio_channel_choose)) {
+                    audioChannelPicker?.close()
+                    audioChannelPicker = HostAudioChannelPicker(context, controls, role, commands.settings).also { it.show(state()) }
+                }.apply {
+                    contentDescription = context.getString(R.string.host_audio_channel_role_choose, role.label(context))
+                }
+                addView(controls.valueActionRow(role.label(context), value, action).apply {
                     if (connectionSelectionLocked()) disableSettingControls()
                 })
+                if (role != com.geekplay.vehicle.audio.AudioOutputRole.MEDIA) {
+                    addView(controls.toggle(
+                        context.getString(R.string.host_audio_focus_role, role.label(context)),
+                        context.getString(if (role == com.geekplay.vehicle.audio.AudioOutputRole.NAVIGATION) R.string.host_audio_focus_navigation_note else R.string.host_audio_focus_speech_note),
+                        state().draft.audio.outputs.requestsFocus(role),
+                    ) { enabled ->
+                        onAudioChanged(state().draft.audio.copy(outputs = state().draft.audio.outputs.withFocus(role, enabled)))
+                    }.apply { tag = AudioFocusTag(role) })
+                }
             }
+            addView(controls.text(context.getString(R.string.host_audio_focus_duck_dependency), controls.metrics.noteSizeSp, controls.palette.secondaryText))
         })
     }
 
-    /** Protocol microphone controls; output mode and mapping use AUDIO_OUTPUT. */
+    internal fun hostMicrophonePresent(): Boolean = state().protocolUiState.usesHostAudioOutput
+
+    /** Shared capture controls; each protocol applies the gain to its own uplink. */
     fun addAudioOutput(parent: LinearLayout) {
-        addProtocolContribution(
-            HostProtocolSettingsSection.AUDIO,
-            parent,
-        )
+        if (hostMicrophonePresent()) addSharedMicrophone(parent)
+        addProtocolContribution(HostProtocolSettingsSection.AUDIO, parent)
+    }
+
+    private fun addSharedMicrophone(parent: LinearLayout) {
+        parent.addBlock(controls.section(context.getString(R.string.host_settings_group_microphone)) {
+            addView(controls.slider(
+                label = context.getString(R.string.host_settings_microphone_gain),
+                values = (ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT..ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT).toList(),
+                selected = state().draft.audio.microphoneGainPercent,
+                valueLabel = { context.getString(R.string.host_settings_percent, it) },
+            ) { gain -> onAudioChanged(state().draft.audio.copy(microphoneGainPercent = gain)) }.apply {
+                tag = HostSettingsDynamicView.MICROPHONE_GAIN
+                if (connectionSelectionLocked()) disableSettingControls()
+            })
+            addView(controls.text(context.getString(R.string.host_settings_next_connection), controls.metrics.noteSizeSp, controls.palette.secondaryText))
+            addView(controls.action(context.getString(if (state().microphone.running) R.string.host_settings_microphone_stop else R.string.host_settings_microphone_test)) {
+                commands.settings(HostSettingsCommand.ToggleMicrophoneTest)
+            }.apply {
+                tag = HostSettingsDynamicView.MICROPHONE_TEST
+                isEnabled = state().microphone.enabled || state().microphone.running
+            }, row(top = 12))
+            addView(controls.microphoneMeter(state().microphone).apply { tag = HostSettingsDynamicView.MICROPHONE_METER }, row(top = 10))
+        })
     }
 
     internal fun addAudioChannelMapping(parent: LinearLayout) {
@@ -1506,7 +1536,7 @@ class HostSettingsPages(
                     context.getString(R.string.host_settings_open_app_settings),
                     controls.action(context.getString(R.string.host_settings_open)) {
                         commands.maintenance(HostMaintenanceCommand.OpenLanguageSettings)
-                    }, controlWidthDp = (160 * controls.metrics.scale).toInt(),
+                    },
                 ))
             },
         )
@@ -1565,7 +1595,7 @@ class HostSettingsPages(
                                 }
                                 dialog.show()
                             }
-                    }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION }, controlWidthDp = (160 * controls.metrics.scale).toInt(),
+                    }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
                 ))
             },
         )
@@ -1592,7 +1622,6 @@ class HostSettingsPages(
                         label = context.getString(R.string.host_settings_exit_action_title),
                         control = exit,
                         description = context.getString(R.string.host_settings_exit_action_note),
-                        controlWidthDp = (160 * controls.metrics.scale).toInt(),
                     ))
                 },
             )
@@ -1611,6 +1640,10 @@ class HostSettingsPages(
     }
 
     fun refreshProtocolDynamicContent(root: View) {
+        root.findViewWithTag<Button>(HostSettingsDynamicView.MICROPHONE_TEST)?.apply {
+            text = context.getString(if (state().microphone.running) R.string.host_settings_microphone_stop else R.string.host_settings_microphone_test)
+            isEnabled = state().microphone.enabled || state().microphone.running
+        }
         state().autoConnectDescriptions.keys.forEach { protocol ->
             root.findViewWithTag<LinearLayout>(AutoConnectDeviceRows(protocol))?.let(::refreshAutoConnectDevices)
         }
@@ -1622,10 +1655,7 @@ class HostSettingsPages(
             .flatMap { model -> model.groups.asSequence() }
             .flatMap { group -> group.items.asSequence() }
             .toList()
-        items.filterIsInstance<HostProtocolSettingsItemModel.MicrophoneMeter>()
-            .singleOrNull()
-            ?.state
-            ?.let { microphone ->
+        state().microphone.let { microphone ->
                 root.findViewWithTag<LinearLayout>(HostSettingsDynamicView.MICROPHONE_METER)
                     ?.let { meter ->
                         val row = meter.getChildAt(0) as? LinearLayout ?: return@let
@@ -1846,8 +1876,7 @@ class HostSettingsPages(
             )
         is HostProtocolSettingsItemModel.Action ->
             if (item.model.buttonLabel != null) {
-                controls.settingRow(item.model.label, renderProtocolSettingsAction(item.model), item.model.description,
-                    controlWidthDp = (160 * controls.metrics.scale).toInt())
+                controls.settingRow(item.model.label, renderProtocolSettingsAction(item.model), item.model.description)
             } else renderProtocolSettingsAction(item.model)
         is HostProtocolSettingsItemModel.ActionGroup ->
             when (item.orientation) {

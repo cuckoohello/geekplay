@@ -133,7 +133,7 @@ class GkuiPlatformCompositionTest {
         )
 
         assertThrows(IllegalArgumentException::class.java) {
-            compileHeadUnitPlatformPlan(invalid)
+            compileHeadUnitPlatformPlan(invalid, GkuiHeadUnitPlatformRegistration)
         }
     }
 

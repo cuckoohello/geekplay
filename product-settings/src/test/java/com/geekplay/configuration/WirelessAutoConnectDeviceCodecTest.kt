@@ -19,7 +19,7 @@ class WirelessAutoConnectDeviceCodecTest {
         val document = defaults.copy(wirelessAutoConnectDevices = listOf(device))
         val encoded = codec.encode(document)
         assertTrue(codec.schema.accepts(encoded))
-        assertEquals(10, encoded["schemaVersion"])
+        assertEquals(SettingsDocumentCodec.CURRENT_VERSION, encoded["schemaVersion"])
         assertEquals(document, codec.decode(encoded).document)
     }
 

@@ -188,7 +188,7 @@ class AppUpdateControllerTest {
     private fun checkedController() = controller().also { it.check("en"); worker.runAll() }
 
     private fun controller() = AppUpdateController(context,
-        AppUpdateManager(context, listOf(AppUpdateSource.DirectManifest(URL("https://updates.example.test/latest.json"))), transport, inspector),
+        AppUpdateManager(context, AppUpdateSource.DirectManifest(URL("https://updates.example.test/latest.json")), transport, inspector),
         worker, Executor(Runnable::run), { now },
     )
 

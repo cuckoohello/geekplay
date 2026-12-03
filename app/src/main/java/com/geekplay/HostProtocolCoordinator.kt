@@ -42,6 +42,7 @@ import java.io.Closeable
 /** Protocol-owned lifecycle delegate mounted by the one canonical Android host. */
 internal interface HostProtocolCoordinator : Closeable {
     val protocolId: ProtocolId
+    val usesHostAudioOutput: Boolean get() = true
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
 
     fun onCreate(intent: Intent)
@@ -100,6 +101,52 @@ internal class HostStore(
     }
     private val settingsSupportController: HostSettingsSupportController
         get() = settingsSupportControllerDelegate.value
+    private var microphoneTestRequested = false
+    private val microphoneTestDelegate = lazy {
+        HostMicrophoneTest(
+            context = activity,
+            gainPercent = { settings.draftProduct.audio.microphoneGainPercent },
+            isActive = { foreground && canEditIdleSettings() && !activity.isDestroyed },
+            onChanged = { activity.runOnUiThread { delegate?.onMediaMuteStateChanged() } },
+        )
+    }
+
+    fun stopMicrophoneTest() {
+        microphoneTestRequested = false
+        if (microphoneTestDelegate.isInitialized()) microphoneTestDelegate.value.stop()
+    }
+
+    private fun toggleMicrophoneTest(usesHostAudioOutput: Boolean) {
+        if (microphoneTestDelegate.isInitialized() && microphoneTestDelegate.value.state.running) {
+            stopMicrophoneTest()
+            return
+        }
+        if (!foreground || !canEditIdleSettings() || !usesHostAudioOutput) return
+        microphoneTestRequested = true
+        wirelessPermissions.request(listOf(android.Manifest.permission.RECORD_AUDIO)) { granted ->
+            val requested = microphoneTestRequested
+            microphoneTestRequested = false
+            if (granted && requested && foreground && canEditIdleSettings() && delegate?.usesHostAudioOutput == true && !activity.isDestroyed) {
+                microphoneTestDelegate.value.start()
+            }
+            delegate?.onMediaMuteStateChanged()
+        }
+    }
+
+    private fun microphoneUiState(usesHostAudioOutput: Boolean): com.geekplay.ui.host.HostMicrophoneTestUiState {
+        val test = if (microphoneTestDelegate.isInitialized()) microphoneTestDelegate.value.state else HostMicrophoneTestState()
+        return com.geekplay.ui.host.HostMicrophoneTestUiState(
+            enabled = canEditIdleSettings() && usesHostAudioOutput,
+            running = test.running,
+            peakPercent = test.peakPercent,
+            status = activity.getString(when {
+                microphoneTestRequested || !wirelessPermissions.granted(listOf(android.Manifest.permission.RECORD_AUDIO)) -> com.geekplay.ui.host.R.string.host_settings_microphone_permission_required
+                test.failed -> com.geekplay.ui.host.R.string.host_settings_microphone_test_failed
+                test.running -> com.geekplay.ui.host.R.string.host_settings_microphone_listening
+                else -> com.geekplay.ui.host.R.string.host_settings_microphone_ready
+            }),
+        )
+    }
     private val projectionControllerConfirmationDelegate = lazy {
         ProjectionControllerRestoreConfirmationController(
             context = activity,
@@ -137,7 +184,6 @@ internal class HostStore(
     val networkPolicy = composition.networkPolicy
     private val navigationAudioAdapter = composition.navigationAudioAdapter
     private val hudSupported = composition.hudSupported
-    private val audioChannelDefaults = composition.audioChannelDefaults
 
     private var navigationMixingReadback: com.geekplay.ui.host.HostNavigationMixingReadback? = null
 
@@ -298,6 +344,7 @@ internal class HostStore(
     }
     fun onStop() {
         foreground = false
+        stopMicrophoneTest()
         if (settingsSupportControllerDelegate.isInitialized()) settingsSupportController.setLocationForeground(false)
         if (settingsSupportControllerDelegate.isInitialized()) settingsSupportController.stopAudioChannel()
         mediaMuteState.stopObserving()
@@ -402,8 +449,8 @@ internal class HostStore(
             settingsProtocol = protocolId,
             hotspotSummary = hotspotSummary,
             navigationMixingReadback = navigationMixingReadback,
-            audioChannelDefaults = audioChannelDefaults,
             audioChannelSample = support.audioChannelSample,
+            microphone = microphoneUiState(protocolUiState.usesHostAudioOutput),
             headUnitInfo = deviceInfo,
             hevcTestStatus = deviceInfo?.let { settingsSupportController.hevcTestStatus(it.screenWidth, it.screenHeight) }
                 ?: com.geekplay.ui.host.HostHevcTestStatus.NOT_TESTED,
@@ -576,6 +623,7 @@ internal class HostStore(
     }
 
     fun saveSettingsDraft(): HostSettingsCommit {
+        stopMicrophoneTest()
         settingsSupportController.setLocationPageVisible(false, false)
         val draftHotspot = settings.draftProduct.manualHotspot
         return settings.saveDraft().also { commit ->
@@ -595,6 +643,9 @@ internal class HostStore(
         if (!settings.isEditing || !state.allowsSettingsChange(command, draft.host)) return false
 
         when (command) {
+            HostSettingsCommand.ToggleMicrophoneTest -> toggleMicrophoneTest(
+                delegate?.usesHostAudioOutput == true,
+            )
             is HostSettingsCommand.ChangeAutomaticUpdateCheck -> settings.editProduct {
                 it.copy(host = it.host.copy(automaticUpdateCheckEnabled = command.enabled))
             }
@@ -610,7 +661,7 @@ internal class HostStore(
             is HostSettingsCommand.SelectAudioChannel -> {
                 if (!canEditIdleSettings()) return false
                 if (settingsSupportController.playAudioChannel(command.channel)) {
-                    settings.editProduct { it.copy(audio = it.audio.copy(channels = it.audio.channels.with(command.role, command.channel))) }
+                    settings.editProduct { it.copy(audio = it.audio.copy(outputs = it.audio.outputs.with(command.role, command.channel))) }
                 }
             }
             HostSettingsCommand.StopAudioChannelSample -> settingsSupportController.stopAudioChannel()
@@ -628,16 +679,22 @@ internal class HostStore(
             )
             is HostSettingsCommand.ChangeHost -> settings.editProduct { it.copy(host = command.value) }
             is HostSettingsCommand.ChangeAudio -> {
-                if (command.value.channels != draft.audio.channels && !canEditIdleSettings()) return false
+                if (command.value.microphoneGainPercent != draft.audio.microphoneGainPercent && !canEditIdleSettings()) return false
+                if (command.value.outputs.hasSameChannels(draft.audio.outputs).not() && !canEditIdleSettings()) return false
                 if (command.value == draft.audio) return true
                 val policy = command.value.navigationAudioPolicy
                 val applied = runCatching {
-                    if (projectionApplication.phase == ProjectionPhase.RUNNING) {
+                    val policyApplied = if (policy == draft.audio.navigationAudioPolicy) {
+                        true
+                    } else if (projectionApplication.phase == ProjectionPhase.RUNNING) {
                         projectionApplication.updateNavigationAudioPolicy(policy)
                     } else {
                         navigationAudioAdapter.apply(policy)
                         true
                     }
+                    policyApplied && (projectionApplication.phase != ProjectionPhase.RUNNING ||
+                        command.value.outputs == draft.audio.outputs ||
+                        projectionApplication.updateAudioOutputs(command.value.outputs))
                 }.onFailure { android.util.Log.w("GeekPlayAudio", "Could not apply navigation audio policy", it) }
                     .getOrDefault(false)
                 refreshNavigationMixingReadback()
@@ -657,11 +714,17 @@ internal class HostStore(
             }
             is HostSettingsCommand.ChangePerformance ->
                 settings.editProduct { it.copy(performance = command.value.normalized()) }
-            is HostSettingsCommand.ChangeProtocolSettings ->
+            is HostSettingsCommand.ChangeProtocolSettings -> {
                 settings.editProtocol { it.applying(command.change) }
+                if (delegate?.usesHostAudioOutput != true) stopMicrophoneTest()
+            }
             HostSettingsCommand.Persist -> persistSettingsDraft()
-            HostSettingsCommand.Save, HostSettingsCommand.Cancel -> settingsSupportController.setLocationPageVisible(false, false)
+            HostSettingsCommand.Save, HostSettingsCommand.Cancel -> {
+                stopMicrophoneTest()
+                settingsSupportController.setLocationPageVisible(false, false)
+            }
             HostSettingsCommand.EndTransientInteraction -> {
+                stopMicrophoneTest()
                 cancelSteeringWheelLearning()
                 settingsSupportController.stopAudioChannel()
                 settingsSupportController.setLocationPageVisible(false, false)
@@ -722,6 +785,7 @@ internal class HostStore(
         intent: com.geekplay.ui.host.HostConnectionCommand.Start,
         state: HostConnectionUiState,
     ): PrepareHostConnectionResult.Ready? {
+        stopMicrophoneTest()
         val ready = applyPreparedConnection(
             connectionCommandController.prepareStart(
                 intent = intent,
@@ -907,6 +971,7 @@ internal class HostStore(
     }
 
     override fun close() {
+        stopMicrophoneTest()
         disconnectObservation?.close()
         mediaMuteState.stopObserving()
         if (applicationExitConfirmationDelegate.isInitialized()) {
@@ -959,7 +1024,6 @@ internal data class HostComposition(
     val hudSupported: Boolean,
     val wirelessBluetoothFactory: WirelessBluetoothAdapterFactory,
     val displayProfile: HeadUnitDisplayProfile,
-    val audioChannelDefaults: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
     val headUnitBuildIdentity: com.geekplay.platform.host.HeadUnitBuildIdentity? = null,
     val headUnitProfile: com.geekplay.vehicle.HeadUnitProfile? = null,
     val locationSource: com.geekplay.platform.android.location.AndroidVehicleLocationSource? = null,

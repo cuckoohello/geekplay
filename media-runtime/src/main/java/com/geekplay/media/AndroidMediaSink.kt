@@ -23,7 +23,6 @@ import com.geekplay.media.AudioPayload
 import com.geekplay.media.MediaSink
 import com.geekplay.media.MicrophoneConfig
 import com.geekplay.media.VideoCodec
-import com.geekplay.platform.android.audio.SpeechAudioRoutes
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -68,18 +67,9 @@ class AndroidMediaSink(
     private val streamRoles: MediaStreamRoleResolver,
     private val microphoneUplinkFactory: MicrophoneUplinkFactory? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
-    speechAudioRoutes: SpeechAudioRoutes = SpeechAudioRoutes(),
-    private val audioChannels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
+    private var audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
 ) : MediaSink {
-    private val speechAudioRoutes = SpeechAudioRoutes(
-        assistant = audioChannels.assistant ?: speechAudioRoutes.assistant,
-        phone = audioChannels.phone ?: speechAudioRoutes.phone,
-    )
-    init { navigationAudioOutputPlan = resolvedNavigationPlan(navigationAudioOutputPlan) }
-
-    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = audioChannels.navigation?.let {
-        plan.copy(streamType = it, useLegacyStream = true)
-    } ?: plan
+    private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = plan.withRoute(audioOutputs.navigation)
 
     private val defaultSurface = surface
     private val screenStreamActiveChanged =
@@ -99,7 +89,7 @@ class AndroidMediaSink(
         AtomicReference<((VideoDecoderFailure) -> Unit)?>(null)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val speechFocus = SpeechAudioFocus(
-        routes = speechAudioRoutes,
+        outputs = audioOutputs,
         request = ::requestSpeechFocus,
         abandon = ::abandonSpeechFocus,
     )
@@ -312,11 +302,10 @@ class AndroidMediaSink(
             format,
             role,
             legacyStreamType = when (role) {
-                AudioStreamRole.MAIN_MEDIA -> audioChannels.media
-                AudioStreamRole.ASSISTANT -> speechAudioRoutes.assistant
-                AudioStreamRole.PHONE -> speechAudioRoutes.phone
-                AudioStreamRole.NAVIGATION -> navigationAudioOutputPlan.streamType
-                    .takeIf { navigationAudioOutputPlan.useLegacyStream }
+                AudioStreamRole.MAIN_MEDIA -> audioOutputs.media
+                AudioStreamRole.ASSISTANT -> audioOutputs.assistant.channel
+                AudioStreamRole.PHONE -> audioOutputs.phone.channel
+                AudioStreamRole.NAVIGATION -> resolvedNavigationPlan(navigationAudioOutputPlan).let { plan -> plan.streamType.takeIf { plan.useLegacyStream } }
                 else -> null
             },
             advancedAudioChannelMapping = advancedAudioChannelMapping,
@@ -331,9 +320,17 @@ class AndroidMediaSink(
     @Synchronized
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan) {
         val resolved = resolvedNavigationPlan(plan)
-        require(resolved.streamType == navigationAudioOutputPlan.streamType) { "Audio route changes need a new renderer" }
-        if (resolved == navigationAudioOutputPlan) return
-        navigationAudioOutputPlan = resolved
+        require(resolved.streamType == resolvedNavigationPlan(navigationAudioOutputPlan).streamType) { "Audio route changes need a new renderer" }
+        if (plan == navigationAudioOutputPlan) return
+        navigationAudioOutputPlan = plan
+        updateNavigationFocus()
+    }
+
+    @Synchronized
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings) {
+        require(audioOutputs.hasSameChannels(settings)) { "Audio route changes need a new renderer" }
+        audioOutputs = settings
+        speechFocus.update(settings)
         updateNavigationFocus()
     }
 
@@ -361,8 +358,9 @@ class AndroidMediaSink(
 
     @Suppress("DEPRECATION")
     private fun updateNavigationFocus() {
+        val plan = resolvedNavigationPlan(navigationAudioOutputPlan)
         val focusGain =
-            if (navigationAudioActive) navigationAudioOutputPlan.focusGain?.platformValue else null
+            if (navigationAudioActive) plan.focusGain?.platformValue else null
         if (focusGain == null) {
             if (navigationFocusHeld) {
                 audioManager?.abandonAudioFocus(navigationFocusListener)
@@ -372,13 +370,13 @@ class AndroidMediaSink(
             navigationFocusHeld =
                 audioManager?.requestAudioFocus(
                     navigationFocusListener,
-                    navigationAudioOutputPlan.streamType,
+                    plan.streamType,
                     focusGain,
                 ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
         Log.i(
             TAG,
-            "navigation audio active=$navigationAudioActive stream=${navigationAudioOutputPlan.streamType} " +
+            "navigation audio active=$navigationAudioActive stream=${plan.streamType} " +
                 "focusGain=${focusGain ?: "NONE"} focusHeld=$navigationFocusHeld",
         )
     }

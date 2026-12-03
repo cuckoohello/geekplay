@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.util.Log
 import com.geekplay.network.WirelessBluetoothDevice
 import java.io.Closeable
 import java.lang.reflect.Array as ReflectArray
@@ -38,15 +39,17 @@ internal class EcarxConnectedPhoneLookup(
     context: Context,
 ) : GkuiConnectedPhoneLookup {
     private val appContext = context.applicationContext
-    private val classLoader = runCatching {
+    private val serviceContext = runCatching {
+        val info = appContext.packageManager.getApplicationInfo(SERVICE_PACKAGE, 0)
+        check(GkuiRuntimeVerifier.isSystemApplication(info)) { "$SERVICE_PACKAGE is not a system application" }
         appContext.createPackageContext(
             SERVICE_PACKAGE,
             Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY,
-        ).classLoader
-    }.getOrNull()
-    private val hfpConnection = ProfileConnection()
-    private val a2dpConnection = ProfileConnection()
-    private val adapterConnection = ProfileConnection()
+        )
+    }.onFailure { Log.w("GeekPlayBluetooth", "ECARX connected-phone lookup unavailable", it) }.getOrNull()
+    private val hfpConnection = ProfileConnection(HFP_CLASS, "ecarx.bluetooth.IBluetoothHeadset")
+    private val a2dpConnection = ProfileConnection(A2DP_CLASS, "ecarx.bluetooth.IBluetoothA2dp")
+    private val adapterConnection = ProfileConnection(ADAPTER_CLASS, "ecarx.bluetooth.IBluetooth")
     private var bound = false
 
     override fun connectedDevices(
@@ -54,6 +57,7 @@ internal class EcarxConnectedPhoneLookup(
         requirement: GkuiConnectedPhoneRequirement,
     ): List<WirelessBluetoothDevice> {
         require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        if (serviceContext == null) return emptyList()
         ensureBound()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val hfpApi = hfpConnection.awaitApi(remainingMillis(deadline))
@@ -68,6 +72,7 @@ internal class EcarxConnectedPhoneLookup(
 
     override fun connectedAudioProfiles(timeoutMillis: Long): GkuiAudioProfileSnapshot {
         require(timeoutMillis >= 0) { "timeoutMillis must not be negative" }
+        if (serviceContext == null) return GkuiAudioProfileSnapshot(emptySet(), emptySet())
         ensureBound()
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         val hfpApi = hfpConnection.awaitApi(remainingMillis(deadline))
@@ -84,19 +89,20 @@ internal class EcarxConnectedPhoneLookup(
     }
 
     private fun ensureBound() {
-        if (bound) return
-        bindProfile(HFP_CLASS, hfpConnection)
-        bindProfile(A2DP_CLASS, a2dpConnection)
-        bindProfile(ADAPTER_CLASS, adapterConnection)
+        if (bound || serviceContext == null) return
+        bindProfile(hfpConnection)
+        bindProfile(a2dpConnection)
+        bindProfile(adapterConnection)
         bound = true
     }
 
-    private fun bindProfile(className: String, connection: ServiceConnection) {
-        val intent = Intent().setComponent(ComponentName(SERVICE_PACKAGE, className))
+    private fun bindProfile(connection: ProfileConnection) {
+        val intent = Intent().setComponent(connection.component)
         runCatching { appContext.bindService(intent, connection, Context.BIND_AUTO_CREATE) }
     }
 
-    private inner class ProfileConnection : ServiceConnection {
+    private inner class ProfileConnection(className: String, private val expectedDescriptor: String) : ServiceConnection {
+        val component = ComponentName(SERVICE_PACKAGE, className)
         @Volatile private var api: Any? = null
         private val ready = CountDownLatch(1)
 
@@ -112,12 +118,12 @@ internal class EcarxConnectedPhoneLookup(
         }
 
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            if (binder != null) {
+            if (binder != null && name == component) {
                 val descriptor = runCatching { binder.interfaceDescriptor }.getOrNull()
-                val loader = classLoader
-                api = if (descriptor != null && loader != null) {
+                val loader = serviceContext?.classLoader
+                api = if (descriptor == expectedDescriptor && loader != null) {
                     runCatching {
-                        val stub = loader.loadClass("$descriptor\$Stub")
+                        val stub = loader.loadClass("$expectedDescriptor\$Stub")
                         stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
                     }.getOrNull()
                 } else {

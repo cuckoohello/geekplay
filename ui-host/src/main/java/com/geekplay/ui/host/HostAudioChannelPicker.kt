@@ -47,10 +47,10 @@ internal class HostAudioChannelPicker(
             })
             addView(current)
             val columns = if (context.resources.displayMetrics.widthPixels / context.resources.displayMetrics.density >= 900) 10 else 5
-            for (start in 1..20 step columns) {
+            for (start in com.geekplay.vehicle.audio.MIN_AUDIO_OUTPUT_CHANNEL..com.geekplay.vehicle.audio.MAX_AUDIO_OUTPUT_CHANNEL step columns) {
                 addView(LinearLayout(context).apply {
                     isBaselineAligned = false
-                    for (number in start until minOf(start + columns, 21)) {
+                    for (number in start until minOf(start + columns, com.geekplay.vehicle.audio.MAX_AUDIO_OUTPUT_CHANNEL + 1)) {
                         val button = controls.action(number.toString()) {
                             command(HostSettingsCommand.SelectAudioChannel(role, number))
                         }.apply { contentDescription = context.getString(R.string.host_audio_channel_choose_sample, number) }
@@ -91,7 +91,7 @@ internal class HostAudioChannelPicker(
             close()
             return
         }
-        val channel = state.draft.audio.channels[role] ?: state.audioChannelDefaults[role]
+        val channel = state.draft.audio.outputs[role]
         current.text = channel?.let { context.getString(R.string.host_audio_channel_current, it) }
             ?: context.getString(R.string.host_audio_channel_system_default)
         buttons.forEach { (number, button) ->

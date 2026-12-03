@@ -20,15 +20,13 @@ internal fun resolveHostSystemBarsVisibility(
     /**
      * Whether a projection attempt or session currently owns the screen.
      *
-     * Projection and settings follow the configured visibility. The idle connection home is
-     * a normal window, so the system bars stay visible even when the configured policy hides them
-     * for projection; that keeps the home usable next to the vehicle's own system UI.
+     * Only projection follows the configured visibility. Settings and the idle connection home
+     * are normal windows and keep system bars visible, regardless of the projection preference.
      */
     connectionActive: Boolean = true,
 ): HostSystemBarsVisibility =
     when {
-        settingsOpen -> HostSystemBarsVisibility(configuredHideTopBar, configuredHideBottomBar)
-        !connectionActive ->
+        settingsOpen || !connectionActive ->
             HostSystemBarsVisibility(hideTopBar = false, hideBottomBar = false)
         else ->
             HostSystemBarsVisibility(configuredHideTopBar, configuredHideBottomBar)

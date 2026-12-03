@@ -15,7 +15,6 @@ class CarPlaySettingsCodecTest {
             advancedAudioChannelMapping = true,
             carBluetoothAudioEnabled = true,
             audioPacketCaptureEnabled = true,
-            microphoneGainPercent = 170,
             manufacturer = " Maker ",
             model = "Model",
             oemLabel = "Vehicle",
@@ -56,10 +55,10 @@ class CarPlaySettingsCodecTest {
     fun bluetoothModeAcceptsOnlyBooleanAndPreservesOtherCompatibleFields() {
         val decoded = CarPlaySettingsCodec.decode(mapOf(
             "car_bluetooth_audio_enabled" to "true",
-            "microphone_gain_percent" to 150,
+            "oem_label" to "Configured label",
         ))
         assertEquals(false, decoded.value.carBluetoothAudioEnabled)
-        assertEquals(150, decoded.value.microphoneGainPercent)
+        assertEquals("Configured label", decoded.value.oemLabel)
         assertEquals(true, CarPlaySettingsCodec.decode(
             mapOf("car_bluetooth_audio_enabled" to true),
         ).value.carBluetoothAudioEnabled)
@@ -74,7 +73,6 @@ class CarPlaySettingsCodecTest {
         val decoded = CarPlaySettingsCodec.decode(
             mapOf(
                 "display_scale_tenths" to 99,
-                "microphone_gain_percent" to -1,
                 "model" to 7,
                 "dock" to "MISSING",
             ),
@@ -83,10 +81,6 @@ class CarPlaySettingsCodecTest {
 
         assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
         assertEquals(CarPlaySettings.MAX_DISPLAY_SCALE_TENTHS, decoded.value.displayScaleTenths)
-        assertEquals(
-            defaults.microphoneGainPercent,
-            decoded.value.microphoneGainPercent,
-        )
         assertEquals(defaults.model, decoded.value.model)
         assertEquals(defaults.dock, decoded.value.dock)
     }

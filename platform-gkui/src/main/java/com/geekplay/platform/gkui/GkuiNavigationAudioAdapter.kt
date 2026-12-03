@@ -1,23 +1,21 @@
 package com.geekplay.platform.gkui
 
 import android.content.Context
+import android.media.AudioManager
 import android.provider.Settings
 import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.NavigationAudioFocusGain
 import com.geekplay.platform.android.audio.NavigationAudioOutputPlan
 import com.geekplay.platform.android.audio.NavigationAudioPolicyException
-import com.geekplay.vehicle.HeadUnitNavigationAudioProfile
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 
 class GkuiNavigationAudioAdapter private constructor(
-    private val route: HeadUnitNavigationAudioProfile,
     private val writeSystemSetting: (String, Int) -> Boolean,
     private val readSystemSetting: (String) -> Int,
 ) : NavigationAudioAdapter {
     override val supportsPolicyReadback: Boolean get() = true
 
-    constructor(context: Context, route: HeadUnitNavigationAudioProfile) : this(
-        route = route,
+    constructor(context: Context) : this(
         writeSystemSetting = { key, value ->
             Settings.System.putInt(context.applicationContext.contentResolver, key, value)
         },
@@ -34,14 +32,14 @@ class GkuiNavigationAudioAdapter private constructor(
         }
 
     override fun prepareOutput(policy: NavigationAudioPolicy): NavigationAudioOutputPlan =
-        readPolicy()?.let(::outputPlan) ?: apply(policy)
+        if (readPolicy() != null) outputPlan() else apply(policy)
 
     override fun apply(policy: NavigationAudioPolicy): NavigationAudioOutputPlan {
         val systemValue = when (policy) {
             NavigationAudioPolicy.MIX -> DIRECT_MIXING
             NavigationAudioPolicy.DUCK -> AUTO_MIXING
         }
-        if (readPolicy() == policy) return outputPlan(policy)
+        if (readPolicy() == policy) return outputPlan()
         val saved = try {
             writeSystemSetting(SYSTEM_KEY, systemValue)
         } catch (error: Throwable) {
@@ -64,16 +62,13 @@ class GkuiNavigationAudioAdapter private constructor(
         if (actualValue != systemValue) {
             throw NavigationAudioPolicyException("GKUI $SYSTEM_KEY read back $actualValue; expected $systemValue")
         }
-        return outputPlan(policy)
+        return outputPlan()
     }
 
-    private fun outputPlan(policy: NavigationAudioPolicy): NavigationAudioOutputPlan =
+    private fun outputPlan(): NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
-            streamType = route.streamType,
-            focusGain = NavigationAudioFocusGain.MAY_DUCK.takeIf {
-                route.focusRequiredForMix || policy == NavigationAudioPolicy.DUCK
-            },
-            useLegacyStream = true,
+            streamType = AudioManager.STREAM_MUSIC,
+            focusGain = NavigationAudioFocusGain.MAY_DUCK,
         )
 
     internal companion object {
@@ -82,9 +77,8 @@ class GkuiNavigationAudioAdapter private constructor(
         const val AUTO_MIXING = 1
 
         fun forTest(
-            route: HeadUnitNavigationAudioProfile,
             writer: (String, Int) -> Boolean,
             reader: (String) -> Int,
-        ): GkuiNavigationAudioAdapter = GkuiNavigationAudioAdapter(route, writer, reader)
+        ): GkuiNavigationAudioAdapter = GkuiNavigationAudioAdapter(writer, reader)
     }
 }

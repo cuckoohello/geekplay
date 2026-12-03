@@ -70,6 +70,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26])
 class HostSettingsViewContractTest {
     @Test
+    fun e01AudioChannelValuesFitOneLineWithoutStealingTheSelectButtonSpace() {
+        val profile = LayoutCase(1920, 720, DisplayMetrics.DENSITY_DEFAULT, LinearLayout.VERTICAL, 160, true)
+        for (locale in listOf(Locale.SIMPLIFIED_CHINESE, Locale.US)) {
+            val base = sizedContext(profile)
+            val config = Configuration(base.resources.configuration).apply { setLocale(locale) }
+            val viewContext = base.createConfigurationContext(config)
+            val initial = state().let { initial -> initial.copy(draft = initial.draft.copy(audio = initial.draft.audio.copy(
+                outputs = com.geekplay.vehicle.audio.AudioOutputSettings(3, com.geekplay.vehicle.audio.AudioOutputRoute(3, true))))) }
+            val (settings, _) = createSettingsView(viewContext, initial)
+            try {
+                settings.view.layoutAt(1920, 720)
+                shadowOf(Looper.getMainLooper()).idle()
+                settings.restoreNavigationDestination("SOUND#audio-output")
+                settings.view.layoutAt(1920, 720)
+                settings.view.layoutAt(1920, 720)
+                val defaultLabel = viewContext.getString(R.string.host_audio_channel_system_default)
+                val values = settings.view.descendants().filterIsInstance<TextView>()
+                    .filter { it.text.toString() == defaultLabel && it.effectivelyVisible() }.toList()
+                assertEquals(2, values.size)
+                values.forEach { value ->
+                    assertEquals("$locale: $defaultLabel must fit on one line", 1, value.lineCount)
+                    assertTrue(value.width - value.compoundPaddingLeft - value.compoundPaddingRight >=
+                        kotlin.math.ceil(value.paint.measureText(defaultLabel)).toInt())
+                }
+                val chooseLabel = viewContext.getString(R.string.host_audio_channel_choose)
+                val buttons = settings.view.descendants().filterIsInstance<Button>()
+                    .filter { it.text.toString() == chooseLabel && it.effectivelyVisible() }.toList()
+                assertEquals(4, buttons.size)
+                assertEquals(1, buttons.map { it.rightIn(settings.view) }.distinct().size)
+                assertWorkspaceWithinHorizontalBounds(settings.view, "E01 audio channels $locale")
+            } finally { settings.close() }
+        }
+    }
+
+    @Test
     @Config(sdk = [23, 28])
     fun protocolDeviceListsAreSeparateAndForgettingKeepsTheWorkspaceStable() {
         val profile = LayoutCase(1920, 720, DisplayMetrics.DENSITY_DEFAULT, LinearLayout.VERTICAL, 160, true)

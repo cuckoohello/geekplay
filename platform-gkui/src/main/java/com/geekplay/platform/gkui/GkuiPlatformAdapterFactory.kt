@@ -72,7 +72,7 @@ object GkuiPlatformAdapterFactory {
                 },
             navigationAudioAdapter =
                 if (HeadUnitCapability.OEM_NAVIGATION_MIXING in enabledCapabilities) {
-                    GkuiNavigationAudioAdapter(context, requireNotNull(profile.audio.navigation))
+                    GkuiNavigationAudioAdapter(context)
                 } else {
                     null
                 },

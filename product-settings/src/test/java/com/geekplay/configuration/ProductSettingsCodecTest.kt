@@ -9,27 +9,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.geekplay.vehicle.audio.AudioOutputRoute
 import org.junit.Test
 
 class ProductSettingsCodecTest {
     @Test
-    fun audioChannelsRoundTripEveryAllowedValueWithoutChangingOldDefaults() {
+    fun audioOutputsRoundTripEveryAllowedChannelAndFocusSwitch() {
         val defaults = testProductSettings()
-        for (channel in 1..20) {
-            val channels = com.geekplay.vehicle.audio.AudioOutputChannels(channel, channel, channel, channel)
-            val settings = defaults.copy(audio = defaults.audio.copy(channels = channels))
+        for (channel in 0..19) {
+            val channels = com.geekplay.vehicle.audio.AudioOutputSettings(channel, AudioOutputRoute(channel, true), AudioOutputRoute(channel, true), AudioOutputRoute(channel, true))
+            val settings = defaults.copy(audio = defaults.audio.copy(outputs = channels))
             assertTrue(ProductSettingsCodec.schema.accepts(ProductSettingsCodec.encode(settings)))
             assertEquals(settings, ProductSettingsCodec.decode(ProductSettingsCodec.encode(settings), defaults))
         }
         val codec = SettingsDocumentCodec(SettingsDocument(defaults, com.geekplay.projection.ProtocolSettingsSnapshot.EMPTY), emptyList())
-        val previous = codec.decode(mapOf("schemaVersion" to 7, "product" to mapOf("display_fps" to 45)))
-        assertEquals(45, previous.document.product.performance.targetVideoFrameRate)
-        assertEquals(com.geekplay.vehicle.audio.AudioOutputChannels(), previous.document.product.audio.channels)
-        assertTrue(previous.discardedPaths.isEmpty())
-        assertEquals(10, codec.encode(previous.document)["schemaVersion"])
-        for (invalid in listOf(0, 21, -1)) {
-            assertFalse(ProductSettingsCodec.schema.accepts(mapOf("audio_channel.media" to invalid)))
-            assertNull(ProductSettingsCodec.decode(mapOf("audio_channel.media" to invalid), defaults).audio.channels.media)
+        assertEquals(SettingsDocumentCodec.CURRENT_VERSION, codec.encode(codec.decode(emptyMap<String, Any>()).document)["schemaVersion"])
+        for (invalid in listOf(20, 21, -1)) {
+            val values = mapOf("audio_outputs" to mapOf("media" to mapOf("channel" to invalid)))
+            assertFalse(ProductSettingsCodec.schema.accepts(values))
         }
     }
     @Test
@@ -60,16 +57,16 @@ class ProductSettingsCodecTest {
     }
 
     @Test
-    fun previousSchemaKeepsAnExplicitFrameRateRatherThanReplacingItWithTheNewDefault() {
+    fun currentDocumentPreservesAnExplicitFrameRate() {
         val defaults = SettingsDocument(testProductSettings(), com.geekplay.projection.ProtocolSettingsSnapshot.EMPTY)
         val codec = SettingsDocumentCodec(defaults, emptyList())
         val read = codec.decode(mapOf(
-            "schemaVersion" to 5,
+            "schemaVersion" to SettingsDocumentCodec.CURRENT_VERSION,
             "product" to mapOf("display_fps" to 60),
         ))
         assertEquals(60, read.document.product.performance.targetVideoFrameRate)
         assertTrue(read.discardedPaths.isEmpty())
-        assertEquals(10, codec.encode(read.document)["schemaVersion"])
+        assertEquals(SettingsDocumentCodec.CURRENT_VERSION, codec.encode(read.document)["schemaVersion"])
     }
 
     @Test

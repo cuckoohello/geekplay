@@ -116,9 +116,9 @@
     <string name="host_settings_location_reporting_description">Share location only while the connected phone requests it. Applies on the next connection.</string>
     <string name="host_settings_fullscreen">System bars</string>
     <string name="host_settings_hide_top_bar">Use the top display area</string>
-    <string name="host_settings_hide_top_bar_description">For projection and settings: hide a system status bar to use its area. Devices without a status bar are unchanged.</string>
+    <string name="host_settings_hide_top_bar_description">For projection only: hide the system status bar to use its area. Home and settings are unchanged.</string>
     <string name="host_settings_hide_bottom_bar">Use the bottom display area</string>
-    <string name="host_settings_hide_bottom_bar_description">For projection and settings: hide a system navigation bar to use its area. Devices without a navigation bar are unchanged.</string>
+    <string name="host_settings_hide_bottom_bar_description">For projection only: hide the system navigation bar to use its area. Home and settings are unchanged.</string>
     <string name="host_settings_audio">Projection audio</string>
     <string name="host_settings_audio_description">Tune buffering and microphone input for this head unit.</string>
     <string name="host_settings_audio_buffer">Main media buffer</string>
@@ -338,7 +338,7 @@
     <string name="host_audio_role_assistant">Voice assistant</string>
     <string name="host_audio_role_phone">Phone calls</string>
     <string name="host_audio_channels">Audio channels</string>
-    <string name="host_audio_channels_description">Choose a channel from 1 to 20 and preview it for 3 seconds; applies on the next connection</string>
+    <string name="host_audio_channels_description">Select a channel for a 3-second preview. Adjust the head-unit volume during playback to confirm the correct audio channel.</string>
     <string name="host_audio_channel_value">Channel %1$d</string>
     <string name="host_audio_channel_current">Current selection: %1$d</string>
     <string name="host_audio_channel_system_default">System default</string>
@@ -353,7 +353,7 @@
     <string name="host_audio_sample_stopped">Preview ended · Focus released</string>
     <string name="host_audio_sample_focus_rejected">Audio focus was denied · Not played; current selection retained</string>
     <string name="host_audio_sample_failed">Channel %1$d could not be previewed: %2$s</string>
-    <string name="host_audio_sample_volume_hint">While previewing, adjust the head-unit volume and check which volume indicator and audio output change</string>
+    <string name="host_audio_sample_volume_hint">Adjust the head-unit volume during playback to confirm the correct audio channel.</string>
     <string name="host_device_info">Head-unit information</string>
     <string name="host_device_info_note">Identification and system information</string>
     <string name="host_device_scope">This device</string>
@@ -427,4 +427,15 @@
     <string name="host_update_home_available">Update</string>
     <string name="host_update_home_pending_install">Install ready</string>
     <string name="host_update_view">View software update</string>
+    <string name="host_audio_focus_role">%1$s audio focus</string>
+    <string name="host_audio_focus_navigation_note">Allow focus requests according to this head unit\'s navigation mixing policy.</string>
+    <string name="host_audio_focus_speech_note">Request temporary focus while this audio stream is active; release it when the stream ends.</string>
+    <string name="host_audio_focus_duck_dependency">Without navigation focus, volume ducking may not take effect. Standard Android needs ducking focus; OEM head units use their own mixing controls.</string>
+    <string name="host_settings_microphone_gain">Microphone gain</string>
+    <string name="host_settings_microphone_test">Test microphone</string>
+    <string name="host_settings_microphone_stop">Stop test</string>
+    <string name="host_settings_microphone_permission_required">Microphone permission required</string>
+    <string name="host_settings_microphone_listening">Listening</string>
+    <string name="host_settings_microphone_test_failed">Microphone test failed; check permission and recording device</string>
+    <string name="host_settings_microphone_ready">Test not started</string>
 </resources>

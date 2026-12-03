@@ -2,6 +2,7 @@ package com.geekplay.location
 
 import com.geekplay.vehicle.location.VehicleLocationFix
 import com.geekplay.vehicle.location.VehicleLocationSource
+import com.geekplay.vehicle.location.LocationReportingObserver
 import java.io.Closeable
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,7 +24,7 @@ class AndroidCarPlayLocationProviderTest {
             Closeable { stops++ }
         }
         val provider = AndroidCarPlayLocationProvider(RuntimeEnvironment.getApplication(), source = source,
-            reportingObserver = object : CarPlayLocationReportingObserver {
+            reportingObserver = object : LocationReportingObserver {
                 override fun onReportingRequested(requested: Boolean) { phoneRequested = requested }
                 override fun onLocationSent() { sends++ }
             })

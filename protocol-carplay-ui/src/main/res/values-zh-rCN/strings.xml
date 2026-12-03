@@ -26,9 +26,6 @@
     <string name="host_settings_safe_area_draw_outside">允许绘制到可用区域之外</string>
     <string name="host_settings_safe_area_draw_outside_description">由手机根据声明的可用区域处理，下次连接生效</string>
     <string name="host_settings_carplay_audio">CarPlay 音频输入</string>
-    <string name="host_settings_microphone_gain">麦克风增益</string>
-    <string name="host_settings_microphone_test">测试麦克风</string>
-    <string name="host_settings_microphone_stop">停止测试</string>
     <string name="host_settings_advanced_audio_mapping">高级音频声道映射</string>
     <string name="host_settings_advanced_audio_mapping_description">按 CarPlay 音频类型路由 AAOS 音频总线。</string>
     <string name="host_settings_identity">CarPlay 身份</string>
@@ -54,11 +51,11 @@
     <string name="image_crop_encode_failed">无法编码图片</string>
     <string name="image_crop_save_failed">无法保存图片</string>
     <string name="host_settings_car_bluetooth_audio">CarPlay 使用原车蓝牙出声（实验性）</string>
-    <string name="host_settings_car_bluetooth_audio_description">仅画面走 CarPlay，音乐、导航和通话应通过 iPhone 与原车的蓝牙连接播放。保持配对并选择原车蓝牙音源。本地麦克风、音频映射和导航压低不作用于此模式；媒体键留给原车，Siri 仍可使用。断开后保存，再重新连接。如从手机出声或无声，请关闭并重连。</string>
+    <string name="host_settings_car_bluetooth_audio_description">画面通过投屏，声音通过原车蓝牙播放\n请连接手机与原车蓝牙，并切换到蓝牙音源</string>
     <string name="host_settings_audio_output_mode">音频播放方式</string>
     <string name="host_settings_audio_output_projection">投屏音频</string>
-    <string name="host_settings_audio_output_bluetooth">原车蓝牙（实验性）</string>
-    <string name="host_settings_audio_output_projection_description">音频遵循车型适配的原车通路，Siri、电话和导航不需要手工选择内部音频通道</string>
+    <string name="host_settings_audio_output_bluetooth">原车蓝牙</string>
+    <string name="host_settings_audio_output_projection_description">音乐、导航和通话通过投屏播放</string>
     <string name="image_crop_title">车辆图标</string>
     <string name="host_settings_carplay_layout">CarPlay 布局</string>
 </resources>

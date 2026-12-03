@@ -9,18 +9,14 @@ import com.geekplay.transport.NmeaLocationEncoder
 import com.geekplay.vehicle.location.VehicleLocationFix
 import com.geekplay.vehicle.location.VehicleLocationSource
 import java.io.Closeable
-
-interface CarPlayLocationReportingObserver {
-    fun onReportingRequested(requested: Boolean)
-    fun onLocationSent()
-}
+import com.geekplay.vehicle.location.LocationReportingObserver
 
 /** Adapts the shared Android location source to iAP2 without creating another GPS subscription. */
 class AndroidCarPlayLocationProvider(
     context: Context,
     private val preferredLocationAgeMillis: Long = DEFAULT_PREFERRED_LOCATION_AGE_MILLIS,
     private val source: VehicleLocationSource = AndroidVehicleLocationSource(context),
-    private val reportingObserver: CarPlayLocationReportingObserver? = null,
+    private val reportingObserver: LocationReportingObserver? = null,
 ) : Iap2LocationProvider {
     private val lock = Any()
     private var subscription: Closeable? = null

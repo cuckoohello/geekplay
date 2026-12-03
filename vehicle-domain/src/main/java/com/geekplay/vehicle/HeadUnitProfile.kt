@@ -78,6 +78,11 @@ data class HeadUnitDisplayProfile(
     val orientation: HeadUnitOrientation = HeadUnitOrientation.ADAPTIVE,
 )
 
+data class HeadUnitVideoProfile(
+    /** Initial preference only; null retains the protocol default and never restricts user edits. */
+    val hevcEnabledByDefault: Boolean? = null,
+)
+
 data class HeadUnitPresentationProfile(
     val defaultVehicleName: String? = null,
     val defaultDarkAppearance: Boolean = false,
@@ -91,24 +96,6 @@ data class HeadUnitPresentationProfile(
             "Default vehicle name must be null or a non-blank trimmed value"
         }
     }
-}
-
-data class HeadUnitAudioProfile(
-    val assistantStreamType: Int? = null,
-    val phoneStreamType: Int? = null,
-    val navigation: HeadUnitNavigationAudioProfile? = null,
-) {
-    init {
-        require(assistantStreamType == null || assistantStreamType >= 0)
-        require(phoneStreamType == null || phoneStreamType >= 0)
-    }
-}
-
-data class HeadUnitNavigationAudioProfile(
-    val streamType: Int,
-    val focusRequiredForMix: Boolean,
-) {
-    init { require(streamType >= 0) }
 }
 
 data class HeadUnitPerformanceProfile(
@@ -181,7 +168,8 @@ data class HeadUnitProfile(
     val performance: HeadUnitPerformanceProfile = HeadUnitPerformanceProfile(),
     val capabilities: HeadUnitCapabilityProfile = HeadUnitCapabilityProfile(),
     val vehicle: VehicleProfile? = null,
-    val audio: HeadUnitAudioProfile = HeadUnitAudioProfile(),
+    val audio: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+    val video: HeadUnitVideoProfile = HeadUnitVideoProfile(),
 ) {
     val declaredCapabilities: Set<HeadUnitCapability>
         get() = capabilities.declared

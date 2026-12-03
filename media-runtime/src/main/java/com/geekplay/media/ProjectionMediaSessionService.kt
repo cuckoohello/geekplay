@@ -15,139 +15,91 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import com.geekplay.iap2.message.Iap2MediaRemoteCommand
-import com.geekplay.iap2.message.Iap2NowPlayingState
-import com.geekplay.iap2.message.Iap2PlaybackStatus
 
-internal data class CarPlayMediaSnapshot(
-    val nowPlaying: Iap2NowPlayingState? = null,
+
+data class ProjectionMediaSnapshot(
+    val nowPlaying: ProjectionNowPlaying? = null,
     val controlsAvailable: Boolean = false,
-    val artwork: CarPlayArtwork? = null,
 )
 
-internal class CarPlayArtwork(
-    val fileTransferId: Int,
-    val data: ByteArray,
-)
-
-/** Process-local seam between the iAP2 owner and the lifecycle-owned Media3 service. */
-internal object CarPlayMediaSessionBridge {
+/** The active protocol owns metadata and commands; this bridge owns their Android presentation. */
+object ProjectionMediaSessionBridge {
     private var owner: Any? = null
-    private var commandSink: ((Iap2MediaRemoteCommand) -> Boolean)? = null
-    private var snapshot = CarPlayMediaSnapshot()
-    private var cachedArtwork: CarPlayArtwork? = null
-    private var observer: ((CarPlayMediaSnapshot) -> Unit)? = null
+    private var commandSink: ((ProjectionMediaCommand) -> Boolean)? = null
+    private var current = ProjectionMediaSnapshot()
+    private var observer: ((ProjectionMediaSnapshot) -> Unit)? = null
 
-    fun attach(
-        context: Context,
-        owner: Any,
-        commandSink: ((Iap2MediaRemoteCommand) -> Boolean)?,
-    ) {
-        val update = synchronized(this) {
-            this.owner = owner
-            this.commandSink = commandSink
-            snapshot = CarPlayMediaSnapshot()
-            cachedArtwork = null
-            observer to snapshot
-        }
-        update.first?.invoke(update.second)
-        context.applicationContext.startService(
-            Intent(context.applicationContext, CarPlayMediaSessionService::class.java),
-        )
+    @Synchronized
+    fun attach(context: Context, owner: Any, commandSink: ((ProjectionMediaCommand) -> Boolean)?) {
+        this.owner = owner
+        this.commandSink = commandSink
+        current = ProjectionMediaSnapshot()
+        observer?.invoke(current)
+        context.applicationContext.startService(Intent(context, ProjectionMediaSessionService::class.java))
     }
 
+    @Synchronized
     fun detach(context: Context, owner: Any) {
-        val update = synchronized(this) {
-            if (this.owner !== owner) return
-            this.owner = null
-            commandSink = null
-            snapshot = CarPlayMediaSnapshot()
-            cachedArtwork = null
-            observer to snapshot
-        }
-        update.first?.invoke(update.second)
-        context.applicationContext.stopService(
-            Intent(context.applicationContext, CarPlayMediaSessionService::class.java),
-        )
+        if (this.owner !== owner) return
+        this.owner = null
+        commandSink = null
+        current = ProjectionMediaSnapshot()
+        observer?.invoke(current)
+        context.applicationContext.stopService(Intent(context, ProjectionMediaSessionService::class.java))
     }
 
-    fun publish(owner: Any, nowPlaying: Iap2NowPlayingState) = update(owner) {
-        if (it.nowPlaying?.artworkFileTransferId != nowPlaying.artworkFileTransferId) {
-            cachedArtwork = null
-        }
-        it.copy(
-            nowPlaying = nowPlaying,
-            artwork = cachedArtwork?.takeIf {
-                artwork -> artwork.fileTransferId == nowPlaying.artworkFileTransferId
-            },
-        )
+    @Synchronized
+    fun publish(owner: Any, nowPlaying: ProjectionNowPlaying?) {
+        if (this.owner !== owner) return
+        current = current.copy(nowPlaying = nowPlaying)
+        observer?.invoke(current)
     }
 
-    fun publishArtwork(owner: Any, fileTransferId: Int, data: ByteArray) = update(owner) {
-        if (it.nowPlaying?.artworkFileTransferId != fileTransferId ||
-            cachedArtwork?.fileTransferId == fileTransferId
-        ) {
-            return@update it
-        }
-        val artwork = CarPlayArtwork(fileTransferId, data)
-        cachedArtwork = artwork
-        it.copy(artwork = artwork)
+    @Synchronized
+    fun setControlsAvailable(owner: Any, available: Boolean) {
+        if (this.owner !== owner) return
+        current = current.copy(controlsAvailable = available && commandSink != null)
+        observer?.invoke(current)
     }
 
-    fun hasArtwork(owner: Any, fileTransferId: Int): Boolean = synchronized(this) {
-        this.owner === owner &&
-            snapshot.nowPlaying?.artworkFileTransferId == fileTransferId &&
-            cachedArtwork?.fileTransferId == fileTransferId
+    @Synchronized
+    fun snapshot(): ProjectionMediaSnapshot = current
+
+    @Synchronized
+    fun observe(observer: ((ProjectionMediaSnapshot) -> Unit)?) {
+        this.observer = observer
+        observer?.invoke(current)
     }
 
-    fun setControlsAvailable(owner: Any, available: Boolean) = update(owner) {
-        it.copy(controlsAvailable = available && commandSink != null)
-    }
-
-    fun observe(observer: ((CarPlayMediaSnapshot) -> Unit)?) {
-        val initial = synchronized(this) {
-            this.observer = observer
-            snapshot
-        }
-        observer?.invoke(initial)
-    }
-
-    fun send(command: Iap2MediaRemoteCommand): Boolean =
-        synchronized(this) { commandSink }?.invoke(command) == true
-
-    private inline fun update(owner: Any, transform: (CarPlayMediaSnapshot) -> CarPlayMediaSnapshot) {
-        val update = synchronized(this) {
-            if (this.owner !== owner) return
-            val next = transform(snapshot)
-            if (next == snapshot) return
-            snapshot = next
-            observer to next
-        }
-        update.first?.invoke(update.second)
+    fun send(command: ProjectionMediaCommand): Boolean {
+        val sink = synchronized(this) { commandSink.takeIf { current.controlsAvailable } }
+        // Protocol owners validate their own lifetime; do not hold this monitor across their code.
+        return sink?.invoke(command) == true
     }
 }
 
 @OptIn(markerClass = [UnstableApi::class])
-class CarPlayMediaSessionService : MediaSessionService() {
-    private lateinit var player: CarPlayRemotePlayer
+class ProjectionMediaSessionService : MediaSessionService() {
+    private lateinit var player: ProjectionRemotePlayer
     private lateinit var session: MediaSession
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
-        player = CarPlayRemotePlayer(Looper.getMainLooper(), CarPlayMediaSessionBridge::send)
+        player = ProjectionRemotePlayer(Looper.getMainLooper(), ProjectionMediaSessionBridge::send)
         session = MediaSession.Builder(this, player).build()
         addSession(session)
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
-        CarPlayMediaSessionBridge.observe { snapshot ->
-            mainHandler.post { player.update(snapshot) }
+        ProjectionMediaSessionBridge.observe { _ ->
+            mainHandler.post { player.update(ProjectionMediaSessionBridge.snapshot()) }
         }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onDestroy() {
-        CarPlayMediaSessionBridge.observe(null)
+        ProjectionMediaSessionBridge.observe(null)
+        mainHandler.removeCallbacksAndMessages(null)
         player.release()
         session.release()
         super.onDestroy()
@@ -155,9 +107,9 @@ class CarPlayMediaSessionService : MediaSessionService() {
 }
 
 @OptIn(markerClass = [UnstableApi::class])
-private class CarPlayRemotePlayer(
+internal class ProjectionRemotePlayer(
     looper: Looper,
-    private val send: (Iap2MediaRemoteCommand) -> Boolean,
+    private val send: (ProjectionMediaCommand) -> Boolean,
 ) : SimpleBasePlayer(looper) {
     private data class MetadataKey(
         val title: String?,
@@ -166,14 +118,14 @@ private class CarPlayRemotePlayer(
         val durationMillis: Long?,
         val queueIndex: Long?,
         val queueCount: Long?,
-        val artwork: CarPlayArtwork?,
+        val artwork: ByteArray?,
     )
 
-    private var snapshot = CarPlayMediaSnapshot()
+    private var snapshot = ProjectionMediaSnapshot()
     private var metadataKey: MetadataKey? = null
     private var playlist: List<MediaItemData>? = null
 
-    fun update(snapshot: CarPlayMediaSnapshot) {
+    fun update(snapshot: ProjectionMediaSnapshot) {
         verifyApplicationThread()
         if (snapshot == this.snapshot) return
         this.snapshot = snapshot
@@ -210,7 +162,7 @@ private class CarPlayRemotePlayer(
                 Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE,
             )
             .setPlaybackState(
-                if (nowPlaying == null || nowPlaying.status == Iap2PlaybackStatus.STOPPED) {
+                if (nowPlaying == null || nowPlaying.status == ProjectionPlaybackStatus.STOPPED) {
                     Player.STATE_IDLE
                 } else {
                     Player.STATE_READY
@@ -218,12 +170,12 @@ private class CarPlayRemotePlayer(
             )
         if (nowPlaying != null) {
             // Internal sentinels keep standard previous/next commands callable around the current item.
-            state.setPlaylist(playlist(nowPlaying, snapshot.artwork))
+            state.setPlaylist(playlist(nowPlaying, nowPlaying.artwork))
                 .setCurrentMediaItemIndex(1)
                 .setContentPositionMs(
                     PositionSupplier.getExtrapolating(
-                        nowPlaying.currentPositionMillis(),
-                        if (nowPlaying.status == Iap2PlaybackStatus.PLAYING) 1f else 0f,
+                        nowPlaying.currentPositionMillis(System.nanoTime() / 1_000_000L),
+                        if (nowPlaying.status == ProjectionPlaybackStatus.PLAYING) 1f else 0f,
                     ),
                 )
         }
@@ -234,7 +186,7 @@ private class CarPlayRemotePlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (playWhenReady != snapshot.nowPlaying?.status.isPlaybackActive()) {
-            send(if (playWhenReady) Iap2MediaRemoteCommand.PLAY else Iap2MediaRemoteCommand.PAUSE)
+            send(if (playWhenReady) ProjectionMediaCommand.PLAY else ProjectionMediaCommand.PAUSE)
         }
         return Futures.immediateVoidFuture()
     }
@@ -247,21 +199,21 @@ private class CarPlayRemotePlayer(
         when (seekCommand) {
             Player.COMMAND_SEEK_TO_NEXT,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-            -> send(Iap2MediaRemoteCommand.NEXT)
+            -> send(ProjectionMediaCommand.NEXT)
 
             Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-            -> send(Iap2MediaRemoteCommand.PREVIOUS)
+            -> send(ProjectionMediaCommand.PREVIOUS)
         }
         return Futures.immediateVoidFuture()
     }
 
     private fun playlist(
-        nowPlaying: Iap2NowPlayingState,
-        artwork: CarPlayArtwork?,
+        nowPlaying: ProjectionNowPlaying,
+        artwork: ByteArray?,
     ): List<MediaItemData> {
         val nextKey = MetadataKey(
-            title = nowPlaying.title ?: nowPlaying.appName,
+            title = nowPlaying.title ?: nowPlaying.source,
             artist = nowPlaying.artist,
             album = nowPlaying.album,
             durationMillis = nowPlaying.durationMillis,
@@ -291,9 +243,9 @@ private class CarPlayRemotePlayer(
         }
     }
 
-    private fun Iap2NowPlayingState.toMediaMetadata(artwork: CarPlayArtwork?): MediaMetadata =
+    private fun ProjectionNowPlaying.toMediaMetadata(artwork: ByteArray?): MediaMetadata =
         MediaMetadata.Builder()
-            .setTitle(title ?: appName)
+            .setTitle(title ?: source)
             .setArtist(artist)
             .setAlbumTitle(album)
             .setDurationMs(durationMillis)
@@ -301,29 +253,19 @@ private class CarPlayRemotePlayer(
             .setTotalTrackCount(queueCount?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt())
             .setIsPlayable(true)
             .apply {
-                if (artwork != null && artwork.data.isNotEmpty()) {
-                    setArtworkData(artwork.data, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                if (artwork != null && artwork.isNotEmpty()) {
+                    setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 }
             }
             .build()
 
-    private fun Iap2NowPlayingState.currentPositionMillis(): Long {
-        val extrapolated = if (status == Iap2PlaybackStatus.PLAYING && positionUpdateRealtimeMillis > 0) {
-            elapsedMillis + (System.nanoTime() / 1_000_000L - positionUpdateRealtimeMillis).coerceAtLeast(0)
-        } else {
-            elapsedMillis
-        }
-        return durationMillis?.let { extrapolated.coerceAtMost(it) } ?: extrapolated
-    }
-
-    private fun Iap2PlaybackStatus?.isPlaybackActive(): Boolean =
-        this == Iap2PlaybackStatus.PLAYING ||
-            this == Iap2PlaybackStatus.SEEKING_FORWARD ||
-            this == Iap2PlaybackStatus.SEEKING_BACKWARD
+    private fun ProjectionPlaybackStatus?.isPlaybackActive(): Boolean =
+        this == ProjectionPlaybackStatus.PLAYING || this == ProjectionPlaybackStatus.SEEKING_FORWARD ||
+            this == ProjectionPlaybackStatus.SEEKING_BACKWARD
 
     private companion object {
-        const val MEDIA_ID = "carplay-now-playing"
-        const val PREVIOUS_UID = "carplay-previous"
-        const val NEXT_UID = "carplay-next"
+        const val MEDIA_ID = "projection-now-playing"
+        const val PREVIOUS_UID = "projection-previous"
+        const val NEXT_UID = "projection-next"
     }
 }

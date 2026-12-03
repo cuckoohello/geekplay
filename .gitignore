@@ -18,7 +18,9 @@ captures/
 agent_docs/
 research/
 
-tools/
+/tools/*
+!/tools/release/
+__pycache__/
 
 # Deployment credentials are linked or copied here locally for APK packaging.
 /app/src/main/assets/offline-mfi

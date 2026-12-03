@@ -13,7 +13,6 @@ internal data class AppUpdateRelease(
     val minSdk: Int,
     val apkFile: String,
     val apkUrl: URL,
-    val fallbackApkUrls: List<URL> = emptyList(),
     val sha256: String,
     val sizeBytes: Long,
     val publishedAt: String,

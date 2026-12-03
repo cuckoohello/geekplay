@@ -196,8 +196,19 @@ enum class ManualHotspotSecurity {
 
 data class ProjectionAudioSettings(
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
-    val channels: com.geekplay.vehicle.audio.AudioOutputChannels = com.geekplay.vehicle.audio.AudioOutputChannels(),
-)
+    val microphoneGainPercent: Int = DEFAULT_MICROPHONE_GAIN_PERCENT,
+    val outputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+) {
+    init {
+        require(microphoneGainPercent in MIN_MICROPHONE_GAIN_PERCENT..MAX_MICROPHONE_GAIN_PERCENT)
+    }
+
+    companion object {
+        const val DEFAULT_MICROPHONE_GAIN_PERCENT = 100
+        const val MIN_MICROPHONE_GAIN_PERCENT = 80
+        const val MAX_MICROPHONE_GAIN_PERCENT = 200
+    }
+}
 
 data class ProjectionLocationSettings(
     val reportingEnabled: Boolean = false,

@@ -429,6 +429,8 @@ internal object CarLifeService {
     const val MIC_RECORD_END = 0x00010023
     const val MIC_RECORD_RECOGNITION_START = 0x00010024
     const val MODULE_STATUS = 0x00010026
+    const val MEDIA_INFO = 0x00010035
+    const val MEDIA_PROGRESS = 0x00010036
     const val HU_RECEIVER_IDENTIFIER = 0x00018027
     const val HU_STATISTICS = 0x00018027
     const val NAVI_NEXT_TURN_INFO = 0x00010030

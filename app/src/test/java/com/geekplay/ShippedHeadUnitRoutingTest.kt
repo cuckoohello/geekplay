@@ -45,7 +45,7 @@ class ShippedHeadUnitRoutingTest {
     }
 
     @Test
-    fun exactE01ProfileDoesNotBypassTrustedGkuiVerification() {
+    fun exactE01ProfileSelectsGkuiWithoutAnOemBluetoothPackagePrecheck() {
         val resolved = router.resolve(
             RuntimeEnvironment.getApplication(),
             HeadUnitBuildIdentity(
@@ -60,7 +60,8 @@ class ShippedHeadUnitRoutingTest {
             ),
         )
 
-        assertSame(HeadUnitProfiles.STANDARD_ANDROID, resolved.profile.profile)
-        assertNull(resolved.registration)
+        assertEquals("geely.e01.ge13.gkui", resolved.profile.profile.id.value)
+        assertSame(GkuiHeadUnitPlatformRegistration, resolved.registration)
+        assertEquals(10, resolved.profile.profile.audio.navigation.channel)
     }
 }

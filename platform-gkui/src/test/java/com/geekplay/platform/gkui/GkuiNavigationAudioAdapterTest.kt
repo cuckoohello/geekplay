@@ -2,22 +2,20 @@ package com.geekplay.platform.gkui
 
 import com.geekplay.platform.android.audio.NavigationAudioFocusGain
 import com.geekplay.platform.android.audio.NavigationAudioPolicyException
-import com.geekplay.vehicle.HeadUnitNavigationAudioProfile
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class GkuiNavigationAudioAdapterTest {
-    private val route = requireNotNull(e01Profile.audio.navigation)
+    private val route = e01Profile.audio.navigation
     @Test
     fun mixWritesDirectMixingButStillUsesTheOemNavigationFocusRoute() {
         val writes = mutableListOf<Pair<String, Int>>()
         val plan = GkuiNavigationAudioAdapter.forTest(
-            route = route,
             writer = { key, value -> writes.add(key to value) },
             reader = { key -> writes.single { it.first == key }.second },
-        ).apply(NavigationAudioPolicy.MIX)
+        ).apply(NavigationAudioPolicy.MIX).withRoute(route)
 
         assertEquals(
             listOf(
@@ -34,10 +32,9 @@ class GkuiNavigationAudioAdapterTest {
     fun duckWritesAutoMixingAndUsesTheSameOemNavigationFocusRoute() {
         val writes = mutableListOf<Pair<String, Int>>()
         val plan = GkuiNavigationAudioAdapter.forTest(
-            route = route,
             writer = { key, value -> writes.add(key to value) },
             reader = { key -> writes.single { it.first == key }.second },
-        ).apply(NavigationAudioPolicy.DUCK)
+        ).apply(NavigationAudioPolicy.DUCK).withRoute(route)
 
         assertEquals(
             listOf(
@@ -53,42 +50,38 @@ class GkuiNavigationAudioAdapterTest {
     @Test
     fun initializesAndPreparesFromSystemWithoutWritingOverTheOemValue() {
         val adapter = GkuiNavigationAudioAdapter.forTest(
-            route = route,
             writer = { _, _ -> error("Existing system policy must not be overwritten") },
             reader = { 1 },
         )
         assertEquals(NavigationAudioPolicy.DUCK, adapter.readPolicy())
-        assertEquals(10, adapter.prepareOutput(NavigationAudioPolicy.MIX).streamType)
-        assertEquals(10, adapter.apply(NavigationAudioPolicy.DUCK).streamType)
+        assertEquals(10, adapter.prepareOutput(NavigationAudioPolicy.MIX).withRoute(route).streamType)
+        assertEquals(10, adapter.apply(NavigationAudioPolicy.DUCK).withRoute(route).streamType)
     }
 
     @Test
-    fun differentProfileCanMixWithoutFocusAndUsesItsOwnNavigationStream() {
+    fun adapterProvidesTheOemFocusHintForAnyConfiguredNavigationStream() {
         val adapter = GkuiNavigationAudioAdapter.forTest(
-            route = HeadUnitNavigationAudioProfile(12, false),
             writer = { _, _ -> error("Existing system value must not be overwritten") },
             reader = { 0 },
         )
-        val plan = adapter.prepareOutput(NavigationAudioPolicy.DUCK)
+        val plan = adapter.prepareOutput(NavigationAudioPolicy.DUCK).withRoute(com.geekplay.vehicle.audio.AudioOutputRoute(12, true))
         assertEquals(12, plan.streamType)
-        assertEquals(null, plan.focusGain)
+        assertEquals(NavigationAudioFocusGain.MAY_DUCK, plan.focusGain)
     }
 
     @Test
     fun rejectedAndThrowingWritesSurfaceTypedFailures() {
         assertThrows(NavigationAudioPolicyException::class.java) {
             GkuiNavigationAudioAdapter.forTest(
-                route = route,
-                writer = { _, _ -> false },
+                    writer = { _, _ -> false },
                 reader = { 0 },
-            ).apply(NavigationAudioPolicy.DUCK)
+            ).apply(NavigationAudioPolicy.DUCK).withRoute(route)
         }
         assertThrows(NavigationAudioPolicyException::class.java) {
             GkuiNavigationAudioAdapter.forTest(
-                route = route,
-                writer = { _, _ -> throw SecurityException("denied") },
+                    writer = { _, _ -> throw SecurityException("denied") },
                 reader = { 0 },
-            ).apply(NavigationAudioPolicy.DUCK)
+            ).apply(NavigationAudioPolicy.DUCK).withRoute(route)
         }
     }
 
@@ -96,10 +89,9 @@ class GkuiNavigationAudioAdapterTest {
     fun providerAcceptingTheWriteDoesNotProveThatDuckingTookEffect() {
         val error = assertThrows(NavigationAudioPolicyException::class.java) {
             GkuiNavigationAudioAdapter.forTest(
-                route = route,
-                writer = { _, _ -> true },
+                    writer = { _, _ -> true },
                 reader = { GkuiNavigationAudioAdapter.DIRECT_MIXING },
-            ).apply(NavigationAudioPolicy.DUCK)
+            ).apply(NavigationAudioPolicy.DUCK).withRoute(route)
         }
 
         assertEquals("GKUI NAVI_MIX_SWITCH read back 0; expected 1", error.message)
@@ -109,10 +101,9 @@ class GkuiNavigationAudioAdapterTest {
     fun unreadableSystemValueDoesNotConfirmThePolicy() {
         val error = assertThrows(NavigationAudioPolicyException::class.java) {
             GkuiNavigationAudioAdapter.forTest(
-                route = route,
-                writer = { _, _ -> true },
+                    writer = { _, _ -> true },
                 reader = { throw SecurityException("denied") },
-            ).apply(NavigationAudioPolicy.MIX)
+            ).apply(NavigationAudioPolicy.MIX).withRoute(route)
         }
 
         assertEquals("Could not read back GKUI NAVI_MIX_SWITCH", error.message)

@@ -20,6 +20,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class CarLifeMicrophoneTest {
     @Test
+    fun sharedGainIsAppliedToCarLifePcmBeforeItLeavesTheMicrophone() {
+        val received = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        val recorder = object : CarLifeAudioRecorder {
+            override var recording = false
+            private var readOnce = false
+            override fun start() { recording = true }
+            override fun read(buffer: ByteArray): Int {
+                if (readOnce) return -1
+                readOnce = true
+                byteArrayOf(0x10, 0x27, 0xe0.toByte(), 0xb1.toByte()).copyInto(buffer)
+                return 4
+            }
+            override fun stop() { recording = false }
+            override fun release() = Unit
+        }
+        val microphone = AndroidCarLifeMicrophone(RuntimeEnvironment.getApplication(),
+            CarLifeFrameSender { received.offer(it.payload); true },
+            recorderFactory = CarLifeAudioRecorderFactory { recorder }, permissionChecker = { true },
+            microphoneGainPercent = 200)
+        try {
+            microphone.start()
+            assertArrayEquals(byteArrayOf(0x20, 0x4e, 0, 0x80.toByte()), received.poll(2, TimeUnit.SECONDS))
+        } finally { microphone.close() }
+    }
+
+    @Test
     fun pcmUsesOfficialVrMicrophoneServiceAndTimestamp() {
         val pcm = byteArrayOf(1, 2, 3, 4)
 

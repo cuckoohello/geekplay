@@ -41,8 +41,9 @@ interface ProjectionSession {
 }
 
 /** Optional, semantic live control; it does not renegotiate transport or media formats. */
-interface NavigationAudioPolicySession {
+interface AudioSettingsSession {
     fun updateNavigationAudioPolicy(policy: com.geekplay.vehicle.audio.NavigationAudioPolicy): Boolean
+    fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean
 }
 
 interface ProjectionSessionView<

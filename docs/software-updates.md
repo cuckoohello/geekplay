@@ -13,23 +13,19 @@ Manual checks remain available when automatic checking is disabled. Checking
 never downloads or installs an APK automatically.
 
 The preference is `product.automatic_update_check_enabled` in the shared settings
-document (schema version 10). It changes only update checks, not projection
+document. It changes only update checks, not projection
 resources or session restart behavior. Check timestamps belong to updater
 runtime storage, not the product configuration.
 
 ## Update sources
 
-GeekPlay retains the previous WirelessDiPlay endpoints and source order:
+GeekPlay uses one public update source: the Gitee latest release API:
+`https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest`.
 
-1. Gitee latest release:
-   `https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest`
-2. Cloudflare R2 fallback manifest:
-   `https://pub-3a716fcb07b84097b5d38cf6137cded1.r2.dev/geekplay/latest.json`
-
-Gitee releases provide a `geekplay-X.Y.Z.json` attachment next to the APK. A
-Gitee request or manifest failure falls back to R2. An unavailable Gitee APK can
-fall back to the same immutable APK filename on R2. Both downloads undergo the
-same validation.
+Each release provides a `geekplay-X.Y.Z.json` attachment next to the APK. Failed
+checks or invalid downloads report the error; they do not try another backend.
+GitHub Releases archives the same signed APK and manifest, but the private GitHub
+repository is not an unauthenticated client update source.
 
 The manifest schema remains version 1 and includes `packageName`, `versionCode`,
 `versionName`, `minSdk`, `apkFile`, `sha256`, `sizeBytes`, `publishedAt`, and
@@ -40,7 +36,7 @@ The release must match `com.geekplay`, require a supported Android version, and
 be signed with the installed application's certificate. A feed for the previous
 `com.shihab.geekplay` package is not a compatible update and is clearly reported
 as such; it is not downloaded or installed. Publish matching release manifests
-and APKs to both sources before relying on this update path. This feature does
+and APKs to Gitee before relying on this update path. This feature does
 not change either source's release configuration or publish an APK.
 
 ## Download and installation
