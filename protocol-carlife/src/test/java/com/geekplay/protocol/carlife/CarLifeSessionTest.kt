@@ -290,7 +290,10 @@ class CarLifeSessionTest {
 
         session.start()
 
+        val proofDeadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
         assertTrue(observer.running.await(2, TimeUnit.SECONDS))
+        val deliveryWaitNanos = (proofDeadlineNanos - System.nanoTime()).coerceAtLeast(0)
+        assertTrue(media.firstVideoAccepted.await(deliveryWaitNanos, TimeUnit.NANOSECONDS))
         assertEquals(
             listOf(
                 CarLifeService.HU_PROTOCOL_VERSION,
@@ -315,7 +318,9 @@ class CarLifeSessionTest {
             },
         )
         assertEquals(CarLifeVideoEncoderInfo(1280, 720, 30), media.videoInfo)
-        assertTrue(media.accepted.any { it.serviceType == CarLifeService.VIDEO_DATA })
+        assertTrue(synchronized(media.accepted) {
+            media.accepted.any { it.serviceType == CarLifeService.VIDEO_DATA }
+        })
         assertTrue(session.submit(VehicleInput.MediaNext))
         assertTrue(stream.awaitSent(CarLifeService.TOUCH_HARD_KEY))
 
@@ -749,6 +754,7 @@ class CarLifeSessionTest {
         override fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = audioOutputUpdates.add(settings)
         override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) { metricUpdates += monitor }
         val accepted = mutableListOf<CarLifeFrame>()
+        val firstVideoAccepted = CountDownLatch(1)
         val touches = mutableListOf<Touch>()
         var videoInfo: CarLifeVideoEncoderInfo? = null
         var closed = false
@@ -756,6 +762,9 @@ class CarLifeSessionTest {
         override fun accept(frame: CarLifeFrame) {
             synchronized(accepted) {
                 accepted += frame
+            }
+            if (frame.channel == CarLifeChannel.VIDEO && frame.serviceType == CarLifeService.VIDEO_DATA) {
+                firstVideoAccepted.countDown()
             }
         }
 
