@@ -118,7 +118,8 @@ class ProjectionWidgetProvider : AppWidgetProvider() {
             ))
         }
 
-        internal fun navigationSink(context: Context, vehicleSink: NavigationGuidanceSink?): NavigationGuidanceSink {
+        internal fun navigationSink(context: Context, vehicleSink: NavigationGuidanceSink?): NavigationGuidanceSink? {
+            if (AppWidgetManager.getInstance(context)?.widgetIds(context)?.isNotEmpty() != true) return vehicleSink
             val handler = Handler(Looper.getMainLooper())
             fun publish(guidance: NavigationGuidance?, arrived: Boolean = false) {
                 handler.post {
@@ -174,14 +175,17 @@ class ProjectionWidgetProvider : AppWidgetProvider() {
             publishState(context, next)
         }
 
+        private fun AppWidgetManager.widgetIds(context: Context): IntArray =
+            getAppWidgetIds(ComponentName(context, ProjectionWidgetProvider::class.java))
+
         private fun publishState(context: Context, state: ProjectionWidgetState) {
             val next = if (state.phase in setOf(HostConnectionPhase.IDLE, HostConnectionPhase.STOPPING, HostConnectionPhase.FAILED)) {
                 state.copy(navigation = null, arrived = false, songTitle = "", songArtist = "", artwork = null)
             } else state
             if (currentState == next) return
             currentState = next
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, ProjectionWidgetProvider::class.java))
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val ids = manager.widgetIds(context)
             if (ids.isNotEmpty()) manager.updateAppWidget(ids, views(context, next))
         }
 

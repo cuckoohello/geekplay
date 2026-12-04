@@ -247,7 +247,7 @@ class Iap2ProtocolTest {
     @Test
     fun linkAndNowPlayingSubscriptionDeclareArtworkFileTransferCapability() {
         val sessions = Iap2LinkEngine().peerSynchronization().sessions
-        val nowPlaying = Iap2ControlMessages.subscriptions().first()
+        val nowPlaying = Iap2ControlMessages.subscriptions(routeGuidanceEnabled = false).first()
 
         assertTrue(
             sessions.any {

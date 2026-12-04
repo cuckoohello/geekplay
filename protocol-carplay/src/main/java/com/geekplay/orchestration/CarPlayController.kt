@@ -277,6 +277,7 @@ class CarPlayController(
     private val nowPlaying = Iap2NowPlayingAccumulator()
     private val navigationGuidance =
         navigationGuidanceSink?.let(::Iap2NavigationGuidanceController)
+    private val iap2Identification = config.identification.copy(routeGuidanceEnabled = navigationGuidance != null)
 
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
@@ -970,7 +971,7 @@ class CarPlayController(
             }
 
             val channel = bluetoothBootstrap.channel
-            val identification = config.identification.copy(
+            val identification = iap2Identification.copy(
                 wireless = Iap2WirelessIdentification(hostBluetoothMac, hotspotCredentials.ssid),
             )
             val endpoint = Iap2WirelessCarPlayEndpoint(
@@ -1507,7 +1508,7 @@ class CarPlayController(
             onStatus(CarPlayStatus.RunningControl)
             debugLog("wired iAP2 control starting")
             val result = Iap2WiredControlClient(csm, Iap2MfiAuthenticationClient(mfi)).run(
-                identification = config.identification,
+                identification = iap2Identification,
                 endpoint = endpoint,
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
                 bringUpTimeoutMillis = CONTROL_BRING_UP_TIMEOUT_MILLIS,

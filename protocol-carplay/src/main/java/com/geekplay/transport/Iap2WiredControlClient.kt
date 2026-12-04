@@ -12,7 +12,7 @@ import java.net.InetAddress
 
 /**
  * The wired LIVI control sequence after a CSM channel is ready:
- * Identification, MFi, power announcement, five update subscriptions, then CarPlay availability.
+ * Identification, MFi, power announcement, enabled subscriptions, then CarPlay availability.
  *
  * The caller retains ownership of [session]. While [run] is active it is the only receiver and
  * forwards each non-availability CSM frame to [onIncoming]; it neither opens NCM nor implements
@@ -57,7 +57,7 @@ class Iap2WiredControlClient(
         onProgress("iap2 authentication accepted")
 
         sendDuringBringUp(powerSourceUpdate(availableCurrentMilliAmps), bringUpDeadlineNanos)
-        for (subscription in subscriptions()) {
+        for (subscription in Iap2ControlMessages.subscriptions(identified.routeGuidanceEnabled)) {
             sendDuringBringUp(subscription, bringUpDeadlineNanos)
         }
         stage = Iap2WiredControlStage.SUBSCRIBED
@@ -229,9 +229,6 @@ class Iap2WiredControlClient(
         /** Exact LIVI wired PowerSourceUpdate encoding: current and the charge-if-powered flag. */
         fun powerSourceUpdate(availableCurrentMilliAmps: Int): Iap2Frame =
             Iap2ControlMessages.powerSourceUpdate(availableCurrentMilliAmps, charging = true)
-
-        /** Exact five subscription requests emitted by LIVI's wired bring-up. */
-        fun subscriptions(): List<Iap2Frame> = Iap2ControlMessages.subscriptions()
 
         /** Builds the wired-only CarPlayStartSession message; no NCM or AirPlay socket is opened. */
         fun carPlayStartSession(endpoint: Iap2WiredCarPlayEndpoint): Iap2Frame =

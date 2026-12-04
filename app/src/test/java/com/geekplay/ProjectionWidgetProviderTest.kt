@@ -364,7 +364,7 @@ class ProjectionWidgetProviderTest {
         ProjectionWidgetProvider.publish(context, ui)
         val song = ProjectionNowPlaying(title = "Track", artist = "Artist", status = ProjectionPlaybackStatus.PLAYING)
         ProjectionWidgetProvider.publishMedia(context, song)
-        val sink = ProjectionWidgetProvider.navigationSink(context, null)
+        val sink = requireNotNull(ProjectionWidgetProvider.navigationSink(context, null))
         sink.showGuidance(NavigationGuidance(NavigationManeuver.TURN_LEFT, nextRoad = "Next road",
             distanceToNextManeuverMeters = 300))
         shadowOf(Looper.getMainLooper()).idle()
@@ -400,15 +400,32 @@ class ProjectionWidgetProviderTest {
     }
 
     @Test
+    fun withoutWidgetsNavigationUsesOnlyAnEnabledVehicleOutput() {
+        assertNull(ProjectionWidgetProvider.navigationSink(context, null))
+        val vehicle = object : NavigationGuidanceSink {
+            override fun showGuidance(guidance: NavigationGuidance) = Unit
+            override fun showArrival() = Unit
+            override fun clear() = Unit
+        }
+        assertSame(vehicle, ProjectionWidgetProvider.navigationSink(context, vehicle))
+    }
+
+    @Test
     fun widgetNavigationAndTheOptionalVehicleOutputReceiveTheSameGuidance() {
+        val manager = AppWidgetManager.getInstance(context)
+        val id = shadowOf(manager).createWidgets(ProjectionWidgetProvider::class.java, R.layout.projection_widget, 1)[0]
+        ProjectionWidgetProvider.publish(context, HostUiState(false, false, false, testProjectionSettings(),
+            HostConnectionUiState(phase = HostConnectionPhase.CONNECTED)))
         val calls = mutableListOf<String>()
         val vehicle = object : NavigationGuidanceSink {
             override fun showGuidance(guidance: NavigationGuidance) { calls += guidance.nextRoad }
             override fun showArrival() { calls += "arrival" }
             override fun clear() { calls += "clear" }
         }
-        val sink = ProjectionWidgetProvider.navigationSink(context, vehicle)
+        val sink = requireNotNull(ProjectionWidgetProvider.navigationSink(context, vehicle))
         sink.showGuidance(NavigationGuidance(NavigationManeuver.TURN_RIGHT, nextRoad = "Road"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Road", shadowOf(manager).getViewFor(id).text(R.id.projection_widget_road))
         sink.showArrival()
         sink.clear()
         shadowOf(Looper.getMainLooper()).idle()

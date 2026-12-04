@@ -166,7 +166,13 @@ diagnostics provider or diagnostics page is required for these features.
 | Voice and call audio | `facts.audio` provides default channels and focus switches. | The common media outputs use user-configured routes and transient focus. The protocol maps traffic to assistant/phone roles; it does not assign vehicle stream numbers. |
 | Existing head-unit hotspot | Declare `OEM_PRIVATE_SOFT_AP_CONTROL` only where the original hotspot can be managed. | Supply the network adapter and publish `SYSTEM_HOTSPOT`. The common host resolves `HEAD_UNIT_HOTSPOT` once for each connection. Without this adapter, the same choice uses the shared manual configuration. Protocols may supply their own Wi-Fi Direct credentials; they do not pick the hotspot backend. |
 | Navigation mixing | Declare `OEM_NAVIGATION_MIXING`; `audio.navigation` supplies public channel/focus defaults. | Read/write the system choice in the adapter and verify changes by reading it back. Set `NavigationAudioAdapter.supportsPolicyReadback = true` when supported; `readPolicy()` initializes the mixing switch, and `null` means the active state is unknown. Supply the strategy's focus hint, filtered by the common user switch. GKUI's `NAVI_MIX_SWITCH` is not a schema field. |
-| HUD | Declare `HUD_NAVIGATION` where the vehicle can display projection guidance. | Provide a `NavigationGuidanceSink`; GKUI uses AMap broadcast, but other platforms may deliver the same guidance differently. Without a sink, the app hides the toggle and does not subscribe to HUD guidance. |
+| HUD | Declare `HUD_NAVIGATION` where the vehicle can display projection guidance. | Provide a `NavigationGuidanceSink`; GKUI uses AMap broadcast, but other platforms may deliver the same guidance differently. Without a vehicle sink, the app hides the HUD toggle. |
+
+At session creation, the host enables route guidance only for an enabled HUD or a
+bound desktop widget. Without either consumer, CarPlay does not advertise or
+subscribe to route guidance, and CarLife does not request it. Adding a widget
+during a session does not restart projection; navigation can appear from the
+next session. Navigation voice playback is independent of this data feed.
 
 `settings.json` is separate: it stores user choices, not vehicle capability declarations or live OEM credentials. Do not add import code for pre-release storage layouts.
 

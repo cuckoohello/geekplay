@@ -1,6 +1,7 @@
 package com.geekplay.transport
 
 import com.geekplay.iap2.message.Iap2CarPlayMessages
+import com.geekplay.iap2.message.Iap2ControlMessages
 import com.geekplay.iap2.message.Iap2HidMessages
 import com.geekplay.iap2.message.Iap2WirelessMessages
 import com.geekplay.iap2.message.Iap2WirelessSessionParameters
@@ -11,7 +12,7 @@ import com.geekplay.vehicle.status.VehicleStatusSource
 
 /**
  * The wireless LIVI control sequence after a CSM channel is ready:
- * Identification, MFi, the five update subscriptions, then Wi-Fi credentials and the
+ * Identification, MFi, the enabled subscriptions, then Wi-Fi credentials and the
  * 0x4E0D/0x4E0E Wireless CarPlay transport notifications.
  *
  * The caller retains ownership of [session]. While [run] is active it is the only receiver and
@@ -62,7 +63,7 @@ class Iap2WirelessControlClient(
         stage = Iap2WirelessControlStage.AUTHENTICATED
         onProgress("iap2 authentication accepted")
 
-        for (subscription in Iap2WiredControlClient.subscriptions()) {
+        for (subscription in Iap2ControlMessages.subscriptions(identified.routeGuidanceEnabled)) {
             sendDuringBringUp(subscription, bringUpDeadlineNanos)
         }
         stage = Iap2WirelessControlStage.SUBSCRIBED

@@ -63,6 +63,7 @@ data class Iap2IdentificationConfig(
     /** USB-IF identity used by StartHID; defaults match this app's existing AirPlay HID identity. */
     val hidVendorIdentifier: Int = 2,
     val hidProductIdentifier: Int = 1,
+    val routeGuidanceEnabled: Boolean = false,
 ) {
     constructor(
         name: String,
@@ -184,6 +185,13 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             } else {
                 MESSAGES_RECEIVED_FROM_PHONE
             }
+            if (!config.routeGuidanceEnabled) {
+                sentMessages = sentMessages.filterNot {
+                    it == Iap2Endpoints.START_ROUTE_GUIDANCE_UPDATES.id ||
+                        it == Iap2Endpoints.STOP_ROUTE_GUIDANCE_UPDATES.id
+                }.toIntArray()
+                receivedMessages = receivedMessages.filterNot { it == 0x5201 || it == 0x5202 }.toIntArray()
+            }
             val electricVehicle = config.vehicleProfile?.takeIf { it.type == VehicleType.ELECTRIC }
             if (electricVehicle != null) {
                 sentMessages += Iap2VehicleStatus.VEHICLE_STATUS_UPDATE
@@ -272,12 +280,14 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                         void(5)
                     }
                 }
-                group(30) {
-                    u16(0, Iap2ControlMessages.ROUTE_GUIDANCE_COMPONENT_ID)
-                    string(1, "RouteGuidance")
-                    u16(2, 64)
-                    u16(4, 64)
-                    u16(6, 8)
+                if (config.routeGuidanceEnabled) {
+                    group(30) {
+                        u16(0, Iap2ControlMessages.ROUTE_GUIDANCE_COMPONENT_ID)
+                        string(1, "RouteGuidance")
+                        u16(2, 64)
+                        u16(4, 64)
+                        u16(6, 8)
+                    }
                 }
             }
         }
