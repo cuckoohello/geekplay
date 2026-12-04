@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.3",
+      "releaseNotes": {
+        "en": "- Navigation audio has three modes: don't lower, software duck, and hardware duck. E01 defaults to hardware duck; other Android head units can use software duck. CarPlay steering-wheel Siri, wireless microphone, and audio recovery after decoder failures are fixed.\n- Video is paced to the display refresh, audio threads survive decoder failures, and each screen stream keeps at most 8 MB of video buffers.\n- Settings can export a redacted session log with head-unit facts.\n- Wireless auto-connect rows explain why a saved device is unavailable.",
+        "zh-CN": "- 导航时音乐新增三档：不压低、软件压低、硬件压低。E01 默认硬件压低，其他 Android 车机可选软件压低；同时修复 CarPlay 方控 Siri、无线麦克风和解码服务异常后的音频恢复。\n- 视频按显示刷新节奏输出，音频线程在解码异常时保持存活，单个屏幕流视频缓存上限降为 8MB。\n- 设置支持导出带车机信息的脱敏会话日志。\n- 无线自动连接列表会说明已保存设备当前不可用的原因。"
+      }
+    },
+    {
       "versionName": "0.9.2",
       "releaseNotes": {
         "en": "- Tap the projection screen to reveal a compact return arrow, or swipe down with three fingers to open connection status without disconnecting. Native system bars remain available on connection screens. Cancel, disconnect and return to projection share the same bottom action row.\n- Auto-connect device lists show complete Bluetooth addresses. Previously used wireless CarPlay devices can connect automatically when GeekPlay opens.\n- Returning from the vehicle home screen after a manual disconnect keeps projection disconnected; existing sessions are not restarted or replaced.",
