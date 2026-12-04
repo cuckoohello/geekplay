@@ -285,6 +285,7 @@ internal class HostSettingsSupportController(
             HostMaintenanceCommand.DownloadAppUpdate,
             HostMaintenanceCommand.InstallAppUpdate,
             HostMaintenanceCommand.CopyHeadUnitInfo,
+            HostMaintenanceCommand.ShareSessionLog,
             HostMaintenanceCommand.TestHardwareHevc -> Unit // Handled by the host window owner.
         }
     }

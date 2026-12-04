@@ -135,6 +135,10 @@
     <string name="host_settings_percent">%1$d%%</string>
     <string name="host_settings_diagnostics">Diagnostics</string>
     <string name="host_settings_diagnostics_description">Local tools for observing and troubleshooting a projection session.</string>
+    <string name="host_settings_share_diagnostics">Export diagnostic log</string>
+    <string name="host_settings_share_diagnostics_description">Share the current session log with masked addresses and credentials.</string>
+    <string name="host_settings_share_diagnostics_unavailable">The diagnostic log is not available yet.</string>
+    <string name="host_settings_share_diagnostics_title">Share GeekPlay diagnostics</string>
     <string name="host_settings_projection_controller_maintenance">Projection controller maintenance</string>
     <string name="host_settings_projection_controller_maintenance_description">Inspect the privileged projection controller and restore its verified original firmware when available. Stop projection before making changes.</string>
     <string name="host_settings_projection_controller_refresh">Inspect controller</string>

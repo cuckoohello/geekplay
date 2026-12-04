@@ -61,6 +61,7 @@ import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.concurrent.ExecutorService
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -211,6 +212,9 @@ internal class CarPlayProtocolCoordinator(
     }
     private val hostLogger: HostSessionLogger
         get() = hostLoggerDelegate.value
+
+    override fun sessionLogFile(): File? =
+        hostLoggerDelegate.takeIf { it.isInitialized() }?.value?.file
     private val recoveryUiController =
         ProjectionRecoveryUiController(
             context = this,

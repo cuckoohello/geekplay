@@ -1539,9 +1539,15 @@ class HostSettingsPages(
                 )
                 addView(
                     controls.action(
+                        context.getString(R.string.host_settings_share_diagnostics),
+                    ) { commands.maintenance(HostMaintenanceCommand.ShareSessionLog) },
+                    row(top = 14),
+                )
+                addView(
+                    controls.action(
                         context.getString(R.string.host_settings_open_bluetooth),
                     ) { commands.maintenance(HostMaintenanceCommand.OpenBluetoothSettings) },
-                    row(top = 14),
+                    row(top = 10),
                 )
                 if (state().canEnableMicrophone) {
                     addView(controls.action(context.getString(R.string.host_settings_enable_microphone)) {

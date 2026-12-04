@@ -54,6 +54,7 @@ import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
+import java.io.File
 import java.util.concurrent.Executors
 
 internal class CarLifeProtocolCoordinator(
@@ -99,6 +100,9 @@ internal class CarLifeProtocolCoordinator(
     }
     private val hostLogger: HostSessionLogger
         get() = hostLoggerDelegate.value
+
+    override fun sessionLogFile(): File? =
+        hostLoggerDelegate.takeIf { it.isInitialized() }?.value?.file
 
     private val productSettings
         get() = settingsController.draftProduct

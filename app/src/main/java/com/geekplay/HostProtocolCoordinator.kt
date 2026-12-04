@@ -38,6 +38,7 @@ import com.geekplay.vehicle.input.isVoiceActivation
 import com.geekplay.vehicle.HeadUnitDisplayProfile
 import com.geekplay.vehicle.HeadUnitOrientation
 import java.io.Closeable
+import java.io.File
 
 /** Protocol-owned lifecycle delegate mounted by the one canonical Android host. */
 internal interface HostProtocolCoordinator : Closeable {
@@ -58,6 +59,7 @@ internal interface HostProtocolCoordinator : Closeable {
     val connectionPending: Boolean get() = false
     val projectionScreenActive: Boolean get() = false
     fun onSteeringWheelLearningCompleted(keyCode: Int, command: VehicleInputCommand) = Unit
+    fun sessionLogFile(): File? = null
     fun canExitApplication(): Boolean
     fun exitApplication()
 }
@@ -875,6 +877,10 @@ internal class HostStore(
         onExternalActivityFailure: (Throwable) -> Unit,
         onPermissionsChanged: () -> Unit = {},
     ) {
+        if (command == HostMaintenanceCommand.ShareSessionLog) {
+            shareSessionLog()
+            return
+        }
         when (command) {
             HostMaintenanceCommand.CheckAppUpdate -> { appUpdates?.check(updateLanguage()); return }
             HostMaintenanceCommand.DownloadAppUpdate -> { appUpdates?.download(); return }
@@ -1010,6 +1016,31 @@ internal class HostStore(
             presentationMountController.close()
         }
         if (uiMountControllerDelegate.isInitialized()) uiMountController.close()
+    }
+
+    private fun shareSessionLog() {
+        val source = delegate?.sessionLogFile()
+        val info = buildIdentity?.let { headUnitInformation(activity, it, headUnitProfile) }
+        val header = info?.let {
+            headUnitInformationJson(
+                it,
+                settingsSupportController.hevcTestStatus(it.screenWidth, it.screenHeight),
+            )
+        }
+        val shared = source?.let { DiagnosticLogShare.writeSanitized(activity, it, header) }
+        if (shared == null) {
+            Toast.makeText(
+                activity,
+                com.geekplay.ui.host.R.string.host_settings_share_diagnostics_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val chooser = Intent.createChooser(
+            DiagnosticLogShare.shareIntent(activity, shared),
+            activity.getString(com.geekplay.ui.host.R.string.host_settings_share_diagnostics_title),
+        )
+        activity.startActivity(chooser)
     }
 
     private fun requireDelegate(): HostProtocolCoordinator =

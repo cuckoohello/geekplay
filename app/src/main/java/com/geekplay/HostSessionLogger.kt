@@ -27,6 +27,8 @@ internal class HostSessionLogger(
     private val baseDirectory = context.getExternalFilesDir(null) ?: context.filesDir
     private val logFile = File(File(baseDirectory, "logs"), fileName)
 
+    val file: File get() = logFile
+
     private val drainScreenLogs = Runnable {
         val pending = synchronized(pendingScreenLogsLock) {
             screenDrainPosted = false
