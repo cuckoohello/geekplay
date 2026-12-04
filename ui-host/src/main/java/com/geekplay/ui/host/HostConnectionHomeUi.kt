@@ -201,7 +201,7 @@ class HostConnectionHomeUi(
         latestState = state
         val model = HostConnectionHomeResolver.resolve(state, context.getString(R.string.host_ui_usb_charge_only_description))
         latestModel = model
-        val idle = state.connection.phase == HostConnectionPhase.IDLE && model != null
+        val idle = state.connection.phase == HostConnectionPhase.IDLE
         val hasUpdate = idle && state.appUpdate.hasUpdate
         updateButton.visibility = visible(hasUpdate && !compactUpdate)
         updateBadge.visibility = visible(hasUpdate && compactUpdate)
@@ -209,18 +209,24 @@ class HostConnectionHomeUi(
         updateButton.text = context.getString(if (state.appUpdate.status in setOf(
             HostAppUpdateStatus.READY_TO_INSTALL, HostAppUpdateStatus.INSTALL_PERMISSION_REQUIRED,
         )) R.string.host_update_home_pending_install else R.string.host_update_home_available)
-        paths.visibility = visible(idle)
-        session.visibility = visible(!idle)
+        paths.visibility = visible(idle && model != null)
+        session.visibility = visible(!idle || model == null)
         bindProtocols(model, idle)
         if (model == null) {
+            val allOff = state.projection.selectedMethodByProtocol.keys.none(state.projection::isProtocolEnabled)
             sessionIdentity.text = ""
-            sessionTitle.text = state.connection.status
-            sessionHelp.text = ""
+            sessionIdentity.contentDescription = null
+            sessionTitle.text = if (allOff) context.getString(R.string.host_ui_projection_disabled) else state.connection.status
+            sessionTitle.setTextColor(palette.primaryText)
+            sessionHelp.text = if (allOff) context.getString(R.string.host_ui_projection_disabled_help) else ""
             primaryButton.visibility = View.GONE
+            pairButton.visibility = View.GONE
             disconnectButton.visibility = View.GONE
+            sessionActions.visibility = View.GONE
             renderStages(null, false)
             return
         }
+        sessionActions.visibility = View.VISIBLE
         val phone = model.candidates.firstOrNull { it.id == model.selectedCandidateId }?.name
             ?.takeIf(String::isNotBlank)
         val onlyUsb = state.connection.capabilities.none {

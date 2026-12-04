@@ -4,6 +4,7 @@ import android.Manifest
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Intent
 import android.hardware.usb.UsbConfiguration
 import android.hardware.usb.UsbDevice
@@ -137,6 +138,9 @@ class WirelessProjectionForegroundTest {
         shadowOf(phone).setBondState(BluetoothDevice.BOND_BONDED)
         shadowOf(bluetooth).setEnabled(true)
         shadowOf(bluetooth).setBondedDevices(setOf(phone))
+        // This paired-only fixture has no HFP/A2DP profile services to bind to.
+        shadowOf(bluetooth).setProfileProxy(BluetoothProfile.HEADSET, null)
+        shadowOf(bluetooth).setProfileProxy(BluetoothProfile.A2DP, null)
         app.wirelessAutoConnectDevices.rememberEstablishedSession(CarPlayConnectionMethods.WIRELESS, address, "Known iPhone")
     }
 

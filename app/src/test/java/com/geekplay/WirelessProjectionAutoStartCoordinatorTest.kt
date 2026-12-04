@@ -27,6 +27,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = android.app.Application::class)
 class WirelessProjectionAutoStartCoordinatorTest {
+    @Test fun allProtocolsOffPreventBluetoothAndForegroundAutoStart() {
+        val rig = Rig()
+        rig.store.rememberEstablishedSession(CarPlayConnectionMethods.WIRELESS, rig.address, "Known iPhone")
+        rig.connected = true
+        rig.persistence.value = rig.persistence.value.copy(product = rig.persistence.value.product.copy(
+            projection = rig.persistence.value.product.projection
+                .withProtocolEnabled(CarPlayConnectionMethods.USB.protocol, false)
+                .withProtocolEnabled(CarLifeConnectionMethods.USB.protocol, false),
+        ))
+
+        rig.coordinator.onTrustedBluetoothConnected()
+        rig.coordinator.onHostOpened { true }
+
+        assertTrue(rig.launches.isEmpty())
+    }
+
     @Test fun pairingOrSelectionWithoutSuccessNeverStartsProjection() {
         val rig = Rig()
         rig.connected = true

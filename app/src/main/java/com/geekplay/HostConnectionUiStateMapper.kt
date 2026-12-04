@@ -54,6 +54,7 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
     return HostConnectionUiState(
         phase = phase,
         activeMethod = method.takeIf { runtimeOwned },
+        failedMethod = method.takeIf { phase == HostConnectionPhase.FAILED },
         status = status,
         step = step,
         detail = detail,

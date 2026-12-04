@@ -27,6 +27,24 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class ProjectionDestinationResolverTest {
     @Test
+    fun onlyEnabledProtocolIsUsedByTheLauncherAndAllOffStillAllowsOpeningSettings() {
+        val carPlay = CarPlayConnectionMethods.USB.protocol
+        val carLife = CarLifeConnectionMethods.USB.protocol
+        val onlyCarLife = testProjectionSettings().withProtocolEnabled(carPlay, false)
+        assertEquals(carLife, ProjectionDestinationResolver.launcher(onlyCarLife, HostProtocolCatalog.catalog).methodKey.protocol)
+
+        for (selected in listOf(carPlay, carLife)) {
+            val allOff = testProjectionSettings(selectedProtocol = selected).copy(
+                protocolEnabledOverrides = mapOf(carPlay to false, carLife to false),
+            )
+            assertEquals(selected, ProjectionDestinationResolver.launcher(allOff, HostProtocolCatalog.catalog).methodKey.protocol)
+            val phone = if (selected == carPlay) HostUsbDeviceIdentity(0x05ac, 0x12a8, emptyList())
+                else HostUsbDeviceIdentity(0x18d1, 0x2d00, emptyList())
+            assertNull(ProjectionDestinationResolver.usb(allOff, phone, HostProtocolCatalog.registrations))
+        }
+    }
+
+    @Test
     fun launcherUsesThePersistedExactMethod() {
         assertEquals(
             ProjectionLaunchTarget(

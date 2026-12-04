@@ -22,7 +22,7 @@ enum class HostAppearance {
 }
 
 class ProjectionSettings(
-    val selectedProtocol: ProtocolId,
+    selectedProtocol: ProtocolId,
     selectedMethodByProtocol: Map<ProtocolId, ConnectionMethodId>,
     methodEnabledOverrides: Map<ConnectionMethodKey, Boolean> = emptyMap(),
     protocolEnabledOverrides: Map<ProtocolId, Boolean> = emptyMap(),
@@ -33,6 +33,7 @@ class ProjectionSettings(
         Collections.unmodifiableMap(LinkedHashMap(methodEnabledOverrides))
     val protocolEnabledOverrides: Map<ProtocolId, Boolean> =
         Collections.unmodifiableMap(LinkedHashMap(protocolEnabledOverrides))
+    val selectedProtocol: ProtocolId
 
     init {
         require(selectedProtocol in this.selectedMethodByProtocol) {
@@ -44,6 +45,9 @@ class ProjectionSettings(
         require(this.protocolEnabledOverrides.values.none { it }) {
             "Enabled protocols must not be stored as redundant overrides"
         }
+        this.selectedProtocol = selectedProtocol.takeIf(::isProtocolEnabled)
+            ?: this.selectedMethodByProtocol.keys.firstOrNull(::isProtocolEnabled)
+            ?: selectedProtocol
     }
 
     fun methodOrNull(protocol: ProtocolId): ConnectionMethodId? =

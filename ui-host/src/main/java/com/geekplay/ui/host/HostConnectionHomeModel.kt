@@ -64,7 +64,12 @@ data class HostConnectionHomeModel(
 
 object HostConnectionHomeResolver {
     fun preferredMethod(projection: ProjectionSettings, connection: HostConnectionUiState): HostConnectionCapability? {
-        val protocol = connection.activeMethod?.protocol ?: projection.selectedProtocol
+        val displayMethod = connection.activeMethod ?: connection.failedMethod?.takeIf {
+            connection.phase == HostConnectionPhase.FAILED && projection.isProtocolEnabled(it.protocol)
+        }
+        val protocol = displayMethod?.protocol
+            ?: projection.selectedProtocol.takeIf(projection::isProtocolEnabled)
+            ?: return null
         val protocolCapabilities =
             connection.capabilities.filter { it.protocol == protocol }
         val configuredMethod = projection.methodKeyOrNull(protocol)
@@ -78,7 +83,7 @@ object HostConnectionHomeResolver {
             configured.takeIf { it.kind == ConnectionMethodKind.WIRELESS }
                 ?: wirelessMethods.firstOrNull(HostConnectionCapability::available)
                 ?: wirelessMethods.firstOrNull()
-        return connection.activeMethod
+        return displayMethod
             ?.takeIf { it.protocol == protocol }
             ?.let(connection::capability)
             ?: wirelessMethod
@@ -118,7 +123,8 @@ object HostConnectionHomeResolver {
         val primaryAction = when {
             state.connection.returnToProjectionEnabled ->
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION
-            state.connection.problem?.retryable == true || state.connection.retryAvailable ->
+            state.projection.isMethodEnabled(method.methodKey) &&
+                (state.connection.problem?.retryable == true || state.connection.retryAvailable) ->
                 HostConnectionPrimaryAction.RETRY
             state.connection.phase in setOf(
                 HostConnectionPhase.CONNECTING,

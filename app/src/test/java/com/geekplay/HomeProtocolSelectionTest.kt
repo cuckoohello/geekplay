@@ -5,6 +5,8 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.os.Bundle
 import android.widget.Button
+import android.widget.Switch
+import android.widget.TextView
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.application.ConnectionDiscoveryFailureKind
 import com.geekplay.projection.ConnectionMethodKey
@@ -22,6 +24,126 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = ProjectionHostApplication::class, qualifiers = "w1920dp-h720dp-land-mdpi")
 class HomeProtocolSelectionTest {
+    @Test
+    fun restoringAfterDisablingCarLifeUsesTheCurrentHomeInsteadOfTheOldTarget() {
+        val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication
+        val initial = CarLifeConnectionMethods.USB
+        app.settingsStore.update { it.copy(product = it.product.copy(projection = it.product.projection.withMethod(initial))) }
+        val intent = Intent().putProjectionLaunchTarget(ProjectionLaunchTarget(initial, ProjectionLaunchTrigger.USER_OPEN))
+        val first = Robolectric.buildActivity(ProjectionHostActivity::class.java, intent).setup()
+        val root = requireNotNull(first.get().hostStore.mountedHostUi).root
+        descendants(root).single { it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_ui_open_connection_settings) }.performClick()
+        first.get().hostStore.mountedHostUi?.restoreSettingsNavigationDestination("CONNECTION#protocol-carlife")
+        val toggle = descendants(root).filterIsInstance<Switch>().single {
+            it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_settings_protocol_enabled, "CarLife")
+        }
+        (toggle.parent as android.view.View).performClick()
+        val saved = Bundle()
+        first.pause().saveInstanceState(saved).stop().destroy()
+
+        val restored = Robolectric.buildActivity(ProjectionHostActivity::class.java, intent).setup(saved)
+        try {
+            val activity = restored.get()
+            assertFalse(activity.isFinishing)
+            assertEquals(CarPlayConnectionMethods.USB.protocol, activity.hostStore.protocolId)
+            assertEquals(CarPlayConnectionMethods.USB.protocol, activity.intent.projectionLaunchTarget()?.methodKey?.protocol)
+            assertFalse(activity.hostStore.connectionPending)
+            assertEquals(ProjectionPhase.IDLE, app.projectionApplication.phase)
+        } finally { restored.pause().stop().destroy() }
+    }
+
+    @Test
+    fun restoringHomeDoesNotOverwriteANewerSavedConnectionMethod() {
+        val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication
+        val initial = CarPlayConnectionMethods.USB
+        app.settingsStore.update { it.copy(product = it.product.copy(projection = it.product.projection.withMethod(initial))) }
+        val intent = Intent().putProjectionLaunchTarget(ProjectionLaunchTarget(initial, ProjectionLaunchTrigger.USER_OPEN))
+        val first = Robolectric.buildActivity(ProjectionHostActivity::class.java, intent).setup()
+        val saved = Bundle()
+        first.pause().saveInstanceState(saved).stop().destroy()
+        app.settingsStore.update { it.copy(product = it.product.copy(projection = it.product.projection.withMethod(CarPlayConnectionMethods.WIRELESS))) }
+        val restored = Robolectric.buildActivity(ProjectionHostActivity::class.java, intent).setup(saved)
+        try {
+            assertEquals(CarPlayConnectionMethods.WIRELESS, restored.get().intent.projectionLaunchTarget()?.methodKey)
+            assertEquals(CarPlayConnectionMethods.WIRELESS, restored.get().hostStore.settings.draftProduct.projection.methodKeyFor(initial.protocol))
+            assertFalse(restored.get().hostStore.connectionPending)
+        } finally { restored.pause().stop().destroy() }
+    }
+
+    @Test
+    fun disablingTheCurrentProtocolReturnsToTheOtherHomeWithoutStartingProjection() {
+        for (initial in listOf(CarPlayConnectionMethods.USB, CarLifeConnectionMethods.USB)) {
+            val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication
+            val document = app.settingsStore.load()
+            app.settingsStore.save(document.copy(product = document.product.copy(
+                projection = document.product.projection.copy(protocolEnabledOverrides = emptyMap())
+                    .withMethod(CarPlayConnectionMethods.USB).withMethod(CarLifeConnectionMethods.USB).withMethod(initial),
+            )))
+            val controller = Robolectric.buildActivity(ProjectionHostActivity::class.java,
+                Intent().putProjectionLaunchTarget(ProjectionLaunchTarget(initial, ProjectionLaunchTrigger.USER_OPEN))).setup()
+            try {
+                val root = requireNotNull(controller.get().hostStore.mountedHostUi).root
+                descendants(root).single { it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_ui_open_connection_settings) }
+                    .performClick()
+                controller.get().hostStore.mountedHostUi?.restoreSettingsNavigationDestination("CONNECTION#protocol-${initial.protocol.value}")
+                val name = if (initial.protocol == CarPlayConnectionMethods.USB.protocol) "CarPlay" else "CarLife"
+                val toggle = descendants(root).filterIsInstance<Switch>().single {
+                    it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_settings_protocol_enabled, name)
+                }
+                (toggle.parent as android.view.View).performClick()
+                root.findViewById<android.view.View>(com.geekplay.ui.host.R.id.host_settings_back).performClick()
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+
+                val current = controller.get()
+                val other = if (name == "CarPlay") CarLifeConnectionMethods.USB.protocol else CarPlayConnectionMethods.USB.protocol
+                assertEquals(other, current.hostStore.settings.currentProduct.projection.selectedProtocol)
+                assertEquals(other, current.hostStore.protocolId)
+                assertFalse(current.hostStore.settings.isEditing)
+                assertFalse(current.hostStore.connectionPending)
+                assertEquals(ProjectionPhase.IDLE, app.projectionApplication.phase)
+                val caption = if (name == "CarPlay") "CarLife" else "CarPlay"
+                assertTrue(descendants(requireNotNull(current.hostStore.mountedHostUi).root).filterIsInstance<TextView>()
+                    .any { it.isShown && it.text == caption })
+            } finally { controller.pause().stop().destroy() }
+        }
+    }
+
+    @Test
+    fun bothProtocolsOffKeepSettingsAccessibleAndReenablingRestoresTheHome() {
+        val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication
+        val document = app.settingsStore.load()
+        val allOff = document.product.projection.copy(protocolEnabledOverrides = emptyMap())
+            .withProtocolEnabled(CarPlayConnectionMethods.USB.protocol, false)
+            .withProtocolEnabled(CarLifeConnectionMethods.USB.protocol, false)
+        app.settingsStore.save(document.copy(product = document.product.copy(projection = allOff)))
+        val target = ProjectionDestinationResolver.launcher(allOff, app.protocolCatalog)
+        val controller = Robolectric.buildActivity(ProjectionHostActivity::class.java,
+            Intent().putProjectionLaunchTarget(target)).setup()
+        try {
+            val root = requireNotNull(controller.get().hostStore.mountedHostUi).root
+            assertTrue(descendants(root).filterIsInstance<TextView>().any {
+                it.isShown && it.text == app.getString(com.geekplay.ui.host.R.string.host_ui_projection_disabled)
+            })
+            assertFalse(controller.get().hostStore.connectionPending)
+            descendants(root).single { it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_ui_open_connection_settings) }
+                .performClick()
+            assertTrue(controller.get().hostStore.settings.isEditing)
+            controller.get().hostStore.mountedHostUi?.restoreSettingsNavigationDestination("CONNECTION#protocol-carplay")
+            val toggle = descendants(root).filterIsInstance<Switch>().single {
+                it.contentDescription == app.getString(com.geekplay.ui.host.R.string.host_settings_protocol_enabled, "CarPlay")
+            }
+            (toggle.parent as android.view.View).performClick()
+            root.findViewById<android.view.View>(com.geekplay.ui.host.R.id.host_settings_back).performClick()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            val current = controller.get()
+            assertEquals(CarPlayConnectionMethods.USB.protocol, current.hostStore.settings.currentProduct.projection.selectedProtocol)
+            assertFalse(current.hostStore.connectionPending)
+            assertEquals(ProjectionPhase.IDLE, app.projectionApplication.phase)
+            assertTrue(descendants(requireNotNull(current.hostStore.mountedHostUi).root).filterIsInstance<TextView>()
+                .any { it.isShown && it.text == "CarPlay" })
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test
     fun returningFromBluetoothSettingsRefreshesCarPlayWhileKeepingTheCarLifeCoordinator() {
         val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication

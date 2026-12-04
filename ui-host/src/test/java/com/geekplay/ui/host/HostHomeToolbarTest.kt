@@ -47,7 +47,7 @@ class HostHomeToolbarTest {
                 val initial = state()
                 val selected = if (disabled.value == "carplay") ProtocolId("carlife") else ProtocolId("carplay")
                 val projection = testProjectionSettings(
-                    selectedProtocol = selected,
+                    selectedProtocol = disabled,
                     selectedMethodByProtocol = mapOf(
                         ProtocolId("carplay") to ConnectionMethodId("wireless"),
                         ProtocolId("carlife") to ConnectionMethodId("usb"),
@@ -62,6 +62,10 @@ class HostHomeToolbarTest {
                 val single = initial.copy(projection = projection.withProtocolEnabled(disabled, false))
                 waiting.render(single)
                 waiting.view.layoutAt(width, height)
+                assertEquals(selected, single.projection.selectedProtocol)
+                val caption = if (selected.value == "carlife") "CarLife" else "CarPlay"
+                assertTrue(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).descendants()
+                    .filterIsInstance<TextView>().any { it.effectivelyVisible() && it.text == caption })
                 val chip = waiting.view.findTagged(selected.value)
                 assertTrue("single protocol chip must be hidden", !chip.effectivelyVisible())
                 assertTrue(!waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG).effectivelyVisible())
@@ -75,6 +79,54 @@ class HostHomeToolbarTest {
                     waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG).effectivelyVisible())
                 waiting.close()
             }
+        }
+    }
+
+    @Test
+    fun bothProtocolsOffShowAnExplanationAndKeepSettingsAccessible() {
+        for ((width, height) in listOf(320 to 640, 640 to 360, 1920 to 720)) {
+            var settingsOpened = false
+            val waiting = home(width, height, onOpenSettings = { settingsOpened = true })
+            val initial = state().copy(projection = testProjectionSettings(
+                selectedMethodByProtocol = mapOf(
+                    ProtocolId("carplay") to ConnectionMethodId("wireless"),
+                    ProtocolId("carlife") to ConnectionMethodId("usb"),
+                ),
+            ))
+            try {
+                waiting.render(initial)
+                waiting.render(initial.copy(connection = initial.connection.copy(
+                    phase = HostConnectionPhase.CONNECTED,
+                    activeMethod = ConnectionMethodKey(ProtocolId("carplay"), ConnectionMethodId("wireless")),
+                )))
+                val allOff = initial.copy(projection = initial.projection
+                    .withProtocolEnabled(ProtocolId("carplay"), false)
+                    .withProtocolEnabled(ProtocolId("carlife"), false))
+                waiting.render(allOff)
+                waiting.view.layoutAt(width, height)
+                assertTrue(!waiting.view.findTagged(HOST_PROTOCOL_SELECTOR_TAG).effectivelyVisible())
+                assertTrue(!waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+                assertTrue(!waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG).effectivelyVisible())
+                assertTrue(waiting.view.descendants().filterIsInstance<TextView>().any {
+                    it.effectivelyVisible() && it.text == context.getString(R.string.host_ui_projection_disabled)
+                })
+                assertTrue(waiting.view.descendants().filterIsInstance<Button>().none { it.effectivelyVisible() })
+                assertTrue(waiting.view.descendants().filterIsInstance<TextView>().none {
+                    it.effectivelyVisible() && it.contentDescription?.contains("CarPlay") == true
+                })
+                val settings = waiting.view.descendants().filterIsInstance<ImageButton>().single {
+                    it.contentDescription == context.getString(R.string.host_ui_open_connection_settings)
+                }
+                assertTrue(settings.effectivelyVisible())
+                settings.performClick()
+                assertTrue(settingsOpened)
+
+                waiting.render(allOff.copy(projection = allOff.projection.withProtocolEnabled(ProtocolId("carlife"), true)))
+                waiting.view.layoutAt(width, height)
+                assertTrue(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+                assertTrue(waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).descendants()
+                    .filterIsInstance<TextView>().any { it.effectivelyVisible() && it.text == "CarLife" })
+            } finally { waiting.close() }
         }
     }
 
@@ -263,6 +315,7 @@ class HostHomeToolbarTest {
         width: Int,
         height: Int,
         onConnectionCommand: (HostConnectionCommand) -> Unit = {},
+        onOpenSettings: () -> Unit = {},
     ): GeekPlayWaitingUi {
         val configuration = Configuration(context.resources.configuration)
         configuration.densityDpi = DisplayMetrics.DENSITY_DEFAULT
@@ -272,7 +325,7 @@ class HostHomeToolbarTest {
             it.resources.displayMetrics.widthPixels = width
             it.resources.displayMetrics.heightPixels = height
         }
-        return GeekPlayWaitingUi(sized, onOpenSettings = {}, onConnectionCommand = onConnectionCommand)
+        return GeekPlayWaitingUi(sized, onOpenSettings = onOpenSettings, onConnectionCommand = onConnectionCommand)
     }
 
     private fun state(): HostUiState {

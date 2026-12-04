@@ -14,6 +14,47 @@ import org.junit.Test
 
 class ProductSettingsCodecTest {
     @Test
+    fun disablingTheSelectedProtocolChoosesTheRemainingEnabledProtocol() {
+        for (selected in listOf(TEST_CARPLAY_PROTOCOL, TEST_CARLIFE_PROTOCOL)) {
+            val original = testProjectionSettings(selectedProtocol = selected)
+            val other = original.selectedMethodByProtocol.keys.single { it != selected }
+            val disabled = original.withProtocolEnabled(selected, false)
+
+            assertEquals(other, disabled.selectedProtocol)
+            assertFalse(disabled.isProtocolEnabled(selected))
+            assertEquals(original.selectedMethodByProtocol, disabled.selectedMethodByProtocol)
+            assertEquals(selected, original.withProtocolEnabled(other, false).selectedProtocol)
+        }
+    }
+
+    @Test
+    fun loadingDisabledSelectionKeepsMethodsAndSelectsAnEnabledProtocol() {
+        val defaults = testProductSettings()
+        val encoded = ProductSettingsCodec.encode(defaults).toMutableMap().apply {
+            put(ProductSettingsCodec.KEY_DISABLED_PROTOCOL_PREFIX + TEST_CARPLAY_PROTOCOL.value, true)
+        }
+        val decoded = ProductSettingsCodec.decode(encoded, defaults)
+
+        assertEquals(TEST_CARLIFE_PROTOCOL, decoded.projection.selectedProtocol)
+        assertFalse(decoded.projection.isProtocolEnabled(TEST_CARPLAY_PROTOCOL))
+        assertEquals(defaults.projection.selectedMethodByProtocol, decoded.projection.selectedMethodByProtocol)
+    }
+
+    @Test
+    fun allProtocolsOffRetainTheLastPreferenceAndReenablingRestoresAnEnabledSelection() {
+        val oneEnabled = testProjectionSettings().withProtocolEnabled(TEST_CARPLAY_PROTOCOL, false)
+        val allOff = oneEnabled.withProtocolEnabled(TEST_CARLIFE_PROTOCOL, false)
+
+        assertEquals(oneEnabled.selectedProtocol, allOff.selectedProtocol)
+        assertFalse(allOff.isProtocolEnabled(TEST_CARPLAY_PROTOCOL))
+        assertFalse(allOff.isProtocolEnabled(TEST_CARLIFE_PROTOCOL))
+        val enabled = allOff.withProtocolEnabled(TEST_CARPLAY_PROTOCOL, true)
+        assertEquals(TEST_CARPLAY_PROTOCOL, enabled.selectedProtocol)
+        assertTrue(enabled.isProtocolEnabled(TEST_CARPLAY_PROTOCOL))
+        assertFalse(enabled.isProtocolEnabled(TEST_CARLIFE_PROTOCOL))
+    }
+
+    @Test
     fun audioOutputsRoundTripEveryAllowedChannelAndFocusSwitch() {
         val defaults = testProductSettings()
         for (channel in 0..19) {

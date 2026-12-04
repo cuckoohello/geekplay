@@ -10,6 +10,7 @@ import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolDescriptor
 import com.geekplay.projection.ProtocolId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HostProtocolSwitchTest {
@@ -101,22 +102,45 @@ class HostProtocolSwitchTest {
             ),
         )
 
-        listOf(
-            baseline.withProtocolEnabled(future, false),
-            baseline.withMethodEnabled(method, false),
-        ).forEach { disabled ->
-            assertEquals(
-                HostConnectionDestinationDecision.Unavailable(future),
-                controller(catalog).resolveDestination(
-                    currentProtocol = current,
-                    activeMethod = ConnectionMethodKey(
-                        current,
-                        ConnectionMethodId("wireless"),
-                    ),
-                    projection = disabled,
-                    trigger = ProjectionLaunchTrigger.USER_START,
-                ),
-            )
+        val disabledProtocol = baseline.withProtocolEnabled(future, false)
+        assertEquals(current, disabledProtocol.selectedProtocol)
+        assertNull(catalog.launchTarget(future, disabledProtocol, ProjectionLaunchTrigger.USER_START))
+        assertEquals(
+            HostConnectionDestinationDecision.Stay,
+            controller(catalog).resolveDestination(
+                current, ConnectionMethodKey(current, ConnectionMethodId("wireless")),
+                disabledProtocol, ProjectionLaunchTrigger.USER_START,
+            ),
+        )
+        assertEquals(
+            HostConnectionDestinationDecision.Unavailable(future),
+            controller(catalog).resolveDestination(
+                current, ConnectionMethodKey(current, ConnectionMethodId("wireless")),
+                baseline.withMethodEnabled(method, false), ProjectionLaunchTrigger.USER_START,
+            ),
+        )
+    }
+
+    @Test
+    fun allProtocolsOffCanOpenTheHomeButCannotStartProjection() {
+        val current = ProtocolId("current")
+        val future = ProtocolId("hicar")
+        val catalog = catalog(listOf(current, future))
+        val settings = ProjectionSettings(
+            selectedProtocol = future,
+            selectedMethodByProtocol = mapOf(
+                current to ConnectionMethodId("wireless"),
+                future to ConnectionMethodId("usb"),
+            ),
+            protocolEnabledOverrides = mapOf(current to false, future to false),
+        )
+
+        assertEquals(
+            ProjectionLaunchTarget(ConnectionMethodKey(future, ConnectionMethodId("usb")), ProjectionLaunchTrigger.USER_OPEN),
+            catalog.launchTarget(future, settings, ProjectionLaunchTrigger.USER_OPEN),
+        )
+        for (protocol in listOf(current, future)) {
+            assertNull(catalog.launchTarget(protocol, settings, ProjectionLaunchTrigger.USER_START))
         }
     }
 

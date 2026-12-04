@@ -233,6 +233,8 @@
     <string name="host_ui_pair_phone">Pair phone</string>
     <string name="host_ui_pair_phone_description">Pair in the head unit’s Bluetooth settings, then return here to connect.</string>
     <string name="host_ui_not_connected">Not connected</string>
+    <string name="host_ui_projection_disabled">Projection is turned off</string>
+    <string name="host_ui_projection_disabled_help">Enable a projection protocol in Settings</string>
     <string name="host_ui_connected">Connected</string>
     <string name="host_ui_disconnecting">Disconnecting…</string>
     <string name="host_ui_cancel_connection">Cancel connection</string>

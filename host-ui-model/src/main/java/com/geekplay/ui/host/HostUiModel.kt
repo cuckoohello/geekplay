@@ -253,6 +253,8 @@ data class HostConnectionUiState(
     val step: HostConnectionStep? = null,
     val returnToProjectionEnabled: Boolean = false,
     val discovery: HostConnectionDiscoveryUiState = HostConnectionDiscoveryUiState(),
+    /** The last failed attempt is not an active resource owner. */
+    val failedMethod: com.geekplay.projection.ConnectionMethodKey? = null,
 ) {
     val registeredProtocolChoices: List<HostProtocolChoice> =
         capabilities.toHostProtocolChoices()

@@ -24,14 +24,20 @@ class ProjectionHostActivity : ComponentActivity() {
         if (savedInstanceState?.getBoolean(OPEN_SOFTWARE_UPDATES, false) == true) {
             intent.putExtra(OPEN_SOFTWARE_UPDATES, true)
         }
+        val app = application as ProjectionHostApplication
         hostStore = HostStore(
             activity = this,
-            composition =
-                (application as ProjectionHostApplication).hostComposition(),
+            composition = app.hostComposition(),
         )
-        val launchTarget =
+        var launchTarget =
             savedInstanceState?.projectionLaunchTarget()
                 ?: intent.projectionLaunchTarget()
+        if (launchTarget?.trigger == ProjectionLaunchTrigger.USER_OPEN &&
+            hostStore.projectionApplication.phase == ProjectionPhase.IDLE
+        ) {
+            launchTarget = ProjectionDestinationResolver.launcher(hostStore.settings.currentProduct.projection, app.protocolCatalog)
+            setIntent(Intent(intent).putProjectionLaunchTarget(launchTarget))
+        }
         checkAutoStartOnResume = savedInstanceState?.getBoolean(CHECK_AUTO_START_ON_RESTORE)
             ?: (launchTarget?.trigger == ProjectionLaunchTrigger.USER_OPEN)
         if (savedInstanceState == null && launchTarget?.trigger in setOf(

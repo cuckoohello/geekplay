@@ -30,6 +30,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = ProjectionHostApplication::class)
 class HomeConnectionDiscoveryTest {
     @Test
+    fun aConnectionPrerequisiteFailureDoesNotDisableAnEnabledDiscovery() {
+        val provider = Provider(CarPlayConnectionMethods.WIRELESS, "Phone")
+        withStore(CarPlayConnectionMethods.USB, listOf(provider)) { store, _, state ->
+            val unavailable = state.copy(capabilities = state.capabilities.map {
+                if (it.methodKey == provider.method) it.copy(available = false, unavailableReason = "Network is not ready") else it
+            })
+            store.refreshSelectedConnectionCandidates(unavailable)
+            assertEquals(1, provider.calls)
+        }
+    }
+
+    @Test
+    fun disabledWirelessDoesNotDiscoverDevicesEvenWhenTheHomeDisplaysItsStatus() {
+        for (selected in listOf(CarPlayConnectionMethods.USB, CarLifeConnectionMethods.USB)) {
+            val method = if (selected == CarPlayConnectionMethods.USB) CarPlayConnectionMethods.WIRELESS else CarLifeConnectionMethods.WIFI_DIRECT
+            val provider = Provider(method, "Phone")
+            withStore(selected, listOf(provider), wirelessEnabled = false) { store, _, state ->
+                assertFalse(requireNotNull(state.capability(method)).available)
+                assertFalse(store.settings.currentProduct.projection.isMethodEnabled(method))
+                store.refreshSelectedConnectionCandidates(state)
+                assertEquals(0, provider.calls)
+            }
+        }
+    }
+
+    @Test
     fun savedUsbPreferenceStillRefreshesTheWirelessMethodDisplayedByTheHome() {
         val provider = Provider(CarLifeConnectionMethods.WIFI_DIRECT, "Android phone")
         withStore(CarLifeConnectionMethods.USB, listOf(provider)) { store, discovery, state ->
@@ -61,13 +87,16 @@ class HomeConnectionDiscoveryTest {
     private fun withStore(
         selected: ConnectionMethodKey,
         providers: List<Provider>,
+        wirelessEnabled: Boolean = true,
         verify: (HostStore, ConnectionDiscoveryController, HostConnectionUiState) -> Unit,
     ) {
         val app = RuntimeEnvironment.getApplication() as ProjectionHostApplication
         shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH, Manifest.permission.BLUETOOTH_ADMIN,
             Manifest.permission.ACCESS_FINE_LOCATION)
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).create()
-        val document = app.settingsStore.load().let { it.copy(product = it.product.copy(projection = it.product.projection.withMethod(selected))) }
+        val wireless = if (selected.protocol == CarPlayConnectionMethods.USB.protocol) CarPlayConnectionMethods.WIRELESS else CarLifeConnectionMethods.WIFI_DIRECT
+        val document = app.settingsStore.load().let { it.copy(product = it.product.copy(
+            projection = it.product.projection.withMethod(selected).withMethodEnabled(wireless, wirelessEnabled))) }
         val persistence = object : SettingsPersistence {
             override fun load() = document
             override fun save(value: SettingsDocument) = Unit
@@ -75,10 +104,9 @@ class HomeConnectionDiscoveryTest {
         ConnectionDiscoveryController(providers, Executor(Runnable::run)).use { discovery ->
             HostStore(activity.get(), app.hostComposition().copy(settingsStore = persistence, connectionDiscoveryController = discovery)).use { store ->
                 val usb = if (selected.protocol == CarPlayConnectionMethods.USB.protocol) CarPlayConnectionMethods.USB else CarLifeConnectionMethods.USB
-                val wireless = if (selected.protocol == CarPlayConnectionMethods.USB.protocol) CarPlayConnectionMethods.WIRELESS else CarLifeConnectionMethods.WIFI_DIRECT
                 val state = HostConnectionUiState(capabilities = listOf(
                     testHostConnectionCapability(usb.protocol, ConnectionMethodKind.USB, true, methodKey = usb),
-                    testHostConnectionCapability(wireless.protocol, ConnectionMethodKind.WIRELESS, true, methodKey = wireless),
+                    testHostConnectionCapability(wireless.protocol, ConnectionMethodKind.WIRELESS, wirelessEnabled, methodKey = wireless),
                 ))
                 verify(store, discovery, state)
             }

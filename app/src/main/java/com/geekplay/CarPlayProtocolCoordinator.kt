@@ -720,7 +720,13 @@ internal class CarPlayProtocolCoordinator(
                 renderSettingsUi()
             }
             is HostSettingsCommand.SetProtocolEnabled,
-            is HostSettingsCommand.SetConnectionKindEnabled,
+            is HostSettingsCommand.SetConnectionKindEnabled -> {
+                if (!sessionController.hasConnection && !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())) {
+                    connectionStart.pauseForHomeSelection()
+                    connectionPresenter.update(getString(com.geekplay.ui.host.R.string.host_ui_not_connected))
+                }
+                renderSettingsUi()
+            }
             is HostSettingsCommand.ChangePerformance,
             HostSettingsCommand.Persist -> Unit
         }
@@ -1295,7 +1301,9 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun retryConnection() {
-        if (!connectionPresenter.state.retryAvailable || menuOpen || sessionController.stopping) {
+        if (!connectionPresenter.state.retryAvailable || menuOpen || sessionController.stopping ||
+            !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
+        ) {
             return
         }
         if (!projectionApplication.allowExplicitConnection()) return
@@ -1357,7 +1365,7 @@ internal class CarPlayProtocolCoordinator(
             destinationChanged &&
             switchProtocolIfNeeded(
                 projection = settings.projection,
-                trigger = ProjectionLaunchTrigger.USER_START,
+                trigger = ProjectionLaunchTrigger.USER_OPEN,
             )
         ) return
         activity.hostStore.updateSteeringWheelBindings(settings.steeringWheel)

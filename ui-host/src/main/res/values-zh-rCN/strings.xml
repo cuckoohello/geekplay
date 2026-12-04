@@ -233,6 +233,8 @@
     <string name="host_ui_pair_phone">配对手机</string>
     <string name="host_ui_pair_phone_description">前往车机蓝牙设置完成配对，返回此页连接。</string>
     <string name="host_ui_not_connected">未连接</string>
+    <string name="host_ui_projection_disabled">投屏功能已关闭</string>
+    <string name="host_ui_projection_disabled_help">请在设置中开启需要的投屏协议</string>
     <string name="host_ui_connected">已连接</string>
     <string name="host_ui_disconnecting">正在断开…</string>
     <string name="host_ui_cancel_connection">取消连接</string>

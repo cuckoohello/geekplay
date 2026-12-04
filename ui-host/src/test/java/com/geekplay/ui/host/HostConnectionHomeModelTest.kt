@@ -18,6 +18,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostConnectionHomeModelTest {
+    @Test
+    fun aDisabledFailedMethodCannotOfferAnEnabledRetry() {
+        val base = state(retryAvailable = true, requiresAttention = true)
+        val unavailable = base.copy(
+            projection = base.projection.withMethodEnabled(wirelessMethod(ProtocolId("carplay")), false),
+            connection = base.connection.copy(capabilities = base.connection.capabilities.map {
+                if (it.kind == ConnectionMethodKind.WIRELESS) it.copy(available = false) else it
+            }),
+        )
+        val model = requireNotNull(resolve(unavailable))
+        assertEquals(HostConnectionPrimaryAction.UNAVAILABLE, model.primaryAction)
+        assertFalse(model.primaryEnabled)
+    }
+
+    @Test
+    fun aFailedMethodDoesNotOverrideTheAllProtocolsDisabledHome() {
+        val base = state(retryAvailable = true, requiresAttention = true)
+        val off = base.copy(
+            projection = base.projection.withProtocolEnabled(ProtocolId("carplay"), false)
+                .withProtocolEnabled(ProtocolId("carlife"), false),
+            connection = base.connection.copy(failedMethod = wirelessMethod(ProtocolId("carplay"))),
+        )
+        assertNull(resolve(off))
+    }
+
     private val usbDisabledDescription = "USB disabled"
 
     @Test

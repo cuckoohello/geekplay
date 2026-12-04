@@ -852,7 +852,8 @@ internal class HostStore(
 
     fun refreshSelectedConnectionCandidates(state: HostConnectionUiState) {
         val method = com.geekplay.ui.host.HostConnectionHomeResolver.preferredMethod(settings.draftProduct.projection, state)
-            ?.takeIf { it.initiation == com.geekplay.projection.ConnectionInitiation.SELECT_DEVICE }
+            ?.takeIf { settings.draftProduct.projection.isMethodEnabled(it.methodKey) &&
+                it.initiation == com.geekplay.projection.ConnectionInitiation.SELECT_DEVICE }
             ?.methodKey ?: return
         if (wirelessPermissions.granted(permissionsFor(method, discoveryOnly = true))) refreshConnectionCandidates(method)
     }

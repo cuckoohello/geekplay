@@ -458,7 +458,7 @@ internal class HostProtocolRegistrationCatalog(
         val methodKey = projection.methodKeyOrNull(protocol) ?: return null
         if (
             catalog.method(methodKey) == null ||
-            !projection.isMethodEnabled(methodKey)
+            (!projection.isMethodEnabled(methodKey) && trigger != ProjectionLaunchTrigger.USER_OPEN)
         ) {
             return null
         }

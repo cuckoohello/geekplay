@@ -37,6 +37,7 @@ import com.geekplay.projection.ProjectionProblem
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
 import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.protocol.carlife.CarLifeFailure
+import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.CarLifeStatus
 import com.geekplay.recovery.ProjectionRecoveryState
@@ -235,10 +236,7 @@ internal class CarLifeProtocolCoordinator(
             }
 
             override fun onPermissionDenied() {
-                setStage(
-                    getString(R.string.carlife_status_requesting_usb_permission),
-                    attention = true,
-                )
+                showFailure(CarLifeFailure(CarLifeFailureKind.USB_PERMISSION_DENIED, "USB access was denied"))
             }
 
             override fun onSwitchingToAccessory() {
@@ -675,7 +673,13 @@ internal class CarLifeProtocolCoordinator(
             is HostSettingsCommand.ChangeAudio,
             is HostSettingsCommand.ChangeConnectionPreferences -> render()
             is HostSettingsCommand.SetProtocolEnabled,
-            is HostSettingsCommand.SetConnectionKindEnabled,
+            is HostSettingsCommand.SetConnectionKindEnabled -> {
+                if (!sessionController.hasConnection && !projectionSettings.isMethodEnabled(effectiveCarLifeMethod())) {
+                    connectionStart.pauseForHomeSelection()
+                    connectionPresenter.updateStage(getString(com.geekplay.ui.host.R.string.host_ui_not_connected))
+                }
+                render()
+            }
             is HostSettingsCommand.ChangePerformance,
             HostSettingsCommand.Persist -> Unit
         }
@@ -1168,6 +1172,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun showFailure(presentation: CarLifeFailurePresentation) {
+        if (!sessionController.hasConnection) connectionStart.pause()
         if (presentation.clearUsbTransitionTimeout) usbHost.clearTransitionTimeout()
         appendLog(presentation.logMessage)
         setStage(
@@ -1228,7 +1233,8 @@ internal class CarLifeProtocolCoordinator(
             !connectionPresenter.state.retryAvailable ||
             switchingProtocol ||
             settingsOpen ||
-            sessionController.stopInProgress
+            sessionController.stopInProgress ||
+            !projectionSettings.isMethodEnabled(effectiveCarLifeMethod())
         ) {
             return
         }

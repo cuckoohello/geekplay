@@ -12,6 +12,9 @@ import com.geekplay.projection.ConnectionStartDecision
 import com.geekplay.projection.ConnectionStartRejection
 import com.geekplay.ui.host.evaluateStart
 import com.geekplay.ui.host.HostConnectionPhase
+import com.geekplay.ui.host.HostConnectionHomeResolver
+import com.geekplay.ui.host.HostConnectionDiscoveryUiState
+import com.geekplay.ui.host.HostUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,6 +27,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class HostConnectionUiStateMapperTest {
+    @Test
+    fun failedUsbAttemptRetainsItsIdentityWithoutClaimingAnActiveSession() {
+        val saved = testProjectionSettings().withMethod(CarPlayConnectionMethods.WIRELESS)
+        val start = ProtocolConnectionStartState(CarPlayConnectionMethods.USB.protocol, CarPlayConnectionMethods.USB)
+        start.adopt(ProjectionLaunchTarget(CarPlayConnectionMethods.USB, ProjectionLaunchTrigger.USB_ATTACH))
+        start.pause()
+        val state = HostProtocolConnectionSnapshot(
+            method = start.effectiveMethod(saved), applicationPhase = ProjectionPhase.IDLE,
+            hasSession = false, screenStreamActive = false, stopInProgress = false,
+            requiresAttention = true, status = "VPN consent denied", retryAvailable = true,
+        ).toUiState(snapshot().capabilities, HostConnectionDiscoveryUiState())
+
+        assertNull(state.activeMethod)
+        assertEquals(CarPlayConnectionMethods.USB, state.failedMethod)
+        assertTrue(state.connectEnabled)
+        val model = requireNotNull(HostConnectionHomeResolver.resolve(
+            HostUiState(false, false, false, start.projectionForDisplay(saved), state), "USB disabled",
+        ))
+        assertEquals(start.effectiveMethod(saved), model.methodKey)
+        assertEquals(state.capability(CarPlayConnectionMethods.USB)?.connectionDisplayName, model.identityLabel)
+    }
+
     @Test
     fun carLifeMethodsExposeIndependentInitiationRoles() {
         val state = snapshot(
@@ -73,6 +98,7 @@ class HostConnectionUiStateMapperTest {
         assertTrue(state.connectEnabled)
         assertFalse(state.disconnectEnabled)
         assertNull(state.activeMethod)
+        assertNull(state.failedMethod)
     }
 
     @Test
@@ -88,6 +114,7 @@ class HostConnectionUiStateMapperTest {
         assertTrue(state.disconnectEnabled)
         assertTrue(state.returnToProjectionEnabled)
         assertEquals(CarPlayConnectionMethods.WIRELESS, state.activeMethod)
+        assertNull(state.failedMethod)
     }
 
     @Test
