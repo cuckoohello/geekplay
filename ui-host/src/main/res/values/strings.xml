@@ -63,6 +63,8 @@
     <string name="host_settings_hotspot_status">Hotspot status</string>
     <string name="host_settings_hotspot_ssid">Network name</string>
     <string name="host_settings_hotspot_password">Password</string>
+    <string name="host_settings_show_password">Show password</string>
+    <string name="host_settings_hide_password">Hide password</string>
     <string name="host_settings_band">Band</string>
     <string name="host_settings_channel">Channel (0 = automatic)</string>
     <string name="host_settings_auto">Automatic</string>

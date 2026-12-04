@@ -8,6 +8,7 @@ import android.graphics.drawable.StateListDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -812,9 +813,38 @@ class HostSettingsControls(
                 password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             }
-            addTextChangedListener(afterTextChanged(onChanged))
         }
-        return settingRow(label, editor, controlWidthDp = (330 * metrics.scale).toInt())
+        var lastValue = editor.text.toString()
+        editor.addTextChangedListener(afterTextChanged { next ->
+            if (next != lastValue) {
+                lastValue = next
+                onChanged(next)
+            }
+        })
+        val control = if (password) LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(editor, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_host_visibility)
+                imageTintList = ColorStateList.valueOf(palette.secondaryText)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(10))
+                background = hostSettingsStateBackground(context, Color.TRANSPARENT, palette.accentSurface, Color.TRANSPARENT, 8)
+                contentDescription = context.getString(R.string.host_settings_show_password)
+                setOnClickListener {
+                    val start = editor.selectionStart
+                    val end = editor.selectionEnd
+                    val hide = editor.transformationMethod == null
+                    editor.transformationMethod = if (hide) PasswordTransformationMethod.getInstance() else null
+                    if (start >= 0 && end >= 0) editor.setSelection(start, end)
+                    setImageResource(if (hide) R.drawable.ic_host_visibility else R.drawable.ic_host_visibility_off)
+                    contentDescription = context.getString(if (hide) R.string.host_settings_show_password else R.string.host_settings_hide_password)
+                }
+            }, LinearLayout.LayoutParams(context.dp(TOUCH_TARGET_MIN_DP), context.dp(metrics.actionHeightDp)).apply {
+                marginStart = context.dp(6)
+            })
+        } else editor
+        return settingRow(label, control, controlWidthDp = (330 * metrics.scale).toInt())
     }
 
     fun action(

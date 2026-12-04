@@ -63,6 +63,8 @@
     <string name="host_settings_hotspot_status">热点状态</string>
     <string name="host_settings_hotspot_ssid">网络名称</string>
     <string name="host_settings_hotspot_password">密码</string>
+    <string name="host_settings_show_password">显示密码</string>
+    <string name="host_settings_hide_password">隐藏密码</string>
     <string name="host_settings_band">频段</string>
     <string name="host_settings_channel">信道（0 为自动）</string>
     <string name="host_settings_auto">自动</string>

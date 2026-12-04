@@ -31,6 +31,7 @@ enum class HostSettingsDynamicView {
     CONNECTION_STATUS,
     CONNECTION_DETAIL,
     HOTSPOT_STATUS,
+    HOTSPOT_ERROR,
     STARTUP_AUTO_START,
     TARGET_FRAME_RATE,
     HIDE_TOP_BAR,
@@ -147,19 +148,18 @@ class HostSettingsPages(
                     R.string.host_settings_shared_wireless_description,
                 ),
             ) {
-                addView(
-                    controls.status(
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(controls.status(
                         title = context.getString(R.string.host_settings_hotspot_status),
                         value = state().hotspotSummary,
                         attention = state().manualHotspotError != null,
-                    ).apply { tag = HostSettingsDynamicView.HOTSPOT_STATUS },
-                )
-                state().manualHotspotError?.let { error ->
-                    addView(
-                        controls.text(error, 13f, controls.palette.warning),
-                        row(top = 8),
-                    )
-                }
+                    ).apply { tag = HostSettingsDynamicView.HOTSPOT_STATUS })
+                    addView(controls.text(state().manualHotspotError.orEmpty(), 13f, controls.palette.warning).apply {
+                        tag = HostSettingsDynamicView.HOTSPOT_ERROR
+                        visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                    }, row(top = 8))
+                })
             },
         )
     }
@@ -751,6 +751,10 @@ class HostSettingsPages(
     }
 
     fun refreshProductDraft(root: View) {
+        root.findViewWithTag<TextView>(HostSettingsDynamicView.HOTSPOT_ERROR)?.apply {
+            text = state().manualHotspotError.orEmpty()
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        }
         bindSlider(root, HostSettingsDynamicView.MICROPHONE_GAIN,
             (ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT..ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT).toList(),
             state().draft.audio.microphoneGainPercent)

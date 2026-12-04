@@ -99,7 +99,8 @@ fun HostSettingsUiState.hostSettingsStructureKey(): HostSettingsStructureKey =
                 phase = connection.phase,
                 activeMethod = connection.activeMethod,
                 hasDetail = connection.detail.isNotBlank(),
-                capabilities = connection.capabilities,
+                // Readiness and validation messages update in place; replacing editors breaks IME input.
+                capabilities = connection.capabilities.map { it.copy(available = false, unavailableReason = null) },
                 connectEnabled = connection.connectEnabled,
                 disconnectEnabled = connection.disconnectEnabled,
                 returnToProjectionEnabled = connection.returnToProjectionEnabled,
