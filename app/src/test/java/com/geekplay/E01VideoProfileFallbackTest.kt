@@ -32,13 +32,13 @@ class E01VideoProfileFallbackTest {
         assertEquals("geely.e01.ge13.gkui", app.resolvedHeadUnitProfile.profile.id.value)
         assertEquals(10, app.productSettingsDefaults.audio.outputs.navigation.channel)
         assertTrue(app.productSettingsDefaults.audio.outputs.navigation.requestFocus)
-        assertFalse(app.protocolSettingsDefaults.require(CarPlaySettings.KEY).hevcEnabled)
+        assertTrue(app.protocolSettingsDefaults.require(CarPlaySettings.KEY).hevcEnabled)
         val document = app.settingsStore.load()
-        assertFalse(document.protocol.require(CarPlaySettings.KEY).hevcEnabled)
+        assertTrue(document.protocol.require(CarPlaySettings.KEY).hevcEnabled)
         app.settingsStore.save(document.copy(protocol = document.protocol.with(CarPlaySettings.KEY,
-            document.protocol.require(CarPlaySettings.KEY).copy(hevcEnabled = true))))
-        assertTrue(app.settingsStore.load().protocol.require(CarPlaySettings.KEY).hevcEnabled)
-        assertFalse(app.protocolSettingsDefaults.require(CarPlaySettings.KEY).hevcEnabled)
+            document.protocol.require(CarPlaySettings.KEY).copy(hevcEnabled = false))))
+        assertFalse(app.settingsStore.load().protocol.require(CarPlaySettings.KEY).hevcEnabled)
+        assertTrue(app.protocolSettingsDefaults.require(CarPlaySettings.KEY).hevcEnabled)
     }
 
     @Test

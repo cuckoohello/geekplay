@@ -15,8 +15,8 @@ In the catalog, use `geely.e01.ge13.gkui` as the audio/HUD/hotspot example and `
 
 The profile catalog supports the optional `facts.video` group. When present,
 `hevcEnabledByDefault` must be a boolean. E01 declares
-`"video": { "hevcEnabledByDefault": false }` at model scope because HEVC is not
-working on this head unit. This is an initial preference, not a hardware-capability
+`"video": { "hevcEnabledByDefault": true }` at model scope because HEVC is supported
+on this head unit. This is an initial preference, not a hardware-capability
 gate. The group follows manufacturer -> platform -> model -> variant inheritance.
 Omitting it preserves the protocol's existing default.
 
@@ -24,8 +24,8 @@ The host preserves the exact matched profile independently of OEM Adapter
 availability. Standard Android fallback does not erase model identity or defaults.
 It disables private capabilities when there is no matching implementation.
 
-Fresh E01 settings start with HEVC disabled. The normal enable switch remains
-available for experiments; saved user choices are preserved and the AirPlay/media
+Fresh E01 settings start with HEVC enabled. The normal enable switch remains
+available to turn it off; saved user choices are preserved and the AirPlay/media
 plan follows them. Software HEVC retains its existing Android-version requirement.
 H.264 and CarLife video behavior are unchanged.
 

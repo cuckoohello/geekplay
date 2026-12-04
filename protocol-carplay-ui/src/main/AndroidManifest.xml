@@ -3,7 +3,6 @@
         <activity
             android:name="com.geekplay.protocol.carplay.ui.CarPlayImageCropActivity"
             android:exported="false"
-            android:screenOrientation="fullUser"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:screenOrientation="fullUser" />
     </application>
 </manifest>

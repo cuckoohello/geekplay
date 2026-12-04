@@ -1,23 +1,68 @@
 package com.geekplay
 
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.geekplay.protocol.carplay.ui.CarPlayImageCropActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28, 30], application = android.app.Application::class)
 @Suppress("DEPRECATION")
 class HostSystemBarsWindowTest {
+    @Test
+    @Config(sdk = [23, 28, 30, 35])
+    fun allManifestActivityThemesLeaveSystemBarBackgroundsToTheSystem() {
+        val application = RuntimeEnvironment.getApplication()
+        val activities = requireNotNull(application.packageManager.getPackageInfo(
+            application.packageName,
+            PackageManager.GET_ACTIVITIES,
+        ).activities)
+        assertTrue(activities.any { it.name == CarPlayImageCropActivity::class.java.name })
+        for (activity in activities) {
+            val context = ContextThemeWrapper(application, activity.themeResource)
+            val attributes = context.obtainStyledAttributes(
+                intArrayOf(android.R.attr.windowDrawsSystemBarBackgrounds),
+            )
+            try {
+                assertEquals(activity.name, false, attributes.getBoolean(0, true))
+            } finally {
+                attributes.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun hostWindowVisibilityChangesDoNotTakeSystemBarBackgroundOwnership() {
+        val controller = Robolectric.buildActivity(Activity::class.java)
+        controller.get().setTheme(R.style.Theme_GeekPlay)
+        val activity = controller.setup().get()
+        activity.setContentView(View(activity))
+        val modes = listOf(false to false, true to false, false to true, true to true)
+        for ((top, bottom) in modes + modes.reversed()) {
+            HostSystemBars.apply(activity.window, top, bottom)
+            assertEquals(
+                0,
+                activity.window.attributes.flags and
+                    WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+            )
+        }
+        activity.finish()
+    }
+
     @Test
     @Config(sdk = [35])
     fun enforcedEdgeToEdgeKeepsContentOutsideRequestedVisibleBarsWithoutAccumulatingInsets() {

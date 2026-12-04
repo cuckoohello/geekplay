@@ -1,12 +1,14 @@
 package com.geekplay.ui.host
 
 import android.app.Activity
+import android.graphics.RectF
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.TextView
 import com.geekplay.configuration.ProjectionReturnMethod
 import com.geekplay.projection.ProtocolId
 import com.geekplay.ui.geekplay.geekPlayHostPalette
@@ -76,6 +78,43 @@ class HostProjectionReturnTest {
         assertTrue(button().isShown)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         assertFalse(button().isShown)
+        shell.close()
+    }
+
+    @Test
+    fun enlargedButtonAndIconStayClearOfTheMutedNoticeAndCaptureTheirNewTouchArea() {
+        for (protocol in listOf("carplay", "carlife")) {
+            for ((width, height) in listOf(1920 to 720, 360 to 640)) {
+                val connected = state.copy(
+                    projection = testProjectionSettings(selectedProtocol = ProtocolId(protocol)),
+                    mediaMuted = true,
+                )
+                render(connected, width, height)
+                send(MotionEvent.ACTION_DOWN, listOf(width / 2f to height / 2f))
+                send(MotionEvent.ACTION_UP, listOf(width / 2f to height / 2f))
+                render(connected, width, height)
+                val button = button()
+                assertTrue(button.isShown)
+                assertEquals(64, button.width)
+                assertEquals(64, button.height)
+                assertEquals(width - 16, button.right)
+                assertEquals(height - 16, button.bottom)
+                val icon = RectF(button.drawable.bounds)
+                button.imageMatrix.mapRect(icon)
+                assertEquals(32f, icon.width(), 0.01f)
+                assertEquals(32f, icon.height(), 0.01f)
+                val notice = shell.root.descendants().filterIsInstance<TextView>().single { it.isShown }
+                assertTrue(notice.right + 16 <= button.left)
+
+                delivered.clear()
+                val before = returns
+                val newlyCoveredPoint = listOf(button.left + 4f to button.top + 4f)
+                send(MotionEvent.ACTION_DOWN, newlyCoveredPoint)
+                send(MotionEvent.ACTION_UP, newlyCoveredPoint)
+                assertEquals(before + 1, returns)
+                assertTrue(delivered.isEmpty())
+            }
+        }
         shell.close()
     }
 
@@ -175,13 +214,13 @@ class HostProjectionReturnTest {
         shell.close()
     }
 
-    private fun render(value: HostUiState) {
+    private fun render(value: HostUiState, width: Int = 900, height: Int = 600) {
         shell.render(value)
         shell.root.measure(
-            View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
-        shell.root.layout(0, 0, 900, 600)
+        shell.root.layout(0, 0, width, height)
     }
 
     private fun buttonOrNull(): ImageButton? = shell.root.descendants().filterIsInstance<ImageButton>().singleOrNull()

@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -446,7 +447,7 @@ abstract class BaseHostUiShell(
                 chromeHost.addView(
                     it,
                     chromeHost.indexOfChild(mediaMutedNotice),
-                    FrameLayout.LayoutParams(context.dp(52), context.dp(52), Gravity.BOTTOM or Gravity.END).apply {
+                    FrameLayout.LayoutParams(context.dp(64), context.dp(64), Gravity.BOTTOM or Gravity.END).apply {
                         setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
                     },
                 )
@@ -456,7 +457,7 @@ abstract class BaseHostUiShell(
         val visible = enabled && returnButtonVisible
         (mediaMutedNotice.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
             params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.marginEnd = context.dp(if (visible) 84 else 16)
+            params.marginEnd = context.dp(if (visible) 96 else 16)
             mediaMutedNotice.layoutParams = params
         }
     }
@@ -614,7 +615,8 @@ internal fun hostSettingsButton(
     setImageResource(R.drawable.ic_host_settings)
     imageTintList = ColorStateList.valueOf(iconColor)
     background = hostRoundedBackground(context, backgroundColor, 8)
-    setPadding(context.dp(14), context.dp(14), context.dp(14), context.dp(14))
+    scaleType = ImageView.ScaleType.FIT_CENTER
+    setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(16))
     contentDescription = context.getString(R.string.host_ui_open_settings)
     setOnClickListener { onClick() }
 }

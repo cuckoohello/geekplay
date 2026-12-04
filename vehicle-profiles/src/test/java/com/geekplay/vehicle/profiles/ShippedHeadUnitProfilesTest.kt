@@ -68,7 +68,7 @@ class ShippedHeadUnitProfilesTest {
         )
         val profile = requireNotNull(ShippedHeadUnitProfiles.profileFor(build))
         assertEquals("geely.e01.ge13.gkui", profile.id.value)
-        assertEquals(false, profile.video.hevcEnabledByDefault)
+        assertEquals(true, profile.video.hevcEnabledByDefault)
         assertEquals(30, profile.performance.targetVideoFrameRate)
         assertEquals(VehicleType.ELECTRIC, profile.vehicle?.type)
         assertTrue(profile.capabilities.manufacturer.isEmpty())

@@ -54,7 +54,7 @@
       "id": "e01",
       "facts": {
         "video": {
-          "hevcEnabledByDefault": false
+          "hevcEnabledByDefault": true
         },
         "display": {
           "widthPixels": 1920,
