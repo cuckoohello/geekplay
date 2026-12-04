@@ -10,12 +10,17 @@ import com.geekplay.media.MicrophoneCounters
 import com.geekplay.media.VideoCodec
 
 import java.io.Closeable
-import java.net.Socket
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.math.BigInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 class CarPlayMediaEngineTest {
     @Test
@@ -194,4 +199,80 @@ class CarPlayMediaEngineTest {
         listener = object : AirPlaySessionListener {},
         media = object : AirPlayMediaHandler {},
     )
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
+class CarPlayMicrophoneNegotiationTest {
+    @Test
+    fun pcmOnlySkipsOpusMicrophoneButLeavesOpusPlaybackAvailable() {
+        assertEquals(
+            listOf(AudioCodecKind.LPCM),
+            startMicrophones(wireless = true, opusEnabled = false),
+        )
+    }
+
+    @Test
+    fun automaticStillAcceptsBothWirelessMicrophoneFormats() {
+        assertEquals(
+            listOf(AudioCodecKind.OPUS, AudioCodecKind.LPCM),
+            startMicrophones(wireless = true, opusEnabled = true),
+        )
+    }
+
+    @Test
+    fun wirelessEncodingPreferenceDoesNotChangeWiredMicrophoneSetup() {
+        assertEquals(
+            startMicrophones(wireless = false, opusEnabled = true),
+            startMicrophones(wireless = false, opusEnabled = false),
+        )
+    }
+
+    private fun startMicrophones(wireless: Boolean, opusEnabled: Boolean): List<AudioCodecKind> {
+        val started = mutableListOf<AudioCodecKind>()
+        val media = CarPlayMediaEngine(
+            sink = object : MediaSink {
+                override fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {
+                    started += config.codec
+                }
+            },
+            microphoneEnabled = true,
+        )
+        val peer = object : Socket() {
+            override fun getRemoteSocketAddress() = InetSocketAddress(InetAddress.getLoopbackAddress(), 7000)
+        }
+        AirPlaySession(
+            socket = peer,
+            config = AirPlayConfig(
+                deviceName = "test",
+                deviceId = "02:00:00:00:00:02",
+                btMac = "02:00:00:00:00:01",
+                sourceVersion = "1.0",
+                main = AirPlayDisplayConfig(widthPixels = 800, heightPixels = 480),
+                microphone = true,
+                wirelessAudio = wireless,
+                microphoneOpusEnabled = opusEnabled,
+            ),
+            identity = AirPlayIdentity.generate(),
+            pairings = PairingStore(),
+            mfi = null,
+            listener = object : AirPlaySessionListener {},
+            media = media,
+        ).use { session ->
+            // Install a fixture key so the test exercises audio SETUP without pairing a phone.
+            PairVerify::class.java.getDeclaredField("sharedSecret").apply { isAccessible = true }
+                .set(session.pairVerify, ByteArray(32))
+            for (format in listOf(0x10000000L, 0x10L)) {
+                val response = media.onAudio(session, 100, mapOf(
+                    "audioType" to "speechRecognition",
+                    "audioFormat" to format,
+                    "streamConnectionID" to 1L,
+                    "dataPort" to 12345,
+                ))
+                assertNotNull("Downlink SETUP must succeed for format $format", response?.get("dataPort"))
+                media.onSetupResponseSent(session)
+            }
+        }
+        return started
+    }
 }

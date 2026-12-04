@@ -238,7 +238,7 @@ private object AndroidCarLifeAudioRecorderFactory : CarLifeAudioRecorderFactory 
         check(minimum > 0) { "CarLife microphone buffer is unavailable" }
         @Suppress("DEPRECATION")
         val next = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,

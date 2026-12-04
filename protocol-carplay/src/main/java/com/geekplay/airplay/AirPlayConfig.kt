@@ -54,6 +54,7 @@ data class AirPlayConfig(
     val disableAudioOutput: Boolean = false,
     val microphone: Boolean = false,
     val wirelessAudio: Boolean = false,
+    val microphoneOpusEnabled: Boolean = true,
     val manufacturer: String = "Android",
     val model: String = "Head Unit",
     val oemLabel: String = "Head Unit",

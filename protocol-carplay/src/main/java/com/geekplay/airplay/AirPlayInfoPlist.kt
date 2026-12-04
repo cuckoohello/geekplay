@@ -66,6 +66,7 @@ object AirPlayInfoPlist {
                 config.entertainmentSampleRate,
                 config.microphone,
                 config.wirelessAudio,
+                config.microphoneOpusEnabled,
             )
         }
         info["extendedFeatures"] = listOf("vocoderInfo", "enhancedRequestCarUI")
@@ -136,6 +137,7 @@ object AirPlayInfoPlist {
         entertainmentRate: Int,
         microphone: Boolean,
         wirelessAudio: Boolean,
+        microphoneOpusEnabled: Boolean,
     ): List<Map<String, Any?>> {
         fun format(type: Int, audioType: String, outputFormats: Int, inputFormats: Int? = null): Map<String, Any?> {
             val entry = linkedMapOf<String, Any?>(
@@ -155,7 +157,8 @@ object AirPlayInfoPlist {
         val opus = if (wirelessAudio) 0x70000000 else 0
         val aacLc = if (is48) 0x800000 else 0x400000
         val pcmInput = if (microphone) pcmMono else null
-        val input = if (microphone) pcmMono or opus else null
+        val inputOpus = if (microphoneOpusEnabled) opus else 0
+        val input = if (microphone) pcmMono or inputOpus else null
 
         return listOf(
             format(100, "compatibility", pcm, pcmInput),

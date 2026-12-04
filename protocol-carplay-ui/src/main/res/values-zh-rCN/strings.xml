@@ -26,6 +26,11 @@
     <string name="host_settings_safe_area_draw_outside">允许绘制到可用区域之外</string>
     <string name="host_settings_safe_area_draw_outside_description">由手机根据声明的可用区域处理，下次连接生效</string>
     <string name="host_settings_carplay_audio">CarPlay 音频输入</string>
+    <string name="host_settings_wireless_carplay_microphone">无线 CarPlay</string>
+    <string name="host_settings_microphone_encoding">无线麦克风编码</string>
+    <string name="host_settings_microphone_encoding_automatic">自动（PCM / Opus）</string>
+    <string name="host_settings_microphone_encoding_pcm">仅 PCM</string>
+    <string name="host_settings_microphone_encoding_description">仅影响无线麦克风上行，不改变音频播放，重新连接后生效</string>
     <string name="host_settings_advanced_audio_mapping">高级音频声道映射</string>
     <string name="host_settings_advanced_audio_mapping_description">按 CarPlay 音频类型路由 AAOS 音频总线。</string>
     <string name="host_settings_identity">CarPlay 身份</string>

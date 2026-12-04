@@ -1,6 +1,9 @@
 package com.geekplay.protocol.carplay
 
 import android.Manifest
+import android.content.Context
+import android.media.AudioManager
+import android.media.MediaRecorder
 import com.geekplay.media.MicrophoneConfig
 import com.geekplay.media.openMicrophoneRecorder
 import java.net.InetAddress
@@ -41,6 +44,29 @@ class CarPlayMicrophoneCaptureTest {
             assertTrue(uplink.start())
             assertEquals(listOf(48_000), rates)
         } finally { uplink.close() }
+    }
+
+    @Test
+    fun uplinkUsesPlainMicWithoutChangingSystemAudioMode() {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        val modesAtOpen = mutableListOf<Int>()
+        val uplink = CarPlayMicrophoneUplink(context, config(), 100) { rate, bytes ->
+            modesAtOpen += audio.mode
+            openMicrophoneRecorder(context, bytes, rate).also {
+                assertEquals(MediaRecorder.AudioSource.MIC, it.audioSource)
+            }
+        }
+        try {
+            assertTrue(uplink.start())
+            assertEquals(listOf(AudioManager.MODE_NORMAL), modesAtOpen)
+            assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+        } finally {
+            uplink.close()
+        }
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
     }
 
     @Test

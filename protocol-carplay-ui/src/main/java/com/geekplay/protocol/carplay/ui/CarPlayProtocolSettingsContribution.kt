@@ -6,6 +6,7 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.settings.PhysicalSizeBasis
+import com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding
 import com.geekplay.ui.host.HostProtocolSettingsActionModel
 import com.geekplay.ui.host.HostProtocolSettingsActionOrientation
 import com.geekplay.ui.host.HostProtocolSettingsChoiceModel
@@ -153,7 +154,26 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 layoutGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.SAFE_AREA ->
                 safeAreaGroups(environment, carPlay, ::update)
-            HostProtocolSettingsSection.AUDIO -> emptyList()
+            HostProtocolSettingsSection.AUDIO ->
+                if (!state.protocolUiState.usesHostAudioOutput) emptyList() else listOf(
+                    HostProtocolSettingsGroupModel(
+                        title = context.getString(R.string.host_settings_wireless_carplay_microphone),
+                        items = listOf(
+                            HostProtocolSettingsItemModel.Dropdown(
+                                label = context.getString(R.string.host_settings_microphone_encoding),
+                                options = listOf(
+                                    context.getString(R.string.host_settings_microphone_encoding_automatic),
+                                    context.getString(R.string.host_settings_microphone_encoding_pcm),
+                                ),
+                                selectedIndex = WirelessMicrophoneEncoding.entries.indexOf(carPlay.wirelessMicrophoneEncoding),
+                                onSelected = { index -> update { settings ->
+                                    settings.copy(wirelessMicrophoneEncoding = WirelessMicrophoneEncoding.entries[index])
+                                } },
+                                description = context.getString(R.string.host_settings_microphone_encoding_description),
+                            ),
+                        ),
+                    ),
+                )
             HostProtocolSettingsSection.AUDIO_OUTPUT ->
                 audioOutputGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.IDENTITY ->

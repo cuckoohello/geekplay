@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat as AndroidAudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -105,61 +104,6 @@ object MicrophoneGain {
         (peak.coerceIn(0, 32_768) * 100 / 32_768).coerceIn(0, 100)
 }
 
-/** Keeps communication mode active until every microphone recorder has closed. */
-internal class AudioModeLeaseManager(
-    private val readMode: () -> Int,
-    private val writeMode: (Int) -> Unit,
-    private val communicationMode: Int,
-) {
-    private var users = 0
-    private var previousMode = 0
-    private var changedMode = false
-
-    @Synchronized
-    fun acquire(): Closeable {
-        if (users == 0) {
-            previousMode = readMode()
-            changedMode = previousMode != communicationMode
-            if (changedMode) writeMode(communicationMode)
-            check(readMode() == communicationMode) {
-                "Android communication audio mode was not enabled"
-            }
-        }
-        users++
-        val closed = AtomicBoolean(false)
-        return Closeable {
-            if (closed.compareAndSet(false, true)) release()
-        }
-    }
-
-    @Synchronized
-    private fun release() {
-        check(users > 0)
-        users--
-        if (users == 0 && changedMode && readMode() == communicationMode) {
-            writeMode(previousMode)
-        }
-    }
-}
-
-object MicrophoneAudioMode {
-    private var leases: AudioModeLeaseManager? = null
-
-    @Synchronized
-    fun acquire(context: Context): Closeable {
-        val manager = leases ?: run {
-            val audioManager =
-                context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            AudioModeLeaseManager(
-                readMode = { audioManager.mode },
-                writeMode = { audioManager.mode = it },
-                communicationMode = AudioManager.MODE_IN_COMMUNICATION,
-            ).also { leases = it }
-        }
-        return manager.acquire()
-    }
-}
-
 /** Records the protocol microphone stream and reports the amplified peak every ~100 ms. */
 class MicrophoneLevelMonitor(
     context: Context,
@@ -191,10 +135,8 @@ class MicrophoneLevelMonitor(
 
     private fun capture() {
         var failure: Throwable? = null
-        var audioModeLease: Closeable? = null
         var activeRecorder: AudioRecord? = null
         try {
-            audioModeLease = MicrophoneAudioMode.acquire(appContext)
             val frameBytes =
                 MICROPHONE_CAPTURE_RATE_HZ * BYTES_PER_SAMPLE * REPORT_MILLIS / 1000
             activeRecorder = openMicrophoneRecorder(appContext, frameBytes * 2)
@@ -222,11 +164,6 @@ class MicrophoneLevelMonitor(
             }
             try {
                 activeRecorder?.release()
-            } catch (_: Exception) {
-                // Best effort.
-            }
-            try {
-                audioModeLease?.close()
             } catch (_: Exception) {
                 // Best effort.
             }

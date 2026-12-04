@@ -1330,8 +1330,8 @@ class HostSettingsPages(
 
     /** Shared capture controls; each protocol applies the gain to its own uplink. */
     fun addAudioOutput(parent: LinearLayout) {
-        if (hostMicrophonePresent()) addSharedMicrophone(parent)
         addProtocolContribution(HostProtocolSettingsSection.AUDIO, parent)
+        if (hostMicrophonePresent()) addSharedMicrophone(parent)
     }
 
     private fun addSharedMicrophone(parent: LinearLayout) {

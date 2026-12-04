@@ -7,6 +7,36 @@ import org.junit.Test
 
 class CarPlaySettingsCodecTest {
     @Test
+    fun microphoneProfileDefaultIsUsedOnlyWhenUserHasNotChosenAnEncoding() {
+        for (pcmOnly in listOf(null, true, false)) {
+            val profile = com.geekplay.vehicle.HeadUnitProfiles.STANDARD_ANDROID.copy(
+                microphone = com.geekplay.vehicle.HeadUnitMicrophoneProfile(pcmOnly),
+            )
+            val defaults = CarPlaySettingsRegistration.freshInstallDefaults(
+                profile, com.geekplay.configuration.ProductIdentity("Test", "test"),
+            )
+            assertEquals(if (pcmOnly == true) WirelessMicrophoneEncoding.PCM_ONLY else WirelessMicrophoneEncoding.AUTOMATIC,
+                CarPlaySettingsCodec.decode(emptyMap<String, Any>(), defaults).value.wirelessMicrophoneEncoding)
+            for (choice in WirelessMicrophoneEncoding.entries) {
+                val stored = CarPlaySettingsCodec.encode(defaults.copy(wirelessMicrophoneEncoding = choice))
+                assertEquals(choice, CarPlaySettingsCodec.decode(stored, defaults).value.wirelessMicrophoneEncoding)
+            }
+        }
+    }
+
+    @Test
+    fun wirelessMicrophoneEncodingDefaultsToAutomaticAndRoundTripsBothChoices() {
+        assertEquals(WirelessMicrophoneEncoding.AUTOMATIC,
+            CarPlaySettingsCodec.decode(emptyMap<String, Any>()).value.wirelessMicrophoneEncoding)
+        for (encoding in WirelessMicrophoneEncoding.entries) {
+            val value = CarPlaySettings(wirelessMicrophoneEncoding = encoding)
+            val encoded = CarPlaySettingsCodec.encode(value)
+            assertEquals(encoding.name, encoded["wireless_microphone_encoding"])
+            assertEquals(value, CarPlaySettingsCodec.decode(encoded).value)
+        }
+    }
+
+    @Test
     fun currentFormatRoundTripsOneTypedValue() {
         val value = CarPlaySettings(
             displayScaleTenths = 7,
@@ -15,6 +45,7 @@ class CarPlaySettingsCodecTest {
             advancedAudioChannelMapping = true,
             carBluetoothAudioEnabled = true,
             audioPacketCaptureEnabled = true,
+            wirelessMicrophoneEncoding = WirelessMicrophoneEncoding.PCM_ONLY,
             manufacturer = " Maker ",
             model = "Model",
             oemLabel = "Vehicle",

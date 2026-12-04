@@ -178,13 +178,16 @@ class HostSettingsGroupCatalog(
                 ) { pages.addAudioChannelMapping(it); pages.addAudioChannels(it) },
             )
         }
-        if (pages.hostMicrophonePresent() || pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)) {
+        val protocolMicrophonePresent = pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)
+        if (pages.hostMicrophonePresent() || protocolMicrophonePresent) {
             add(
                 group(
                     id = "microphone",
                     title = R.string.host_settings_group_microphone,
                     note = R.string.host_settings_group_microphone_note,
-                    scopeLabel = context.getString(R.string.host_settings_scope_shared),
+                    scopeLabel = if (protocolMicrophonePresent) {
+                        "${pages.selectedProtocolDisplayName()} / ${context.getString(R.string.host_settings_scope_shared)}"
+                    } else context.getString(R.string.host_settings_scope_shared),
                 ) { pages.addAudioOutput(it) },
             )
         }

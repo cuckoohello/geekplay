@@ -348,6 +348,10 @@ class CarPlayMediaEngine(
         format: AudioFormat,
     ): MicrophoneConfig? {
         val port = requestedMicrophonePort(microphoneEnabled, type, stream) ?: return null
+        if (session.requiresPcmMicrophone && format.codec == AudioCodecKind.OPUS) {
+            Log.w(TAG, "Skipping Opus microphone request in wireless PCM-only mode")
+            return null
+        }
         if (format.codec == AudioCodecKind.AAC_LC) {
             Log.w(TAG, "microphone input requested with unsupported AAC-LC format")
             return null

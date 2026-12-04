@@ -24,6 +24,8 @@ class ShippedHeadUnitProfilesTest {
         assertEquals(100, profile.performance.mainMediaAudioBufferDurationMs)
         assertTrue(profile.declaredCapabilities.isEmpty())
         assertNull(profile.video.hevcEnabledByDefault)
+        assertNull(profile.microphone.wirelessPcmOnlyByDefault)
+        assertNull(profile.audio.media)
     }
 
     @Test
@@ -69,10 +71,12 @@ class ShippedHeadUnitProfilesTest {
         val profile = requireNotNull(ShippedHeadUnitProfiles.profileFor(build))
         assertEquals("geely.e01.ge13.gkui", profile.id.value)
         assertEquals(true, profile.video.hevcEnabledByDefault)
+        assertEquals(true, profile.microphone.wirelessPcmOnlyByDefault)
         assertEquals(30, profile.performance.targetVideoFrameRate)
         assertEquals(VehicleType.ELECTRIC, profile.vehicle?.type)
         assertTrue(profile.capabilities.manufacturer.isEmpty())
         assertTrue(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in profile.capabilities.model)
+        assertEquals(3, profile.audio.media)
         assertEquals(9, profile.audio.assistant.channel)
         assertEquals(6, profile.audio.phone.channel)
         assertTrue(profile.audio.phone.requestFocus)

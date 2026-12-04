@@ -7,7 +7,6 @@ import android.util.Log
 import com.geekplay.airplay.MicrophonePacketizer
 import com.geekplay.media.MICROPHONE_CAPTURE_RATE_HZ
 import com.geekplay.media.AudioCodecKind
-import com.geekplay.media.MicrophoneAudioMode
 import com.geekplay.media.MicrophoneConfig
 import com.geekplay.media.MicrophoneCounters
 import com.geekplay.media.MicrophoneGain
@@ -34,10 +33,10 @@ internal fun microphoneCaptureFrameBytes(config: MicrophoneConfig, captureRate: 
  * Captures mono PCM at the negotiated rate, retaining 16 kHz capture when that rate is unavailable.
  *
  * Wired sessions use PCM; wireless sessions use Opus. Both share the same recorder and socket
- * setup so the device-specific audio mode and address-family requirements stay consistent.
+ * setup without changing the system audio mode.
  */
 internal class CarPlayMicrophoneUplink(
-    private val context: Context,
+    context: Context,
     private val config: MicrophoneConfig,
     microphoneGainPercent: Int,
     private val openRecorder: (Int, Int) -> AudioRecord = { rate, bytes ->
@@ -47,7 +46,6 @@ internal class CarPlayMicrophoneUplink(
     private val microphoneGainPercent = MicrophoneGain.sanitize(microphoneGainPercent)
     private val running = AtomicBoolean(false)
     private val firstPacketLogged = AtomicBoolean(false)
-    @Volatile private var audioModeLease: Closeable? = null
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var opusEncoder: OpusEncoder? = null
@@ -67,8 +65,6 @@ internal class CarPlayMicrophoneUplink(
     }
 
     private fun startCapture() {
-        audioModeLease = MicrophoneAudioMode.acquire(context)
-
         if (config.codec == AudioCodecKind.OPUS) {
             opusEncoder = OpusEncoder(
                 config.sampleRate,
@@ -241,14 +237,6 @@ internal class CarPlayMicrophoneUplink(
         opusEncoder = null
         try {
             currentEncoder?.close()
-        } catch (_: Exception) {
-            // Best effort.
-        }
-
-        val currentAudioModeLease = audioModeLease
-        audioModeLease = null
-        try {
-            currentAudioModeLease?.close()
         } catch (_: Exception) {
             // Best effort.
         }

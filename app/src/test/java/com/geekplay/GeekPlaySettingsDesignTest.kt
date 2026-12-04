@@ -61,6 +61,39 @@ class GeekPlaySettingsDesignTest {
     private val size = DisplaySize(1920, 720)
 
     @Test
+    fun microphoneEncodingSelectorUpdatesInPlaceAndIsAbsentForCarLife() {
+        withSettings { context, view, commands ->
+            view.open("SOUND", "microphone")
+            val initial = state(context)
+            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
+            val spinner = view.view.descendants().filterIsInstance<Spinner>().single { it.contentDescription == label }
+            assertEquals("自动（PCM / Opus）", spinner.selectedItem.toString())
+            spinner.setSelection(1)
+            shadowOf(Looper.getMainLooper()).idle()
+            val change = commands.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last().change
+            val settings = initial.protocolSettings.applying(change)
+            assertEquals(com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding.PCM_ONLY,
+                settings.require(CarPlaySettings.KEY).wirelessMicrophoneEncoding)
+            view.render(initial.copy(protocolSettings = settings))
+            view.view.layoutAt(size)
+            assertEquals("仅 PCM", view.view.descendants().filterIsInstance<Spinner>()
+                .single { it.contentDescription == label }.selectedItem.toString())
+        }
+        withSettings(state = { state(it).copy(settingsProtocol = ProtocolId("carlife")) }) { context, view, _ ->
+            view.open("SOUND", "microphone")
+            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
+            assertFalse(view.view.texts().contains(label))
+            assertTrue(view.view.descendants().filterIsInstance<Spinner>().none { it.contentDescription == label })
+        }
+        withSettings(state = { state(it).copy(connection = state(it).connection.copy(
+            phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)) }) { context, view, _ ->
+            view.open("SOUND", "microphone")
+            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
+            assertFalse(view.view.descendants().filterIsInstance<Spinner>().single { it.contentDescription == label }.isEnabled)
+        }
+    }
+
+    @Test
     fun audioChannelPickerOffersZeroToNineteenAndKeepsTheVolumeReminderVisible() = withSettings { context, view, commands ->
         val initial = state(context).let { initial -> initial.copy(draft = initial.draft.copy(audio = initial.draft.audio.copy(outputs =
             com.geekplay.vehicle.audio.AudioOutputSettings(3, com.geekplay.vehicle.audio.AudioOutputRoute(10, true),
@@ -230,12 +263,14 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
-    fun unchangedRefreshDoesNotOverwriteThePendingBufferSelection() = withSettings { _, view, commands ->
+    fun unchangedRefreshDoesNotOverwriteThePendingBufferSelection() = withSettings { context, view, commands ->
         val initial = state(view.view.context)
         view.open("SOUND", "audio-mixing")
         shadowOf(Looper.getMainLooper()).idle()
         commands.clear()
-        val spinner = view.view.descendants().filterIsInstance<Spinner>().single()
+        val spinner = view.view.descendants().filterIsInstance<Spinner>().single {
+            it.contentDescription == context.getString(HostR.string.host_settings_audio_buffer)
+        }
         val listener = requireNotNull(spinner.onItemSelectedListener)
         spinner.onItemSelectedListener = null
         spinner.setSelection(4)

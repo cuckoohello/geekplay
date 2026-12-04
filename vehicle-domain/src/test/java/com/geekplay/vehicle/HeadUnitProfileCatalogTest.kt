@@ -8,6 +8,37 @@ import org.junit.Test
 
 class HeadUnitProfileCatalogTest {
     @Test
+    fun microphoneDefaultsInheritAndAllowNarrowerAutomaticPreference() {
+        val identity = identity()
+        for (modelChoice in listOf(null, true, false)) {
+            for (variantChoice in listOf(null, true, false)) {
+                val catalog = ProductHeadUnitProfileCatalog(
+                    manufacturers = listOf(HeadUnitManufacturerRegistration(identity.manufacturer)),
+                    platforms = listOf(HeadUnitPlatformProfileRegistration(
+                        identity.manufacturer, identity.platformArchitecture, identity.systemFamily,
+                        HeadUnitProfileFacts(microphone = HeadUnitFact.Override(HeadUnitMicrophoneProfile(true))),
+                    )),
+                    models = listOf(HeadUnitModelProfileRegistration(
+                        identity.manufacturer, identity.platformArchitecture, identity.model,
+                        HeadUnitProfileFacts(microphone = modelChoice?.let {
+                            HeadUnitFact.Override(HeadUnitMicrophoneProfile(it))
+                        } ?: HeadUnitFact.Inherit),
+                    )),
+                    variants = listOf(HeadUnitVariantRegistration(
+                        HeadUnitProfileId("profile"), identity,
+                        HeadUnitProfileFacts(microphone = variantChoice?.let {
+                            HeadUnitFact.Override(HeadUnitMicrophoneProfile(it))
+                        } ?: HeadUnitFact.Inherit),
+                    )),
+                )
+                assertEquals(variantChoice ?: modelChoice ?: true,
+                    requireNotNull(catalog.resolve(identity)).microphone.wirelessPcmOnlyByDefault)
+            }
+        }
+        assertNull(HeadUnitProfiles.STANDARD_ANDROID.microphone.wirelessPcmOnlyByDefault)
+    }
+
+    @Test
     fun productHierarchyIndexesTwoThousandExactVariantsWithoutEagerMaterialization() {
         val manufacturers = (0 until 10).map { manufacturer ->
             HeadUnitManufacturerRegistration(

@@ -1,10 +1,15 @@
 package com.geekplay.protocol.carlife
 
+import android.Manifest
+import android.content.Context
+import android.media.AudioManager
+import android.media.MediaRecorder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,11 +19,46 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioRecord
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarLifeMicrophoneTest {
+    @Test
+    fun defaultRecorderUsesPlainMicWithoutChangingSystemAudioMode() {
+        val context = RuntimeEnvironment.getApplication()
+        shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        val captured = CountDownLatch(1)
+        val source = AtomicReference<Int>()
+        val mode = AtomicReference<Int>()
+        ShadowAudioRecord.setSourceProvider { recorder ->
+            source.set(recorder.audioSource)
+            mode.set(audio.mode)
+            captured.countDown()
+            object : ShadowAudioRecord.AudioRecordSource {
+                override fun readInByteArray(buffer: ByteArray, offset: Int, size: Int, blocking: Boolean): Int = -1
+            }
+        }
+        val microphone = AndroidCarLifeMicrophone(
+            context,
+            CarLifeFrameSender { true },
+        )
+        try {
+            microphone.start()
+            assertTrue(captured.await(2, TimeUnit.SECONDS))
+            assertEquals(MediaRecorder.AudioSource.MIC, source.get())
+            assertEquals(AudioManager.MODE_NORMAL, mode.get())
+        } finally {
+            microphone.close()
+            ShadowAudioRecord.clearSource()
+        }
+        assertEquals(AudioManager.MODE_NORMAL, audio.mode)
+    }
+
     @Test
     fun sharedGainIsAppliedToCarLifePcmBeforeItLeavesTheMicrophone() {
         val received = java.util.concurrent.LinkedBlockingQueue<ByteArray>()

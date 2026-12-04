@@ -29,9 +29,26 @@ available to turn it off; saved user choices are preserved and the AirPlay/media
 plan follows them. Software HEVC retains its existing Android-version requirement.
 H.264 and CarLife video behavior are unchanged.
 
+## Microphone defaults
+
+Catalog schema 5 adds the optional `facts.microphone` group. When present,
+`wirelessPcmOnlyByDefault` must be a boolean. E01 declares
+`"microphone": { "wirelessPcmOnlyByDefault": true }` at model scope. The group
+follows manufacturer -> platform -> model -> variant inheritance; omitting it
+keeps the protocol default, and `false` selects automatic negotiation.
+
+CarPlay maps this preference to its existing wireless microphone encoding setting:
+fresh E01 settings use `PCM_ONLY`, while other shipped profiles keep `AUTOMATIC`.
+Saved user choices remain authoritative, including an explicit `AUTOMATIC` choice.
+In PCM-only mode, CarPlay advertises only PCM microphone input and skips an Opus
+microphone request without rejecting the playback stream. Wired CarPlay,
+music/navigation output formats and CarLife behavior are unchanged.
+This build-time catalog change does not change the persisted settings schema or
+add a migration.
+
 ## Shared audio defaults and user choices
 
-Catalog schema 4 uses the same role model as the public `audio_outputs` settings:
+The catalog uses the same role model as the public `audio_outputs` settings:
 
 ```json
 "audio": {

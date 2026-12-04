@@ -26,6 +26,11 @@
     <string name="host_settings_safe_area_draw_outside">Allow drawing outside the usable area</string>
     <string name="host_settings_safe_area_draw_outside_description">The phone handles the declared usable area; applies on the next connection.</string>
     <string name="host_settings_carplay_audio">CarPlay audio input</string>
+    <string name="host_settings_wireless_carplay_microphone">Wireless CarPlay</string>
+    <string name="host_settings_microphone_encoding">Wireless microphone encoding</string>
+    <string name="host_settings_microphone_encoding_automatic">Automatic (PCM / Opus)</string>
+    <string name="host_settings_microphone_encoding_pcm">PCM only</string>
+    <string name="host_settings_microphone_encoding_description">Only changes the wireless microphone uplink, not audio playback. Reconnect to apply.</string>
     <string name="host_settings_advanced_audio_mapping">Advanced audio channel mapping</string>
     <string name="host_settings_advanced_audio_mapping_description">Route AAOS audio buses by CarPlay audio type.</string>
     <string name="host_settings_identity">CarPlay identity</string>

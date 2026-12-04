@@ -50,7 +50,7 @@ class SettingsDocumentCodec(
         "default" to encode(defaults),
     )
 
-    companion object { const val CURRENT_VERSION = 12 }
+    companion object { const val CURRENT_VERSION = 13 }
 }
 
 private fun Map<String, *>.objectValue(key: String): Map<String, *> =

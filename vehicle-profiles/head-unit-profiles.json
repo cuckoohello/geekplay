@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "manufacturers": [
     {
       "id": "geely",
@@ -56,12 +56,18 @@
         "video": {
           "hevcEnabledByDefault": true
         },
+        "microphone": {
+          "wirelessPcmOnlyByDefault": true
+        },
         "display": {
           "widthPixels": 1920,
           "heightPixels": 720,
           "orientation": "FIXED_LANDSCAPE"
         },
         "audio": {
+          "media": {
+            "channel": 3
+          },
           "navigation": {
             "channel": 10,
             "requestFocus": true

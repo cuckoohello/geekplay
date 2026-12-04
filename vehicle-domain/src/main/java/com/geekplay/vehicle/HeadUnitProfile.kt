@@ -83,6 +83,11 @@ data class HeadUnitVideoProfile(
     val hevcEnabledByDefault: Boolean? = null,
 )
 
+data class HeadUnitMicrophoneProfile(
+    /** Initial preference only; null retains the protocol default and users may override it. */
+    val wirelessPcmOnlyByDefault: Boolean? = null,
+)
+
 data class HeadUnitPresentationProfile(
     val defaultVehicleName: String? = null,
     val defaultDarkAppearance: Boolean = false,
@@ -170,6 +175,7 @@ data class HeadUnitProfile(
     val vehicle: VehicleProfile? = null,
     val audio: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     val video: HeadUnitVideoProfile = HeadUnitVideoProfile(),
+    val microphone: HeadUnitMicrophoneProfile = HeadUnitMicrophoneProfile(),
 ) {
     val declaredCapabilities: Set<HeadUnitCapability>
         get() = capabilities.declared
