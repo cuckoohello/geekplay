@@ -18,12 +18,12 @@ internal fun wirelessProjectionAutoStartDecision(
     device: WirelessAutoConnectDevice,
     policyMethod: ConnectionMethodKey,
     methodEnabled: Boolean,
-    connectedAddresses: Set<String>,
+    eligibleAddresses: Set<String>,
 ): WirelessAutoConnectDevice? =
     device.takeIf {
         phase == ProjectionPhase.IDLE &&
             device.method == policyMethod && methodEnabled &&
-            connectedAddresses.any { it.equals(device.bluetoothAddress, ignoreCase = true) }
+            eligibleAddresses.any { it.equals(device.bluetoothAddress, ignoreCase = true) }
     }
 
 internal class WirelessProjectionAutoStartCoordinator(
@@ -43,18 +43,29 @@ internal class WirelessProjectionAutoStartCoordinator(
     private var userDisconnectGeneration = 0L
     private var evaluationInProgress = false
 
-    fun onTrustedBluetoothConnected(onComplete: () -> Unit = {}) {
-        synchronized(launchLock) {
-            if (evaluationInProgress) {
+    fun onHostOpened(canStart: (ConnectionMethodKey) -> Boolean) = scheduleEvaluation(canStart) {}
+
+    fun onTrustedBluetoothConnected(onComplete: () -> Unit = {}) =
+        scheduleEvaluation(canStartInForeground = null, onComplete = onComplete)
+
+    private fun scheduleEvaluation(
+        canStartInForeground: ((ConnectionMethodKey) -> Boolean)?,
+        onComplete: () -> Unit,
+    ) {
+        val background = canStartInForeground == null
+        val disconnectGeneration = synchronized(launchLock) {
+            if (background && evaluationInProgress) {
                 onComplete()
                 return
             }
-            evaluationInProgress = true
+            // The serial worker queues a foreground check behind a Bluetooth event rather than dropping it.
+            if (background) evaluationInProgress = true
+            userDisconnectGeneration
         }
         try {
             worker.execute {
                 try {
-                    evaluate()
+                    evaluate(canStartInForeground, disconnectGeneration)
                 } catch (error: Throwable) {
                     if (error is Error) throw error
                     Log.w(
@@ -63,12 +74,12 @@ internal class WirelessProjectionAutoStartCoordinator(
                             error.javaClass.simpleName,
                     )
                 } finally {
-                    synchronized(launchLock) { evaluationInProgress = false }
+                    if (background) synchronized(launchLock) { evaluationInProgress = false }
                     onComplete()
                 }
             }
         } catch (error: RuntimeException) {
-            synchronized(launchLock) { evaluationInProgress = false }
+            if (background) synchronized(launchLock) { evaluationInProgress = false }
             onComplete()
             throw error
         }
@@ -86,38 +97,59 @@ internal class WirelessProjectionAutoStartCoordinator(
         }
     }
 
-    private fun evaluate() {
-        val disconnectGeneration = synchronized(launchLock) { userDisconnectGeneration }
+    private fun evaluate(
+        canStartInForeground: ((ConnectionMethodKey) -> Boolean)?,
+        disconnectGeneration: Long,
+    ) {
+        val foreground = canStartInForeground != null
+        if (foreground && (projectionApplication.phase != ProjectionPhase.IDLE ||
+                projectionApplication.userDisconnected)) return
         val currentSettings = settings()
         val remembered = devices.devices()
+        if (foreground && remembered.none {
+                registrations.wirelessAutoStartPolicy(it.method)?.startOnHostOpen == true
+            }) return
         val liveAddresses = mutableSetOf<String>()
         val candidates = remembered.groupBy(WirelessAutoConnectDevice::method).flatMap { (method, records) ->
             val policy = registrations.wirelessAutoStartPolicy(method) ?: return@flatMap emptyList()
-            val connected = bluetoothFactory.create(appContext).use { adapter ->
+            val peers = bluetoothFactory.create(appContext).use { adapter ->
                 if (adapter.readiness() != WirelessBluetoothReadiness.READY) return
                 adapter.devices(LIVE_DEVICE_TIMEOUT_MILLIS, policy.bluetoothEndpoint)
-                    .filter { it.connected }.map { it.address.uppercase(Locale.US) }.toSet()
             }
+            val connected = peers.filter { it.connected }.map { it.address.uppercase(Locale.US) }.toSet()
             liveAddresses += connected
+            // Android can open RFCOMM to an exact paired peer; OEM adapters still supply their own evidence.
+            val eligible = if (foreground && policy.startOnHostOpen) peers.map { it.address }.toSet() else connected
             records.mapNotNull { device ->
                 wirelessProjectionAutoStartDecision(projectionApplication.phase, device, policy.method,
-                    currentSettings.projection.isMethodEnabled(method), connected)
+                    currentSettings.projection.isMethodEnabled(method), eligible)
             }
         }
-        // A profile disconnect is not a phone disconnect while another profile remains connected.
-        synchronized(launchLock) { attemptedAddresses.retainAll(liveAddresses) }
+        synchronized(launchLock) {
+            if (userDisconnectGeneration != disconnectGeneration) return
+            // A profile disconnect is not a phone disconnect while another profile remains connected.
+            attemptedAddresses.retainAll(liveAddresses)
+        }
         // There is no automatic multi-phone priority or protocol fallback.
         val device = candidates.singleOrNull() ?: return
         val policy = registrations.wirelessAutoStartPolicy(device.method) ?: return
-        if (!synchronized(launchLock) { attemptedAddresses.add(device.bluetoothAddress) }) return
+        if (foreground && !policy.startOnHostOpen) return
         callbackExecutor.execute {
-            if (synchronized(launchLock) { userDisconnectGeneration != disconnectGeneration }) return@execute
             if (devices.devices().none { it == device } || projectionApplication.phase != ProjectionPhase.IDLE ||
                 !settings().projection.isMethodEnabled(device.method)) return@execute
+            if (foreground && (projectionApplication.userDisconnected || canStartInForeground?.invoke(device.method) != true)) return@execute
+            val canLaunch = synchronized(launchLock) {
+                if (userDisconnectGeneration != disconnectGeneration) return@synchronized false
+                val firstBluetoothAttempt = attemptedAddresses.add(device.bluetoothAddress)
+                // Android can silently block a background launch; don't let it block a foreground one.
+                foreground || firstBluetoothAttempt
+            }
+            if (!canLaunch) return@execute
             if (projectionApplication.userDisconnected && !projectionApplication.allowExplicitConnection()) return@execute
             try {
                 policy.selectDevice(appContext, device.bluetoothAddress)
                 reloadDiscovery(device.method)
+                Log.i(TAG, "Starting ${device.method} from ${if (foreground) "foreground" else "Bluetooth"}")
                 appContext.startActivity(Intent(appContext, ProjectionHostActivity::class.java)
                 .putProjectionLaunchTarget(
                     ProjectionLaunchTarget(

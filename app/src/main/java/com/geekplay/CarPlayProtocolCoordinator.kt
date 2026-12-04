@@ -195,7 +195,8 @@ internal class CarPlayProtocolCoordinator(
         usbMethod = CarPlayConnectionMethods.USB,
     )
     override val connectionPending: Boolean
-        get() = connectionStart.startRequested && !projectionApplication.userDisconnected
+        get() = connectionStart.startRequested && !projectionApplication.userDisconnected &&
+            !connectionPresenter.state.requiresAttention
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -328,6 +329,9 @@ internal class CarPlayProtocolCoordinator(
             kind = effectiveCarPlayMethodKind(),
             trigger = target.trigger,
         )
+        if (connectionPresenter.state.retryAvailable) {
+            setConnectionStage(getString(R.string.carplay_status_preparing))
+        }
         requestStartupPrerequisites()
         renderHostUi()
     }
@@ -644,7 +648,7 @@ internal class CarPlayProtocolCoordinator(
             snapshot = HostProtocolConnectionSnapshot(
                 method = sessionController.activeMethod ?: effectiveCarPlayMethod(),
                 applicationPhase = projectionApplication.phase,
-                startPending = connectionStart.startRequested && !projectionApplication.userDisconnected,
+                startPending = connectionPending,
                 hasSession = sessionController.hasConnection,
                 screenStreamActive = sessionController.screenStreamActive,
                 stopInProgress = sessionController.stopping,

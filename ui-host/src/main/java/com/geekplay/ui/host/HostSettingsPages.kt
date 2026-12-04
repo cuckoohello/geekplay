@@ -308,7 +308,7 @@ class HostSettingsPages(
                 context.getString(R.string.host_settings_auto_devices_current, device.name)
             } else device.name
             rows.addView(controls.settingRow(label, button,
-                context.getString(R.string.host_settings_auto_devices_bluetooth, device.bluetoothAddress.takeLast(5))))
+                context.getString(R.string.host_settings_auto_devices_bluetooth, device.bluetoothAddress)))
             rows.addView(View(context).apply { setBackgroundColor(controls.palette.outline) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, context.dp(1)))
         }

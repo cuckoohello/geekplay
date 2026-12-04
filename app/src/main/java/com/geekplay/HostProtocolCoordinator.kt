@@ -307,6 +307,9 @@ internal class HostStore(
     val protocolId: ProtocolId
         get() = requireDelegate().protocolId
 
+    val connectionPending: Boolean
+        get() = delegate?.connectionPending == true
+
     fun protocolRegistration(protocolId: ProtocolId): HostProtocolRegistration? =
         protocolRegistrations.registration(protocolId)
 

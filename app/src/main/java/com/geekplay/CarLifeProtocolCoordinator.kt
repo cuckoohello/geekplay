@@ -121,7 +121,8 @@ internal class CarLifeProtocolCoordinator(
         usbMethod = CarLifeConnectionMethods.USB,
     )
     override val connectionPending: Boolean
-        get() = connectionStart.startRequested && !projectionApplication.userDisconnected
+        get() = connectionStart.startRequested && !projectionApplication.userDisconnected &&
+            !connectionPresenter.state.requiresAttention
 
     private val hostUi: HostUiShell?
         get() = activity.hostStore.mountedHostUi
@@ -629,7 +630,7 @@ internal class CarLifeProtocolCoordinator(
             snapshot = HostProtocolConnectionSnapshot(
                 method = sessionController.activeMethod ?: effectiveCarLifeMethod(),
                 applicationPhase = projectionApplication.phase,
-                startPending = connectionStart.startRequested && !projectionApplication.userDisconnected,
+                startPending = connectionPending,
                 hasSession = sessionController.hasConnection,
                 screenStreamActive = sessionController.isScreenStreamActive,
                 stopInProgress = sessionController.stopInProgress,

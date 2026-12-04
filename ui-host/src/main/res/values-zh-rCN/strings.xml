@@ -1,18 +1,18 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="host_settings_auto_devices">自动连接设备</string>
-    <string name="host_settings_auto_devices_description">成功无线投屏过的设备，蓝牙连接后自动投屏</string>
+    <string name="host_settings_auto_devices_description">打开 GeekPlay 或蓝牙连接时，可自动连接成功无线投屏过的设备</string>
     <string name="host_settings_auto_devices_empty">暂无自动连接设备</string>
     <string name="host_settings_auto_devices_empty_description">手动完成一次无线投屏后，设备会自动加入</string>
     <string name="host_settings_auto_devices_carlife_description">仅记录蓝牙引导的 Wi-Fi Direct 设备，车机热点连接不记录</string>
     <string name="host_settings_auto_devices_carlife_empty_description">手动完成一次 Wi-Fi Direct 投屏后，设备会自动加入</string>
-    <string name="host_settings_auto_devices_bluetooth">蓝牙 …:%1$s</string>
+    <string name="host_settings_auto_devices_bluetooth">蓝牙 %1$s</string>
     <string name="host_settings_auto_devices_current">%1$s · 当前投屏</string>
     <string name="host_settings_auto_devices_forget">忘记</string>
     <string name="host_settings_auto_devices_forget_accessibility">忘记设备 %1$s</string>
     <string name="host_settings_auto_devices_forget_accessibility_short">忘记设备</string>
     <string name="host_settings_auto_devices_forget_title">忘记“%1$s”？</string>
-    <string name="host_settings_auto_devices_forget_message">以后蓝牙重连不再自动投屏\n不会断开当前投屏或解除系统蓝牙配对</string>
+    <string name="host_settings_auto_devices_forget_message">此设备将不再自动投屏\n不会断开当前投屏或解除系统蓝牙配对</string>
     <string name="host_settings_auto_devices_save_failed">无法保存自动连接设备，当前投屏不受影响</string>
     <string name="host_settings_auto_devices_start_failed">无法自动启动无线投屏，请打开 GeekPlay 手动连接</string>
     <string name="host_settings_auto_devices_forget_failed">无法忘记设备，自动连接记录尚未删除</string>

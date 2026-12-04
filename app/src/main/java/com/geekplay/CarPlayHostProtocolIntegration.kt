@@ -115,6 +115,7 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         override val protocolId = registration.protocolId
         override val method = CarPlayConnectionMethods.WIRELESS
         override val bluetoothEndpoint = WirelessBluetoothServiceEndpoints.ACCESSORY_CONTROL
+        override val startOnHostOpen = true
 
         override fun selectDevice(context: Context, bluetoothAddress: String) {
             CarPlayWirelessDeviceStore(context).select(CarPlayWirelessDeviceStore.CANDIDATE_ID_PREFIX + bluetoothAddress)

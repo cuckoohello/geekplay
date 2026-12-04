@@ -132,7 +132,7 @@ class WirelessProjectionAutoStartPolicyTest {
             device = com.geekplay.configuration.WirelessAutoConnectDevice("AA:BB:CC:DD:EE:01", "My phone", method),
             policyMethod = policyMethod,
             methodEnabled = allowed,
-            connectedAddresses = setOf("AA:BB:CC:DD:EE:01"),
+            eligibleAddresses = setOf("AA:BB:CC:DD:EE:01"),
         )?.method
 
     @Test fun anotherConnectedBluetoothPhoneDoesNotStartTheRememberedDevice() {

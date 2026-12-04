@@ -18,6 +18,7 @@ class ProjectionHostActivity : ComponentActivity() {
     internal lateinit var hostStore: HostStore
         private set
     private var pendingLaunchTarget: ProjectionLaunchTarget? = null
+    private var checkAutoStartOnResume = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState?.getBoolean(OPEN_SOFTWARE_UPDATES, false) == true) {
@@ -31,6 +32,8 @@ class ProjectionHostActivity : ComponentActivity() {
         val launchTarget =
             savedInstanceState?.projectionLaunchTarget()
                 ?: intent.projectionLaunchTarget()
+        checkAutoStartOnResume = savedInstanceState?.getBoolean(CHECK_AUTO_START_ON_RESTORE)
+            ?: (launchTarget?.trigger == ProjectionLaunchTrigger.USER_OPEN)
         if (savedInstanceState == null && launchTarget?.trigger in setOf(
             ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH,
         )) hostStore.projectionApplication.allowExplicitConnection()
@@ -55,9 +58,12 @@ class ProjectionHostActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val trigger = intent.projectionLaunchTarget()?.trigger
+        val target = intent.projectionLaunchTarget()
+        val trigger = target?.trigger
         if (trigger == ProjectionLaunchTrigger.WIRELESS_AUTO_START &&
-            hostStore.projectionApplication.userDisconnected) return
+            (hostStore.projectionApplication.userDisconnected || pendingLaunchTarget != null ||
+                (hostStore.connectionPending && this.intent.projectionLaunchTarget() == target))
+        ) return
         if (trigger in setOf(ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH)) {
             hostStore.projectionApplication.allowExplicitConnection()
         }
@@ -73,14 +79,15 @@ class ProjectionHostActivity : ComponentActivity() {
             )
             return
         }
-        val targetProtocol = intent.projectionLaunchTarget()?.methodKey?.protocol
+        if (trigger == ProjectionLaunchTrigger.USER_OPEN) checkAutoStartOnResume = true
+        val targetProtocol = target?.methodKey?.protocol
         if (targetProtocol != null && targetProtocol != hostStore.protocolId) {
             if (hostStore.protocolRegistration(targetProtocol) == null) return
             if (trigger == ProjectionLaunchTrigger.USER_OPEN && hostStore.projectionApplication.phase == ProjectionPhase.IDLE) {
                 hostStore.onNewIntent(intent)
                 return
             }
-            pendingLaunchTarget = intent.projectionLaunchTarget()
+            pendingLaunchTarget = target
             recreate()
             return
         }
@@ -90,8 +97,18 @@ class ProjectionHostActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::hostStore.isInitialized) {
-            (application as ProjectionHostApplication).foregroundHost = this
+            val app = application as ProjectionHostApplication
+            app.foregroundHost = this
             hostStore.onResume()
+            if (checkAutoStartOnResume) {
+                checkAutoStartOnResume = false
+                if (canAutoStartFromHome()) {
+                    app.wirelessProjectionAutoStartCoordinator.onHostOpened { method ->
+                        app.foregroundHost === this && canAutoStartFromHome() &&
+                            hostStore.connectionPermissionsGranted(method)
+                    }
+                }
+            }
         }
     }
 
@@ -102,9 +119,18 @@ class ProjectionHostActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (::hostStore.isInitialized) hostStore.onStop()
+        if (::hostStore.isInitialized) {
+            // Android may bring the existing task forward without a new launcher intent.
+            checkAutoStartOnResume = canAutoStartFromHome()
+            hostStore.onStop()
+        }
         super.onStop()
     }
+
+    private fun canAutoStartFromHome(): Boolean =
+        !isFinishing && !hostStore.settings.isEditing && !hostStore.connectionPending &&
+            pendingLaunchTarget == null && hostStore.projectionApplication.phase == ProjectionPhase.IDLE &&
+            !hostStore.projectionApplication.userDisconnected
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -135,6 +161,8 @@ class ProjectionHostActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(OPEN_SOFTWARE_UPDATES, intent.getBooleanExtra(OPEN_SOFTWARE_UPDATES, false))
+        outState.putBoolean(CHECK_AUTO_START_ON_RESTORE, ::hostStore.isInitialized &&
+            !isChangingConfigurations && canAutoStartFromHome())
         pendingLaunchTarget
             ?.let(outState::putProjectionLaunchTarget)
             ?: intent.projectionLaunchTarget()
@@ -173,6 +201,9 @@ class ProjectionHostActivity : ComponentActivity() {
         intent.removeExtra(OPEN_SOFTWARE_UPDATES)
     }
 
-    private companion object { const val OPEN_SOFTWARE_UPDATES = "com.geekplay.OPEN_SOFTWARE_UPDATES" }
+    private companion object {
+        const val OPEN_SOFTWARE_UPDATES = "com.geekplay.OPEN_SOFTWARE_UPDATES"
+        const val CHECK_AUTO_START_ON_RESTORE = "com.geekplay.CHECK_AUTO_START_ON_RESTORE"
+    }
 
 }

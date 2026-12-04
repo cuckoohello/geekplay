@@ -126,6 +126,12 @@ class HostSettingsViewContractTest {
             settings.view.layoutAt(1920, 720)
             assertTrue(settings.view.visibleText().contains(iphone.name))
             assertFalse(settings.view.visibleText().contains(androidPhone.name))
+            val address = settings.view.descendants().filterIsInstance<TextView>().single {
+                it.effectivelyVisible() && it.text.contains(iphone.bluetoothAddress)
+            }
+            assertEquals(1, address.lineCount)
+            assertEquals(0, address.layout.getEllipsisCount(0))
+            assertTrue(address.width >= kotlin.math.ceil(address.paint.measureText(address.text.toString())).toInt())
             val workspace = settings.view.findViewById<View>(R.id.host_settings_workspace)
             settings.view.findButton(viewContext.getString(R.string.host_settings_auto_devices_forget)).performClick()
             val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
@@ -144,6 +150,7 @@ class HostSettingsViewContractTest {
             settings.view.layoutAt(1920, 720)
             assertTrue(settings.view.visibleText().contains(androidPhone.name))
             assertFalse(settings.view.visibleText().contains(iphone.name))
+            assertTrue(settings.view.visibleText().contains(androidPhone.bluetoothAddress))
             assertWorkspaceWithinHorizontalBounds(settings.view, "auto-connect devices")
         } finally { settings.close() }
     }

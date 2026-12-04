@@ -72,6 +72,7 @@ internal interface HostWirelessAutoStartPolicy {
     val protocolId: ProtocolId
     val method: ConnectionMethodKey
     val bluetoothEndpoint: WirelessBluetoothEndpoint
+    val startOnHostOpen: Boolean get() = false
 
     fun selectDevice(context: Context, bluetoothAddress: String)
     fun selectedAddress(context: Context): String?

@@ -1,18 +1,18 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="host_settings_auto_devices">Auto-connect devices</string>
-    <string name="host_settings_auto_devices_description">Devices that have successfully projected wirelessly reconnect when Bluetooth connects</string>
+    <string name="host_settings_auto_devices_description">Previously used devices can reconnect when you open GeekPlay or when Bluetooth connects</string>
     <string name="host_settings_auto_devices_empty">No auto-connect devices</string>
     <string name="host_settings_auto_devices_empty_description">Complete a wireless projection manually to add the device</string>
     <string name="host_settings_auto_devices_carlife_description">Only Bluetooth-bootstrapped Wi-Fi Direct devices are recorded; head-unit hotspot connections are not</string>
     <string name="host_settings_auto_devices_carlife_empty_description">Complete a Wi-Fi Direct projection manually to add the device</string>
-    <string name="host_settings_auto_devices_bluetooth">Bluetooth …:%1$s</string>
+    <string name="host_settings_auto_devices_bluetooth">Bluetooth %1$s</string>
     <string name="host_settings_auto_devices_current">%1$s · Projecting now</string>
     <string name="host_settings_auto_devices_forget">Forget</string>
     <string name="host_settings_auto_devices_forget_accessibility">Forget device %1$s</string>
     <string name="host_settings_auto_devices_forget_accessibility_short">Forget device</string>
     <string name="host_settings_auto_devices_forget_title">Forget “%1$s”?</string>
-    <string name="host_settings_auto_devices_forget_message">This device will no longer start projection automatically when Bluetooth reconnects.\nCurrent projection and system Bluetooth pairing are unchanged.</string>
+    <string name="host_settings_auto_devices_forget_message">This device will no longer start projection automatically.\nCurrent projection and system Bluetooth pairing are unchanged.</string>
     <string name="host_settings_auto_devices_save_failed">Cannot save the auto-connect device. Current projection is unaffected.</string>
     <string name="host_settings_auto_devices_start_failed">Cannot start wireless projection automatically. Open GeekPlay to connect manually.</string>
     <string name="host_settings_auto_devices_forget_failed">Cannot forget the device. Its auto-connect record is unchanged.</string>
