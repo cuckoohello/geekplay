@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.2",
+      "releaseNotes": {
+        "en": "- Tap the projection screen to reveal a compact return arrow, or swipe down with three fingers to open connection status without disconnecting. Native system bars remain available on connection screens. Cancel, disconnect and return to projection share the same bottom action row.\n- Auto-connect device lists show complete Bluetooth addresses. Previously used wireless CarPlay devices can connect automatically when GeekPlay opens.\n- Returning from the vehicle home screen after a manual disconnect keeps projection disconnected; existing sessions are not restarted or replaced.",
+        "zh-CN": "- 投屏时点按画面唤出简洁返回箭头，或三指下滑回到连接状态页，不断开投屏。连接页面保留原车系统栏，取消、断开和返回投屏共用同一底部操作行。\n- 自动连接设备列表显示完整蓝牙地址，打开 GeekPlay 时可自动连接已成功投屏过的无线 CarPlay 设备。\n- 人工断开后，切到车机桌面再回来仍保持断开；已有投屏会话不会被重新启动或替换。"
+      }
+    },
+    {
       "versionName": "0.9.1",
       "releaseNotes": {
         "en": "- Wireless CarPlay offers automatic or PCM-only microphone input after reconnecting. E01 defaults to PCM-only, HEVC enabled, and main audio channel 3; saved choices are kept.\n- CarPlay recording and microphone testing no longer force Android communication mode. CarLife uses the standard microphone source.\n- The projection return button has a larger touch target, and the app leaves system bar backgrounds to Android.\n- Turn-by-turn data is requested only for an enabled, supported HUD. Navigation voice playback is unchanged.\n- The desktop projection widget has been removed. Connect and disconnect in GeekPlay.",
