@@ -3,6 +3,8 @@
     <string name="host_settings_auto_devices">Auto-connect devices</string>
     <string name="host_settings_auto_devices_description">Previously used devices can reconnect when you open GeekPlay or when Bluetooth connects</string>
     <string name="host_settings_auto_devices_empty">No auto-connect devices</string>
+    <string name="host_settings_auto_devices_paused">Manually disconnected. Auto-connect resumes after an explicit connection.</string>
+    <string name="host_settings_auto_devices_wireless_disabled">Wireless connection is disabled for this protocol.</string>
     <string name="host_settings_auto_devices_empty_description">Complete a wireless projection manually to add the device</string>
     <string name="host_settings_auto_devices_carlife_description">Only Bluetooth-bootstrapped Wi-Fi Direct devices are recorded; head-unit hotspot connections are not</string>
     <string name="host_settings_auto_devices_carlife_empty_description">Complete a Wi-Fi Direct projection manually to add the device</string>

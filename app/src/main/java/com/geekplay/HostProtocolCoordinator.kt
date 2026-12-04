@@ -486,6 +486,7 @@ internal class HostStore(
                 .associate { it.protocolId to it.deviceListDescription(activity) },
             autoConnectEmptyDescriptions = protocolRegistrations.wirelessAutoStartPolicies()
                 .associate { it.protocolId to it.emptyListDescription(activity) },
+            autoConnectHint = autoConnectHint(),
             activeAutoConnectDeviceAddress = connection.activeMethod
                 ?.takeIf { connection.phase == com.geekplay.ui.host.HostConnectionPhase.CONNECTED }
                 ?.let(protocolRegistrations::wirelessAutoStartPolicy)?.selectedAddress(activity),
@@ -494,6 +495,18 @@ internal class HostStore(
             canEnableNotificationControls = android.os.Build.VERSION.SDK_INT >= 33 &&
                 !wirelessPermissions.granted(listOf(android.Manifest.permission.POST_NOTIFICATIONS)),
         )
+    }
+
+    private fun autoConnectHint(): String? {
+        if (projectionApplication.userDisconnected) {
+            return activity.getString(com.geekplay.ui.host.R.string.host_settings_auto_devices_paused)
+        }
+        val devices = wirelessAutoConnectDevices.devices().filter { it.method.protocol == protocolId }
+        if (devices.isEmpty()) return null
+        if (devices.none { settings.draftProduct.projection.isMethodEnabled(it.method) }) {
+            return activity.getString(com.geekplay.ui.host.R.string.host_settings_auto_devices_wireless_disabled)
+        }
+        return null
     }
 
     /**

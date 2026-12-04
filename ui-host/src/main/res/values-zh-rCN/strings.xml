@@ -3,6 +3,8 @@
     <string name="host_settings_auto_devices">自动连接设备</string>
     <string name="host_settings_auto_devices_description">打开 GeekPlay 或蓝牙连接时，可自动连接成功无线投屏过的设备</string>
     <string name="host_settings_auto_devices_empty">暂无自动连接设备</string>
+    <string name="host_settings_auto_devices_paused">已手动断开；重新连接一次后恢复自动连接。</string>
+    <string name="host_settings_auto_devices_wireless_disabled">该协议的无线连接已关闭，自动连接不会启动。</string>
     <string name="host_settings_auto_devices_empty_description">手动完成一次无线投屏后，设备会自动加入</string>
     <string name="host_settings_auto_devices_carlife_description">仅记录蓝牙引导的 Wi-Fi Direct 设备，车机热点连接不记录</string>
     <string name="host_settings_auto_devices_carlife_empty_description">手动完成一次 Wi-Fi Direct 投屏后，设备会自动加入</string>

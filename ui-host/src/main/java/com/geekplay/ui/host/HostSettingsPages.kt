@@ -273,6 +273,9 @@ class HostSettingsPages(
             controls.metrics.sectionTitleSizeSp, controls.palette.primaryText, bold = true), row(top = 22))
         parent.addView(controls.text(state().autoConnectDescriptions.getValue(protocol),
             controls.metrics.noteSizeSp, controls.palette.secondaryText), row(top = 6))
+        state().autoConnectHint?.let { hint ->
+            parent.addView(controls.text(hint, controls.metrics.noteSizeSp, controls.palette.secondaryText), row(top = 6))
+        }
         val rows = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             tag = AutoConnectDeviceRows(protocol)

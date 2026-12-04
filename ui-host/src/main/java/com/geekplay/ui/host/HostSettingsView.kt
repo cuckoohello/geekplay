@@ -85,6 +85,7 @@ data class HostSettingsUiState(
     val autoConnectDevices: List<com.geekplay.configuration.WirelessAutoConnectDevice> = emptyList(),
     val autoConnectDescriptions: Map<com.geekplay.projection.ProtocolId, String> = emptyMap(),
     val autoConnectEmptyDescriptions: Map<com.geekplay.projection.ProtocolId, String> = emptyMap(),
+    val autoConnectHint: String? = null,
     val activeAutoConnectDeviceAddress: String? = null,
     val appUpdate: HostAppUpdateUiState = HostAppUpdateUiState(),
 )
