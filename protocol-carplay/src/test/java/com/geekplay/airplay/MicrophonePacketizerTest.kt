@@ -82,10 +82,10 @@ class MicrophonePacketizerTest {
     }
 
     @Test
-    fun opusCaptureFramesFollowNegotiatedRate() {
-        fun config(rate: Int) = MicrophoneConfig(
-            audioType = "default",
-            sampleRate = rate,
+    fun opusCaptureStaysAt48kWhileTheRtpClockFollowsTheNegotiatedFormat() {
+        fun config(clockRate: Int) = MicrophoneConfig(
+            audioType = "speechRecognition",
+            sampleRate = 48_000,
             channels = 1,
             payloadType = 100,
             frameMillis = 20,
@@ -93,11 +93,13 @@ class MicrophonePacketizerTest {
             port = 12345,
             key = ByteArray(32),
             codec = AudioCodecKind.OPUS,
+            opusClockRate = clockRate,
         )
 
-        assertEquals(320, config(16_000).samplesPerPacket)
-        assertEquals(640, config(16_000).frameBytes)
-        assertEquals(480, config(24_000).samplesPerPacket)
-        assertEquals(960, config(48_000).samplesPerPacket)
+        assertEquals(960, config(16_000).samplesPerPacket)
+        assertEquals(1_920, config(16_000).frameBytes)
+        assertEquals(320, config(16_000).rtpSamplesPerPacket)
+        assertEquals(480, config(24_000).rtpSamplesPerPacket)
+        assertEquals(960, config(48_000).rtpSamplesPerPacket)
     }
 }

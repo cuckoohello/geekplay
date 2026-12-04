@@ -57,12 +57,8 @@ internal class HostSettingsController(
         draft = SettingsDocument(product, protocol)
     }
 
-    fun beginEdit(systemPolicy: com.geekplay.vehicle.audio.NavigationAudioPolicy? = null) {
+    fun beginEdit() {
         check(baseline == null) { "Host settings transaction is already open" }
-        if (systemPolicy != null) {
-            val product = current.product
-            current = current.copy(product = product.copy(audio = product.audio.copy(navigationAudioPolicy = systemPolicy)))
-        }
         baseline = current
         draft = current
     }

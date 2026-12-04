@@ -8,26 +8,6 @@ import org.junit.Test
 
 class GenerateHeadUnitProfilesTaskTest {
     @Test
-    fun microphoneDefaultsPreserveBothChoicesAndRejectInvalidDeclarations() {
-        for (pcmOnly in listOf(true, false)) {
-            val json = VALID_SCHEMA.replace("\"display\": {",
-                "\"microphone\": {\"wirelessPcmOnlyByDefault\": $pcmOnly}, \"display\": {")
-            val schema = HeadUnitProfileSchemaParser.parse(json)
-            assertEquals(pcmOnly, schema.models.single().facts.microphone?.wirelessPcmOnlyByDefault)
-            val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", schema)
-            assertTrue("HeadUnitMicrophoneProfile(wirelessPcmOnlyByDefault = $pcmOnly)" in generated)
-        }
-        assertEquals(null, HeadUnitProfileSchemaParser.parse(VALID_SCHEMA).models.single().facts.microphone)
-        for (invalid in listOf("{}", "{\"wirelessPcmOnlyByDefault\": \"true\"}",
-            "{\"wirelessPcmOnlyByDefault\": null}", "{\"wirelessPcmOnlyByDefault\": true, \"unknown\": false}")) {
-            assertThrows(GradleException::class.java) {
-                HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace("\"display\": {",
-                    "\"microphone\": $invalid, \"display\": {"))
-            }
-        }
-    }
-
-    @Test
     fun audioSchemaUsesPublicRoutesWithZeroToNineteenChannelsAndOptionalFocus() {
         val json = VALID_SCHEMA.replace("\"display\": {", "\"audio\": {\"navigation\": {\"channel\": 0}, \"assistant\": {\"channel\": 19, \"requestFocus\": true}}, \"display\": {")
         val audio = requireNotNull(HeadUnitProfileSchemaParser.parse(json).models.single().facts.audio)
@@ -95,7 +75,7 @@ class GenerateHeadUnitProfilesTaskTest {
             schema = schema,
         )
 
-        assertEquals(5, schema.schemaVersion)
+        assertEquals(6, schema.schemaVersion)
         assertEquals("maker", schema.manufacturers.single().id)
         assertTrue(generated.contains("internal object GeneratedProfiles"))
         assertTrue(generated.contains("HeadUnitProfileId(\"maker.model.firmware\")"))
@@ -156,8 +136,8 @@ class GenerateHeadUnitProfilesTaskTest {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(
                 VALID_SCHEMA.replace(
-                    "\"schemaVersion\": 5,",
-                    "\"schemaVersion\": 5, \"unexpectedAlias\": true,",
+                    "\"schemaVersion\": 6,",
+                    "\"schemaVersion\": 6, \"unexpectedAlias\": true,",
                 ),
             )
         }
@@ -268,7 +248,7 @@ class GenerateHeadUnitProfilesTaskTest {
 
         val VALID_SCHEMA = """
             {
-              "schemaVersion": 5,
+              "schemaVersion": 6,
               "manufacturers": [
                 {
                   "id": "maker",

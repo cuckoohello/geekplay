@@ -183,13 +183,17 @@ internal class HostStore(
     val headUnitNetworkFactory = composition.headUnitNetworkFactory
     val networkPolicy = composition.networkPolicy
     private val navigationAudioAdapter = composition.navigationAudioAdapter
+    private val navigationHardwareDuckingSupported =
+        headUnitProfile?.declaredCapabilities?.contains(
+            com.geekplay.vehicle.HeadUnitCapability.OEM_NAVIGATION_MIXING,
+        ) == true && navigationAudioAdapter.supportsPolicyReadback
     private val hudSupported = composition.hudSupported
 
     private var navigationMixingReadback: com.geekplay.ui.host.HostNavigationMixingReadback? = null
 
     fun beginSettingsEdit() {
         refreshNavigationMixingReadback()
-        settings.beginEdit(navigationMixingReadback?.policy)
+        settings.beginEdit()
     }
 
     private fun refreshNavigationMixingReadback() {
@@ -458,6 +462,7 @@ internal class HostStore(
             settingsProtocol = protocolId,
             hotspotSummary = hotspotSummary,
             navigationMixingReadback = navigationMixingReadback,
+            navigationHardwareDuckingSupported = navigationHardwareDuckingSupported,
             audioChannelSample = support.audioChannelSample,
             microphone = microphoneUiState(protocolUiState.usesHostAudioOutput),
             headUnitInfo = deviceInfo,

@@ -83,6 +83,7 @@ class AndroidMediaSink(
             Thread(runnable, "projection-audio-retention").apply { isDaemon = true }
         }
     private val microphoneUplinks = ConcurrentHashMap<Int, Closeable>()
+    private val mediaDucking = MediaDucking { message -> Log.i(TAG, message) }
     private val videoRecoveryHandlers = ConcurrentHashMap<Int, () -> Boolean>()
     private val pendingVideoCodec = ConcurrentHashMap<Int, VideoCodec>()
     private val videoDecoderFailureListener =
@@ -184,6 +185,7 @@ class AndroidMediaSink(
             start()
         }
         val role = streamRoles.audioRole(type, format)
+        if (role == AudioStreamRole.MAIN_MEDIA) mediaDucking.reset()
         speechFocus.start(type, role)
         if (role == AudioStreamRole.NAVIGATION) {
             setNavigationAudioActive(true)
@@ -199,6 +201,12 @@ class AndroidMediaSink(
     override fun onAudioStopped(type: Int) {
         if (closed) return
         speechFocus.stop(type)
+        if (
+            audioRenderers[type]?.role == AudioStreamRole.MAIN_MEDIA ||
+            streamRoles.audioRole(type, null) == AudioStreamRole.MAIN_MEDIA
+        ) {
+            mediaDucking.reset()
+        }
         if (
             audioRenderers[type]?.role == AudioStreamRole.NAVIGATION ||
             streamRoles.audioRole(type, null) == AudioStreamRole.NAVIGATION
@@ -247,10 +255,29 @@ class AndroidMediaSink(
         microphoneUplinks.remove(type)?.close()
     }
 
+    override fun onAudioDuck(ducked: Boolean, params: Map<String, Any?>) {
+        if (resolvedNavigationPlan(navigationAudioOutputPlan).ducking !=
+            com.geekplay.vehicle.audio.NavigationAudioPolicy.SOFTWARE
+        ) {
+            return
+        }
+        val now = System.nanoTime()
+        if (ducked) {
+            val request = AudioDuckRequest.duck(params)
+            mediaDucking.duck(request, now)
+            Log.i(TAG, "audio media ducked level=${request.level} rampMs=${request.rampMillis}")
+        } else {
+            val request = AudioDuckRequest.unduck(params)
+            mediaDucking.unduck(request, now)
+            Log.i(TAG, "audio media unducked rampMs=${request.rampMillis}")
+        }
+    }
+
     @Synchronized
     fun close() {
         if (closed) return
         setNavigationAudioActive(false)
+        mediaDucking.reset()
         speechFocus.close()
         screenStreamActiveChanged.set(null)
         synchronized(videoDecoders) {
@@ -312,6 +339,7 @@ class AndroidMediaSink(
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor = mediaMetricsMonitor,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
+            mediaDucking = mediaDucking,
         ).also {
             audioRenderers[type] = it
         }
@@ -1255,6 +1283,7 @@ private class AudioRenderer(
     private val mainMediaAudioBufferDurationMs: Int,
     mediaMetricsMonitor: MediaMetricsMonitor?,
     diagnosticLoggingEnabled: Boolean,
+    private val mediaDucking: MediaDucking,
 ) : Closeable {
     private val queue = PooledAudioPacketQueue(MAX_QUEUED_PACKETS)
     private val retentionGate = AudioRetentionGate()
@@ -1749,13 +1778,23 @@ private class AudioRenderer(
 
     private fun writePcm(source: ByteBuffer) {
         val track = track ?: return
-        val data = if (!fadeApplied) {
+        var data = if (!fadeApplied) {
             fadeApplied = true
             Pcm16Buffer.fadeIn(source, maxOf(1, format.sampleRate / 100))
         } else {
             source
         }
         val length = data.remaining()
+        if (bufferedMainMedia && length > 0) {
+            val now = System.nanoTime()
+            val blockNanos = length.toLong() * 1_000_000_000L /
+                (format.sampleRate.toLong() * frameBytes)
+            val startGain = mediaDucking.gain(now)
+            val endGain = mediaDucking.gain(now + blockNanos)
+            if (startGain < 1f || endGain < 1f) {
+                data = Pcm16Buffer.scale(data, startGain, endGain, frameBytes)
+            }
+        }
         if (!firstPcmLogged && length > 0) {
             firstPcmLogged = true
             Log.i(

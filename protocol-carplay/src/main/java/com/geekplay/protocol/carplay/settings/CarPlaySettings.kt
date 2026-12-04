@@ -17,11 +17,6 @@ enum class CarPlayDock {
     BOTTOM,
 }
 
-enum class WirelessMicrophoneEncoding {
-    AUTOMATIC,
-    PCM_ONLY,
-}
-
 data class CarPlaySettings(
     val displayScaleTenths: Int = DEFAULT_DISPLAY_SCALE_TENTHS,
     val hevcEnabled: Boolean = true,
@@ -29,7 +24,6 @@ data class CarPlaySettings(
     val advancedAudioChannelMapping: Boolean = false,
     val carBluetoothAudioEnabled: Boolean = false,
     val audioPacketCaptureEnabled: Boolean = false,
-    val wirelessMicrophoneEncoding: WirelessMicrophoneEncoding = WirelessMicrophoneEncoding.AUTOMATIC,
     val manufacturer: String = DEFAULT_MANUFACTURER,
     val model: String = DEFAULT_MODEL,
     val oemLabel: String = DEFAULT_OEM_LABEL,

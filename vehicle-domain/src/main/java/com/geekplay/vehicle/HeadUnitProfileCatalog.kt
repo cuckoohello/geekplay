@@ -19,7 +19,6 @@ class HeadUnitProfileFacts(
     capabilities: Set<HeadUnitCapability> = emptySet(),
     val audio: HeadUnitFact<com.geekplay.vehicle.audio.AudioOutputSettings> = HeadUnitFact.Inherit,
     val video: HeadUnitFact<HeadUnitVideoProfile> = HeadUnitFact.Inherit,
-    val microphone: HeadUnitFact<HeadUnitMicrophoneProfile> = HeadUnitFact.Inherit,
 ) {
     val capabilities: Set<HeadUnitCapability> =
         Collections.unmodifiableSet(LinkedHashSet(capabilities))
@@ -223,7 +222,6 @@ class ProductHeadUnitProfileCatalog(
             vehicle = layers.resolve(null, HeadUnitProfileFacts::vehicle),
             audio = layers.resolve(com.geekplay.vehicle.audio.AudioOutputSettings(), HeadUnitProfileFacts::audio),
             video = layers.resolve(HeadUnitVideoProfile(), HeadUnitProfileFacts::video),
-            microphone = layers.resolve(HeadUnitMicrophoneProfile(), HeadUnitProfileFacts::microphone),
         )
     }
 }

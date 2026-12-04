@@ -41,6 +41,7 @@ interface AirPlayMediaHandler {
     fun onAudio(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Map<String, Any?>? = null
     fun onDataStream(session: AirPlaySession, stream: Map<String, Any?>): Map<String, Any?>? = null
     fun onFeedback(session: AirPlaySession): Map<String, Any?>? = null
+    fun onAudioDuck(session: AirPlaySession, ducked: Boolean, params: Map<String, Any?>) {}
     fun onTeardown(session: AirPlaySession, type: Int) {}
     fun onSessionClosed(session: AirPlaySession) {}
     fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {}
@@ -88,7 +89,6 @@ class AirPlaySession(
     val host: String = socket.inetAddress?.hostAddress ?: ""
     val localAddress: InetAddress? = socket.localAddress
     internal val isWireless: Boolean = config.wirelessAudio
-    internal val requiresPcmMicrophone: Boolean = isWireless && !config.microphoneOpusEnabled
     private val peerAddress: InetAddress? = socket.inetAddress
     internal val remoteAddress: InetAddress?
         get() = (socket.remoteSocketAddress as? InetSocketAddress)?.address
@@ -591,6 +591,10 @@ class AirPlaySession(
         val type = string(body["type"])
         val params = asMap(body["params"]) ?: emptyMap()
         debugLog("airplay command type=$type keys=${params.keys.sorted()}")
+        when (type) {
+            "duckAudio" -> media.onAudioDuck(this, true, params)
+            "unduckAudio" -> media.onAudioDuck(this, false, params)
+        }
         if (type == "modesChanged") {
             val resources = (params["resources"] as? List<*>)
                 ?.mapNotNull(::asMap)

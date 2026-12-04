@@ -104,7 +104,7 @@ class CarPlaySessionTest {
         try {
             session.start()
             runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
-            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
+            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.HARDWARE))
             assertTrue(runtime.navigationRoutes.isEmpty())
         } finally {
             session.closeAndAwait(1000)
@@ -137,10 +137,10 @@ class CarPlaySessionTest {
         )
         try {
             session.start()
-            assertFalse(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
+            assertFalse(session.updateNavigationAudioPolicy(NavigationAudioPolicy.HARDWARE))
             runtime.uiListener.onSessionActive(uninitializedAirPlaySession())
-            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.DUCK))
-            assertEquals(listOf(NavigationAudioPolicy.DUCK), calls)
+            assertTrue(session.updateNavigationAudioPolicy(NavigationAudioPolicy.HARDWARE))
+            assertEquals(listOf(NavigationAudioPolicy.HARDWARE), calls)
             assertEquals(listOf(route), runtime.navigationRoutes)
             assertEquals(listOf("start"), runtime.lifecycleEvents)
         } finally {

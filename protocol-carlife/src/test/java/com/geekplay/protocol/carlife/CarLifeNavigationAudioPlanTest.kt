@@ -23,7 +23,7 @@ class CarLifeNavigationAudioPlanTest {
             request = CarLifeLaunchRequest(
                 connectionMethod = CarLifeConnectionMethods.HOTSPOT,
                 displaySize = DisplaySize(1_280, 720),
-                navigationAudioPolicy = NavigationAudioPolicy.DUCK,
+                navigationAudioPolicy = NavigationAudioPolicy.HARDWARE,
                 wirelessEndpointProvider = object : CarLifeWirelessEndpointProvider {
                     override fun awaitPhoneAddress(
                         onStatus: (CarLifeStatus) -> Unit,
@@ -41,6 +41,6 @@ class CarLifeNavigationAudioPlanTest {
             },
         )
 
-        assertEquals(listOf(NavigationAudioPolicy.DUCK), applied)
+        assertEquals(listOf(NavigationAudioPolicy.HARDWARE), applied)
     }
 }

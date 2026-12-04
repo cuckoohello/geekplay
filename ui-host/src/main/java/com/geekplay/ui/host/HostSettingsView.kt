@@ -75,6 +75,8 @@ data class HostSettingsUiState(
     val hudSupported: Boolean = false,
     val canEnableNotificationControls: Boolean = false,
     val navigationMixingReadback: HostNavigationMixingReadback? = null,
+    /** True only when the matched profile declares OEM navigation mixing and its adapter can read it. */
+    val navigationHardwareDuckingSupported: Boolean = false,
     val audioChannelSample: HostAudioChannelSampleUiState = HostAudioChannelSampleUiState(),
     val microphone: HostMicrophoneTestUiState = HostMicrophoneTestUiState(),
     val headUnitInfo: HostHeadUnitInfo? = null,

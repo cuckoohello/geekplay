@@ -5,7 +5,9 @@ import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionSettings
+import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
+import com.geekplay.vehicle.audio.NavigationAudioPolicy
 
 internal fun compileHeadUnitProductSettingsDefaults(
     profile: HeadUnitProfile,
@@ -13,7 +15,15 @@ internal fun compileHeadUnitProductSettingsDefaults(
 ): ProductSettings =
     ProductSettings(
         projection = projection,
-        audio = com.geekplay.configuration.ProjectionAudioSettings(outputs = profile.audio),
+        audio = com.geekplay.configuration.ProjectionAudioSettings(
+            navigationAudioPolicy =
+                if (HeadUnitCapability.OEM_NAVIGATION_MIXING in profile.declaredCapabilities) {
+                    NavigationAudioPolicy.HARDWARE
+                } else {
+                    NavigationAudioPolicy.MIX
+                },
+            outputs = profile.audio,
+        ),
         host = HostSettings(
             appearance =
                 if (profile.presentation.defaultDarkAppearance) {

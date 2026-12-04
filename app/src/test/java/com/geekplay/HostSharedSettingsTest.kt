@@ -253,21 +253,21 @@ class HostSharedSettingsTest {
         HostStore(activity.get(), composition.copy(projectionApplication = application, settingsStore = persistence)).use { store ->
             store.settings.beginEdit()
             val connected = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)
-            val duck = HostSettingsCommand.ChangeAudio(ProjectionAudioSettings(NavigationAudioPolicy.DUCK))
+            val duck = HostSettingsCommand.ChangeAudio(ProjectionAudioSettings(NavigationAudioPolicy.HARDWARE))
             val mix = HostSettingsCommand.ChangeAudio(ProjectionAudioSettings(NavigationAudioPolicy.MIX))
 
             assertTrue(application.start(Request(carPlay.connectionMethod)) is StartProjectionResult.Started)
             assertTrue(store.applySettingsCommand(duck, connected) { error("unexpected rejection: $it") })
             assertTrue(store.applySettingsCommand(duck, connected) { error("unexpected rejection: $it") })
-            assertEquals(listOf(NavigationAudioPolicy.DUCK), carPlay.applied)
+            assertEquals(listOf(NavigationAudioPolicy.HARDWARE), carPlay.applied)
             assertTrue(store.persistSettingsDraft())
-            assertEquals(NavigationAudioPolicy.DUCK, persistence.load().product.audio.navigationAudioPolicy)
+            assertEquals(NavigationAudioPolicy.HARDWARE, persistence.load().product.audio.navigationAudioPolicy)
             application.stopProtocol(carPlay.protocolId, 0)
 
             assertTrue(application.start(Request(carLife.connectionMethod)) is StartProjectionResult.Started)
             carLife.allowOverride = false
             assertFalse(store.applySettingsCommand(mix, connected) { error("unexpected rejection: $it") })
-            assertEquals(NavigationAudioPolicy.DUCK, store.settings.draftProduct.audio.navigationAudioPolicy)
+            assertEquals(NavigationAudioPolicy.HARDWARE, store.settings.draftProduct.audio.navigationAudioPolicy)
             carLife.allowOverride = true
             assertTrue(store.applySettingsCommand(mix, connected) { error("unexpected rejection: $it") })
             assertEquals(listOf(NavigationAudioPolicy.MIX), carLife.applied)

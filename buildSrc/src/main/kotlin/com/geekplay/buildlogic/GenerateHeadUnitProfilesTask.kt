@@ -105,12 +105,9 @@ internal data class HeadUnitProfileSchema(
         val vehicle: Vehicle? = null,
         val audio: Audio? = null,
         val video: Video? = null,
-        val microphone: Microphone? = null,
     )
 
     data class Video(val hevcEnabledByDefault: Boolean)
-
-    data class Microphone(val wirelessPcmOnlyByDefault: Boolean)
 
     data class Audio(
         val media: Int? = null,
@@ -333,7 +330,6 @@ internal object HeadUnitProfileSchemaParser {
             "vehicle",
             "audio",
             "video",
-            "microphone",
         )
         return HeadUnitProfileSchema.Facts(
             display = node["display"]?.let { parseDisplay(it, "$path.display") },
@@ -360,12 +356,6 @@ internal object HeadUnitProfileSchemaParser {
                 fields.requireOnly("$path.video", "hevcEnabledByDefault")
                 HeadUnitProfileSchema.Video(fields.optionalBoolean("hevcEnabledByDefault", "$path.video")
                     ?: throw GradleException("$path.video.hevcEnabledByDefault is required"))
-            },
-            microphone = node["microphone"]?.let {
-                val fields = it.objectValue("$path.microphone")
-                fields.requireOnly("$path.microphone", "wirelessPcmOnlyByDefault")
-                HeadUnitProfileSchema.Microphone(fields.optionalBoolean("wirelessPcmOnlyByDefault", "$path.microphone")
-                    ?: throw GradleException("$path.microphone.wirelessPcmOnlyByDefault is required"))
             },
         )
     }
@@ -657,7 +647,7 @@ internal object HeadUnitProfileSchemaParser {
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
 
-    private const val CURRENT_SCHEMA_VERSION = 5
+    private const val CURRENT_SCHEMA_VERSION = 6
     private val ID = Regex("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?")
     private val PROFILE_ID = Regex("[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?")
     private val ORIENTATIONS = setOf("ADAPTIVE", "FIXED_LANDSCAPE", "FIXED_PORTRAIT")
@@ -686,7 +676,6 @@ internal object HeadUnitProfileKotlinGenerator {
         appendLine("import com.geekplay.vehicle.audio.AudioOutputSettings")
         appendLine("import com.geekplay.vehicle.audio.AudioOutputRoute")
         appendLine("import com.geekplay.vehicle.HeadUnitVideoProfile")
-        appendLine("import com.geekplay.vehicle.HeadUnitMicrophoneProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitCapability")
         appendLine("import com.geekplay.vehicle.HeadUnitDisplayProfile")
         appendLine("import com.geekplay.vehicle.HeadUnitFact")
@@ -902,11 +891,6 @@ internal object HeadUnitProfileKotlinGenerator {
         facts.video?.let { video ->
             appendLine("${indent}    video = HeadUnitFact.Override(")
             appendLine("${indent}        HeadUnitVideoProfile(hevcEnabledByDefault = ${video.hevcEnabledByDefault}),")
-            appendLine("${indent}    ),")
-        }
-        facts.microphone?.let { microphone ->
-            appendLine("${indent}    microphone = HeadUnitFact.Override(")
-            appendLine("${indent}        HeadUnitMicrophoneProfile(wirelessPcmOnlyByDefault = ${microphone.wirelessPcmOnlyByDefault}),")
             appendLine("${indent}    ),")
         }
         facts.vehicle?.let { status ->

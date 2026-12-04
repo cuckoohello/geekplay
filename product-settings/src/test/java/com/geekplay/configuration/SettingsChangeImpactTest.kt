@@ -204,7 +204,7 @@ class SettingsChangeImpactTest {
     fun sharedNavigationAudioPolicyUsesALiveUpdateInsteadOfRestart() {
         val previous = testProductSettings()
         val next = previous.copy(
-            audio = ProjectionAudioSettings(NavigationAudioPolicy.DUCK),
+            audio = ProjectionAudioSettings(NavigationAudioPolicy.HARDWARE),
         )
 
         assertFalse(evaluateSettingsChange(previous, next).restartProjection)

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "manufacturers": [
     {
       "id": "geely",
@@ -55,9 +55,6 @@
       "facts": {
         "video": {
           "hevcEnabledByDefault": true
-        },
-        "microphone": {
-          "wirelessPcmOnlyByDefault": true
         },
         "display": {
           "widthPixels": 1920,

@@ -38,6 +38,7 @@ import com.geekplay.ui.host.HostProtocolSettingsContributionCatalog
 import com.geekplay.ui.host.HostSafeAreaEditorUiState
 import com.geekplay.ui.host.HostSafeAreaEditorView
 import com.geekplay.ui.host.HostSettingsCommand
+import com.geekplay.ui.host.HostSettingsDynamicView
 import com.geekplay.ui.host.HostSettingsUiState
 import com.geekplay.ui.host.HostSettingsView
 import com.geekplay.ui.host.HostVehicleCommand
@@ -59,39 +60,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26], application = android.app.Application::class)
 class GeekPlaySettingsDesignTest {
     private val size = DisplaySize(1920, 720)
-
-    @Test
-    fun microphoneEncodingSelectorUpdatesInPlaceAndIsAbsentForCarLife() {
-        withSettings { context, view, commands ->
-            view.open("SOUND", "microphone")
-            val initial = state(context)
-            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
-            val spinner = view.view.descendants().filterIsInstance<Spinner>().single { it.contentDescription == label }
-            assertEquals("自动（PCM / Opus）", spinner.selectedItem.toString())
-            spinner.setSelection(1)
-            shadowOf(Looper.getMainLooper()).idle()
-            val change = commands.filterIsInstance<HostSettingsCommand.ChangeProtocolSettings>().last().change
-            val settings = initial.protocolSettings.applying(change)
-            assertEquals(com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding.PCM_ONLY,
-                settings.require(CarPlaySettings.KEY).wirelessMicrophoneEncoding)
-            view.render(initial.copy(protocolSettings = settings))
-            view.view.layoutAt(size)
-            assertEquals("仅 PCM", view.view.descendants().filterIsInstance<Spinner>()
-                .single { it.contentDescription == label }.selectedItem.toString())
-        }
-        withSettings(state = { state(it).copy(settingsProtocol = ProtocolId("carlife")) }) { context, view, _ ->
-            view.open("SOUND", "microphone")
-            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
-            assertFalse(view.view.texts().contains(label))
-            assertTrue(view.view.descendants().filterIsInstance<Spinner>().none { it.contentDescription == label })
-        }
-        withSettings(state = { state(it).copy(connection = state(it).connection.copy(
-            phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)) }) { context, view, _ ->
-            view.open("SOUND", "microphone")
-            val label = context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_microphone_encoding)
-            assertFalse(view.view.descendants().filterIsInstance<Spinner>().single { it.contentDescription == label }.isEnabled)
-        }
-    }
 
     @Test
     fun audioChannelPickerOffersZeroToNineteenAndKeepsTheVolumeReminderVisible() = withSettings { context, view, commands ->
@@ -288,14 +256,61 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
+    fun navigationMixingOffersSoftwareAndHardwareWhenSupported() {
+        withSettings { context, view, commands ->
+            view.open("SOUND", "audio-mixing")
+            val buttons = view.view.findViewWithTag<View>(HostSettingsDynamicView.NAVIGATION_DUCKING)
+                ?.descendants()?.filterIsInstance<Button>()?.toList().orEmpty()
+            assertEquals(
+                listOf(
+                    context.getString(HostR.string.host_settings_navigation_ducking_mix),
+                    context.getString(HostR.string.host_settings_navigation_ducking_software),
+                    context.getString(HostR.string.host_settings_navigation_ducking_hardware),
+                ),
+                buttons.map { it.text.toString() },
+            )
+            assertTrue(buttons.all { it.isEnabled })
+            buttons.single {
+                it.text == context.getString(HostR.string.host_settings_navigation_ducking_software)
+            }.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                NavigationAudioPolicy.SOFTWARE,
+                commands.filterIsInstance<HostSettingsCommand.ChangeAudio>().last().value.navigationAudioPolicy,
+            )
+        }
+    }
+
+    @Test
+    fun navigationMixingHidesHardwareWhenTheProfileDoesNotDeclareIt() {
+        withSettings(
+            state = {
+                state(it).copy(
+                    navigationMixingReadback = null,
+                    navigationHardwareDuckingSupported = false,
+                )
+            },
+        ) { context, view, _ ->
+            view.open("SOUND", "audio-mixing")
+            val hardwareLabel = context.getString(HostR.string.host_settings_navigation_ducking_hardware)
+            val buttons = view.view.findViewWithTag<View>(HostSettingsDynamicView.NAVIGATION_DUCKING)
+                ?.descendants()?.filterIsInstance<Button>()?.toList().orEmpty()
+            assertTrue(buttons.isNotEmpty())
+            assertTrue(buttons.none { it.text == hardwareLabel })
+        }
+    }
+
+    @Test
     fun connectedAudioPageLocksBufferingButKeepsNavigationMixingEditable() {
         withSettings(state = { state(it).copy(connection = state(it).connection.copy(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)) }) { context, view, _ ->
             view.open("SOUND", "audio-mixing")
             val buffer = view.view.descendants().filterIsInstance<Spinner>().single()
-            val duck = view.view.descendants().filterIsInstance<Switch>().single()
+            val modes = view.view.findViewWithTag<View>(HostSettingsDynamicView.NAVIGATION_DUCKING)
+                ?.descendants()?.filterIsInstance<Button>()?.toList().orEmpty()
             assertFalse(buffer.isEnabled)
-            assertTrue(duck.isEnabled)
-            assertTrue(view.view.texts().contains(context.getString(HostR.string.host_settings_mix_confirmed)))
+            assertTrue(modes.isNotEmpty())
+            assertTrue(modes.all { it.isEnabled })
+            assertTrue(view.view.texts().contains(context.getString(HostR.string.host_settings_navigation_readback_hardware_off)))
         }
     }
 
@@ -305,7 +320,10 @@ class GeekPlaySettingsDesignTest {
             view.open("SOUND", "audio-mixing")
             assertNull(view.view.findViewWithTag<View>("microphone"))
             assertFalse(view.view.descendants().filterIsInstance<Spinner>().single().isEnabled)
-            assertFalse(view.view.descendants().filterIsInstance<Switch>().single().isEnabled)
+            val modes = view.view.findViewWithTag<View>(HostSettingsDynamicView.NAVIGATION_DUCKING)
+                ?.descendants()?.filterIsInstance<Button>()?.toList().orEmpty()
+            assertTrue(modes.isNotEmpty())
+            assertTrue(modes.none { it.isEnabled })
             assertTrue(view.view.texts().contains(context.getString(HostR.string.host_settings_host_audio_unused)))
         }
     }
@@ -569,6 +587,7 @@ class GeekPlaySettingsDesignTest {
             hotspotSummary = "Not prepared", manualHotspotError = null, headUnitHotspotNeedsCredentials = false, hudSupported = true,
             daytimeRunningLight = HostDaytimeRunningLightUiState(supported = true, enabled = true, status = HostDaytimeRunningLightStatus.READY),
             navigationMixingReadback = HostNavigationMixingReadback(NavigationAudioPolicy.MIX),
+            navigationHardwareDuckingSupported = true,
             projectionControllerMaintenance = HostProjectionControllerMaintenanceUiState(supported = true, status = "Not inspected"),
             appVersionName = "2.0.0", canExitApplication = true, connection = HostConnectionUiState(capabilities = capabilities),
         )

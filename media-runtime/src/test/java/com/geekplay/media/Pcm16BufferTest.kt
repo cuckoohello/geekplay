@@ -50,4 +50,42 @@ class Pcm16BufferTest {
         assertSame(data, faded)
         assertArrayEquals(byteArrayOf(0x08, 0, 0x20, 0), data.array())
     }
+
+    @Test
+    fun scaleAppliesALinearRampAcrossTheWindow() {
+        val data = ByteBuffer.wrap(
+            byteArrayOf(
+                0, 0,
+                (1_000 and 0xff).toByte(), (1_000 shr 8).toByte(),
+                (2_000 and 0xff).toByte(), (2_000 shr 8).toByte(),
+                (3_000 and 0xff).toByte(), (3_000 shr 8).toByte(),
+            ),
+        )
+
+        Pcm16Buffer.scale(data, startGain = 0.5f, endGain = 1f, frameBytes = 2)
+
+        val samples = (0 until 4).map { index ->
+            val at = index * 2
+            (data.get(at).toInt() and 0xff) or (data.get(at + 1).toInt() shl 8)
+        }
+        assertEquals(listOf(0, 625, 1_500, 2_625), samples)
+    }
+
+    @Test
+    fun scaleCopiesReadOnlyInputAndPreservesItsWindow() {
+        val sourceBytes = byteArrayOf(7, 7, 0x10, 0, 0x20, 0, 7)
+        val source = ByteBuffer.wrap(sourceBytes).apply {
+            position(2)
+            limit(6)
+        }.asReadOnlyBuffer()
+
+        val scaled = Pcm16Buffer.scale(source, startGain = 0.5f, endGain = 0.5f, frameBytes = 2)
+        val actual = ByteArray(scaled.remaining())
+        scaled.get(actual)
+
+        assertFalse(scaled.isReadOnly)
+        assertArrayEquals(byteArrayOf(0x08, 0, 0x10, 0), actual)
+        assertEquals(2, source.position())
+        assertArrayEquals(byteArrayOf(7, 7, 0x10, 0, 0x20, 0, 7), sourceBytes)
+    }
 }

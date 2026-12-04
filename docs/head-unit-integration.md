@@ -29,23 +29,6 @@ available to turn it off; saved user choices are preserved and the AirPlay/media
 plan follows them. Software HEVC retains its existing Android-version requirement.
 H.264 and CarLife video behavior are unchanged.
 
-## Microphone defaults
-
-Catalog schema 5 adds the optional `facts.microphone` group. When present,
-`wirelessPcmOnlyByDefault` must be a boolean. E01 declares
-`"microphone": { "wirelessPcmOnlyByDefault": true }` at model scope. The group
-follows manufacturer -> platform -> model -> variant inheritance; omitting it
-keeps the protocol default, and `false` selects automatic negotiation.
-
-CarPlay maps this preference to its existing wireless microphone encoding setting:
-fresh E01 settings use `PCM_ONLY`, while other shipped profiles keep `AUTOMATIC`.
-Saved user choices remain authoritative, including an explicit `AUTOMATIC` choice.
-In PCM-only mode, CarPlay advertises only PCM microphone input and skips an Opus
-microphone request without rejecting the playback stream. Wired CarPlay,
-music/navigation output formats and CarLife behavior are unchanged.
-This build-time catalog change does not change the persisted settings schema or
-add a migration.
-
 ## Shared audio defaults and user choices
 
 The catalog uses the same role model as the public `audio_outputs` settings:
@@ -73,11 +56,13 @@ media, navigation TTS, and voice recognition, so it uses the assistant configura
 for voice recognition and has no separate phone-output stream.
 
 `requestFocus` permits the role's strategy to request focus while active. It does
-not request focus unconditionally. Standard Android navigation requests MAY_DUCK
-only for DUCK; MIX never requests it. GKUI navigation supplies a MAY_DUCK hint for
-both modes because its audio policy uses focus to identify navigation. The common
-switch filters that hint. `NAVI_MIX_SWITCH` write/readback stays inside the GKUI
-Adapter and controls mixing versus ducking; focus alone does not prove the system
+not request focus unconditionally. Standard Android navigation never requests
+focus: `MIX` leaves media alone, `SOFTWARE` lowers it in GeekPlay, and `HARDWARE`
+falls back to `SOFTWARE` because the standard path has no OEM mixer. GKUI navigation
+supplies a MAY_DUCK hint for `MIX` and `HARDWARE` because its audio policy uses
+focus to identify navigation; `SOFTWARE` does not request focus. The common switch
+filters that hint. `NAVI_MIX_SWITCH` write/readback stays inside the GKUI Adapter:
+`0` for `MIX`/`SOFTWARE`, `1` for `HARDWARE`; focus alone does not prove the system
 switch took effect. Disabling navigation focus can prevent OEM ducking from working.
 Phone and assistant request transient focus only while their streams are active.
 
@@ -165,8 +150,12 @@ diagnostics provider or diagnostics page is required for these features.
 | --- | --- | --- |
 | Voice and call audio | `facts.audio` provides default channels and focus switches. | The common media outputs use user-configured routes and transient focus. The protocol maps traffic to assistant/phone roles; it does not assign vehicle stream numbers. |
 | Existing head-unit hotspot | Declare `OEM_PRIVATE_SOFT_AP_CONTROL` only where the original hotspot can be managed. | Supply the network adapter and publish `SYSTEM_HOTSPOT`. The common host resolves `HEAD_UNIT_HOTSPOT` once for each connection. Without this adapter, the same choice uses the shared manual configuration. Protocols may supply their own Wi-Fi Direct credentials; they do not pick the hotspot backend. |
-| Navigation mixing | Declare `OEM_NAVIGATION_MIXING`; `audio.navigation` supplies public channel/focus defaults. | Read/write the system choice in the adapter and verify changes by reading it back. Set `NavigationAudioAdapter.supportsPolicyReadback = true` when supported; `readPolicy()` initializes the mixing switch, and `null` means the active state is unknown. Supply the strategy's focus hint, filtered by the common user switch. GKUI's `NAVI_MIX_SWITCH` is not a schema field. |
+| Navigation mixing | Declare `OEM_NAVIGATION_MIXING`; `audio.navigation` supplies public channel/focus defaults. | The shared policy has three modes: `MIX` leaves media alone, `SOFTWARE` applies GeekPlay's `MediaDucking` gain from the protocol's duck signal, and `HARDWARE` delegates to the vehicle mixer. `NavigationAudioOutputPlan.ducking` carries the effective mode; `readPolicy()` reports only `MIX` or `HARDWARE` because `SOFTWARE` is GeekPlay-side. Set `supportsPolicyReadback = true` when the platform can verify the system switch; `null` means the active state is unknown. Supply the strategy's focus hint for `MIX`/`HARDWARE`, filtered by the common user switch; `SOFTWARE` does not request focus. GKUI writes `NAVI_MIX_SWITCH=0` for `MIX`/`SOFTWARE` and `1` for `HARDWARE`; the key is not a schema field. |
 | HUD | Declare `HUD_NAVIGATION` where the vehicle can display projection guidance. | Provide a `NavigationGuidanceSink`; GKUI uses AMap broadcast, but other platforms may deliver the same guidance differently. Without a vehicle sink, the app hides the HUD toggle. |
+
+Protocols only report navigation-duck start/end through `MediaSink.onAudioDuck`; they do not
+choose software versus hardware ducking. A future protocol can reuse the same signal without
+changes to the media sink or settings UI.
 
 At session creation, route guidance is enabled only when the HUD is enabled and
 a platform guidance sink is available. Otherwise, CarPlay does not advertise or

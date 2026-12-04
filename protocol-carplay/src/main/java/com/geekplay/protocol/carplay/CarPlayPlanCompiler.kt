@@ -14,7 +14,6 @@ import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding
 import com.geekplay.protocol.carplay.settings.PhysicalSizeBasis
 import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayTransport
@@ -175,7 +174,6 @@ object CarPlayPlanCompiler {
             hevc = carPlay.hevcEnabled,
             disableAudioOutput = carPlay.carBluetoothAudioEnabled,
             microphone = capabilities.microphoneAvailable && !carPlay.carBluetoothAudioEnabled,
-            microphoneOpusEnabled = carPlay.wirelessMicrophoneEncoding == WirelessMicrophoneEncoding.AUTOMATIC,
             manufacturer = carPlay.manufacturer,
             model = carPlay.model,
             oemLabel = carPlay.oemLabel,

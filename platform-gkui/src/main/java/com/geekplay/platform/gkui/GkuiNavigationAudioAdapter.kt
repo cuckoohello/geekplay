@@ -27,19 +27,19 @@ class GkuiNavigationAudioAdapter private constructor(
     override fun readPolicy(): NavigationAudioPolicy? =
         when (try { readSystemSetting(SYSTEM_KEY) } catch (_: Exception) { null }) {
             DIRECT_MIXING -> NavigationAudioPolicy.MIX
-            AUTO_MIXING -> NavigationAudioPolicy.DUCK
+            AUTO_MIXING -> NavigationAudioPolicy.HARDWARE
             else -> null
         }
 
     override fun prepareOutput(policy: NavigationAudioPolicy): NavigationAudioOutputPlan =
-        if (readPolicy() != null) outputPlan() else apply(policy)
+        if (readPolicy() == expectedSystemPolicy(policy)) outputPlan(policy) else apply(policy)
 
     override fun apply(policy: NavigationAudioPolicy): NavigationAudioOutputPlan {
         val systemValue = when (policy) {
-            NavigationAudioPolicy.MIX -> DIRECT_MIXING
-            NavigationAudioPolicy.DUCK -> AUTO_MIXING
+            NavigationAudioPolicy.MIX, NavigationAudioPolicy.SOFTWARE -> DIRECT_MIXING
+            NavigationAudioPolicy.HARDWARE -> AUTO_MIXING
         }
-        if (readPolicy() == policy) return outputPlan()
+        if (readPolicy() == expectedSystemPolicy(policy)) return outputPlan(policy)
         val saved = try {
             writeSystemSetting(SYSTEM_KEY, systemValue)
         } catch (error: Throwable) {
@@ -62,13 +62,24 @@ class GkuiNavigationAudioAdapter private constructor(
         if (actualValue != systemValue) {
             throw NavigationAudioPolicyException("GKUI $SYSTEM_KEY read back $actualValue; expected $systemValue")
         }
-        return outputPlan()
+        return outputPlan(policy)
     }
 
-    private fun outputPlan(): NavigationAudioOutputPlan =
+    private fun expectedSystemPolicy(policy: NavigationAudioPolicy): NavigationAudioPolicy =
+        when (policy) {
+            NavigationAudioPolicy.MIX, NavigationAudioPolicy.SOFTWARE -> NavigationAudioPolicy.MIX
+            NavigationAudioPolicy.HARDWARE -> NavigationAudioPolicy.HARDWARE
+        }
+
+    private fun outputPlan(policy: NavigationAudioPolicy): NavigationAudioOutputPlan =
         NavigationAudioOutputPlan(
             streamType = AudioManager.STREAM_MUSIC,
-            focusGain = NavigationAudioFocusGain.MAY_DUCK,
+            focusGain = if (policy == NavigationAudioPolicy.SOFTWARE) {
+                null
+            } else {
+                NavigationAudioFocusGain.MAY_DUCK
+            },
+            ducking = policy,
         )
 
     internal companion object {

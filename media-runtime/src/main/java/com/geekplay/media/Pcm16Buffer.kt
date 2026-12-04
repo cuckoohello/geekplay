@@ -1,6 +1,7 @@
 package com.geekplay.media
 
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /** In-place PCM operations respect the codec's position/limit, including nonzero offsets. */
 internal object Pcm16Buffer {
@@ -32,6 +33,40 @@ internal object Pcm16Buffer {
             val scaled = (sample.toLong() * (index + 1) / count).toInt()
             data.put(position, scaled.toByte())
             data.put(position + 1, (scaled shr 8).toByte())
+        }
+        return data
+    }
+
+    /** Applies a linear gain ramp from [startGain] to [endGain] across the buffer's frames. */
+    fun scale(
+        source: ByteBuffer,
+        startGain: Float,
+        endGain: Float,
+        frameBytes: Int,
+    ): ByteBuffer {
+        require(frameBytes >= 2 && frameBytes % 2 == 0)
+        val data = if (source.isReadOnly) {
+            ByteBuffer.allocate(source.remaining()).apply {
+                put(source.duplicate())
+                flip()
+            }
+        } else {
+            source
+        }
+        val frames = data.remaining() / frameBytes
+        if (frames <= 0) return data
+        val base = data.position()
+        for (frame in 0 until frames) {
+            val gain = startGain + (endGain - startGain) * frame / frames
+            val start = base + frame * frameBytes
+            for (offset in start until start + frameBytes step 2) {
+                val sample = (data.get(offset).toInt() and 0xff) or
+                    (data.get(offset + 1).toInt() shl 8)
+                val scaled = (sample * gain).roundToInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                data.put(offset, scaled.toByte())
+                data.put(offset + 1, (scaled shr 8).toByte())
+            }
         }
         return data
     }

@@ -354,12 +354,12 @@ the host hides the toggle and the protocols do not subscribe to HUD guidance. Th
 name the AMap implementation.
 
 E01's OEM navigation audio route uses Android AudioFocus to identify navigation on stream 10.
-Its adapter supplies `MAY_DUCK` in both `MIX` and `DUCK` modes; the common navigation focus
-switch permits the actual request while the stream is active, and focus is released at its end.
-The audio policy switch sets `NAVI_MIX_SWITCH` to `0` for direct mixing
-or `1` for automatic ducking. Valid system values initialize the switch and are not overwritten
-at session startup. The adapter reads back after a user change; an unreadable or mismatched value
-does not confirm it. E01's `facts.audio` supplies default channels 9 for Siri/CarLife voice,
+Its adapter supplies `MAY_DUCK` for `MIX` and `HARDWARE`; `SOFTWARE` does not request focus. The
+common navigation focus switch permits the actual request while the stream is active, and focus
+is released at its end. The audio policy switch sets `NAVI_MIX_SWITCH` to `0` for `MIX`/`SOFTWARE`
+or `1` for `HARDWARE`. At session startup the adapter reapplies the persisted mode when the
+system value differs; a matching value is not overwritten. The adapter reads back after a user
+change; an unreadable or mismatched value does not confirm it. E01's `facts.audio` supplies default channels 9 for Siri/CarLife voice,
 6 for CarPlay calls, and 10 for navigation, with all three public focus switches enabled.
 The same typed `AudioOutputSettings` model flows through shared `audio_outputs` persistence,
 both launch plans, sessions, and media outputs. Users can override channels (0 through 19) and

@@ -724,8 +724,11 @@ private fun ByteArray.writeU16Be(offset: Int, value: Int) {
 
 /** Maps the phone's negotiated audioFormat bits to a decode/render format. */
 object AudioStreamCodec {
-    /** Opus input uses the selected rate; its RTP timestamp clock remains 48 kHz. */
-    fun opusCaptureRate(bits: Long): Int = when {
+    /**
+     * The RTP clock the iPhone uses for an Opus stream. Siri (0x20000000) counts at 24 kHz and
+     * advances 480 ticks per 20 ms; the microphone uplink must count on the same clock.
+     */
+    fun opusClockRate(bits: Long): Int = when {
         bits and 0x40000000L != 0L -> 48_000
         bits and 0x20000000L != 0L -> 24_000
         bits and 0x10000000L != 0L -> 16_000

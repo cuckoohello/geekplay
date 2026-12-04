@@ -17,6 +17,7 @@ import java.net.InetAddress
 import java.math.BigInteger
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Concrete [AirPlayMediaHandler] that binds the screen, audio and iAP2 DataStream ports,
@@ -55,6 +56,7 @@ class CarPlayMediaEngine(
         Collections.newSetFromMap(ConcurrentHashMap<StreamKey, Boolean>())
     private val audioCaptures = ConcurrentHashMap<Int, AudioPacketCapture>()
     private val pendingIapTunnels = ConcurrentHashMap<AirPlaySession, PendingIapTunnel>()
+    private val duckingSession = AtomicReference<AirPlaySession?>(null)
     @Volatile private var iapTunnelHandler: ((BlockingDuplexByteStream) -> Boolean)? = null
 
     override fun setIapTunnelHandler(handler: ((BlockingDuplexByteStream) -> Boolean)?) {
@@ -300,6 +302,7 @@ class CarPlayMediaEngine(
     }
 
     override fun onSessionClosed(session: AirPlaySession) {
+        if (duckingSession.compareAndSet(session, null)) sink.onAudioDuck(false)
         clearPendingIapTunnel(session)
         pendingMicrophone.keys.filter { it.session === session }.forEach(::stopMicrophone)
         val sessionStreams = streams.keys.filter { it.session === session }
@@ -315,6 +318,15 @@ class CarPlayMediaEngine(
         audioMeta.clear()
         audioCaptures.values.forEach(AudioPacketCapture::close)
         audioCaptures.clear()
+    }
+
+    override fun onAudioDuck(session: AirPlaySession, ducked: Boolean, params: Map<String, Any?>) {
+        if (ducked) {
+            duckingSession.set(session)
+        } else {
+            duckingSession.compareAndSet(session, null)
+        }
+        sink.onAudioDuck(ducked, params)
     }
 
     private fun replacePendingIapTunnel(session: AirPlaySession, next: PendingIapTunnel) {
@@ -348,10 +360,6 @@ class CarPlayMediaEngine(
         format: AudioFormat,
     ): MicrophoneConfig? {
         val port = requestedMicrophonePort(microphoneEnabled, type, stream) ?: return null
-        if (session.requiresPcmMicrophone && format.codec == AudioCodecKind.OPUS) {
-            Log.w(TAG, "Skipping Opus microphone request in wireless PCM-only mode")
-            return null
-        }
         if (format.codec == AudioCodecKind.AAC_LC) {
             Log.w(TAG, "microphone input requested with unsupported AAC-LC format")
             return null
@@ -359,11 +367,9 @@ class CarPlayMediaEngine(
         val host = session.remoteAddress ?: return null
         val key = dataStreamKey(session, stream, DATASTREAM_INPUT_KEY) ?: return null
         val formatBits = (stream["audioFormat"] as? Number)?.toLong() ?: 0L
-        val micRate = if (format.codec == AudioCodecKind.OPUS) {
-            AudioStreamCodec.opusCaptureRate(formatBits)
-        } else {
-            format.sampleRate
-        }
+        val opus = format.codec == AudioCodecKind.OPUS
+        // Opus is captured and encoded at 48 kHz; only its RTP timestamp clock follows the format.
+        val micRate = if (opus) 48_000 else format.sampleRate
         val requestedFrames = (stream["framesPerPacket"] as? Number)?.toLong()?.takeIf { it > 0 }
         if (format.codec == AudioCodecKind.LPCM && requestedFrames != null && requestedFrames > Int.MAX_VALUE) {
             Log.w(TAG, "Unsupported microphone framesPerPacket=$requestedFrames")
@@ -380,7 +386,11 @@ class CarPlayMediaEngine(
                 return null
             }
         }
-        val opusBitrate = if (micRate <= 24_000) 48_000 else 96_000
+        val opusBitrate = when {
+            formatBits and 0x40000000L != 0L -> 96_000
+            formatBits and 0x20000000L != 0L -> 64_000
+            else -> 48_000
+        }
         return MicrophoneConfig(
             audioType = format.audioType,
             sampleRate = micRate,
@@ -391,8 +401,9 @@ class CarPlayMediaEngine(
             port = port,
             key = key,
             codec = format.codec,
-            bitrate = if (format.codec == AudioCodecKind.OPUS) opusBitrate else null,
+            bitrate = if (opus) opusBitrate else null,
             framesPerPacket = framesPerPacket,
+            opusClockRate = if (opus) AudioStreamCodec.opusClockRate(formatBits) else 48_000,
         )
     }
 

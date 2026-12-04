@@ -63,13 +63,15 @@ verification; UI code submits commands and never sees raw vehicle power values.
 
 ## Projection Audio
 
-`NavigationAudioPolicy` is shared user intent for CarPlay and CarLife. It is persisted once in
-`ProductSettings.audio`; protocol-specific settings must not duplicate it.
+`NavigationAudioPolicy` is shared user intent for CarPlay and CarLife. It has three modes:
+`MIX` (no ducking), `SOFTWARE` (GeekPlay lowers media from the protocol's duck signal), and
+`HARDWARE` (the vehicle mixer lowers media). It is persisted once in `ProductSettings.audio`;
+protocol-specific settings must not duplicate it.
 
 A `NavigationAudioAdapter` applies that intent to one head-unit platform and produces the Android
 audio route used for the lifetime of a projection session:
 
-- the standard Android Adapter maps `MIX` to no focus and `DUCK` to `MAY_DUCK`;
+- the standard Android Adapter supports `MIX`/`SOFTWARE` and falls back from `HARDWARE` to `SOFTWARE`;
 - an OEM Adapter may additionally synchronize a proven platform setting;
 - selecting an OEM Adapter requires both an exact Profile feature and trusted runtime evidence;
 - an OEM apply failure is typed and visible, never a silent mid-session fallback.

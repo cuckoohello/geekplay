@@ -1,9 +1,14 @@
 package com.geekplay.vehicle.audio
 
 /**
- * User intent for mixing phone navigation guidance with the current media source.
+ * How navigation guidance makes room for the current media source.
+ *
+ * [MIX] keeps media at full volume, [SOFTWARE] lowers it in GeekPlay, and [HARDWARE] asks the
+ * head unit's own mixer/DSP to lower it. Platform adapters report only [MIX] or [HARDWARE] when
+ * reading the system state; [SOFTWARE] is a GeekPlay-side implementation.
  */
 enum class NavigationAudioPolicy {
     MIX,
-    DUCK,
+    SOFTWARE,
+    HARDWARE,
 }

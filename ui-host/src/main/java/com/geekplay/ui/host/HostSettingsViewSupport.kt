@@ -316,6 +316,67 @@ internal class HostSettingsSpinner(context: Context) : Spinner(context) {
     }
 }
 
+internal class HostSettingsSegmented<Value : Any>(
+    context: Context,
+    private val options: List<Pair<Value, CharSequence>>,
+    selected: Value,
+    private val optionEnabled: (Value) -> Boolean,
+    private val onSelected: (Value) -> Unit,
+    private val style: (Button, Boolean) -> Unit,
+    textSizeSp: Float,
+    actionHeightDp: Int,
+) : LinearLayout(context) {
+    private val buttons = linkedMapOf<Value, Button>()
+    private var active = selected
+
+    init {
+        orientation = HORIZONTAL
+        isBaselineAligned = false
+        gravity = Gravity.CENTER_VERTICAL
+        isClickable = true
+        options.forEachIndexed { index, (value, label) ->
+            val button = Button(context).apply {
+                text = label
+                textSize = textSizeSp
+                isAllCaps = false
+                minWidth = 0
+                minHeight = context.dp(actionHeightDp)
+                includeFontPadding = false
+                setPadding(context.dp(10), 0, context.dp(10), 0)
+                contentDescription = label
+                setOnClickListener {
+                    if (!optionEnabled(value) || value == active) return@setOnClickListener
+                    active = value
+                    renderSelection()
+                    onSelected(value)
+                }
+            }
+            buttons[value] = button
+            addView(button, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (index > 0) marginStart = context.dp(6)
+            })
+        }
+        renderSelection()
+    }
+
+    fun updateSelection(value: Value) {
+        if (value != active) active = value
+        renderSelection()
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        renderSelection()
+    }
+
+    private fun renderSelection() {
+        buttons.forEach { (value, button) ->
+            button.isEnabled = this.isEnabled && optionEnabled(value)
+            style(button, value == active)
+        }
+    }
+}
+
 class HostSettingsControls(
     private val context: Context,
     var palette: HostSettingsPalette,
@@ -561,40 +622,24 @@ class HostSettingsControls(
         options: List<Pair<Value, CharSequence>>,
         selected: Value,
         isEnabled: (Value) -> Boolean = { true },
+        tag: Any? = null,
         onSelected: (Value) -> Unit,
     ): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            isBaselineAligned = false
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val buttons = linkedMapOf<Value, Button>()
-        var active = selected
-        options.forEachIndexed { index, (value, optionLabel) ->
-            val button = Button(context).apply {
-                text = optionLabel
-                textSize = metrics.noteSizeSp
-                isAllCaps = false
-                minWidth = 0
-                minHeight = context.dp(metrics.actionHeightDp)
-                includeFontPadding = false
-                setPadding(context.dp(10), 0, context.dp(10), 0)
-                contentDescription = optionLabel
-                this.isEnabled = isEnabled(value)
-                setOnClickListener {
-                    if (!isEnabled(value) || value == active) return@setOnClickListener
-                    active = value
-                    buttons.forEach { (key, control) -> styleChoice(control, key == active) }
-                    onSelected(value)
-                }
-            }
-            styleChoice(button, value == active)
-            buttons[value] = button
-            row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (index > 0) marginStart = context.dp(6)
-            })
-        }
-        return settingRow(label, row, controlWidthDp = choiceControlWidthDp(options.map { it.second }, options.size, 20))
+        val control = HostSettingsSegmented(
+            context = context,
+            options = options,
+            selected = selected,
+            optionEnabled = isEnabled,
+            onSelected = onSelected,
+            style = ::styleChoice,
+            textSizeSp = metrics.noteSizeSp,
+            actionHeightDp = metrics.actionHeightDp,
+        ).apply { this.tag = tag }
+        return settingRow(
+            label,
+            control,
+            controlWidthDp = choiceControlWidthDp(options.map { it.second }, options.size, 20),
+        )
     }
 
     fun <Value : Any> dropdown(

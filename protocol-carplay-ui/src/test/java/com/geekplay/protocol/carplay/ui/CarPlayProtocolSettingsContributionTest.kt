@@ -9,8 +9,6 @@ import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding
-import com.geekplay.ui.host.HostMicrophoneTestUiState
 import com.geekplay.ui.host.HostProtocolSettingsEnvironment
 import com.geekplay.ui.host.HostProtocolSettingsItemModel
 import com.geekplay.ui.host.HostProtocolSettingsOptions
@@ -33,28 +31,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class CarPlayProtocolSettingsContributionTest {
-    @Test
-    fun microphoneEncodingDropdownChangesOnlyTheCarPlayDraft() {
-        var snapshot = state()
-        val product = snapshot.draft
-        val environment = HostProtocolSettingsEnvironment(context, { snapshot }, { change ->
-            snapshot = snapshot.copy(protocolSettings = snapshot.protocolSettings.applying(change))
-        }, {}, HostProtocolSettingsOptions())
-        val contribution = CarPlayProtocolSettingsContribution()
-        fun dropdown() = contribution.build(HostProtocolSettingsSection.AUDIO, environment)
-            .groups.single().items.single() as HostProtocolSettingsItemModel.Dropdown
-        assertEquals(listOf("Automatic (PCM / Opus)", "PCM only"), dropdown().options)
-        assertEquals(0, dropdown().selectedIndex)
-        dropdown().onSelected(1)
-        assertEquals(WirelessMicrophoneEncoding.PCM_ONLY,
-            snapshot.protocolSettings.require(CarPlaySettings.KEY).wirelessMicrophoneEncoding)
-        assertEquals(1, dropdown().selectedIndex)
-        assertEquals(product, snapshot.draft)
-        dropdown().onSelected(0)
-        assertEquals(WirelessMicrophoneEncoding.AUTOMATIC,
-            snapshot.protocolSettings.require(CarPlaySettings.KEY).wirelessMicrophoneEncoding)
-    }
-
     @Test
     fun hevcDefaultOffStillAllowsAnExplicitUserExperiment() {
         var snapshot = state().copy(protocolSettings = state().protocolSettings.with(CarPlaySettings.KEY, CarPlaySettings(hevcEnabled = false)))

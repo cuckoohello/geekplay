@@ -63,7 +63,9 @@ object ProductSettingsCodec {
                 ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE,
                 ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP,
             ),
-            KEY_NAVIGATION_AUDIO_POLICY to settingsEnum<com.geekplay.vehicle.audio.NavigationAudioPolicy>(),
+            KEY_NAVIGATION_AUDIO_POLICY to SettingsSchema.StringValue(
+                choices = setOf("MIX", "DUCK", "SOFTWARE", "HARDWARE"),
+            ),
             KEY_MICROPHONE_GAIN_PERCENT to SettingsSchema.IntegerValue(
                 ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT,
                 ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT,
@@ -134,10 +136,13 @@ object ProductSettingsCodec {
             audio = ProjectionAudioSettings(
                 microphoneGainPercent = compatible.int(KEY_MICROPHONE_GAIN_PERCENT, audioDefaults.microphoneGainPercent),
                 navigationAudioPolicy =
-                    compatible.enum(
-                        KEY_NAVIGATION_AUDIO_POLICY,
-                        audioDefaults.navigationAudioPolicy,
-                    ),
+                    when (val raw = compatible[KEY_NAVIGATION_AUDIO_POLICY] as? String) {
+                        "DUCK" -> com.geekplay.vehicle.audio.NavigationAudioPolicy.HARDWARE
+                        null -> audioDefaults.navigationAudioPolicy
+                        else -> runCatching {
+                            com.geekplay.vehicle.audio.NavigationAudioPolicy.valueOf(raw)
+                        }.getOrDefault(audioDefaults.navigationAudioPolicy)
+                    },
                 outputs = AudioOutputSettingsCodec.decode((compatible[AUDIO_OUTPUTS] as? Map<*, *>)
                     ?.entries?.associate { it.key as String to it.value }.orEmpty(), audioDefaults.outputs),
             ),

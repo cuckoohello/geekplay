@@ -1,11 +1,9 @@
 package com.geekplay
 
 import android.graphics.Bitmap
-import com.geekplay.airplay.AirPlayInfoPlist
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding
 import com.geekplay.vehicle.DisplaySize
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -20,33 +18,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class CarPlayLaunchRequestFactoryTest {
-    @Test
-    fun e01DefaultsToPcmMicrophoneButUserCanRestoreAutomaticNegotiation() {
-        val profile = requireNotNull(com.geekplay.vehicle.profiles.ShippedHeadUnitProfiles.profileFor(
-            com.geekplay.platform.host.HeadUnitBuildIdentity("alps", "NEUSOFT", "E01", "ge13", "GE13QJ", "NEUSOFT/ge13/GE13QJ:5.1/build", "test", 22),
-        ))
-        val defaults = HostProtocolCatalog.registrations.freshInstallProtocolSettings(profile, productIdentity)
-            .require(CarPlaySettings.KEY)
-        assertEquals(WirelessMicrophoneEncoding.PCM_ONLY, defaults.wirelessMicrophoneEncoding)
-        for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
-            for (encoding in listOf(defaults.wirelessMicrophoneEncoding, WirelessMicrophoneEncoding.AUTOMATIC)) {
-                val request = requireNotNull(factory.create(DisplaySize(1920, 720), facts(method, "carplay:AA:BB:CC:DD:EE:FF")
-                    .copy(settings = defaults.copy(wirelessMicrophoneEncoding = encoding))))
-                val plan = com.geekplay.protocol.carplay.CarPlayPlanCompiler.compile(productIdentity, request.settings,
-                    capabilities = request.capabilities, display = request.display, connectionMethod = method)
-                // The controller adds the transport flag when attaching the AirPlay listener.
-                val config = plan.airPlayConfig.copy(wirelessAudio = method == CarPlayConnectionMethods.WIRELESS)
-                val formats = (AirPlayInfoPlist.build(config)["audioFormats"] as List<*>)
-                    .map { it as Map<*, *> }
-                val inputs = formats.mapNotNull { it["audioInputFormats"] as? Int }
-                assertTrue(inputs.isNotEmpty())
-                assertEquals(method == CarPlayConnectionMethods.WIRELESS && encoding == WirelessMicrophoneEncoding.AUTOMATIC,
-                    inputs.any { it and 0x70000000 != 0 })
-                assertTrue(inputs.all { it and 0x70000000.inv() != 0 })
-            }
-        }
-    }
-
     @Test
     fun exactE01DefaultsHevcOnButUserChoicesStillReachBothTransportPlans() {
         val profile = requireNotNull(com.geekplay.vehicle.profiles.ShippedHeadUnitProfiles.profileFor(

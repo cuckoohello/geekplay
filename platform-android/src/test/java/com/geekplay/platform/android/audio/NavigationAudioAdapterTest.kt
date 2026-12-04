@@ -26,13 +26,12 @@ class NavigationAudioAdapterTest {
         val enabled = com.geekplay.vehicle.audio.AudioOutputRoute(0, true)
         val disabled = enabled.copy(requestFocus = false)
         val mix = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.MIX)
-        val duck = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.DUCK)
+        val software = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.SOFTWARE)
         assertNull(mix.withRoute(enabled).focusGain)
-        assertNull(duck.withRoute(disabled).focusGain)
-        assertEquals(NavigationAudioFocusGain.MAY_DUCK, duck.withRoute(enabled).focusGain)
-        assertEquals(0, duck.withRoute(enabled).streamType)
-        assertTrue(duck.withRoute(enabled).useLegacyStream)
-        assertEquals(AudioManager.STREAM_MUSIC, duck.withRoute(enabled.copy(channel = null)).streamType)
+        assertNull(software.withRoute(enabled).focusGain)
+        assertEquals(0, software.withRoute(enabled).streamType)
+        assertTrue(software.withRoute(enabled).useLegacyStream)
+        assertEquals(AudioManager.STREAM_MUSIC, software.withRoute(enabled.copy(channel = null)).streamType)
         val oemPlan = NavigationAudioOutputPlan(10, NavigationAudioFocusGain.MAY_DUCK, true)
         val system = oemPlan.withRoute(enabled.copy(channel = null))
         assertEquals(AudioManager.STREAM_MUSIC, system.streamType)
@@ -61,11 +60,12 @@ class NavigationAudioAdapterTest {
     }
 
     @Test
-    fun duckUsesThePublicMusicStreamWithMayDuckFocus() {
-        val plan = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.DUCK)
+    fun hardwarePolicyFallsBackToSoftwareDuckingOnStandardAndroid() {
+        val plan = StandardAndroidNavigationAudioAdapter.apply(NavigationAudioPolicy.HARDWARE)
 
         assertEquals(AudioManager.STREAM_MUSIC, plan.streamType)
-        assertEquals(NavigationAudioFocusGain.MAY_DUCK, plan.focusGain)
+        assertNull(plan.focusGain)
+        assertEquals(NavigationAudioPolicy.SOFTWARE, plan.ducking)
     }
 
     @Test

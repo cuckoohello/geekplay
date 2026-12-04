@@ -71,6 +71,36 @@ class ProductSettingsCodecTest {
         }
     }
     @Test
+    fun navigationAudioPolicyRoundTripsSoftwareHardwareAndLegacyDuck() {
+        val defaults = testProductSettings()
+        for (policy in NavigationAudioPolicy.entries) {
+            val settings = defaults.copy(
+                audio = defaults.audio.copy(navigationAudioPolicy = policy),
+            )
+            val encoded = ProductSettingsCodec.encode(settings)
+            assertEquals(policy.name, encoded["navigation_audio_policy"])
+            assertEquals(
+                policy,
+                ProductSettingsCodec.decode(encoded, defaults).audio.navigationAudioPolicy,
+            )
+        }
+        assertEquals(
+            NavigationAudioPolicy.HARDWARE,
+            ProductSettingsCodec.decode(
+                mapOf("navigation_audio_policy" to "DUCK"),
+                defaults,
+            ).audio.navigationAudioPolicy,
+        )
+        assertEquals(
+            NavigationAudioPolicy.MIX,
+            ProductSettingsCodec.decode(
+                mapOf("navigation_audio_policy" to "UNKNOWN"),
+                defaults,
+            ).audio.navigationAudioPolicy,
+        )
+    }
+
+    @Test
     fun returnMethodDefaultsToButtonAndRoundTripsBothChoices() {
         val defaults = testProductSettings()
         assertEquals(ProjectionReturnMethod.SCREEN_BUTTON, ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults).host.returnMethod)
@@ -163,7 +193,7 @@ class ProductSettingsCodecTest {
                 hideTopBar = false,
                 hideBottomBar = false,
             ),
-            audio = ProjectionAudioSettings(NavigationAudioPolicy.DUCK),
+            audio = ProjectionAudioSettings(NavigationAudioPolicy.HARDWARE),
             location = ProjectionLocationSettings(reportingEnabled = true),
             steeringWheel = SteeringWheelSettings(
                 listOf(

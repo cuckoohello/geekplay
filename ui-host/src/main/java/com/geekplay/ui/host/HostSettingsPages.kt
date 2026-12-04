@@ -38,6 +38,7 @@ enum class HostSettingsDynamicView {
     HIDE_BOTTOM_BAR,
     MAIN_AUDIO_BUFFER,
     NAVIGATION_DUCKING,
+    NAVIGATION_DUCKING_DESCRIPTION,
     NAVIGATION_MIXING_READBACK,
     HUD_ENABLED,
     MEDIA_METRICS,
@@ -827,18 +828,11 @@ class HostSettingsPages(
                 ).toList(),
             state().draft.performance.mainMediaAudioBufferDurationMs,
         )
-        bindToggle(
-            root,
+        root.findViewWithTag<HostSettingsSegmented<NavigationAudioPolicy>>(
             HostSettingsDynamicView.NAVIGATION_DUCKING,
-            state().draft.audio.navigationAudioPolicy == NavigationAudioPolicy.DUCK,
-        ) { checked ->
-            onAudioChanged(
-                state().draft.audio.copy(
-                    navigationAudioPolicy =
-                        if (checked) NavigationAudioPolicy.DUCK else NavigationAudioPolicy.MIX,
-                ),
-            )
-        }
+        )?.updateSelection(displayedNavigationAudioPolicy())
+        root.findViewWithTag<TextView>(HostSettingsDynamicView.NAVIGATION_DUCKING_DESCRIPTION)?.text =
+            navigationDuckingDescription()
         bindToggle(
             root,
             HostSettingsDynamicView.MEDIA_METRICS,
@@ -929,13 +923,44 @@ class HostSettingsPages(
         }
     }
 
-    private fun navigationMixingReadbackText(): String = context.getString(
-        when (state().navigationMixingReadback?.policy) {
-            NavigationAudioPolicy.MIX -> R.string.host_settings_mix_confirmed
-            NavigationAudioPolicy.DUCK -> R.string.host_settings_duck_confirmed
-            null -> R.string.host_settings_mix_read_failed
+    private fun displayedNavigationAudioPolicy(): NavigationAudioPolicy {
+        val selected = state().draft.audio.navigationAudioPolicy
+        return if (selected == NavigationAudioPolicy.HARDWARE &&
+            !state().navigationHardwareDuckingSupported
+        ) {
+            NavigationAudioPolicy.SOFTWARE
+        } else {
+            selected
+        }
+    }
+
+    private fun navigationDuckingDescription(): String = context.getString(
+        when (displayedNavigationAudioPolicy()) {
+            NavigationAudioPolicy.MIX ->
+                R.string.host_settings_navigation_ducking_mix_description
+            NavigationAudioPolicy.SOFTWARE ->
+                R.string.host_settings_navigation_ducking_software_description
+            NavigationAudioPolicy.HARDWARE ->
+                R.string.host_settings_navigation_ducking_hardware_description
         },
     )
+
+    private fun navigationMixingReadbackText(): String {
+        val mode = displayedNavigationAudioPolicy()
+        val readback = state().navigationMixingReadback?.policy
+        return when {
+            readback == null ->
+                context.getString(R.string.host_settings_navigation_readback_unknown)
+            mode == NavigationAudioPolicy.SOFTWARE && readback == NavigationAudioPolicy.HARDWARE ->
+                context.getString(R.string.host_settings_navigation_readback_software_hardware_on)
+            mode == NavigationAudioPolicy.SOFTWARE ->
+                context.getString(R.string.host_settings_navigation_readback_software)
+            readback == NavigationAudioPolicy.HARDWARE ->
+                context.getString(R.string.host_settings_navigation_readback_hardware_on)
+            else ->
+                context.getString(R.string.host_settings_navigation_readback_hardware_off)
+        }
+    }
 
     private fun returnMethodDescription(): String = context.getString(
         when (state().draft.host.returnMethod) {
@@ -1261,27 +1286,45 @@ class HostSettingsPages(
                     },
                 )
                 addView(
-                    controls.toggle(
+                    controls.segmented(
                         label = context.getString(R.string.host_settings_navigation_audio_duck),
-                        description = context.getString(
-                            R.string.host_settings_navigation_audio_duck_description,
-                        ),
-                        checked = audio.navigationAudioPolicy == NavigationAudioPolicy.DUCK,
-                    ) { checked ->
+                        options = buildList {
+                            add(
+                                NavigationAudioPolicy.MIX to
+                                    context.getString(R.string.host_settings_navigation_ducking_mix),
+                            )
+                            add(
+                                NavigationAudioPolicy.SOFTWARE to
+                                    context.getString(R.string.host_settings_navigation_ducking_software),
+                            )
+                            if (state().navigationHardwareDuckingSupported) {
+                                add(
+                                    NavigationAudioPolicy.HARDWARE to
+                                        context.getString(R.string.host_settings_navigation_ducking_hardware),
+                                )
+                            }
+                        },
+                        selected = displayedNavigationAudioPolicy(),
+                        tag = HostSettingsDynamicView.NAVIGATION_DUCKING,
+                    ) { policy ->
                         onAudioChanged(
                             state().draft.audio.copy(
-                                navigationAudioPolicy = if (checked) {
-                                    NavigationAudioPolicy.DUCK
-                                } else {
-                                    NavigationAudioPolicy.MIX
-                                },
+                                navigationAudioPolicy = policy,
                             ),
                         )
                     }.apply {
-                        tag = HostSettingsDynamicView.NAVIGATION_DUCKING
                         if (!state().protocolUiState.usesHostAudioOutput) disableSettingControls(false)
                     },
                     row(top = 14),
+                )
+                addView(
+                    controls.text(
+                        navigationDuckingDescription(),
+                        controls.metrics.noteSizeSp,
+                        controls.palette.secondaryText,
+                    ).apply {
+                        tag = HostSettingsDynamicView.NAVIGATION_DUCKING_DESCRIPTION
+                    },
                 )
                 if (!state().protocolUiState.usesHostAudioOutput) {
                     addView(controls.text(context.getString(R.string.host_settings_host_audio_unused), controls.metrics.noteSizeSp, controls.palette.secondaryText))

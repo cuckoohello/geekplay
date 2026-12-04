@@ -10,33 +10,6 @@ import org.junit.Test
 
 class AirPlayInfoPlistTest {
     @Test
-    fun pcmOnlyRemovesOpusFromWirelessMicrophoneInputsButNotAudioOutputs() {
-        val base = AirPlayConfig("test", "02:00:00:00:00:02", "02:00:00:00:00:01", "950.7.1",
-            AirPlayDisplayConfig(1920, 720), microphone = true)
-        fun formats(config: AirPlayConfig) = (AirPlayInfoPlist.build(config)["audioFormats"] as List<*>)
-            .map { it as Map<*, *> }
-        val opusMask = 0x70000000
-        for (wireless in listOf(false, true)) {
-            val automatic = formats(base.copy(wirelessAudio = wireless))
-            val pcm = formats(base.copy(wirelessAudio = wireless, microphoneOpusEnabled = false))
-            assertEquals(automatic.size, pcm.size)
-            for ((before, after) in automatic.zip(pcm)) {
-                assertEquals(before.filterKeys { it != "audioInputFormats" },
-                    after.filterKeys { it != "audioInputFormats" })
-                val input = before["audioInputFormats"] as? Int
-                assertEquals(input?.and(opusMask.inv()), after["audioInputFormats"])
-            }
-            if (!wireless) assertEquals(automatic, pcm)
-            val withoutMicrophone = formats(base.copy(wirelessAudio = wireless, microphone = false,
-                microphoneOpusEnabled = false))
-            assertTrue(withoutMicrophone.none { it.containsKey("audioInputFormats") })
-        }
-        val wirelessInputs = formats(base.copy(wirelessAudio = true))
-            .mapNotNull { it["audioInputFormats"] as? Int }
-        assertTrue(wirelessInputs.any { it and opusMask != 0 })
-    }
-
-    @Test
     fun displayOnlyModeRemovesAudioFeatureBitsWithoutChangingInputOrDisplayResources() {
         val config = AirPlayConfig(
             deviceName = "test",

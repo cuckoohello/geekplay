@@ -96,16 +96,18 @@ data class MicrophoneConfig(
     val codec: AudioCodecKind = AudioCodecKind.LPCM,
     val bitrate: Int? = null,
     val framesPerPacket: Int? = null,
+    /** Opus RTP timestamps follow the negotiated format's clock, not the 48 kHz capture rate. */
+    val opusClockRate: Int = 48_000,
 ) {
     init {
-        require(sampleRate > 0 && channels > 0 && frameMillis > 0)
+        require(sampleRate > 0 && channels > 0 && frameMillis > 0 && opusClockRate > 0)
         require(framesPerPacket == null || codec == AudioCodecKind.LPCM && framesPerPacket > 0)
     }
     val samplesPerPacket: Int
         get() = framesPerPacket ?: maxOf(1, sampleRate * frameMillis / 1000)
 
     val rtpSamplesPerPacket: Int
-        get() = if (codec == AudioCodecKind.OPUS) 48_000 * frameMillis / 1000 else samplesPerPacket
+        get() = if (codec == AudioCodecKind.OPUS) opusClockRate * frameMillis / 1000 else samplesPerPacket
 
     val frameBytes: Int
         get() = samplesPerPacket * channels * 2
@@ -142,6 +144,7 @@ interface MediaSink {
         payload.close()
     }
     fun onAudioStopped(type: Int) {}
+    fun onAudioDuck(ducked: Boolean, params: Map<String, Any?> = emptyMap()) {}
     fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {}
     fun onMicrophoneStopped(type: Int) {}
     fun onIapMessage(bytes: ByteArray) {}

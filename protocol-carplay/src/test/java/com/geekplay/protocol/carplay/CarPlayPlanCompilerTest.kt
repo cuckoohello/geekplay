@@ -4,7 +4,6 @@ import com.geekplay.airplay.AirPlayIcon
 import com.geekplay.airplay.AirPlayInfoPlist
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.WirelessMicrophoneEncoding
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
@@ -21,20 +20,6 @@ import com.geekplay.vehicle.audio.AudioOutputRoute
 import org.junit.Test
 
 class CarPlayPlanCompilerTest {
-    @Test
-    fun wirelessMicrophoneChoiceReachesAirPlayWithoutChangingTheMediaPlan() {
-        for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {
-            val automatic = compile(CarPlaySettings(), connectionMethod = method)
-            val pcm = compile(CarPlaySettings(wirelessMicrophoneEncoding = WirelessMicrophoneEncoding.PCM_ONLY),
-                connectionMethod = method)
-            assertTrue(automatic.airPlayConfig.microphoneOpusEnabled)
-            assertFalse(pcm.airPlayConfig.microphoneOpusEnabled)
-            assertEquals(automatic.media, pcm.media)
-            assertEquals(automatic.runtimeConfig.transport, pcm.runtimeConfig.transport)
-            assertEquals(automatic.runtimeConfig.networkRequest, pcm.runtimeConfig.networkRequest)
-        }
-    }
-
     @Test
     fun explicitUserChoiceControlsHevcAndSoftwareDecoderPlans() {
         for (method in listOf(CarPlayConnectionMethods.USB, CarPlayConnectionMethods.WIRELESS)) {

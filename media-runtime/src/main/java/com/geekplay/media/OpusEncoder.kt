@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import java.io.Closeable
 import org.concentus.OpusApplication
+import org.concentus.OpusSignal
 import org.concentus.OpusEncoder as ConcentusEncoder
 
 internal interface OpusBackend : Closeable {
@@ -185,7 +186,8 @@ internal class SoftwareOpusBackend(private val sampleRate: Int, bitrate: Int) : 
         OpusApplication.OPUS_APPLICATION_VOIP,
     ).apply {
         setBitrate(bitrate)
-        setComplexity(2)
+        setComplexity(5)
+        setSignalType(OpusSignal.OPUS_SIGNAL_VOICE)
         setUseDTX(false)
     }
 
