@@ -203,8 +203,10 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
                 },
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
-                navigationGuidanceSink =
-                    environment.platform.projection.navigationGuidanceSink,
+                navigationGuidanceSinkFactory = { hudEnabled ->
+                    ProjectionWidgetProvider.navigationSink(environment.context,
+                        environment.platform.projection.navigationGuidanceSink.takeIf { hudEnabled })
+                },
                 locationReportingObserver = environment.locationReportingObserver,
                 onWirelessSessionEstablished = { address, name ->
                     environment.onWirelessSessionEstablished(request.connectionMethod, address, name)

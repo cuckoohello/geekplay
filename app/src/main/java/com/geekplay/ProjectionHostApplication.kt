@@ -44,6 +44,7 @@ class ProjectionHostApplication : Application() {
     internal var foregroundHost: ProjectionHostActivity? = null
     private val activeVehicleInputSources = mutableListOf<VehicleInputSource>()
     private var platformConnectionObservation: java.io.Closeable? = null
+    private var widgetMediaObservation: java.io.Closeable? = null
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val resolvedHeadUnitRegistration: ResolvedHeadUnitRegistration by lazy {
         headUnitPlatformRouter.resolve(this, headUnitBuildIdentity)
@@ -240,6 +241,9 @@ class ProjectionHostApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        widgetMediaObservation = com.geekplay.media.ProjectionMediaSessionBridge.observe { snapshot ->
+            mainHandler.post { ProjectionWidgetProvider.publishMedia(this, snapshot.nowPlaying) }
+        }
         platformConnectionObservation =
             resolvedHeadUnitRegistration.registration?.observe(
                 this,
@@ -269,6 +273,8 @@ class ProjectionHostApplication : Application() {
     }
 
     override fun onTerminate() {
+        widgetMediaObservation?.close()
+        widgetMediaObservation = null
         platformConnectionObservation?.close()
         platformConnectionObservation = null
         if (daytimeRunningLightCoordinatorDelegate.isInitialized()) {

@@ -2,7 +2,7 @@
 <resources>
     <string name="projection_widget_label">GeekPlay projection</string>
     <string name="projection_widget_unknown">Phone projection</string>
-    <string name="projection_widget_idle">Not connected</string>
+    <string name="projection_widget_idle">Waiting for connection</string>
     <string name="projection_widget_connecting">Connecting</string>
     <string name="projection_widget_connecting_hint">Open GeekPlay to view connection progress</string>
     <string name="projection_widget_step_device">Preparing phone</string>
@@ -14,13 +14,32 @@
     <string name="projection_widget_stopping">Disconnecting</string>
     <string name="projection_widget_failed">Connection failed</string>
     <string name="projection_widget_unknown_hint">Open GeekPlay to check the connection</string>
-    <string name="projection_widget_open_hint">Open GeekPlay to connect your phone</string>
+    <string name="projection_widget_open_hint">Tap to open GeekPlay</string>
+    <string name="projection_widget_return_hint">Tap to return to projection</string>
     <string name="projection_widget_waiting_usb">Waiting for a USB phone</string>
-    <string name="projection_widget_return_hint">Return to the connected projection</string>
     <string name="projection_widget_wait">Please wait</string>
     <string name="projection_widget_open">Open</string>
     <string name="projection_widget_return">Return</string>
-    <string name="projection_widget_busy">Wait</string>
     <string name="projection_widget_cancel">Cancel</string>
     <string name="projection_widget_disconnect">Disconnect</string>
+    <string name="projection_widget_arrived">Arrived at destination</string>
+    <string name="projection_widget_navigation_current">Navigation</string>
+    <string name="projection_widget_navigation_continue">Continue</string>
+    <string name="projection_widget_navigation_straight">Go straight</string>
+    <string name="projection_widget_navigation_left">Turn left</string>
+    <string name="projection_widget_navigation_right">Turn right</string>
+    <string name="projection_widget_navigation_slight_left">Bear left</string>
+    <string name="projection_widget_navigation_slight_right">Bear right</string>
+    <string name="projection_widget_navigation_sharp_left">Sharp left</string>
+    <string name="projection_widget_navigation_sharp_right">Sharp right</string>
+    <string name="projection_widget_navigation_u_turn_left">U-turn left</string>
+    <string name="projection_widget_navigation_u_turn_right">U-turn right</string>
+    <string name="projection_widget_navigation_waypoint">Waypoint</string>
+    <string name="projection_widget_navigation_destination">Destination</string>
+    <string name="projection_widget_navigation_enter_roundabout">Enter roundabout</string>
+    <string name="projection_widget_navigation_roundabout_exit">Enter roundabout, exit %1$d</string>
+    <string name="projection_widget_navigation_exit_number">Exit %1$d</string>
+    <string name="projection_widget_navigation_exit_roundabout">Exit roundabout</string>
+    <string name="projection_widget_distance_meters">%1$d m</string>
+    <string name="projection_widget_distance_kilometers">%1$.1f km</string>
 </resources>

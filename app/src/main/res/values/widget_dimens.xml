@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="projection_widget_content_padding">12dp</dimen>
-    <dimen name="projection_widget_header_icon_size">20dp</dimen>
-    <dimen name="projection_widget_header_text_size">18sp</dimen>
+    <dimen name="projection_widget_identity_top">12dp</dimen>
+    <dimen name="projection_widget_content_side_margin">12dp</dimen>
+    <dimen name="projection_widget_content_top_margin">8dp</dimen>
+    <dimen name="projection_widget_content_bottom_margin">8dp</dimen>
     <dimen name="projection_widget_status_text_size">26sp</dimen>
     <dimen name="projection_widget_identity_text_size">13sp</dimen>
     <dimen name="projection_widget_detail_text_size">14sp</dimen>
-    <dimen name="projection_widget_copy_spacing">6dp</dimen>
-    <dimen name="projection_widget_action_row_height">80dp</dimen>
-    <dimen name="projection_widget_action_icon_size">52dp</dimen>
-    <dimen name="projection_widget_action_icon_padding">14dp</dimen>
-    <dimen name="projection_widget_action_text_size">13sp</dimen>
-    <dimen name="projection_widget_action_label_spacing">4dp</dimen>
+    <dimen name="projection_widget_copy_spacing">3dp</dimen>
+    <dimen name="projection_widget_navigation_text_size">14sp</dimen>
+    <dimen name="projection_widget_distance_text_size">30sp</dimen>
+    <dimen name="projection_widget_navigation_icon_size">40dp</dimen>
+    <dimen name="projection_widget_navigation_icon_gap">8dp</dimen>
+    <dimen name="projection_widget_road_spacing">8dp</dimen>
+    <dimen name="projection_widget_music_spacing">12dp</dimen>
+    <dimen name="projection_widget_artwork_compact_size">38dp</dimen>
+    <dimen name="projection_widget_artwork_size">70dp</dimen>
+    <dimen name="projection_widget_artwork_gap">8dp</dimen>
+    <dimen name="projection_widget_artwork_title_spacing">10dp</dimen>
+    <dimen name="projection_widget_content_text_size">14sp</dimen>
+    <dimen name="projection_widget_song_title_text_size">22sp</dimen>
+    <dimen name="projection_widget_artist_text_size">12sp</dimen>
+    <dimen name="projection_widget_artist_spacing">4dp</dimen>
+    <dimen name="projection_widget_action_row_height">48dp</dimen>
+    <dimen name="projection_widget_action_bottom_margin">12dp</dimen>
+    <dimen name="projection_widget_action_icon_size">18dp</dimen>
     <dimen name="projection_widget_disconnect_text_size">16sp</dimen>
 </resources>

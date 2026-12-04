@@ -138,8 +138,10 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
                     environment.platform.projection.networkFactory,
                 navigationAudioAdapter =
                     environment.platform.projection.navigationAudioAdapter,
-                navigationGuidanceSink =
-                    environment.platform.projection.navigationGuidanceSink,
+                navigationGuidanceSinkFactory = { hudEnabled ->
+                    ProjectionWidgetProvider.navigationSink(environment.context,
+                        environment.platform.projection.navigationGuidanceSink.takeIf { hudEnabled })
+                },
                 vehicleProfile =
                     environment.platform.vehicle.vehicleProfile,
                 vehicleStatusSourceFactory =
