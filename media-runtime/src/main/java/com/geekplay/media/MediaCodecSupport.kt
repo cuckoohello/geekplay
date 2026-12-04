@@ -11,6 +11,9 @@ import java.nio.ByteBuffer
 object MediaCodecSupport {
     private val START_CODE = byteArrayOf(0x00, 0x00, 0x00, 0x01)
 
+    /** Largest AAC-LC access unit whose ADTS frame_length still fits in 13 bits. */
+    internal const val MAX_ADTS_ACCESS_UNIT_BYTES = 0x1fff - 7
+
     /** Splits an AVCDecoderConfigurationRecord into raw first SPS and first PPS. */
     fun avcParameterSets(codecData: ByteArray): Pair<ByteArray, ByteArray> {
         if (codecData.firstOrNull()?.toInt() != 1) {
@@ -272,14 +275,20 @@ object MediaCodecSupport {
         return length
     }
 
-    /** Wraps one raw AAC-LC access unit in an MPEG-4 ADTS frame. */
+    /** Wraps one raw AAC-LC access unit in an ADTS frame, or returns empty if it cannot fit. */
     fun adtsFrame(accessUnit: ByteArray, sampleRate: Int, channels: Int): ByteArray {
+        if (accessUnit.size > MAX_ADTS_ACCESS_UNIT_BYTES) return ByteArray(0)
         val output = ByteBuffer.allocate(accessUnit.size + 7)
-        putAdtsFrame(output, accessUnit, 0, accessUnit.size, sampleRate, channels)
+        if (!putAdtsFrame(output, accessUnit, 0, accessUnit.size, sampleRate, channels)) {
+            return ByteArray(0)
+        }
         return output.array()
     }
 
-    /** Writes directly into a codec input buffer, including when the source is an RTP slice. */
+    /**
+     * Writes directly into a codec input buffer, including when the source is an RTP slice.
+     * Returns false without writing when the access unit cannot fit an ADTS frame.
+     */
     fun putAdtsFrame(
         target: ByteBuffer,
         source: ByteArray,
@@ -287,21 +296,23 @@ object MediaCodecSupport {
         length: Int,
         sampleRate: Int,
         channels: Int,
-    ) {
+    ): Boolean {
         require(offset >= 0 && length >= 0 && offset <= source.size - length)
-        require(length <= 0x1fff - 7) { "AAC access unit exceeds ADTS frame length" }
         require(target.remaining() >= length + 7) { "AAC input buffer too small" }
+        if (length > MAX_ADTS_ACCESS_UNIT_BYTES) return false
         val frequencyIndex = aacFrequencyIndex(sampleRate)
         val channelConfig = channels.coerceIn(1, 7)
         val frameLength = length + 7
         target.put(0xff.toByte())
         target.put(0xf1.toByte())
         target.put(((1 shl 6) or (frequencyIndex shl 2) or (channelConfig ushr 2)).toByte())
-        target.put((((channelConfig and 3) shl 6) or (frameLength ushr 11)).toByte())
+        // aac_frame_length is 13 bits: only its top two bits live in byte 3.
+        target.put((((channelConfig and 3) shl 6) or ((frameLength ushr 11) and 0x3)).toByte())
         target.put((frameLength ushr 3).toByte())
         target.put((((frameLength and 7) shl 5) or 0x1f).toByte())
         target.put(0xfc.toByte())
         target.put(source, offset, length)
+        return true
     }
 
     /** Extracts one RFC 3640 AAC access unit for callers that need an owned byte array. */

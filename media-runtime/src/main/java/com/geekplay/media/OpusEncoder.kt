@@ -28,7 +28,11 @@ class OpusEncoder private constructor(
         sampleRate = sampleRate,
         bitrate = bitrate,
         systemFactory = ::MediaCodecOpusBackend,
-        softwareFactory = ::SoftwareOpusBackend,
+        softwareFactory = { rate, targetBitrate ->
+            SoftwareOpusBackend(rate, targetBitrate, onError = { message, error ->
+                onFallback("$message: ${error.message ?: error.javaClass.simpleName}")
+            })
+        },
         onFallback = onFallback,
     )
 
@@ -53,6 +57,8 @@ class OpusEncoder private constructor(
         val packets = try {
             backend.encode(pcm)
         } catch (error: Exception) {
+            return useSoftware("system encoder failed: ${error.message ?: error.javaClass.simpleName}")
+        } catch (error: AssertionError) {
             return useSoftware("system encoder failed: ${error.message ?: error.javaClass.simpleName}")
         }
         repeat(packets.size) {
@@ -179,17 +185,21 @@ internal class MediaCodecOpusBackend(sampleRate: Int, bitrate: Int) : OpusBacken
 }
 
 /** Encodes one 20 ms mono PCM frame into a raw Opus packet. */
-internal class SoftwareOpusBackend(private val sampleRate: Int, bitrate: Int) : OpusBackend {
-    private val encoder = ConcentusEncoder(
-        sampleRate,
-        1,
-        OpusApplication.OPUS_APPLICATION_VOIP,
-    ).apply {
+internal class SoftwareOpusBackend(
+    private val sampleRate: Int,
+    bitrate: Int,
+    private val onError: (String, Throwable) -> Unit = { _, _ -> },
+    create: () -> ConcentusEncoder = {
+        ConcentusEncoder(sampleRate, 1, OpusApplication.OPUS_APPLICATION_VOIP)
+    },
+) : OpusBackend {
+    private val encoder = create().apply {
         setBitrate(bitrate)
         setComplexity(5)
         setSignalType(OpusSignal.OPUS_SIGNAL_VOICE)
         setUseDTX(false)
     }
+    private var failures = 0
 
     override val name: String = "software"
 
@@ -206,14 +216,30 @@ internal class SoftwareOpusBackend(private val sampleRate: Int, bitrate: Int) : 
             ).toShort()
         }
         val output = ByteArray(MAX_PACKET_BYTES)
-        val count = encoder.encode(input, 0, samples, output, 0, output.size)
-        check(count > 0) { "Opus microphone encoder produced no packet" }
-        return listOf(output.copyOf(count))
+        return try {
+            val count = encoder.encode(input, 0, samples, output, 0, output.size)
+            check(count > 0) { "Opus microphone encoder produced no packet" }
+            listOf(output.copyOf(count))
+        } catch (error: Exception) {
+            failed(error)
+        } catch (error: AssertionError) {
+            // Concentus checks the reference library's debug assertions in every build and throws
+            // an Error, which would otherwise end the microphone thread.
+            failed(error)
+        }
+    }
+
+    private fun failed(error: Throwable): List<ByteArray> {
+        if (failures++ < MAX_REPORTED_FAILURES) onError("software Opus encode failed", error)
+        // The frame stopped part way through, so the next one starts from a clean encoder state.
+        runCatching { encoder.resetState() }
+        return emptyList()
     }
 
     override fun close() = Unit
 
     private companion object {
         const val MAX_PACKET_BYTES = 1275
+        const val MAX_REPORTED_FAILURES = 3
     }
 }

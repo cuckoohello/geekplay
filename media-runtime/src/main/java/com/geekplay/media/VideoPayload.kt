@@ -29,7 +29,9 @@ class VideoPayload internal constructor(
 /** Size-classed storage, adapted from xcertplay's GPLv3 VideoBufferPool. */
 class VideoPayloadPool(
     private val maxPerBucket: Int = 12,
-    private val maxRetainedBytes: Int = 16 * 1_048_576,
+    // A few hundred typical access units are enough to absorb decoder bursts; 16 MiB per
+    // screen stream kept too much decoded input alive on memory-constrained head units.
+    private val maxRetainedBytes: Int = 8 * 1_048_576,
 ) {
     private val buckets = HashMap<Int, ArrayDeque<ByteArray>>()
     internal var retainedBytes = 0

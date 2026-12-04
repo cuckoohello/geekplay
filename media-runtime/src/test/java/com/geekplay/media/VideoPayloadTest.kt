@@ -86,6 +86,15 @@ class VideoPayloadTest {
     }
 
     @Test
+    fun defaultRetentionIsCappedAtEightMiBPerScreenStream() {
+        val pool = VideoPayloadPool()
+        val frames = List(9) { pool.acquire(1_048_576) }
+        frames.forEach(VideoPayload::close)
+
+        assertEquals(8 * 1_048_576, pool.retainedBytes)
+    }
+
+    @Test
     fun retentionIsBoundedByBothBytesAndBucketCount() {
         val pool = VideoPayloadPool(maxPerBucket = 2, maxRetainedBytes = 32_768)
         val frames = List(3) { pool.acquire(100) }

@@ -619,6 +619,32 @@ boundary, rather than interrupting a firmware write. Runtime permission prompts 
 explicit discovery or connection action. Optional microphone and notification controls are
 requested separately from Settings, not as prerequisites for opening the home screen.
 
+### Channel ownership and close order
+
+Each long-lived channel has exactly one owner. A protocol may open several channels, but it
+cannot transfer ownership to the host or to another protocol.
+
+| Channel / resource | Owner | Opened by | Closed by | Failure rule |
+| --- | --- | --- | --- | --- |
+| Application session lease | `ProjectionApplication` | validated start | confirmed stop | A new owner waits for the old lease; acquired resources release in reverse order |
+| Retained head-unit network | `RetainedHeadUnitNetworkOwner` | protocol network preparation | protocol release or retention expiry | A competing protocol crosses the same release barrier before opening transport |
+| CarPlay AirPlay listeners | CarPlay VPN service | selected interface addresses | disconnect or session failure | All selected listeners must bind; partial failure closes every listener |
+| CarPlay NCM/TUN | CarPlay VPN service | USB NCM ready | session close | TUN and NCM close together; no listener survives the attachment |
+| CarPlay iAP2 link | CarPlay controller | USB link ready | session close | AirPlay teardown precedes link close |
+| CarLife transport | CarLife session | USB or Wi-Fi established | session close | Socket close and network-restore outcome are reported separately |
+| Audio and microphone | protocol session with `media-runtime` | stream SETUP | session close | Renderers and uplinks stop before transport close |
+| Presentation | `HostProtocolPresentationMountController` | UI attach | detach or remount | A retired presentation cannot replace or clear another presentation's monitor |
+
+Close order is the same for user disconnect, protocol failure and process shutdown:
+
+1. Stop vehicle input and send the protocol teardown message while the transport is still usable.
+2. Stop audio renderers, microphone uplinks and media diagnostics for the ending session.
+3. Close protocol listeners and data channels.
+4. Release the retained network lease.
+5. Release the session lease; only then may a new start acquire it.
+
+A channel that is already closed is not reopened by a late callback from the same generation.
+
 ## Configuration
 
 The app writes one private, atomic `settings.json` containing `schemaVersion`, `product`, and

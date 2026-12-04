@@ -3,6 +3,7 @@ package com.geekplay.media
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -163,6 +164,40 @@ class MediaCodecSupportTest {
                 channels = 2,
             )
         }
+    }
+
+    @Test
+    fun adtsFrameSkipsAnAccessUnitTooLargeForItsThirteenBitLength() {
+        val oversize = ByteArray(MediaCodecSupport.MAX_ADTS_ACCESS_UNIT_BYTES + 1)
+
+        assertArrayEquals(ByteArray(0), MediaCodecSupport.adtsFrame(oversize, 48_000, 2))
+
+        val target = ByteBuffer.allocate(oversize.size + 7)
+        assertFalse(
+            MediaCodecSupport.putAdtsFrame(
+                target,
+                oversize,
+                offset = 0,
+                length = oversize.size,
+                sampleRate = 48_000,
+                channels = 2,
+            ),
+        )
+        assertEquals(0, target.position())
+    }
+
+    @Test
+    fun adtsFrameKeepsTheMaximumLengthInsideThirteenBits() {
+        val accessUnit = ByteArray(MediaCodecSupport.MAX_ADTS_ACCESS_UNIT_BYTES)
+
+        val frame = MediaCodecSupport.adtsFrame(accessUnit, 48_000, 2)
+
+        assertEquals(MediaCodecSupport.MAX_ADTS_ACCESS_UNIT_BYTES + 7, frame.size)
+        val frameLength =
+            ((frame[3].toInt() and 0x3) shl 11) or
+                ((frame[4].toInt() and 0xff) shl 3) or
+                ((frame[5].toInt() and 0xff) ushr 5)
+        assertEquals(0x1fff, frameLength)
     }
 
     private fun hevcRecord(vararg parameterSets: ByteArray): ByteArray {

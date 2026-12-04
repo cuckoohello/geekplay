@@ -17,6 +17,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.util.Log
 import android.view.Surface
+import android.view.WindowManager
 import com.geekplay.media.AudioCodecKind
 import com.geekplay.media.AudioFormat
 import com.geekplay.media.AudioPayload
@@ -76,6 +77,11 @@ class AndroidMediaSink(
         AtomicReference<((Int, Boolean) -> Unit)?>(null)
     private val surfaces = ConcurrentHashMap<Int, Surface>()
     private val videoDecoders = ConcurrentHashMap<Int, VideoDecoder>()
+    private val displayRefreshPeriodNs: Long = runCatching {
+        val rate = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?.defaultDisplay?.refreshRate ?: 60f
+        if (rate > 1f) (1_000_000_000.0 / rate).toLong() else 16_666_667L
+    }.getOrDefault(16_666_667L)
     private val audioRenderers = ConcurrentHashMap<Int, AudioRenderer>()
     private val retainedAudioClosures = ConcurrentHashMap<Int, ScheduledFuture<*>>()
     private val audioRetentionExecutor =
@@ -299,6 +305,7 @@ class AndroidMediaSink(
 
     private fun videoDecoder(type: Int): VideoDecoder = synchronized(videoDecoders) {
         check(!closed) { "Media sink is closed" }
+        val primary = streamRoles.videoRole(type) == VideoStreamRole.PRIMARY
         videoDecoders[type] ?: VideoDecoder(
             type,
             surfaces[type] ?: defaultSurface,
@@ -311,8 +318,15 @@ class AndroidMediaSink(
             onRepeatedStartupFailure = { failure ->
                 videoDecoderFailureListener.get()?.invoke(failure)
             },
-            dedicatedOutputThread = streamRoles.videoRole(type) == VideoStreamRole.PRIMARY,
+            dedicatedOutputThread = primary,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
+            videoPacer = if (primary) {
+                VideoOutputPacer(displayRefreshPeriodNs) { codec, index, render ->
+                    codec.releaseOutputBuffer(index, render)
+                }
+            } else {
+                null
+            },
         ).also {
             videoDecoders[type] = it
         }
@@ -491,6 +505,7 @@ private class VideoDecoder(
     private val onRepeatedStartupFailure: (VideoDecoderFailure) -> Unit,
     dedicatedOutputThread: Boolean,
     private val diagnosticLoggingEnabled: Boolean,
+    private val videoPacer: VideoOutputPacer<MediaCodec>? = null,
 ) : Closeable {
     private val queue = VideoWorkQueue<VideoJob>(8) { job ->
         if (job is VideoJob.Frame) job.payload.close()
@@ -710,8 +725,12 @@ private class VideoDecoder(
             } ?: continue
             var index = MediaCodec.INFO_TRY_AGAIN_LATER
             var failure: Exception? = null
+            val dequeueTimeoutUs = videoPacer?.nextDeadlineNs()?.let { deadline ->
+                ((deadline - System.nanoTime()) / 1_000L)
+                    .coerceIn(0L, OUTPUT_DEQUEUE_TIMEOUT_US)
+            } ?: OUTPUT_DEQUEUE_TIMEOUT_US
             try {
-                index = activeDecoder.dequeueOutputBuffer(info, OUTPUT_DEQUEUE_TIMEOUT_US)
+                index = activeDecoder.dequeueOutputBuffer(info, dequeueTimeoutUs)
             } catch (error: Exception) {
                 failure = error
             }
@@ -720,6 +739,7 @@ private class VideoDecoder(
                 outputLock.notifyAll()
                 if (decoder === activeDecoder) {
                     try {
+                        videoPacer?.releaseDue()
                         if (failure != null) throw failure
                         handleOutput(activeDecoder, index, info)
                     } catch (error: Exception) {
@@ -1099,7 +1119,12 @@ private class VideoDecoder(
                     renderedNs / 1_000L - info.presentationTimeUs,
                 )
             }
-            codec.releaseOutputBuffer(index, render)
+            val pacer = videoPacer
+            if (pacer == null) {
+                codec.releaseOutputBuffer(index, render)
+            } else {
+                pacer.onOutput(codec, index, render)
+            }
             if (render) {
                 // feed() assigns the System.nanoTime-based arrival as input PTS. This
                 // measurement assumes MediaCodec preserves that PTS in BufferInfo.
@@ -1185,6 +1210,7 @@ private class VideoDecoder(
             val current = decoder
             decoder = null
             if (outputThread != null) awaitOutputDequeue(current)
+            videoPacer?.releaseHeld(render = false)
             current
         }
         pump?.clear()
@@ -1376,40 +1402,91 @@ private class AudioRenderer(
         } catch (error: SecurityException) {
             Log.w(TAG, "audio thread priority unavailable", error)
         }
-        try {
-            when (format.codec) {
-                AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
-                AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
-                AudioCodecKind.LPCM -> Unit
+        var recoveryAttempts = 0
+        while (running) {
+            try {
+                configureDecoder()
+                createTrack()
+                recoveryAttempts = 0
+                playbackLoop()
+            } catch (_: InterruptedException) {
+                break
+            } catch (error: Exception) {
+                if (!running) break
+                recoveryAttempts++
+                if (recoveryAttempts <= MAX_LOGGED_RECOVERIES ||
+                    recoveryAttempts % RECOVERY_LOG_INTERVAL == 0
+                ) {
+                    Log.w(
+                        TAG,
+                        "audio renderer lost codec/track; recreating attempt=$recoveryAttempts",
+                        error,
+                    )
+                }
+                release()
+                resetForRecovery()
+                try {
+                    Thread.sleep(RECOVERY_BACKOFF_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
             }
-            createTrack()
-            while (running) {
-                applyRetentionState()
-                if (retentionApplied) {
-                    Thread.sleep(CODEC_POLL_MS)
-                    continue
-                }
-                pump.tick()
-                if (pump.hasPending) {
-                    Thread.sleep(CODEC_POLL_MS)
-                    continue
-                }
-                queue.poll(CODEC_POLL_MS)?.let { slot ->
-                    try {
-                        handle(requireNotNull(slot.payload), slot.sample)
-                    } finally {
-                        queue.release(slot)
-                    }
-                }
-                maintainPlaybackBuffer()
-            }
-        } catch (_: InterruptedException) {
-            // Worker shut down.
-        } catch (error: Exception) {
-            if (running) Log.e(TAG, "audio renderer worker failed", error)
-        } finally {
-            release()
         }
+        release()
+    }
+
+    private fun configureDecoder() {
+        when (format.codec) {
+            AudioCodecKind.AAC_LC -> configureCodec(MediaFormat.MIMETYPE_AUDIO_AAC)
+            AudioCodecKind.OPUS -> configureCodec(MediaFormat.MIMETYPE_AUDIO_OPUS)
+            AudioCodecKind.LPCM -> Unit
+        }
+    }
+
+    private fun playbackLoop() {
+        while (running) {
+            applyRetentionState()
+            if (retentionApplied) {
+                Thread.sleep(CODEC_POLL_MS)
+                continue
+            }
+            pump.tick()
+            if (pump.hasPending) {
+                Thread.sleep(CODEC_POLL_MS)
+                continue
+            }
+            queue.poll(CODEC_POLL_MS)?.let { slot ->
+                try {
+                    handle(requireNotNull(slot.payload), slot.sample)
+                } finally {
+                    queue.release(slot)
+                }
+            }
+            maintainPlaybackBuffer()
+        }
+    }
+
+    private fun resetForRecovery() {
+        playbackStarted = false
+        retentionApplied = false
+        prebufferBytes = 0
+        startThresholdBytes = 0
+        initialStartThresholdBytes = 0
+        fadeApplied = false
+        droppedPacketsLogged = false
+        firstAacPayloadLogged = false
+        firstOpusShortPacketLogged = false
+        firstInputQueuedLogged = false
+        inputQueued = 0
+        inputDropped = 0
+        outputBuffers = 0
+        firstPcmLogged = false
+        bufferProgress = AudioBufferProgress(frameBytes)
+        underrunsAtPlaybackStart = 0
+        trackBytesPerFrame = 0
+        audioMetrics = null
+        trackSessionId = 0
+        rebufferCount = 0
     }
 
     private fun applyRetentionState() {
@@ -1953,6 +2030,9 @@ private class AudioRenderer(
         const val OPUS_CODEC_DELAY_NANOS = 6_500_000L
         const val OPUS_SEEK_PRE_ROLL_NANOS = 80_000_000L
         const val CODEC_POLL_MS = 2L
+        const val RECOVERY_BACKOFF_MS = 500L
+        const val MAX_LOGGED_RECOVERIES = 3
+        const val RECOVERY_LOG_INTERVAL = 10
         const val MAX_QUEUED_PACKETS = 64
         const val MIN_TRACK_BUFFER_BYTES = 16 * 1024
         const val MIN_START_BUFFER_BYTES = 4 * 1024
