@@ -14,8 +14,8 @@ android {
         applicationId = "com.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 2001
-        versionName = "0.9.0"
+        versionCode = 2002
+        versionName = "0.9.1"
 
     }
 

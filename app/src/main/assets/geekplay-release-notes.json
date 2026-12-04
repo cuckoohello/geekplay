@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.1",
+      "releaseNotes": {
+        "en": "- Wireless CarPlay offers automatic or PCM-only microphone input after reconnecting. E01 defaults to PCM-only, HEVC enabled, and main audio channel 3; saved choices are kept.\n- CarPlay recording and microphone testing no longer force Android communication mode. CarLife uses the standard microphone source.\n- The projection return button has a larger touch target, and the app leaves system bar backgrounds to Android.\n- Turn-by-turn data is requested only for an enabled, supported HUD. Navigation voice playback is unchanged.\n- The desktop projection widget has been removed. Connect and disconnect in GeekPlay.",
+        "zh-CN": "- 无线 CarPlay 麦克风可选自动或仅 PCM，重新连接后生效。E01 默认仅 PCM、开启 HEVC，主媒体使用声道 3；保留已保存的设置。\n- CarPlay 录音和麦克风试听不再强制切换 Android 通信模式，CarLife 改用普通麦克风录音源。\n- 放大投屏返回按钮的点击区域，不再通过应用主题绘制系统栏背景。\n- 仅在启用 HUD 且车型支持时订阅转向数据，不影响导航语音。\n- 移除桌面投屏小组件，连接和断开仍可在应用内操作。"
+      }
+    },
+    {
       "versionName": "0.9.0",
       "releaseNotes": {
         "en": "GeekPlay test release for validating publication and software updates. Includes unified CarPlay and CarLife connection UI, vehicle defaults, shared audio settings, wireless auto-connect and diagnostics. Requires Android 5.0 or newer.",
