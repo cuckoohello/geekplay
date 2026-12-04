@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [23, 28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HostCenteredConnectionUiTest {
-    private val sizes = listOf(1920 to 720, 1920 to 647, 1280 to 720, 800 to 480, 640 to 360, 360 to 640, 320 to 640)
+    private val sizes = listOf(1920 to 720, 1920 to 647, 1920 to 590, 1280 to 720, 800 to 480, 640 to 360, 360 to 640, 320 to 640)
 
     @Test
     fun everyConnectionStageKeepsItsTextAndDisconnectActionInsideTheVisibleViewport() {
@@ -48,11 +48,11 @@ class HostCenteredConnectionUiTest {
                     val title = home.view.descendants().filterIsInstance<TextView>().single { it.text == "Preparing network" }
                     assertFullyVisible(title, home.view)
                     assertEquals(width / 2f, title.boundsIn(home.view).exactCenterX(), 1f)
-                    val disconnect = home.view.visibleButtons().single()
-                    assertEquals(context.getString(R.string.host_settings_disconnect), disconnect.text)
-                    assertFullyVisible(disconnect, home.view)
-                    assertTrue(height - disconnect.boundsIn(home.view).bottom >= context.dp(28))
-                    disconnect.performClick()
+                    val cancel = home.view.visibleButtons().single()
+                    assertEquals(context.getString(R.string.host_ui_cancel_connection), cancel.text)
+                    assertFullyVisible(cancel, home.view)
+                    assertEquals(context.dp(28), height - cancel.boundsIn(home.view).bottom)
+                    cancel.performClick()
                     assertEquals(HostConnectionCommand.Disconnect, commands.last())
                     assertTrue(home.view.descendants().filterIsInstance<Spinner>().none { it.effectivelyVisible() })
                     assertTrue(home.view.descendants().filterIsInstance<TextView>().none {
@@ -115,7 +115,9 @@ class HostCenteredConnectionUiTest {
         home.render(base.copy(connection = base.connection.copy(retryAvailable = true)))
         home.view.layoutAt(1920, 720)
         assertFalse(home.view.tagged(HOST_PROTOCOL_SELECTOR_TAG).effectivelyVisible())
-        assertTrue(home.view.visibleButtons().isEmpty())
+        val stopping = home.view.visibleButtons().single()
+        assertEquals(context.getString(R.string.host_ui_disconnecting), stopping.text)
+        assertFalse(stopping.isEnabled)
         assertTrue(home.view.descendants().filterIsInstance<TextView>().any {
             it.effectivelyVisible() && it.text == context.getString(R.string.host_ui_disconnect_title)
         })
@@ -136,11 +138,13 @@ class HostCenteredConnectionUiTest {
             home.render(state("carlife", HostConnectionPhase.STOPPING, null))
             home.view.layoutAt(1920, height)
             val stopping = home.view.descendants().filterIsInstance<TextView>().single {
-                it.text == context.getString(R.string.host_ui_disconnect_title)
+                it.text == context.getString(R.string.host_ui_cancel_connection_title)
             }
             val after = home.view.tagged(HOST_CONNECTION_SESSION_TAG).descendants().joinToString { "${it.javaClass.simpleName}:${(it as? TextView)?.text}=${it.width}x${it.height}" }
             assertEquals("Before: $before\nAfter: $after", y, stopping.boundsIn(home.view).exactCenterY(), 1f)
-            assertTrue(home.view.visibleButtons().isEmpty())
+            val canceling = home.view.visibleButtons().single()
+            assertFalse(canceling.isEnabled)
+            assertEquals(context.getString(R.string.host_ui_canceling_connection), canceling.text)
             assertTrue(home.view.descendants().filterIsInstance<TextView>().none {
                 it.effectivelyVisible() && it.text == context.getString(R.string.host_ui_step_network)
             })

@@ -61,18 +61,16 @@ class CarPlayDisplayControllerTest {
     }
 
     @Test
-    fun windowPreparationDeliversOnlyTheLatestSettledSize() {
-        val launches = mutableListOf<DisplaySize?>()
-        controller.attach(DisplaySize(1_280, 650))
-        controller.awaitStableLayout { launches += controller.activeSize }
-        controller.schedule(1_280, 680)
-        controller.schedule(1_280, 720)
-        assertTrue(launches.isEmpty())
-
-        shadowOf(Looper.getMainLooper()).idle()
-        controller.schedule(1_280, 720)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf(DisplaySize(1_280, 720)), launches)
+    fun showingNativeBarsOnTheConnectionPageDoesNotRenegotiateCarPlay() {
+        val fullWindow = DisplaySize(1_920, 720)
+        controller.attach(fullWindow)
+        listOf(DisplaySize(1_920, 590), fullWindow).forEach { measured ->
+            val target = resolveProjectionDisplaySize(fullWindow, measured, null, HostSystemBarsVisibility(true, true))
+            controller.schedule(target.widthPixels, target.heightPixels)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(fullWindow, controller.activeSize)
+        assertTrue(changes.isEmpty())
     }
 
     @Test

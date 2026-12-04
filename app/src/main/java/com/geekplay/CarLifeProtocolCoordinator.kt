@@ -706,6 +706,9 @@ internal class CarLifeProtocolCoordinator(
             }
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
             HostConnectionCommand.Disconnect -> disconnectProjectionFromSettings()
+            HostConnectionCommand.OpenConnectionStatus -> {
+                if (activity.hostStore.setConnectionStatusOpen(true)) render()
+            }
             HostConnectionCommand.ReturnToProjection -> returnToProjection()
             is HostConnectionCommand.SelectCandidate -> {
                 activity.hostStore.selectConnectionCandidate(
@@ -829,8 +832,8 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun returnToProjection() {
-        if (!settingsOpen) return
-        saveSettings()
+        val returned = activity.hostStore.setConnectionStatusOpen(false)
+        if (settingsOpen) saveSettings() else if (returned) render()
     }
 
     private fun disconnectProjectionFromSettings() {
@@ -989,7 +992,8 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun onProjectionLayoutSizeChanged(width: Int, height: Int) {
-        displayController.measure(width, height)
+        val size = activity.hostStore.projectionDisplaySize(width, height) ?: return
+        displayController.measure(size.widthPixels, size.heightPixels)
     }
 
     private fun switchProtocolIfNeeded(
@@ -1045,7 +1049,7 @@ internal class CarLifeProtocolCoordinator(
             CarLifeLaunchRequest(
                 usbDevice = device,
                 connectionMethod = CarLifeConnectionMethods.USB,
-                displaySize = displayController.size ?: return,
+                displaySize = activity.hostStore.projectionDisplaySize() ?: displayController.size ?: return,
                 microphoneEnabled =
                     startupPrerequisites.state.microphoneAvailable,
                 microphoneGainPercent = audioSettings.microphoneGainPercent,
@@ -1087,7 +1091,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun createWirelessLaunchRequest(): CarLifeLaunchRequest? {
-        val size = displayController.size ?: return null
+        val size = activity.hostStore.projectionDisplaySize() ?: displayController.size ?: return null
         return wirelessLaunchRequestFactory.create(
             connectionMethod = effectiveCarLifeMethod(),
             displaySize = size,

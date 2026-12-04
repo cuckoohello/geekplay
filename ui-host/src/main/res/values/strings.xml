@@ -81,7 +81,7 @@
     <string name="host_settings_return_three_finger">Three-finger swipe down</string>
     <string name="host_settings_return_button">On-screen button</string>
     <string name="host_settings_return_method_description">Returning to the local screen keeps the projection session. Disconnecting is a separate action.</string>
-    <string name="host_settings_return_button_description">Tap the projection screen to show the return button; it hides automatically when idle.</string>
+    <string name="host_settings_return_button_description">Tap the projection screen to show the Return to GeekPlay button.</string>
     <string name="host_settings_steering_wheel">Steering-wheel buttons</string>
     <string name="host_settings_steering_wheel_description">Learn Android key events from the vehicle and map one key to each projection command.</string>
     <string name="host_settings_steering_wheel_previous">Previous track</string>
@@ -186,7 +186,7 @@
     <string name="host_ui_connection_settings">Connection settings</string>
     <string name="host_ui_connect_with_usb">Connect with USB</string>
     <string name="host_ui_start_connection">Start %1$s</string>
-    <string name="host_ui_open_settings">Open settings</string>
+    <string name="host_ui_return_to_geekplay">Return to GeekPlay</string>
     <string name="host_ui_open_connection_settings">Open connection settings</string>
     <string name="host_ui_media_muted">Media sound is muted</string>
     <string name="host_ui_media_muted_description">Projection audio is playing through Android media. Raise the media volume to hear it.</string>
@@ -235,6 +235,10 @@
     <string name="host_ui_not_connected">Not connected</string>
     <string name="host_ui_connected">Connected</string>
     <string name="host_ui_disconnecting">Disconnecting…</string>
+    <string name="host_ui_cancel_connection">Cancel connection</string>
+    <string name="host_ui_cancel_connection_title">Canceling connection</string>
+    <string name="host_ui_canceling_connection">Canceling…</string>
+    <string name="host_ui_projection_keeps_running">Projection remains connected</string>
     <string name="host_ui_no_phone_found">No phone available</string>
     <string name="host_ui_choose_wireless_device">Wireless device</string>
     <string name="host_ui_no_wireless_devices">No paired or remembered device is available</string>
@@ -324,7 +328,7 @@
     <string name="host_settings_audio_buffer_note">Lower values reduce latency; higher values tolerate more jitter. Applies on the next connection.</string>
     <string name="host_settings_wired_label">Wired connection</string>
     <string name="host_settings_wireless_label">Wireless connection</string>
-    <string name="host_settings_return_swipe_description">Swipe down with three fingers on the projection screen to return to the local screen.</string>
+    <string name="host_settings_return_swipe_description">Swipe down with three fingers on the projection screen to return to GeekPlay.</string>
     <string name="host_settings_scope_shared">Shared settings</string>
     <string name="host_settings_scope_vehicle">Vehicle capability</string>
     <string name="host_settings_scope_current">Current state</string>

@@ -42,8 +42,9 @@
      phone to that network, and start CarLife from the phone. This is a passive
      connection and does not use a selected-device target.
    - For USB, attach an unlocked phone; USB routing starts from the attach event.
-3. Before a projection video stream starts, use the Settings button. You can
-   also swipe down with three fingers to open Settings.
+3. Use Settings from the connection page. During projection, the configured
+   return button or three-finger swipe brings you to the connection page without
+   ending the session. Use the original system bars to return to the car home.
 4. Make sure all settings are configured as desired.
    For CarPlay only, `Additional settings gestures` enables another entry gesture:
    start with one finger in the upper quarter of the left eighth of the screen,

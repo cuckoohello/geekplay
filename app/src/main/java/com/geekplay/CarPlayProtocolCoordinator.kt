@@ -525,7 +525,6 @@ internal class CarPlayProtocolCoordinator(
         if (!projectionApplication.userDisconnected) return
         connectionStart.pause()
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
-        if (activity.hostStore.projectionWindowPreparing) activity.hostStore.finishProjectionWindowPreparation {}
         sessionController.detachHostConnection()
         if (menuOpen) cancelSettingsEdits()
         setConnectionStage(getString(if (projectionApplication.userDisconnectInProgress) {
@@ -750,6 +749,9 @@ internal class CarPlayProtocolCoordinator(
             }
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
             HostConnectionCommand.Disconnect -> disconnectProjectionFromSettings()
+            HostConnectionCommand.OpenConnectionStatus -> {
+                if (activity.hostStore.setConnectionStatusOpen(true)) renderHostUi()
+            }
             HostConnectionCommand.ReturnToProjection -> returnToProjection()
             is HostConnectionCommand.SelectCandidate -> {
                 activity.hostStore.selectConnectionCandidate(
@@ -862,8 +864,8 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun returnToProjection() {
-        if (!menuOpen) return
-        saveSettingsAndReconnect()
+        val returned = activity.hostStore.setConnectionStatusOpen(false)
+        if (menuOpen) saveSettingsAndReconnect() else if (returned) renderHostUi()
     }
 
     private fun disconnectProjectionFromSettings() {
@@ -1086,7 +1088,7 @@ internal class CarPlayProtocolCoordinator(
             val productSettings = productSettings.normalized()
             val connectionMethod = effectiveCarPlayMethod()
             launchRequestFactory.create(
-                displaySize = size,
+                displaySize = activity.hostStore.projectionDisplaySize() ?: size,
                 facts = CarPlayLaunchRequestFacts(
                     productIdentity = activity.hostStore.productIdentity,
                     productSettings = productSettings.copy(location = productSettings.location.copy(
@@ -1140,7 +1142,8 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun scheduleDisplaySize(width: Int, height: Int) {
-        displayController.schedule(width, height)
+        val size = activity.hostStore.projectionDisplaySize(width, height) ?: return
+        displayController.schedule(size.widthPixels, size.heightPixels)
     }
 
     private fun onDisplayChanged(change: CarPlayDisplayChange) {
@@ -1174,12 +1177,8 @@ internal class CarPlayProtocolCoordinator(
         startupPrerequisites.state.vpnConsentAvailable
     }
 
-    private fun maybeStartCarPlay() = maybeStartCarPlay(windowPrepared = false)
-
-    private fun maybeStartCarPlay(windowPrepared: Boolean) {
+    private fun maybeStartCarPlay() {
         if (projectionApplication.userDisconnected) return
-        val host = activity.hostStore
-        if (host.projectionWindowPreparing && !windowPrepared) return
         if (connectionPresenter.state.retryAvailable || connectionStart.pausedByUser) return
         if (projectionApplication.phase == ProjectionPhase.IDLE && !connectionStart.startRequested) return
         if (!projectionSettings.isMethodEnabled(effectiveCarPlayMethod())) return
@@ -1208,15 +1207,7 @@ internal class CarPlayProtocolCoordinator(
         ) {
             return
         }
-        if (!windowPrepared && host.prepareProjectionWindow()) {
-            displayController.awaitStableLayout {
-                host.finishProjectionWindowPreparation {
-                    if (!isFinishing && !isDestroyed) maybeStartCarPlay(windowPrepared = true)
-                }
-            }
-        } else {
-            startCarPlay(size)
-        }
+        startCarPlay(size)
     }
 
     private fun maybeStartRecoveryReconnect(

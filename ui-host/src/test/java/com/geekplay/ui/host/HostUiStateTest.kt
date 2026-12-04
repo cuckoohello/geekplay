@@ -40,23 +40,33 @@ class HostUiStateTest {
     fun disconnectedStateShowsStageAndSettings() {
         val visibility = HostUiVisibility.resolve(state())
 
-        assertTrue(visibility.gestureLayer)
+        assertFalse(visibility.gestureLayer)
         assertTrue(visibility.stage)
-        assertFalse(visibility.settingsButton)
+        assertFalse(visibility.returnButton)
         assertFalse(visibility.logs)
         assertFalse(visibility.settings)
         assertFalse(visibility.safeAreaEditor)
     }
 
     @Test
-    fun activeProjectionKeepsAVisibleSettingsEntry() {
+    fun activeProjectionKeepsAReturnEntry() {
         val visibility = HostUiVisibility.resolve(
             state(connectionPhase = HostConnectionPhase.CONNECTED),
         )
 
         assertTrue(visibility.gestureLayer)
         assertFalse(visibility.stage)
-        assertTrue(visibility.settingsButton)
+        assertTrue(visibility.returnButton)
+    }
+
+    @Test
+    fun activeSessionCanShowTheConnectionPageWithoutExposingProjectionInput() {
+        val visibility = HostUiVisibility.resolve(state(connectionPhase = HostConnectionPhase.CONNECTED)
+            .copy(connectionStatusOpen = true))
+        assertTrue(visibility.stage)
+        assertFalse(visibility.gestureLayer)
+        assertFalse(visibility.returnButton)
+        assertFalse(visibility.settings)
     }
 
     @Test
@@ -65,7 +75,7 @@ class HostUiStateTest {
 
         assertTrue(visibility.logs)
         assertTrue(visibility.stage)
-        assertFalse(visibility.settingsButton)
+        assertFalse(visibility.returnButton)
     }
 
     @Test

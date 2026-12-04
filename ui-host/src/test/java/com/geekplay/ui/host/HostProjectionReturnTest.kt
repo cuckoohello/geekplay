@@ -30,6 +30,7 @@ class HostProjectionReturnTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val delivered = mutableListOf<Touch>()
     private var returns = 0
+    private var settingsRequests = 0
     private var eventTime = 0L
     private var downTime = 0L
     private val waiting = object : HostWaitingUi {
@@ -48,10 +49,13 @@ class HostProjectionReturnTest {
         settingsUi = settings,
         callbacks = HostUiCallbacks(
             onTouch = { _, event -> delivered.add(Touch(event.actionMasked, event.pointerCount)); true },
-            onOpenSettings = { returns++ },
+            onOpenSettings = { settingsRequests++ },
             onRetryConnection = {},
             onLayoutSizeChanged = { _, _ -> },
-            commands = HostCommandCallbacks({}, {}, {}, {}, {}),
+            commands = HostCommandCallbacks({}, { command ->
+                assertEquals(HostConnectionCommand.OpenConnectionStatus, command)
+                returns++
+            }, {}, {}, {}),
         ),
         waitingUiFactory = { waiting },
         palette = geekPlayHostPalette(dark = true),
@@ -112,6 +116,7 @@ class HostProjectionReturnTest {
                 send(MotionEvent.ACTION_DOWN, newlyCoveredPoint)
                 send(MotionEvent.ACTION_UP, newlyCoveredPoint)
                 assertEquals(before + 1, returns)
+                assertEquals(0, settingsRequests)
                 assertTrue(delivered.isEmpty())
             }
         }
@@ -192,6 +197,27 @@ class HostProjectionReturnTest {
     }
 
     @Test
+    fun visitingTheConnectionPageKeepsTheVideoViewButBlocksProjectionInput() {
+        render(state)
+        val surfaceView = shell.videoView
+        tap()
+        button().performClick()
+        assertEquals(1, returns)
+        assertEquals(0, settingsRequests)
+        render(state.copy(connectionStatusOpen = true))
+        assertTrue(waiting.view.isShown)
+        assertFalse(settings.view.isShown)
+        assertEquals(null, buttonOrNull())
+        delivered.clear()
+        tap()
+        assertTrue(delivered.isEmpty())
+        render(state)
+        assertTrue(shell.videoView === surfaceView)
+        assertFalse(waiting.view.isShown)
+        shell.close()
+    }
+
+    @Test
     fun draggingDoesNotRevealTheButtonAndChangingModeOrOpeningSettingsHidesIt() {
         render(state)
         send(MotionEvent.ACTION_DOWN, listOf(200f to 200f))
@@ -223,7 +249,9 @@ class HostProjectionReturnTest {
         shell.root.layout(0, 0, width, height)
     }
 
-    private fun buttonOrNull(): ImageButton? = shell.root.descendants().filterIsInstance<ImageButton>().singleOrNull()
+    private fun buttonOrNull(): ImageButton? = shell.root.descendants().filterIsInstance<ImageButton>().singleOrNull {
+        it.contentDescription == activity.getString(R.string.host_ui_return_to_geekplay)
+    }
     private fun button(): ImageButton = checkNotNull(buttonOrNull())
     private fun tap() {
         send(MotionEvent.ACTION_DOWN, listOf(400f to 300f))

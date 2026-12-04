@@ -2392,13 +2392,14 @@ class HostSettingsViewContractTest {
     @Test
     fun shippedShellsRevealTheReturnButtonOnATapDuringProjection() {
         var settingsRequests = 0
+        val connectionCommands = mutableListOf<HostUiCommand>()
         val settingsView = createSettingsView().first
         val callbacks = HostUiCallbacks(
             onTouch = { _, _ -> false },
             onOpenSettings = { settingsRequests += 1 },
             onRetryConnection = {},
             onLayoutSizeChanged = { _, _ -> },
-            commands = collectingCommands(mutableListOf()),
+            commands = collectingCommands(connectionCommands),
         )
         val shell = GeekPlayHostUiShell(
             context = context,
@@ -2424,16 +2425,17 @@ class HostSettingsViewContractTest {
 
         shell.root.layoutAt(360, 640)
         tapProjection(shell.root)
-        val visibleSettings = shell.root.descendants()
+        val visibleReturn = shell.root.descendants()
             .filterIsInstance<ImageButton>()
             .single {
                 it.contentDescription ==
-                    context.getString(R.string.host_ui_open_settings) &&
+                    context.getString(R.string.host_ui_return_to_geekplay) &&
                     it.visibility == View.VISIBLE
             }
-        visibleSettings.performClick()
+        visibleReturn.performClick()
 
-        assertEquals(1, settingsRequests)
+        assertEquals(0, settingsRequests)
+        assertEquals(listOf(HostConnectionCommand.OpenConnectionStatus), connectionCommands)
         shell.close()
     }
 
@@ -2482,14 +2484,14 @@ class HostSettingsViewContractTest {
                 context.getString(R.string.host_ui_media_muted_description),
             ),
         )
-        val settingsButton = shell.root.descendants()
+        val returnButton = shell.root.descendants()
             .filterIsInstance<ImageButton>()
             .single {
                 it.contentDescription ==
-                    context.getString(R.string.host_ui_open_settings) &&
+                    context.getString(R.string.host_ui_return_to_geekplay) &&
                     it.visibility == View.VISIBLE
             }
-        assertTrue(notice.rightIn(shell.root) <= settingsButton.leftIn(shell.root))
+        assertTrue(notice.rightIn(shell.root) <= returnButton.leftIn(shell.root))
         assertTrue(notice.leftIn(shell.root) >= 0)
 
         shell.render(
@@ -2967,14 +2969,14 @@ class HostSettingsViewContractTest {
                         context.getString(R.string.host_ui_wired_connection)
                 },
         )
-        val disconnect = waiting.view.descendants()
+        val cancel = waiting.view.descendants()
             .filterIsInstance<Button>()
             .single {
                 it.contentDescription ==
-                    context.getString(R.string.host_settings_disconnect)
+                    context.getString(R.string.host_ui_cancel_connection)
             }
-        assertEquals(View.VISIBLE, disconnect.visibility)
-        disconnect.performClick()
+        assertEquals(View.VISIBLE, cancel.visibility)
+        cancel.performClick()
         assertEquals(listOf(HostConnectionCommand.Disconnect), intents)
         waiting.close()
     }

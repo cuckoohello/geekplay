@@ -1059,7 +1059,7 @@ class HostWindowConfigurationTest {
             "fun applySystemBars()",
             "applySystemBars(force = false)",
             "resolveHostSystemBarsVisibility(",
-            "settingsOpen = settings.isEditing",
+            "projectionVisible = snapshot.showsProjection",
             "configuredHideTopBar = host.hideTopBar",
             "configuredHideBottomBar = host.hideBottomBar",
             "HostSystemBars.apply(",

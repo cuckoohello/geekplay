@@ -10,6 +10,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.geekplay.protocol.carplay.ui.CarPlayImageCropActivity
+import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,46 @@ import org.robolectric.annotation.Config
 @Config(sdk = [23, 28, 30], application = android.app.Application::class)
 @Suppress("DEPRECATION")
 class HostSystemBarsWindowTest {
+    @Test
+    fun legacyNavigationBarOutsideTheDecorDoesNotChangeTheProjectionTarget() {
+        val display = DisplaySize(1_920, 720)
+        val available = DisplaySize(1_920, 640)
+        val connection = DisplaySize(1_920, 590)
+        val insets = WindowInsetsCompat.Builder().setStableInsets(Insets.of(0, 50, 0, 0)).build()
+        listOf(
+            HostSystemBarsVisibility(true, true) to display,
+            HostSystemBarsVisibility(true, false) to available,
+            HostSystemBarsVisibility(false, true) to DisplaySize(1_920, 670),
+            HostSystemBarsVisibility(false, false) to connection,
+        ).forEach { (bars, target) ->
+            assertEquals(target, resolveLegacyProjectionDisplaySize(display, available, connection, insets, bars))
+            assertEquals(target, resolveLegacyProjectionDisplaySize(display, available, target, insets, bars))
+        }
+    }
+
+    @Test
+    @Config(sdk = [30, 35])
+    fun projectionTargetUsesTheSameWindowAndStableInsetsRegardlessOfThePage() {
+        val fullWindow = DisplaySize(1_920, 720)
+        val statusBar = WindowInsetsCompat.Type.statusBars()
+        val navBar = WindowInsetsCompat.Type.navigationBars()
+        val insets = WindowInsetsCompat.Builder()
+            .setInsetsIgnoringVisibility(statusBar, Insets.of(0, 50, 0, 0))
+            .setInsetsIgnoringVisibility(navBar, Insets.of(0, 0, 0, 80))
+        val visible = insets.setVisible(statusBar or navBar, true).build()
+        val hidden = insets.setVisible(statusBar or navBar, false).build()
+        val connectionPage = DisplaySize(1_920, 590)
+        listOf(
+            HostSystemBarsVisibility(true, true) to fullWindow,
+            HostSystemBarsVisibility(true, false) to DisplaySize(1_920, 640),
+            HostSystemBarsVisibility(false, true) to DisplaySize(1_920, 670),
+            HostSystemBarsVisibility(false, false) to connectionPage,
+        ).forEach { (bars, expected) ->
+            assertEquals(expected, resolveProjectionDisplaySize(fullWindow, connectionPage, visible, bars))
+            assertEquals(expected, resolveProjectionDisplaySize(fullWindow, expected, hidden, bars))
+        }
+    }
+
     @Test
     @Config(sdk = [23, 28, 30, 35])
     fun allManifestActivityThemesLeaveSystemBarBackgroundsToTheSystem() {

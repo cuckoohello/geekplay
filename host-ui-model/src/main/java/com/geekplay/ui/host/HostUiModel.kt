@@ -286,9 +286,14 @@ data class HostUiState(
     val appUpdate: HostAppUpdateUiState = HostAppUpdateUiState(),
     val returnMethod: com.geekplay.configuration.ProjectionReturnMethod =
         com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,
+    val connectionStatusOpen: Boolean = false,
 ) {
     val protocolChoices: List<HostProtocolChoice> =
         connection.protocolChoices(projection)
+
+    val showsProjection: Boolean
+        get() = connection.phase == HostConnectionPhase.CONNECTED &&
+            !connectionStatusOpen && !settingsOpen && !safeAreaEditorOpen
 }
 
 sealed interface HostUiCommand
@@ -405,6 +410,8 @@ sealed interface HostConnectionCommand : HostUiCommand {
     }
 
     data object Disconnect : HostConnectionCommand
+
+    data object OpenConnectionStatus : HostConnectionCommand
 
     data object ReturnToProjection : HostConnectionCommand
 

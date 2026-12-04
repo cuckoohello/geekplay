@@ -200,7 +200,8 @@ internal class HostStore(
 
     fun acceptsProjectionVoice(): Boolean =
         settings.currentProduct.host.voiceKeyTakeoverEnabled &&
-            activity.hasWindowFocus() && !settings.isEditing && delegate?.projectionScreenActive == true &&
+            activity.hasWindowFocus() && !settings.isEditing && !connectionStatusOpen &&
+            delegate?.projectionScreenActive == true &&
             projectionApplication.activeMethod?.protocol == delegate?.protocolId
 
     fun submitVehicleInput(input: VehicleInput): Boolean =
@@ -327,7 +328,12 @@ internal class HostStore(
             }
         }
     }
-    fun onNewIntent(intent: Intent) = requireDelegate().onNewIntent(intent)
+    fun onNewIntent(intent: Intent) {
+        if (intent.projectionLaunchTarget()?.trigger == ProjectionLaunchTrigger.USER_RETURN) {
+            setConnectionStatusOpen(false)
+        }
+        requireDelegate().onNewIntent(intent)
+    }
     fun onResume() {
         foreground = true
         appUpdates?.refreshInstallPermission()
@@ -535,29 +541,35 @@ internal class HostStore(
     }
 
     private var appliedSystemBars: HostSystemBarsVisibility? = null
-    var projectionWindowPreparing: Boolean = false
-        private set
+    private var projectionVisible = false
+    private var connectionStatusOpen = false
 
-    fun prepareProjectionWindow(): Boolean {
-        val target = systemBarsVisibility(connectionActive = true)
-        if (appliedSystemBars == target) return false
-        projectionWindowPreparing = true
-        applySystemBars(force = false)
+    fun setConnectionStatusOpen(open: Boolean): Boolean {
+        if (connectionStatusOpen == open || (open && (!projectionVisible || settings.isEditing))) return false
+        connectionStatusOpen = open
         return true
     }
 
-    fun finishProjectionWindowPreparation(start: () -> Unit) {
-        try {
-            start()
-        } finally {
-            projectionWindowPreparing = false
-            applySystemBars(force = false)
-        }
+    fun projectionDisplaySize(
+        width: Int = mountedHostUi?.videoView?.width ?: 0,
+        height: Int = mountedHostUi?.videoView?.height ?: 0,
+    ): com.geekplay.vehicle.DisplaySize? {
+        if (width <= 0 || height <= 0) return null
+        val measured = com.geekplay.vehicle.DisplaySize(width, height)
+        val host = settings.draftProduct.host
+        return HostSystemBars.projectionDisplaySize(
+            activity = activity,
+            measured = measured,
+            bars = HostSystemBarsVisibility(host.hideTopBar, host.hideBottomBar),
+        )
     }
 
     fun renderHostUi(state: () -> HostUiState) {
         if (mountedHostUi == null) return
-        val snapshot = state().copy(appUpdate = appUpdateUiState())
+        val current = state()
+        if (current.connection.connectEnabled) connectionStatusOpen = false
+        val snapshot = current.copy(appUpdate = appUpdateUiState(), connectionStatusOpen = connectionStatusOpen)
+        projectionVisible = snapshot.showsProjection
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
         uiMountController.render(snapshot, settings.draftProduct.host.appearance)
         mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen)
@@ -585,20 +597,12 @@ internal class HostStore(
     /** Focus and configuration events can require reapplying identical window flags. */
     fun applySystemBars() = applySystemBars(force = true)
 
-    private fun systemBarsVisibility(connectionActive: Boolean): HostSystemBarsVisibility {
+    private fun applySystemBars(force: Boolean) {
         val host = settings.draftProduct.host
-        return resolveHostSystemBarsVisibility(
-            settingsOpen = settings.isEditing,
+        val visibility = resolveHostSystemBarsVisibility(
+            projectionVisible = projectionVisible && !settings.isEditing && !connectionStatusOpen,
             configuredHideTopBar = host.hideTopBar,
             configuredHideBottomBar = host.hideBottomBar,
-            connectionActive = settings.isEditing || connectionActive,
-        )
-    }
-
-    private fun applySystemBars(force: Boolean) {
-        val visibility = systemBarsVisibility(
-            connectionActive = projectionWindowPreparing ||
-                projectionApplication.phase != ProjectionPhase.IDLE,
         )
         if (!force && appliedSystemBars == visibility) return
         HostSystemBars.apply(

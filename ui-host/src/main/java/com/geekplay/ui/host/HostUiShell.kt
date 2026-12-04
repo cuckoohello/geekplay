@@ -279,7 +279,7 @@ abstract class BaseHostUiShell(
             debugLogsCollapsed = !debugLogsCollapsed
         }
     }
-    private var floatingSettingsButton: ImageButton? = null
+    private var floatingReturnButton: ImageButton? = null
     private val mediaMutedNotice = TextView(context).apply {
         background = hostRoundedBackground(
             context = context,
@@ -366,11 +366,11 @@ abstract class BaseHostUiShell(
         mediaMutedNotice.setTextColor(palette.primaryText)
         mediaMutedNotice.background = hostRoundedBackground(context, palette.surfaceElevated, 12, palette.outline)
         mediaMutedNotice.compoundDrawablesRelative[0]?.let { DrawableCompat.setTint(it, palette.primaryText) }
-        floatingSettingsButton?.let {
+        floatingReturnButton?.let {
             it.setOnClickListener(null)
             chromeHost.removeView(it)
         }
-        floatingSettingsButton = null
+        floatingReturnButton = null
         updateReturnButtonVisibility()
         latestState?.let(::render)
     }
@@ -378,18 +378,14 @@ abstract class BaseHostUiShell(
     override fun render(state: HostUiState) {
         val resolved = HostUiVisibility.resolve(state)
         if (latestState?.returnMethod != state.returnMethod ||
-            state.settingsOpen || state.safeAreaEditorOpen ||
-            state.connection.phase != HostConnectionPhase.CONNECTED
+            !state.showsProjection
         ) {
             returnGesture.reset()
             root.removeCallbacks(hideReturnButton)
             returnButtonVisible = false
         }
         latestState = state
-        val mutedNoticeVisible =
-            state.mediaMuted &&
-                state.connection.phase == HostConnectionPhase.CONNECTED &&
-                !state.settingsOpen
+        val mutedNoticeVisible = state.mediaMuted && state.showsProjection
         waitingUi.render(state)
         gestureLayer.visibility = visibility(resolved.gestureLayer)
         logPanel.visibility = visibility(resolved.logs)
@@ -400,11 +396,8 @@ abstract class BaseHostUiShell(
     }
 
     private fun onHostTouch(view: View, event: MotionEvent): Boolean {
-        val state = latestState
-        if (state?.settingsOpen == true || state?.safeAreaEditorOpen == true) return true
-        if (state?.connection?.phase != HostConnectionPhase.CONNECTED) {
-            return callbacks.onTouch(view, event)
-        }
+        val state = latestState ?: return true
+        if (!state.showsProjection) return true
         if (state.returnMethod == ProjectionReturnMethod.SCREEN_BUTTON) {
             val handled = callbacks.onTouch(view, event)
             returnTapDetector.onTouchEvent(event)
@@ -419,7 +412,7 @@ abstract class BaseHostUiShell(
             }
             HostReturnGestureAction.CONSUME -> true
             HostReturnGestureAction.RETURN_TO_HOST -> {
-                callbacks.onOpenSettings()
+                callbacks.commands.connection(HostConnectionCommand.OpenConnectionStatus)
                 true
             }
         }
@@ -427,27 +420,27 @@ abstract class BaseHostUiShell(
 
     private fun updateReturnButtonVisibility() {
         val enabled = latestState?.let {
-            HostUiVisibility.resolve(it).settingsButton
+            HostUiVisibility.resolve(it).returnButton
         } == true
         if (!enabled) {
-            floatingSettingsButton?.let {
+            floatingReturnButton?.let {
                 it.setOnClickListener(null)
                 chromeHost.removeView(it)
             }
-            floatingSettingsButton = null
+            floatingReturnButton = null
         } else {
-            val button = floatingSettingsButton ?: hostSettingsButton(
+            val button = floatingReturnButton ?: hostReturnButton(
                 context = context,
                 backgroundColor = currentPalette.surfaceElevated,
                 iconColor = currentPalette.primaryText,
-                onClick = callbacks.onOpenSettings,
+                onClick = { callbacks.commands.connection(HostConnectionCommand.OpenConnectionStatus) },
             ).also {
                 it.elevation = context.dp(4).toFloat()
-                floatingSettingsButton = it
+                floatingReturnButton = it
                 chromeHost.addView(
                     it,
                     chromeHost.indexOfChild(mediaMutedNotice),
-                    FrameLayout.LayoutParams(context.dp(64), context.dp(64), Gravity.BOTTOM or Gravity.END).apply {
+                    FrameLayout.LayoutParams(context.dp(RETURN_BUTTON_SIZE_DP), context.dp(RETURN_BUTTON_SIZE_DP), Gravity.BOTTOM or Gravity.END).apply {
                         setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
                     },
                 )
@@ -457,7 +450,7 @@ abstract class BaseHostUiShell(
         val visible = enabled && returnButtonVisible
         (mediaMutedNotice.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
             params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.marginEnd = context.dp(if (visible) 96 else 16)
+            params.marginEnd = context.dp(if (visible) RETURN_BUTTON_SIZE_DP + 32 else 16)
             mediaMutedNotice.layoutParams = params
         }
     }
@@ -505,7 +498,7 @@ abstract class BaseHostUiShell(
         videoView.removeOnLayoutChangeListener(layoutListener)
         gestureLayer.setOnTouchListener(null)
         logPanel.setOnClickListener(null)
-        floatingSettingsButton?.setOnClickListener(null)
+        floatingReturnButton?.setOnClickListener(null)
         setVideoSurfaceListener(null)
         textureVideoView?.surfaceTextureListener = null
         surfaceVideoView?.holder?.removeCallback(surfaceCallback)
@@ -604,20 +597,25 @@ abstract class BaseHostUiShell(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT,
         )
+
+    private companion object {
+        const val RETURN_BUTTON_SIZE_DP = 64
+    }
 }
 
-internal fun hostSettingsButton(
+internal fun hostReturnButton(
     context: Context,
     backgroundColor: Int,
     iconColor: Int,
     onClick: () -> Unit,
 ): ImageButton = ImageButton(context).apply {
-    setImageResource(R.drawable.ic_host_settings)
+    setImageResource(R.drawable.ic_dp_back)
     imageTintList = ColorStateList.valueOf(iconColor)
-    background = hostRoundedBackground(context, backgroundColor, 8)
     scaleType = ImageView.ScaleType.FIT_CENTER
+    background = hostRoundedBackground(context, backgroundColor, 8)
     setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(16))
-    contentDescription = context.getString(R.string.host_ui_open_settings)
+    contentDescription = context.getString(R.string.host_ui_return_to_geekplay)
+    isFocusable = true
     setOnClickListener { onClick() }
 }
 

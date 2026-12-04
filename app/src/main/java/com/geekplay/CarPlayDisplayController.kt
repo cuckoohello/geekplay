@@ -30,7 +30,6 @@ internal class CarPlayDisplayController(
 ) {
     private val appContext = context.applicationContext
     private var pending: DisplaySize? = null
-    private var onLayoutSettled: (() -> Unit)? = null
     private var maximumWidthPixels = 0
     private var maximumHeightPixels = 0
 
@@ -49,9 +48,6 @@ internal class CarPlayDisplayController(
         val size = pending
         pending = null
         size?.let(::apply)
-        val settled = onLayoutSettled
-        onLayoutSettled = null
-        settled?.invoke()
     }
 
     init {
@@ -66,18 +62,11 @@ internal class CarPlayDisplayController(
         val size = DisplaySize(width, height)
         if (size == activeSize) {
             pending = null
-            if (onLayoutSettled == null) handler.removeCallbacks(applyPending)
+            handler.removeCallbacks(applyPending)
             return
         }
         if (size == pending) return
         pending = size
-        handler.removeCallbacks(applyPending)
-        handler.postDelayed(applyPending, debounceMillis)
-    }
-
-    /** Coalesces window-inset relayouts before the first protocol size is sent. */
-    fun awaitStableLayout(onSettled: () -> Unit) {
-        onLayoutSettled = onSettled
         handler.removeCallbacks(applyPending)
         handler.postDelayed(applyPending, debounceMillis)
     }
@@ -90,7 +79,6 @@ internal class CarPlayDisplayController(
 
     fun cancel() {
         pending = null
-        onLayoutSettled = null
         handler.removeCallbacks(applyPending)
     }
 

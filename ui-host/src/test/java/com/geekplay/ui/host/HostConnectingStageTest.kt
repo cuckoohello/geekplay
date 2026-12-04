@@ -52,6 +52,52 @@ class HostConnectingStageTest {
     }
 
     @Test
+    fun connectionActionsShareTheSameRowAboveTheNativeBottomBar() {
+        val width = 1_920
+        // E01 reserves 50 px above and 80 px below the app window.
+        val height = 590
+        val waiting = home(width, height)
+        val connecting = state(HostConnectionPhase.CONNECTING, HostConnectionStep.NETWORK)
+        fun action(label: Int) = waiting.view.descendants().single {
+            it.effectivelyVisible() && it.contentDescription == context.getString(label)
+        }
+        waiting.render(connecting)
+        waiting.view.layoutAt(width, height)
+        val cancel = action(R.string.host_ui_cancel_connection).boundsIn(waiting.view)
+        assertEquals(height - 28, cancel.bottom)
+
+        waiting.render(connecting.copy(connection = connecting.connection.copy(
+            phase = HostConnectionPhase.STOPPING, disconnectEnabled = false,
+        )))
+        waiting.view.layoutAt(width, height)
+        val canceling = action(R.string.host_ui_canceling_connection)
+        assertFalse(canceling.isEnabled)
+        assertEquals(cancel, canceling.boundsIn(waiting.view))
+
+        val connected = connecting.copy(connectionStatusOpen = true, connection = connecting.connection.copy(
+            phase = HostConnectionPhase.CONNECTED, returnToProjectionEnabled = true, step = null,
+        ))
+        waiting.render(connected)
+        waiting.view.layoutAt(width, height)
+        val resume = action(R.string.host_ui_return_to_projection).boundsIn(waiting.view)
+        val disconnect = action(R.string.host_settings_disconnect).boundsIn(waiting.view)
+        assertEquals(cancel.top, resume.top)
+        assertEquals(cancel.top, disconnect.top)
+        assertEquals(cancel.bottom, resume.bottom)
+        assertEquals(cancel.bottom, disconnect.bottom)
+        assertTrue(resume.right < disconnect.left)
+
+        waiting.render(connected.copy(connection = connected.connection.copy(
+            phase = HostConnectionPhase.STOPPING, disconnectEnabled = false, returnToProjectionEnabled = false,
+        )))
+        waiting.view.layoutAt(width, height)
+        val disconnecting = action(R.string.host_ui_disconnecting)
+        assertFalse(disconnecting.isEnabled)
+        assertEquals(disconnect, disconnecting.boundsIn(waiting.view))
+        waiting.close()
+    }
+
+    @Test
     fun theActiveStageAdvancesWithoutInventingAPercentage() {
         HostConnectionStep.entries.forEach { step ->
             val stages = hostConnectionStages(context, step, false)

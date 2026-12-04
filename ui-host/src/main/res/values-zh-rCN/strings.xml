@@ -81,7 +81,7 @@
     <string name="host_settings_return_three_finger">三指下滑</string>
     <string name="host_settings_return_button">屏幕按钮</string>
     <string name="host_settings_return_method_description">返回本地界面保留投屏会话；断开连接是独立操作</string>
-    <string name="host_settings_return_button_description">点击投屏画面可显示返回按钮，闲置后自动收起</string>
+    <string name="host_settings_return_button_description">点击投屏画面可显示「返回 GeekPlay」按钮</string>
     <string name="host_settings_steering_wheel">方向盘按键</string>
     <string name="host_settings_steering_wheel_description">学习车辆传入的 Android 按键，并为每个投屏命令绑定一个按键。</string>
     <string name="host_settings_steering_wheel_previous">上一曲</string>
@@ -186,7 +186,7 @@
     <string name="host_ui_connection_settings">连接设置</string>
     <string name="host_ui_connect_with_usb">通过 USB 连接</string>
     <string name="host_ui_start_connection">启动%1$s</string>
-    <string name="host_ui_open_settings">打开设置</string>
+    <string name="host_ui_return_to_geekplay">返回 GeekPlay</string>
     <string name="host_ui_open_connection_settings">打开连接设置</string>
     <string name="host_ui_media_muted">媒体声音已静音</string>
     <string name="host_ui_media_muted_description">投屏音频正在通过 Android 媒体通道播放，请调高媒体音量后收听。</string>
@@ -235,6 +235,10 @@
     <string name="host_ui_not_connected">未连接</string>
     <string name="host_ui_connected">已连接</string>
     <string name="host_ui_disconnecting">正在断开…</string>
+    <string name="host_ui_cancel_connection">取消连接</string>
+    <string name="host_ui_cancel_connection_title">正在取消连接</string>
+    <string name="host_ui_canceling_connection">正在取消…</string>
+    <string name="host_ui_projection_keeps_running">投屏保持连接</string>
     <string name="host_ui_no_phone_found">暂无可用手机</string>
     <string name="host_ui_choose_wireless_device">无线设备</string>
     <string name="host_ui_no_wireless_devices">没有可用的已配对或已记忆设备</string>
@@ -324,7 +328,7 @@
     <string name="host_settings_audio_buffer_note">较小延迟更低，较大更能容忍抖动；下次连接生效</string>
     <string name="host_settings_wired_label">有线连接</string>
     <string name="host_settings_wireless_label">无线连接</string>
-    <string name="host_settings_return_swipe_description">在投屏画面上用三指向下滑动，返回本地界面</string>
+    <string name="host_settings_return_swipe_description">在投屏画面上用三指向下滑动，返回 GeekPlay</string>
     <string name="host_settings_scope_shared">公共设置</string>
     <string name="host_settings_scope_vehicle">车型功能</string>
     <string name="host_settings_scope_current">当前状态</string>
