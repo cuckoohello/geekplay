@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.request import Request
 
 from tools.release.publish_gitee_release import (
     GiteeClient,
@@ -15,6 +16,48 @@ from tools.release.publish_gitee_release import (
     _multipart_body,
     publish_release,
 )
+
+
+class RequestBytesRetryTest(unittest.TestCase):
+    def test_connection_reset_while_reading_is_retried(self) -> None:
+        class ResetResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                raise ConnectionResetError(104, "Connection reset by peer")
+
+        class OkResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"asset"
+
+        responses = [ResetResponse(), OkResponse()]
+
+        def fake_urlopen(request, timeout):
+            return responses.pop(0)
+
+        with (
+            patch("tools.release.publish_gitee_release.urlopen", fake_urlopen),
+            patch("tools.release.publish_gitee_release.time.sleep"),
+        ):
+            data = GiteeClient._request_bytes(
+                Request(
+                    "https://gitee.com/cuckoohello/geekplay-releases/"
+                    "releases/download/v0.9.3/geekplay-0.9.3.apk",
+                ),
+                max_attempts=2,
+            )
+
+        self.assertEqual(b"asset", data)
 
 
 class PublishGiteeReleaseTest(unittest.TestCase):

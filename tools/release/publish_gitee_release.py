@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import time
 from typing import Any
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -203,7 +204,7 @@ class GiteeClient:
                 )
                 if not last_error.retryable:
                     break
-            except (URLError, TimeoutError) as error:
+            except (URLError, TimeoutError, OSError, IncompleteRead) as error:
                 last_error = GiteeRequestError(str(error), retryable=True)
             if attempt < max_attempts - 1:
                 time.sleep(2**attempt)
