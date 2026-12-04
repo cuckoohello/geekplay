@@ -139,17 +139,5 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
 
-        <receiver
-            android:name="com.geekplay.ProjectionWidgetProvider"
-            android:label="@string/projection_widget_label"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/projection_widget_info" />
-        </receiver>
-
     </application>
 </manifest>

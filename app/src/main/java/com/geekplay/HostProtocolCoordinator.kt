@@ -560,7 +560,6 @@ internal class HostStore(
         val snapshot = state().copy(appUpdate = appUpdateUiState())
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
         uiMountController.render(snapshot, settings.draftProduct.host.appearance)
-        ProjectionWidgetProvider.publish(applicationContext, snapshot)
         mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen)
         applySystemBars(force = false)
         if (foreground && !snapshot.settingsOpen && snapshot.connection.phase == com.geekplay.ui.host.HostConnectionPhase.IDLE &&

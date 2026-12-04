@@ -15,7 +15,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import java.io.Closeable
 
 
 data class ProjectionMediaSnapshot(
@@ -28,14 +27,14 @@ object ProjectionMediaSessionBridge {
     private var owner: Any? = null
     private var commandSink: ((ProjectionMediaCommand) -> Boolean)? = null
     private var current = ProjectionMediaSnapshot()
-    private val observers = linkedSetOf<(ProjectionMediaSnapshot) -> Unit>()
+    private var observer: ((ProjectionMediaSnapshot) -> Unit)? = null
 
     @Synchronized
     fun attach(context: Context, owner: Any, commandSink: ((ProjectionMediaCommand) -> Boolean)?) {
         this.owner = owner
         this.commandSink = commandSink
         current = ProjectionMediaSnapshot()
-        publishSnapshot()
+        observer?.invoke(current)
         context.applicationContext.startService(Intent(context, ProjectionMediaSessionService::class.java))
     }
 
@@ -45,7 +44,7 @@ object ProjectionMediaSessionBridge {
         this.owner = null
         commandSink = null
         current = ProjectionMediaSnapshot()
-        publishSnapshot()
+        observer?.invoke(current)
         context.applicationContext.stopService(Intent(context, ProjectionMediaSessionService::class.java))
     }
 
@@ -53,29 +52,23 @@ object ProjectionMediaSessionBridge {
     fun publish(owner: Any, nowPlaying: ProjectionNowPlaying?) {
         if (this.owner !== owner) return
         current = current.copy(nowPlaying = nowPlaying)
-        publishSnapshot()
+        observer?.invoke(current)
     }
 
     @Synchronized
     fun setControlsAvailable(owner: Any, available: Boolean) {
         if (this.owner !== owner) return
         current = current.copy(controlsAvailable = available && commandSink != null)
-        publishSnapshot()
+        observer?.invoke(current)
     }
 
     @Synchronized
     fun snapshot(): ProjectionMediaSnapshot = current
 
     @Synchronized
-    fun observe(observer: (ProjectionMediaSnapshot) -> Unit): Closeable {
-        observers += observer
-        observer(current)
-        return Closeable { synchronized(this) { observers -= observer } }
-    }
-
-    private fun publishSnapshot() {
-        val snapshot = current
-        observers.toList().forEach { it(snapshot) }
+    fun observe(observer: ((ProjectionMediaSnapshot) -> Unit)?) {
+        this.observer = observer
+        observer?.invoke(current)
     }
 
     fun send(command: ProjectionMediaCommand): Boolean {
@@ -90,7 +83,6 @@ class ProjectionMediaSessionService : MediaSessionService() {
     private lateinit var player: ProjectionRemotePlayer
     private lateinit var session: MediaSession
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var mediaObservation: Closeable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -98,7 +90,7 @@ class ProjectionMediaSessionService : MediaSessionService() {
         session = MediaSession.Builder(this, player).build()
         addSession(session)
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
-        mediaObservation = ProjectionMediaSessionBridge.observe { _ ->
+        ProjectionMediaSessionBridge.observe { _ ->
             mainHandler.post { player.update(ProjectionMediaSessionBridge.snapshot()) }
         }
     }
@@ -106,8 +98,7 @@ class ProjectionMediaSessionService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onDestroy() {
-        mediaObservation?.close()
-        mediaObservation = null
+        ProjectionMediaSessionBridge.observe(null)
         mainHandler.removeCallbacksAndMessages(null)
         player.release()
         session.release()

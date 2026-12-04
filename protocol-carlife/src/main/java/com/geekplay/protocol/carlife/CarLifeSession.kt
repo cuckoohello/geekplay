@@ -165,7 +165,7 @@ object CarLifeSessionFactory {
         beforeConnect: () -> Unit = {},
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
-        navigationGuidanceSinkFactory: (hudEnabled: Boolean) -> NavigationGuidanceSink? = { null },
+        navigationGuidanceSink: NavigationGuidanceSink? = null,
         locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)? = null,
         onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
     ): CarLifeSession {
@@ -222,7 +222,7 @@ object CarLifeSessionFactory {
                     audioOutputs = request.audioOutputs,
                 )
             },
-            navigationGuidanceSink = navigationGuidanceSinkFactory(request.hudEnabled),
+            navigationGuidanceSink = navigationGuidanceSink.takeIf { request.hudEnabled },
             gpsPublisherFactory = { sender ->
                 if (request.locationReportingEnabled) {
                     request.locationSource?.let { source ->

@@ -88,7 +88,7 @@ installer code is adapted from the GPL-3.0 WirelessDiPlay implementation in
 GeekPlay retains its Gitee and Cloudflare R2 update endpoints. Automatic checks,
 shared update state and the GeekPlay update UI are implemented here.
 
-- Material Icons USB, navigation and close symbols: Google, Apache License 2.0, from
+- Material Icons USB symbol: Google, Apache License 2.0, from
   [Material Design Icons](https://github.com/google/material-design-icons).
   The complete license is packaged at `assets/third-party/apache-2.0-LICENSE.txt`.
 - AndroidX and Media3: Android Open Source Project, Apache License 2.0.

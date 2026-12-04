@@ -20,7 +20,7 @@ class CarPlayMediaSessionBridgeTest {
         val owner = Any()
         var snapshot = ProjectionMediaSnapshot()
         val commands = mutableListOf<Iap2MediaRemoteCommand>()
-        val observation = ProjectionMediaSessionBridge.observe { snapshot = it }
+        ProjectionMediaSessionBridge.observe { snapshot = it }
         try {
             CarPlayMediaSessionBridge.attach(context, owner, null)
             val metadata = Iap2NowPlayingState(title = "Podcast")
@@ -40,7 +40,7 @@ class CarPlayMediaSessionBridgeTest {
             assertFalse(ProjectionMediaSessionBridge.send(ProjectionMediaCommand.NEXT))
         } finally {
             CarPlayMediaSessionBridge.detach(context, owner)
-            observation.close()
+            ProjectionMediaSessionBridge.observe(null)
         }
     }
 }

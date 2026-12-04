@@ -14,34 +14,6 @@ import org.robolectric.annotation.Config
 @Config(sdk = [23])
 class ProjectionMediaSessionTest {
     @Test
-    fun widgetAndMediaServiceObserversDoNotReplaceOrRemoveEachOther() {
-        val context = RuntimeEnvironment.getApplication()
-        val owner = Any()
-        val widgetTitles = mutableListOf<String?>()
-        val mediaTitles = mutableListOf<String?>()
-        val widget = ProjectionMediaSessionBridge.observe { widgetTitles += it.nowPlaying?.title }
-        val media = ProjectionMediaSessionBridge.observe { mediaTitles += it.nowPlaying?.title }
-        try {
-            ProjectionMediaSessionBridge.attach(context, owner, null)
-            ProjectionMediaSessionBridge.publish(owner, ProjectionNowPlaying(title = "First"))
-            assertEquals("First", widgetTitles.last())
-            assertEquals("First", mediaTitles.last())
-            media.close()
-            ProjectionMediaSessionBridge.publish(owner, ProjectionNowPlaying(title = "Second"))
-            assertEquals("Second", widgetTitles.last())
-            assertEquals("First", mediaTitles.last())
-            ProjectionMediaSessionBridge.publish(Any(), ProjectionNowPlaying(title = "Stale owner"))
-            assertEquals("Second", widgetTitles.last())
-            ProjectionMediaSessionBridge.detach(context, owner)
-            assertNull(widgetTitles.last())
-        } finally {
-            widget.close()
-            media.close()
-            ProjectionMediaSessionBridge.detach(context, owner)
-        }
-    }
-
-    @Test
     fun replacingProtocolRejectsOldMetadataCommandsAndCleanup() {
         val context = RuntimeEnvironment.getApplication()
         val carPlay = Any()

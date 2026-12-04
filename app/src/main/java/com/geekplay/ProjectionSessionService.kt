@@ -35,7 +35,6 @@ class ProjectionSessionService : Service() {
             if (projection.phase != ProjectionPhase.IDLE) {
                 observedProjectionOwnership = true
             }
-            ProjectionWidgetProvider.refreshFromOwner(this@ProjectionSessionService, projection, observedProjectionOwnership)
             updateForegroundNotification(
                 canDisconnect = projection.canDisconnectFromNotification(),
             )
@@ -85,7 +84,6 @@ class ProjectionSessionService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(monitor)
-        ProjectionWidgetProvider.refreshFromOwner(this, hostApplication().projectionApplication, observedProjectionOwnership)
         super.onDestroy()
     }
 

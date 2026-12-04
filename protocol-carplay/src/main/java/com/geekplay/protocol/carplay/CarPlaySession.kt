@@ -123,7 +123,7 @@ object CarPlaySessionFactory {
             AndroidHeadUnitNetworkAdapterFactory,
         navigationAudioAdapter: NavigationAudioAdapter =
             StandardAndroidNavigationAudioAdapter,
-        navigationGuidanceSinkFactory: (hudEnabled: Boolean) -> NavigationGuidanceSink? = { null },
+        navigationGuidanceSink: NavigationGuidanceSink? = null,
         vehicleProfile: VehicleProfile? = null,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory? = null,
         networkOwner: RetainedHeadUnitNetworkOwner? = null,
@@ -173,7 +173,7 @@ object CarPlaySessionFactory {
                         } else {
                             navigationAudioAdapter.prepareOutput(nextRequest.navigationAudioPolicy)
                         },
-                    navigationGuidanceSink = navigationGuidanceSinkFactory(nextRequest.hudEnabled),
+                    navigationGuidanceSink = navigationGuidanceSink.takeIf { nextRequest.hudEnabled },
                     persistentState = persistentState,
                     wirelessBluetoothAdapterFactory = wirelessBluetoothAdapterFactory,
                     headUnitNetworkAdapterFactory = headUnitNetworkAdapterFactory,

@@ -168,11 +168,10 @@ diagnostics provider or diagnostics page is required for these features.
 | Navigation mixing | Declare `OEM_NAVIGATION_MIXING`; `audio.navigation` supplies public channel/focus defaults. | Read/write the system choice in the adapter and verify changes by reading it back. Set `NavigationAudioAdapter.supportsPolicyReadback = true` when supported; `readPolicy()` initializes the mixing switch, and `null` means the active state is unknown. Supply the strategy's focus hint, filtered by the common user switch. GKUI's `NAVI_MIX_SWITCH` is not a schema field. |
 | HUD | Declare `HUD_NAVIGATION` where the vehicle can display projection guidance. | Provide a `NavigationGuidanceSink`; GKUI uses AMap broadcast, but other platforms may deliver the same guidance differently. Without a vehicle sink, the app hides the HUD toggle. |
 
-At session creation, the host enables route guidance only for an enabled HUD or a
-bound desktop widget. Without either consumer, CarPlay does not advertise or
-subscribe to route guidance, and CarLife does not request it. Adding a widget
-during a session does not restart projection; navigation can appear from the
-next session. Navigation voice playback is independent of this data feed.
+At session creation, route guidance is enabled only when the HUD is enabled and
+a platform guidance sink is available. Otherwise, CarPlay does not advertise or
+subscribe to route guidance, and CarLife does not request it. Navigation voice
+playback is independent of this data feed.
 
 `settings.json` is separate: it stores user choices, not vehicle capability declarations or live OEM credentials. Do not add import code for pre-release storage layouts.
 
