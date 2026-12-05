@@ -3,6 +3,7 @@ package com.geekplay.protocol.carlife
 import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.application.ConnectionDiscoveryFailureKind
 import com.geekplay.application.ConnectionDiscoveryOutcome
+import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothReadiness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +85,27 @@ class CarLifeConnectionDiscoveryTest {
         assertEquals(2, candidates.size)
         assertTrue(candidates.any { it.name == "Offline phone" })
         assertFalse(candidates.any { it.id.isBlank() })
+    }
+
+    @Test
+    fun androidDiscoveryKeepsOnlyLiveBondsAndPropagatesPhoneRankingEvidence() {
+        val staleHistory = record("bt:AA:BB:CC:DD:EE:01", "Removed", "AA:BB:CC:DD:EE:01", "192.168.49.2")
+        val recent = record("bt:AA:BB:CC:DD:EE:02", "Remembered", "AA:BB:CC:DD:EE:02", "192.168.49.3")
+        val targets = carLifeBluetoothDiscoveryTargets(
+            remembered = listOf(staleHistory, recent),
+            devices = listOf(
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Paired", connected = false, isSmartphone = false),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:03", "Phone", connected = false, isSmartphone = true),
+            ),
+            backend = WirelessBluetoothBackendType.ANDROID_RFCOMM,
+        ).associateBy { it.id.value }
+        assertEquals(setOf(recent.id, "bt:AA:BB:CC:DD:EE:03"), targets.keys)
+        assertEquals("192.168.49.3", targets.getValue(recent.id).endpointHint)
+        assertEquals(false, targets.getValue(recent.id).bondedBluetooth?.isSmartphone)
+        assertEquals(true, targets.getValue("bt:AA:BB:CC:DD:EE:03").bondedBluetooth?.isSmartphone)
+        assertEquals(listOf(staleHistory.id), carLifeBluetoothDiscoveryTargets(
+            listOf(staleHistory), emptyList(), WirelessBluetoothBackendType.PLATFORM_SPP,
+        ).map { it.id.value })
     }
 
     @Test

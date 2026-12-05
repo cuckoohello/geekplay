@@ -113,9 +113,6 @@
         "models": [
           "E01"
         ],
-        "devices": [
-          "GE13QJ"
-        ],
         "fingerprintPrefixes": [
           "NEUSOFT/"
         ]

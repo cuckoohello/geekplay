@@ -1600,6 +1600,7 @@ class CarPlayController(
                     detail = if (releaseFailed) detail else "Could not establish ${request.mode.name} hotspot: $detail",
                     wirelessBackend = wirelessBluetoothAdapter.backend,
                     causeType = failure.javaClass.name,
+                    networkReason = (failure as? HeadUnitNetworkException)?.reason,
                 ),
                 cause = failure,
             )

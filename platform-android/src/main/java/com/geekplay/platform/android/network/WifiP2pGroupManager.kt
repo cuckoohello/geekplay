@@ -362,7 +362,8 @@ internal class WifiP2pGroupManager(
 
                 val remainingNanos = remainingNanos(deadlineNanos)
                 if (remainingNanos <= 0) {
-                    throw IOException(
+                    throw HeadUnitNetworkException(
+                        HeadUnitNetworkFailureReason.TIMED_OUT,
                         "Timed out after ${timeoutMillis}ms waiting for Wi-Fi P2P group creation",
                     )
                 }
@@ -384,7 +385,8 @@ internal class WifiP2pGroupManager(
             ensureStartActive(attempt)
             val remainingNanos = remainingNanos(deadlineNanos)
             if (remainingNanos <= 0) {
-                throw IOException(
+                throw HeadUnitNetworkException(
+                    HeadUnitNetworkFailureReason.TIMED_OUT,
                     "Timed out after ${timeoutMillis}ms waiting for a usable Wi-Fi P2P group: " +
                         lastReason,
                 )
@@ -461,7 +463,8 @@ internal class WifiP2pGroupManager(
             ensureStartActive(attempt)
             val remainingNanos = remainingNanos(deadlineNanos)
             if (remainingNanos <= 0) {
-                throw IOException(
+                throw HeadUnitNetworkException(
+                    HeadUnitNetworkFailureReason.TIMED_OUT,
                     "Timed out after ${timeoutMillis}ms waiting for a usable Wi-Fi P2P group: " +
                         lastReason,
                 )

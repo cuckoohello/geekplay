@@ -86,8 +86,26 @@ class ShippedHeadUnitProfilesTest {
         assertTrue(profile.vehicle != null)
         assertTrue(HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL in profile.declaredCapabilities)
         assertTrue(HeadUnitCapability.OEM_NAVIGATION_MIXING in profile.declaredCapabilities)
-        assertNull(ShippedHeadUnitProfiles.profileFor(build.copy(model = "unknown", device = "unknown")))
+        assertNull(ShippedHeadUnitProfiles.profileFor(build.copy(model = "unknown")))
         assertNull(ShippedHeadUnitProfiles.profileFor(build.copy(fingerprint = "unrelated/ge13/GE13QJ:5.1/build")))
+    }
+
+    @Test
+    fun vf11zgE01BuildMatchesWithoutRequiringTheDeviceCode() {
+        val build = HeadUnitBuildIdentity(
+            manufacturer = "alps",
+            brand = "NEUSOFT",
+            model = "E01",
+            product = "full_vf11_zg_2wk",
+            device = "VF11ZG",
+            fingerprint = "NEUSOFT/full_vf11_zg_2wk/vf11_zg_2wk:5.1/LMY47D/1632396283:user/test-keys",
+            display = "SW0VF110923H7002.00010",
+            apiLevel = 22,
+        )
+        val profile = requireNotNull(ShippedHeadUnitProfiles.profileFor(build))
+        assertEquals("geely.e01.ge13.gkui", profile.id.value)
+        assertEquals(profile, ShippedHeadUnitProfiles.profileFor(build.copy(device = "")))
+        assertNull(ShippedHeadUnitProfiles.profileFor(build.copy(brand = "unknown")))
     }
 
     @Test

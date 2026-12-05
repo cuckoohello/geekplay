@@ -1,6 +1,7 @@
 package com.geekplay.protocol.carlife
 
 import com.geekplay.network.WirelessBluetoothBackendType
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProjectionControllerFailure
 import com.geekplay.projection.ProjectionControllerFailurePoint
@@ -35,6 +36,7 @@ data class CarLifeFailure(
     val kind: CarLifeFailureKind,
     val detail: String? = null,
     val wirelessBackend: WirelessBluetoothBackendType? = null,
+    val networkReason: HeadUnitNetworkFailureReason? = null,
 ) {
     val code: String
         get() = kind.code

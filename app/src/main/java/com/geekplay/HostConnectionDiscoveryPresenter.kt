@@ -6,11 +6,14 @@ import com.geekplay.application.ConnectionDiscoveryObserver
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.application.ConnectionDiscoveryTarget
 import com.geekplay.application.ConnectionTargetSelectionResult
+import com.geekplay.network.normalizeWirelessBluetoothAddress
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ConnectionTargetId
+import com.geekplay.projection.ProtocolId
 import com.geekplay.ui.host.HostConnectionDiscoveryUiState
 import com.geekplay.ui.host.HostWirelessProjectionCandidate
 import java.io.Closeable
+import java.util.Locale
 
 /**
  * Protocol-neutral presentation owner for device discovery.
@@ -21,12 +24,22 @@ import java.io.Closeable
  */
 internal class HostConnectionDiscoveryPresenter(
     private val controller: ConnectionDiscoveryController,
+    successfulDevices: WirelessAutoConnectDeviceStore? = null,
     private val candidateDetail: (ConnectionDiscoveryTarget) -> String,
 ) : Closeable {
     private val observers = linkedSetOf<() -> Unit>()
     private val snapshots = linkedMapOf<ConnectionMethodKey, ConnectionDiscoverySnapshot>()
     private val observation: Closeable
     private var closed = false
+    @Volatile private var successfulAddresses = emptyMap<ProtocolId, Set<String>>()
+    private val successfulObservation = successfulDevices?.let { store ->
+        fun reload() {
+            successfulAddresses = store.devices().groupBy { it.method.protocol }.mapValues { (_, devices) ->
+                devices.mapNotNullTo(mutableSetOf()) { normalizeWirelessBluetoothAddress(it.bluetoothAddress) }
+            }
+        }
+        store.observe(::reload).also { reload() }
+    }
 
     init {
         controller.snapshots().forEach { snapshot ->
@@ -44,7 +57,7 @@ internal class HostConnectionDiscoveryPresenter(
     val state: HostConnectionDiscoveryUiState
         get() = HostConnectionDiscoveryUiState(
             candidates = snapshots.values.flatMap { snapshot ->
-                snapshot.targets.map { target ->
+                orderedTargets(snapshot).map { target ->
                     HostWirelessProjectionCandidate(
                         id = target.id.value,
                         name = target.deviceName,
@@ -81,6 +94,19 @@ internal class HostConnectionDiscoveryPresenter(
                 .mapTo(linkedSetOf(), ConnectionDiscoverySnapshot::method),
         )
 
+    private fun orderedTargets(snapshot: ConnectionDiscoverySnapshot): List<ConnectionDiscoveryTarget> {
+        if (snapshot.targets.none { it.bondedBluetooth != null }) return snapshot.targets
+        val successful = successfulAddresses[snapshot.method.protocol].orEmpty()
+        return snapshot.targets.sortedWith(compareBy<ConnectionDiscoveryTarget> { target ->
+            val bluetooth = target.bondedBluetooth
+            when {
+                bluetooth != null && normalizeWirelessBluetoothAddress(bluetooth.address) in successful -> 0
+                bluetooth?.isSmartphone == true -> 1
+                else -> 2
+            }
+        }.thenBy { it.deviceName.lowercase(Locale.ROOT) }.thenBy { it.id.value })
+    }
+
     fun observe(observer: () -> Unit): Closeable {
         check(!closed) { "Connection discovery presenter is closed" }
         observers += observer
@@ -111,6 +137,7 @@ internal class HostConnectionDiscoveryPresenter(
         closed = true
         observers.clear()
         observation.close()
+        successfulObservation?.close()
         snapshots.clear()
     }
 }

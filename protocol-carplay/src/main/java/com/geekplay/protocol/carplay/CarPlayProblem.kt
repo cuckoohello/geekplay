@@ -3,6 +3,7 @@ package com.geekplay.protocol.carplay
 import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.projection.RequiredUserAction
@@ -38,7 +39,11 @@ fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
             ProjectionProblem(
                 CARPLAY_PROTOCOL_ID,
                 ProjectionProblemCategory.NETWORK,
-                "network.setup",
+                when {
+                    stage != CarPlayFailureStage.WIRELESS_NETWORK -> "network.setup"
+                    networkReason == HeadUnitNetworkFailureReason.TIMED_OUT -> "network.prepare-timeout"
+                    else -> "network.prepare"
+                },
                 RequiredUserAction.ENABLE_WIFI,
                 retryable = true,
             )

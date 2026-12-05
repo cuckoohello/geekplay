@@ -21,6 +21,7 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionUiState
+import com.geekplay.ui.host.HostOriginalHotspot
 import com.geekplay.ui.host.HostProtocolSettingsUiState
 import com.geekplay.ui.host.HostSettingsCommand
 import com.geekplay.ui.host.HostSettingsUiState
@@ -218,6 +219,7 @@ internal class HostStore(
     private val connectionDiscoveryPresenterDelegate = lazy {
         HostConnectionDiscoveryPresenter(
             controller = composition.connectionDiscoveryController,
+            successfulDevices = wirelessAutoConnectDevices,
         ) { target ->
             if (target.origin == ConnectionTargetOrigin.REMEMBERED_NETWORK) {
                 activity.getString(
@@ -524,6 +526,19 @@ internal class HostStore(
             wirelessDisabledReason = activity.getString(R.string.projection_wireless_disabled),
             networkPolicy = networkPolicy,
         )
+        val hotspotMethods = if (snapshot.applicationPhase != ProjectionPhase.IDLE) emptyList() else capabilities.filter {
+            it.available && it.kind == com.geekplay.projection.ConnectionMethodKind.WIRELESS &&
+                settings.draftProduct.networkFor(it.methodKey).wirelessHotspotMode == com.geekplay.configuration.WirelessHotspotMode.HEAD_UNIT_HOTSPOT
+        }
+        val hotspot = if (hotspotMethods.isEmpty()) emptyMap() else {
+            val status = when {
+                networkPolicy.headUnitHotspotMode == com.geekplay.platform.android.network.HeadUnitNetworkMode.SYSTEM_HOTSPOT ->
+                    HostOriginalHotspot.STARTS_ON_CONNECT
+                com.geekplay.platform.android.network.hasObservableOriginalHotspot() -> HostOriginalHotspot.OBSERVED_RUNNING
+                else -> HostOriginalHotspot.MANUAL
+            }
+            hotspotMethods.associate { it.methodKey to status }
+        }
         return snapshot.copy(stopInProgress = snapshot.stopInProgress || projectionApplication.userDisconnectInProgress)
             .toUiState(
                 capabilities = capabilities,
@@ -533,7 +548,7 @@ internal class HostStore(
                             !wirelessPermissions.granted(permissionsFor(capability.methodKey, discoveryOnly = true))
                     }.mapTo(linkedSetOf()) { it.methodKey },
                 ),
-            )
+            ).copy(originalHotspot = hotspot)
     }
 
     private val wirelessPermissions = HostWirelessPermissions(activity)

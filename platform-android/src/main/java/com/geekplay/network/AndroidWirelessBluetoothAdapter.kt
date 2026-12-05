@@ -11,7 +11,6 @@ import android.util.Log
 import com.geekplay.transport.BluetoothRfcommDuplexStream
 import java.io.Closeable
 import java.io.IOException
-import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -52,7 +51,7 @@ private class AndroidWirelessBluetoothAdapter(
         val bonded = activeAdapter.bondedDevices.orEmpty()
         val connectedAddresses = connectedBluetoothDevices(activeAdapter, timeoutMillis)
             .mapTo(mutableSetOf()) { it.address }
-        return selectAndroidBluetoothPhoneCandidates(
+        return androidBondedBluetoothDevices(
             bonded.map { device ->
                 AndroidBluetoothDeviceSnapshot(
                     address = device.address,
@@ -77,12 +76,12 @@ private class AndroidWirelessBluetoothAdapter(
         val device = activeAdapter.bondedDevices.orEmpty().firstOrNull {
             it.address.equals(normalizedAddress, ignoreCase = true)
         } ?: return WirelessBluetoothDeviceLookup.NotPaired
-        val selected = selectExactAndroidBluetoothPhoneCandidate(
+        val selected = findExactAndroidBondedDevice(
             address = normalizedAddress,
             device = AndroidBluetoothDeviceSnapshot(
                 address = device.address,
                 name = device.name.orEmpty(),
-                deviceClass = device.bluetoothClass?.deviceClass,
+                deviceClass = null,
                 bonded = device.bondState == BluetoothDevice.BOND_BONDED,
                 connected = false,
             ),
@@ -223,16 +222,14 @@ internal data class AndroidBluetoothDeviceSnapshot(
     val connected: Boolean,
 )
 
-internal fun selectExactAndroidBluetoothPhoneCandidate(
+internal fun findExactAndroidBondedDevice(
     address: String,
     device: AndroidBluetoothDeviceSnapshot?,
 ): WirelessBluetoothDevice? {
     val normalizedAddress = normalizeWirelessBluetoothAddress(address) ?: return null
     return device
         ?.takeIf {
-            it.bonded &&
-                it.deviceClass == BluetoothClass.Device.PHONE_SMART &&
-                normalizeWirelessBluetoothAddress(it.address) == normalizedAddress
+            it.bonded && normalizeWirelessBluetoothAddress(it.address) == normalizedAddress
         }
         ?.let {
             WirelessBluetoothDevice(
@@ -245,23 +242,19 @@ internal fun selectExactAndroidBluetoothPhoneCandidate(
         }
 }
 
-internal fun selectAndroidBluetoothPhoneCandidates(
+internal fun androidBondedBluetoothDevices(
     devices: List<AndroidBluetoothDeviceSnapshot>,
 ): List<WirelessBluetoothDevice> =
     devices.asSequence()
-        .filter { it.bonded && it.deviceClass == BluetoothClass.Device.PHONE_SMART }
+        .filter { it.bonded }
         .map {
             WirelessBluetoothDevice(
                 address = it.address,
                 name = it.name,
                 connected = it.connected,
+                isSmartphone = it.deviceClass == BluetoothClass.Device.PHONE_SMART,
             )
         }
-        .sortedWith(
-            compareByDescending<WirelessBluetoothDevice>(WirelessBluetoothDevice::connected)
-                .thenBy { it.name.lowercase(Locale.US) }
-                .thenBy(WirelessBluetoothDevice::address),
-        )
         .toList()
 
 internal fun accessoryBluetoothMac(

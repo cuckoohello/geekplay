@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_ui_hotspot_open_manually">请确认原车热点已开启</string>
+    <string name="host_ui_hotspot_prepare_phone">准备连接手机</string>
+    <string name="host_ui_hotspot_starts_on_connect">连接时自动开启原车热点。</string>
+    <string name="host_ui_hotspot_already_open">原车热点已开启。</string>
+    <string name="host_ui_hotspot_manual_help">如果还没开启，请在车机设置中开启热点，再回来继续。</string>
+    <string name="host_ui_hotspot_continue">开启后继续</string>
+</resources>

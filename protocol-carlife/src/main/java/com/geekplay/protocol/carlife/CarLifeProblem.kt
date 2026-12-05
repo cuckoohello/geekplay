@@ -1,5 +1,6 @@
 package com.geekplay.protocol.carlife
 
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.projection.RequiredUserAction
@@ -27,7 +28,7 @@ fun CarLifeFailure.toProjectionProblem(): ProjectionProblem =
             ProjectionProblem(
                 CARLIFE_PROTOCOL_ID,
                 ProjectionProblemCategory.NETWORK,
-                "network.unavailable",
+                if (networkReason == HeadUnitNetworkFailureReason.TIMED_OUT) "network.prepare-timeout" else "network.prepare",
                 RequiredUserAction.ENABLE_WIFI,
                 retryable,
             )

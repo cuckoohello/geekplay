@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_ui_hotspot_open_manually">Check the head-unit hotspot</string>
+    <string name="host_ui_hotspot_prepare_phone">Ready to connect</string>
+    <string name="host_ui_hotspot_starts_on_connect">The head-unit hotspot starts when you connect.</string>
+    <string name="host_ui_hotspot_already_open">The head-unit hotspot is already on.</string>
+    <string name="host_ui_hotspot_manual_help">If it is off, turn it on in the head-unit settings before continuing.</string>
+    <string name="host_ui_hotspot_continue">Continue once on</string>
+</resources>

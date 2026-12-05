@@ -11,11 +11,14 @@ enum class ConnectionTargetOrigin {
     REMEMBERED_NETWORK,
 }
 
+data class BondedBluetoothCandidate(val address: String, val isSmartphone: Boolean)
+
 data class ConnectionDiscoveryTarget(
     val id: ConnectionTargetId,
     val deviceName: String,
     val origin: ConnectionTargetOrigin,
     val endpointHint: String? = null,
+    val bondedBluetooth: BondedBluetoothCandidate? = null,
 ) {
     init {
         require(deviceName.isNotBlank()) { "Connection target name must not be blank" }

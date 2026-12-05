@@ -1,6 +1,7 @@
 package com.geekplay.orchestration
 
 import com.geekplay.network.WirelessBluetoothBackendType
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProjectionControllerFailure
 import com.geekplay.projection.ProjectionControllerFailurePoint
@@ -47,6 +48,7 @@ data class CarPlayFailure(
     val detail: String,
     val wirelessBackend: WirelessBluetoothBackendType? = null,
     val causeType: String? = null,
+    val networkReason: HeadUnitNetworkFailureReason? = null,
 ) {
     init {
         require(detail.isNotBlank()) { "CarPlay failure detail must not be blank" }

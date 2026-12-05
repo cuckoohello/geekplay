@@ -1,6 +1,7 @@
 package com.geekplay.protocol.carplay
 
 import android.content.Context
+import com.geekplay.application.BondedBluetoothCandidate
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.application.ConnectionDiscoveryFailure
 import com.geekplay.application.ConnectionDiscoveryFailureKind
@@ -132,6 +133,7 @@ class AndroidCarPlayConnectionDiscoveryProvider(
                             ),
                             deviceName = device.name.ifBlank { device.address },
                             origin = ConnectionTargetOrigin.PAIRED_BLUETOOTH,
+                            bondedBluetooth = device.isSmartphone?.let { BondedBluetoothCandidate(device.address, it) },
                         )
                     }
                     if (isCancelled()) {

@@ -1,6 +1,7 @@
 package com.geekplay.protocol.carlife
 
 import android.content.Context
+import com.geekplay.application.BondedBluetoothCandidate
 import com.geekplay.application.ConnectionDiscoveryProvider
 import com.geekplay.application.ConnectionDiscoveryFailure
 import com.geekplay.application.ConnectionDiscoveryFailureKind
@@ -11,7 +12,9 @@ import com.geekplay.application.ConnectionTargetOrigin
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.configuration.WirelessHotspotMode
+import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothAdapterFactory
+import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.WirelessBluetoothReadiness
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
@@ -215,11 +218,6 @@ class CarLifeWirelessDeviceStore(
         return record
     }
 
-    fun candidates(
-        pairedDevices: List<WirelessBluetoothDevice>,
-    ): List<CarLifeWirelessDeviceRecord> =
-        mergeCarLifeWirelessCandidates(records(), pairedDevices)
-
     fun wifiDirectCandidates(): List<CarLifeWirelessDeviceRecord> =
         records().filter { it.bluetoothAddress != null }
 
@@ -284,11 +282,12 @@ class CarLifeWirelessDeviceStore(
 fun mergeCarLifeWirelessCandidates(
     remembered: List<CarLifeWirelessDeviceRecord>,
     pairedDevices: List<WirelessBluetoothDevice>,
+    liveBondsOnly: Boolean = false,
 ): List<CarLifeWirelessDeviceRecord> {
     val byId = LinkedHashMap<String, CarLifeWirelessDeviceRecord>()
-    remembered
-        .filter { it.bluetoothAddress != null }
-        .forEach { record -> byId[record.id] = record }
+    if (!liveBondsOnly) {
+        remembered.filter { it.bluetoothAddress != null }.forEach { record -> byId[record.id] = record }
+    }
     pairedDevices.forEach { device ->
         val address = normalizeWirelessBluetoothAddress(device.address) ?: return@forEach
         val existing = remembered.firstOrNull { it.bluetoothAddress == address }
@@ -304,6 +303,7 @@ fun mergeCarLifeWirelessCandidates(
             rememberedFromWifi = existing?.rememberedFromWifi == true,
         )
     }
+    if (liveBondsOnly) return byId.values.toList()
     return byId.values.sortedWith(
         compareByDescending<CarLifeWirelessDeviceRecord> {
             it.rememberedFromWifi
@@ -322,7 +322,8 @@ class AndroidCarLifeConnectionDiscoveryProvider(
     override val method: ConnectionMethodKey = CarLifeConnectionMethods.WIFI_DIRECT
 
     override fun cachedTargets(): List<ConnectionDiscoveryTarget> =
-        store.wifiDirectCandidates().map(CarLifeWirelessDeviceRecord::toDiscoveryTarget)
+        if (bluetoothFactory === AndroidWirelessBluetoothAdapterFactory) emptyList()
+        else store.wifiDirectCandidates().map { it.toDiscoveryTarget() }
 
     override fun selectedTarget(): ConnectionTargetId? =
         store.selectedId()?.let(::ConnectionTargetId)
@@ -344,8 +345,7 @@ class AndroidCarLifeConnectionDiscoveryProvider(
                 }
             carLifeBluetoothDiscoveryOutcome(
                 readiness = readiness,
-                records = store.candidates(devices)
-                    .map(CarLifeWirelessDeviceRecord::toDiscoveryTarget),
+                records = carLifeBluetoothDiscoveryTargets(store.records(), devices, adapter.backend),
             )
         }
         if (isCancelled()) return ConnectionDiscoveryOutcome.Cancelled
@@ -384,7 +384,20 @@ internal fun carLifeBluetoothDiscoveryOutcome(
             )
     }
 
-private fun CarLifeWirelessDeviceRecord.toDiscoveryTarget(): ConnectionDiscoveryTarget =
+internal fun carLifeBluetoothDiscoveryTargets(
+    remembered: List<CarLifeWirelessDeviceRecord>,
+    devices: List<WirelessBluetoothDevice>,
+    backend: WirelessBluetoothBackendType,
+): List<ConnectionDiscoveryTarget> {
+    val liveDevices = devices.associateBy { normalizeWirelessBluetoothAddress(it.address) }
+    val liveBondsOnly = backend == WirelessBluetoothBackendType.ANDROID_RFCOMM
+    return mergeCarLifeWirelessCandidates(remembered, devices, liveBondsOnly).map { record ->
+        val device = liveDevices[record.bluetoothAddress]
+        record.toDiscoveryTarget(device?.isSmartphone?.let { BondedBluetoothCandidate(device.address, it) })
+    }
+}
+
+private fun CarLifeWirelessDeviceRecord.toDiscoveryTarget(bondedBluetooth: BondedBluetoothCandidate? = null): ConnectionDiscoveryTarget =
     ConnectionDiscoveryTarget(
         id = ConnectionTargetId(id),
         deviceName = name,
@@ -395,6 +408,7 @@ private fun CarLifeWirelessDeviceRecord.toDiscoveryTarget(): ConnectionDiscovery
                 ConnectionTargetOrigin.PAIRED_BLUETOOTH
             },
         endpointHint = lastKnownIp,
+        bondedBluetooth = bondedBluetooth,
     )
 
 fun ConnectionDiscoverySnapshot.toCarLifeWirelessRecords(

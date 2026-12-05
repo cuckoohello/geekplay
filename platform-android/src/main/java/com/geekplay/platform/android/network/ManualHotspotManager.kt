@@ -302,3 +302,17 @@ internal class ManualHotspotManager(
         )
     }
 }
+
+/** A local AP interface is positive evidence only; an unknown name does not prove it is off. */
+fun hasObservableOriginalHotspot(): Boolean = try {
+    val interfaces = NetworkInterface.getNetworkInterfaces()
+    interfaces != null && Collections.list(interfaces).any { network ->
+        val name = network.name.orEmpty()
+        (name.startsWith("ap") || name.contains("softap", ignoreCase = true)) &&
+            network.isUp && Collections.list(network.inetAddresses).any { address ->
+                address is Inet4Address && address.isSiteLocalAddress
+            }
+    }
+} catch (_: SocketException) {
+    false
+}

@@ -267,12 +267,32 @@ class HostConnectionHomeUi(
             divider.visibility = visible(!onlyUsb)
             val showPhone = phone != null && !model.needsAttention &&
                 model.primaryAction == HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE
-            phoneCaption.visibility = if (showPhone) View.VISIBLE else View.INVISIBLE
-            wirelessTitle.text = if (showPhone) phone else model.stage?.resolve(context) ?: state.connection.status
+            val hotspot = state.connection.originalHotspot[model.methodKey].takeIf {
+                model.primaryEnabled && !model.needsAttention && model.primaryAction in setOf(
+                    HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE, HostConnectionPrimaryAction.START_HOTSPOT_WAIT,
+                )
+            }
+            phoneCaption.visibility = if (showPhone || hotspot != null) View.VISIBLE else View.INVISIBLE
+            phoneCaption.text = context.getString(if (hotspot != null) R.string.host_settings_system_hotspot else R.string.host_ui_paired_phone)
+            wirelessTitle.text = when {
+                hotspot == HostOriginalHotspot.MANUAL -> context.getString(R.string.host_ui_hotspot_open_manually)
+                showPhone -> phone
+                hotspot != null -> context.getString(R.string.host_ui_hotspot_prepare_phone)
+                else -> model.stage?.resolve(context) ?: state.connection.status
+            }
             wirelessTitle.setTextColor(if (model.needsAttention) palette.danger else palette.primaryText)
-            wirelessHelp.text = if (showPhone && model.primaryEnabled) {
-                context.getString(R.string.host_ui_ready_to_connect)
-            } else model.help.resolve(context)
+            wirelessHelp.text = when (hotspot) {
+                HostOriginalHotspot.STARTS_ON_CONNECT -> context.getString(R.string.host_ui_hotspot_starts_on_connect)
+                HostOriginalHotspot.OBSERVED_RUNNING -> context.getString(R.string.host_ui_hotspot_already_open)
+                HostOriginalHotspot.MANUAL -> context.getString(R.string.host_ui_hotspot_manual_help)
+                null -> if (showPhone && model.primaryEnabled) context.getString(R.string.host_ui_ready_to_connect)
+                    else model.help.resolve(context)
+            }
+            if (hotspot != null) {
+                primaryButton.text = context.getString(if (hotspot == HostOriginalHotspot.MANUAL) R.string.host_ui_hotspot_continue
+                    else R.string.host_ui_connect_now)
+                primaryButton.contentDescription = primaryButton.text
+            }
             renderCandidates(model)
             usbCaption.text = state.connection.capabilities.firstOrNull { it.protocol == model.protocol }?.protocolDisplayName.orEmpty()
             usbTitle.text = if (onlyUsb) model.stage?.resolve(context) ?: state.connection.status else {

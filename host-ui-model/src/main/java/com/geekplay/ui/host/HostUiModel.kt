@@ -255,6 +255,7 @@ data class HostConnectionUiState(
     val discovery: HostConnectionDiscoveryUiState = HostConnectionDiscoveryUiState(),
     /** The last failed attempt is not an active resource owner. */
     val failedMethod: com.geekplay.projection.ConnectionMethodKey? = null,
+    val originalHotspot: Map<com.geekplay.projection.ConnectionMethodKey, HostOriginalHotspot> = emptyMap(),
 ) {
     val registeredProtocolChoices: List<HostProtocolChoice> =
         capabilities.toHostProtocolChoices()
@@ -277,6 +278,8 @@ data class HostConnectionUiState(
         method: com.geekplay.projection.ConnectionMethodKey,
     ): String? = discovery.effectiveCandidateId(method)
 }
+
+enum class HostOriginalHotspot { STARTS_ON_CONNECT, OBSERVED_RUNNING, MANUAL }
 
 data class HostUiState(
     val settingsOpen: Boolean,

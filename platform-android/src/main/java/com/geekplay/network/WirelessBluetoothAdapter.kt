@@ -61,6 +61,8 @@ data class WirelessBluetoothDevice(
     val address: String,
     val name: String,
     val connected: Boolean,
+    // Null when the adapter does not provide Android bonded-device ranking metadata.
+    val isSmartphone: Boolean? = null,
 )
 
 data class WirelessBluetoothConnection(

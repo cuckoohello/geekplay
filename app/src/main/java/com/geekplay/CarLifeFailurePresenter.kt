@@ -54,6 +54,7 @@ internal class CarLifeFailurePresenter(
                 kind = failureKind,
                 detail = message,
                 wirelessBackend = wirelessBackend,
+                networkReason = (cause as? com.geekplay.platform.android.network.HeadUnitNetworkException)?.reason,
             )
         } else {
             CarLifeFailure(

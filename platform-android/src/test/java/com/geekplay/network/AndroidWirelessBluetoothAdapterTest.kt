@@ -13,8 +13,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class AndroidWirelessBluetoothAdapterTest {
     @Test
-    fun keepsOnlyBondedPhonesAndPrefersConnectedDevices() {
-        val candidates = selectAndroidBluetoothPhoneCandidates(
+    fun exposesEveryBondedDeviceWithSmartphoneAsOptionalRankingEvidence() {
+        val candidates = androidBondedBluetoothDevices(
             listOf(
                 snapshot("AA:BB:CC:DD:EE:02", "Passenger", connected = false),
                 snapshot(
@@ -23,7 +23,7 @@ class AndroidWirelessBluetoothAdapterTest {
                     deviceClass = BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
                     connected = true,
                 ),
-                snapshot("AA:BB:CC:DD:EE:01", "Driver", connected = true),
+                snapshot("AA:BB:CC:DD:EE:01", "Unknown class phone", deviceClass = null, connected = true),
                 snapshot("AA:BB:CC:DD:EE:04", "Unpaired", bonded = false),
             ),
         )
@@ -31,14 +31,22 @@ class AndroidWirelessBluetoothAdapterTest {
         assertEquals(
             listOf(
                 WirelessBluetoothDevice(
-                    "AA:BB:CC:DD:EE:01",
-                    "Driver",
-                    connected = true,
-                ),
-                WirelessBluetoothDevice(
                     "AA:BB:CC:DD:EE:02",
                     "Passenger",
                     connected = false,
+                    isSmartphone = true,
+                ),
+                WirelessBluetoothDevice(
+                    "AA:BB:CC:DD:EE:03",
+                    "Headphones",
+                    connected = true,
+                    isSmartphone = false,
+                ),
+                WirelessBluetoothDevice(
+                    "AA:BB:CC:DD:EE:01",
+                    "Unknown class phone",
+                    connected = true,
+                    isSmartphone = false,
                 ),
             ),
             candidates,
@@ -73,36 +81,42 @@ class AndroidWirelessBluetoothAdapterTest {
 
     @Test
     fun exactSelectedDeviceLookupDoesNotWaitForAudioProfileProxies() {
-        val resolved = selectExactAndroidBluetoothPhoneCandidate(
+        val resolved = findExactAndroidBondedDevice(
             address = "aa-bb-cc-dd-ee-ff",
-            device = snapshot("AA:BB:CC:DD:EE:FF", "Driver", connected = true),
+            device = snapshot("AA:BB:CC:DD:EE:FF", "Driver", deviceClass = null, connected = true),
         )
 
         assertEquals("AA:BB:CC:DD:EE:FF", resolved?.address)
         assertEquals("Driver", resolved?.name)
         assertFalse(requireNotNull(resolved).connected)
         assertNull(
-            selectExactAndroidBluetoothPhoneCandidate(
+            findExactAndroidBondedDevice(
                 address = "11:22:33:44:55:66",
                 device = snapshot("AA:BB:CC:DD:EE:FF", "Driver"),
             ),
         )
         assertNull(
-            selectExactAndroidBluetoothPhoneCandidate(
+            findExactAndroidBondedDevice(
                 address = "AA:BB:CC:DD:EE:FF",
                 device = snapshot(
                     "AA:BB:CC:DD:EE:FF",
-                    "Headphones",
-                    deviceClass = BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+                    "Unpaired phone",
+                    bonded = false,
                 ),
             ),
+        )
+        assertEquals(
+            "AA:BB:CC:DD:EE:FF",
+            findExactAndroidBondedDevice("AA:BB:CC:DD:EE:FF", snapshot(
+                "AA:BB:CC:DD:EE:FF", "Headphones", deviceClass = BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES,
+            ))?.address,
         )
     }
 
     private fun snapshot(
         address: String,
         name: String,
-        deviceClass: Int = BluetoothClass.Device.PHONE_SMART,
+        deviceClass: Int? = BluetoothClass.Device.PHONE_SMART,
         bonded: Boolean = true,
         connected: Boolean = false,
     ) = AndroidBluetoothDeviceSnapshot(

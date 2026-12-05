@@ -829,6 +829,7 @@ internal class DefaultCarLifeSession(
                     kind = error.failureKind,
                     detail = error.message,
                     wirelessBackend = error.wirelessBackend,
+                    networkReason = (error.cause as? com.geekplay.platform.android.network.HeadUnitNetworkException)?.reason,
                 )
             is EOFException ->
                 CarLifeFailure(
