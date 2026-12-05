@@ -346,6 +346,7 @@ data class HostSettings(
     val hudEnabled: Boolean = true,
     val voiceKeyTakeoverEnabled: Boolean = true,
     val automaticUpdateCheckEnabled: Boolean = true,
+    val usageStatisticsEnabled: Boolean = true,
 )
 
 data class ProjectionNetworkSettings(

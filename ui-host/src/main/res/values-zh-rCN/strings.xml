@@ -160,8 +160,11 @@
     <string name="host_settings_current_language">当前语言</string>
     <string name="host_settings_open_app_settings">系统语言设置</string>
     <string name="host_settings_about_tagline">面向 Android 车机的手机投屏。</string>
+    <string name="host_settings_usage_statistics">共享使用统计</string>
+    <string name="host_settings_usage_statistics_note">帮助改进车机兼容性和投屏体验。</string>
     <string name="host_settings_about_body">%1$s 为车机提供手机投屏。</string>
     <string name="host_settings_acknowledgements">鸣谢与许可证</string>
+    <string name="host_settings_acknowledgements_view">查看鸣谢与许可证及使用统计设置</string>
     <string name="host_settings_acknowledgements_body">%1$s 衍生自 xcertplay（GPL-3.0），并参考了 DiPlay 的部分工作。协议研究鸣谢 LIVI、Showcase 与 ApolloAuto/CarLife。完整许可证及版权声明见源码发行包中的 THIRD_PARTY_NOTICES.md。</string>
     <string name="host_settings_version">版本</string>
     <string name="host_settings_category_overview">概览</string>

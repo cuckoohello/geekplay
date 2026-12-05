@@ -103,6 +103,7 @@ internal class HostStore(
     private var foreground = false
     private val buildIdentity = composition.headUnitBuildIdentity
     private val headUnitProfile = composition.headUnitProfile
+    private val usageStatistics = composition.usageStatistics
     val vehicleLocationSource = composition.locationSource ?: com.geekplay.platform.android.location.AndroidVehicleLocationSource(activity)
     val projectionApplication: ProjectionApplication = composition.projectionApplication
     val settings by lazy {
@@ -359,6 +360,7 @@ internal class HostStore(
     }
 
     fun onCreate(intent: Intent) {
+        usageStatistics?.setEnabled(settings.currentProduct.host.usageStatisticsEnabled)
         activity.requestedOrientation = when (displayProfile.orientation) {
             HeadUnitOrientation.ADAPTIVE -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             HeadUnitOrientation.FIXED_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -388,6 +390,7 @@ internal class HostStore(
     }
     fun onResume() {
         foreground = true
+        if (!activity.isFinishing) usageStatistics?.onForeground()
         appUpdates?.refreshInstallPermission()
         if (settingsSupportControllerDelegate.isInitialized()) settingsSupportController.setLocationForeground(true)
         if (settingsSupportControllerDelegate.isInitialized()) {
@@ -796,6 +799,10 @@ internal class HostStore(
         return true
     }
 
+    fun recordProjectionAttempt(protocol: ProtocolId) {
+        usageStatistics?.onConnectionAttempt(protocol.value)
+    }
+
     fun saveSettingsDraft(): HostSettingsCommit {
         stopMicrophoneTest()
         settingsSupportController.setLocationPageVisible(false, false)
@@ -822,6 +829,12 @@ internal class HostStore(
             )
             is HostSettingsCommand.ChangeAutomaticUpdateCheck -> settings.editProduct {
                 it.copy(host = it.host.copy(automaticUpdateCheckEnabled = command.enabled))
+            }
+            is HostSettingsCommand.SetUsageStatisticsEnabled -> {
+                settings.editProduct { it.copy(host = it.host.copy(usageStatisticsEnabled = command.enabled)) }
+                persistSettingsDraft()
+                usageStatistics?.setEnabled(command.enabled)
+                if (command.enabled && foreground) usageStatistics?.onForeground()
             }
             is HostSettingsCommand.ForgetAutoConnectDevice -> {
                 try {
@@ -1201,4 +1214,5 @@ internal data class HostComposition(
     val locationReporting: LocationSharingState? = null,
     val wirelessAutoConnectDevices: WirelessAutoConnectDeviceStore? = null,
     val appUpdateController: com.geekplay.update.AppUpdateController? = null,
+    val usageStatistics: com.geekplay.usage.UsageStatistics? = null,
 )

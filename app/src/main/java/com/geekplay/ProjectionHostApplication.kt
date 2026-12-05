@@ -177,6 +177,13 @@ class ProjectionHostApplication : Application() {
         )
     }
 
+    private val usageStatistics by lazy {
+        com.geekplay.usage.UsageStatistics.create(
+            this, headUnitBuildIdentity,
+            resolvedHeadUnitProfile.profile.id.takeUnless { it == com.geekplay.vehicle.HeadUnitProfiles.STANDARD_ANDROID.id }?.value,
+        )
+    }
+
     private fun rememberWirelessSession(method: com.geekplay.projection.ConnectionMethodKey, address: String, name: String?) {
         try {
             wirelessAutoConnectDevices.rememberEstablishedSession(method, address, name)
@@ -213,6 +220,7 @@ class ProjectionHostApplication : Application() {
         locationReporting = locationSharing,
         wirelessAutoConnectDevices = wirelessAutoConnectDevices,
         appUpdateController = appUpdateController,
+        usageStatistics = usageStatistics,
     )
 
     val projectionApplication: ProjectionApplication by lazy {

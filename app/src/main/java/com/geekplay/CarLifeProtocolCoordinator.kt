@@ -122,6 +122,7 @@ internal class CarLifeProtocolCoordinator(
         protocolId = protocolId,
         usbMethod = CarLifeConnectionMethods.USB,
         onNewAttempt = { kind ->
+            activity.hostStore.recordProjectionAttempt(protocolId)
             hostLogger.beginConnection(effectiveCarLifeMethod(), kind,
                 networkSettings.wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
         },
@@ -679,7 +680,8 @@ internal class CarLifeProtocolCoordinator(
             HostSettingsCommand.Cancel -> cancelSettings()
             HostSettingsCommand.EndTransientInteraction -> render()
             is HostSettingsCommand.ObserveLocationPage -> Unit
-            is HostSettingsCommand.ChangeAutomaticUpdateCheck -> render()
+            is HostSettingsCommand.ChangeAutomaticUpdateCheck,
+            is HostSettingsCommand.SetUsageStatisticsEnabled -> render()
             is HostSettingsCommand.ForgetAutoConnectDevice -> render()
             is HostSettingsCommand.SelectAudioChannel,
             HostSettingsCommand.StopAudioChannelSample,

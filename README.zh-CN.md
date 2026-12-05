@@ -72,6 +72,7 @@ git status --short --ignored app/src/main/assets/offline-mfi
 
 多协议、车型、UI 的已实现扩展边界、连接语义和验收标准见
 [投屏架构设计](docs/architecture.md)。新增车型或平台见[车机适配指南](docs/head-unit-integration.md)。
+使用统计的收集内容和关闭方式见[使用统计](docs/usage-statistics.md)。
 未来协议和车型只有在完成独立集成与验收后才会对用户开放。
 上游 xcertplay 与 DiPlay 更新按能力和运行证据选择性采用，不把网页投屏、HUD、副屏或整套 UI
 改写复制进产品。

@@ -20,6 +20,7 @@ object ProductSettingsCodec {
     private const val KEY_RETURN_METHOD = "projection_return_method"
     private const val KEY_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val KEY_AUTOMATIC_UPDATE_CHECK = "automatic_update_check_enabled"
+    private const val KEY_USAGE_STATISTICS = "usage_statistics_enabled"
     private const val KEY_HIDE_TOP_BAR = "hide_top_bar"
     private const val KEY_HIDE_BOTTOM_BAR = "hide_bottom_bar"
 
@@ -55,6 +56,7 @@ object ProductSettingsCodec {
             KEY_RETURN_METHOD to settingsEnum<ProjectionReturnMethod>(),
             KEY_AUTO_START_ON_BOOT to SettingsSchema.BooleanValue,
             KEY_AUTOMATIC_UPDATE_CHECK to SettingsSchema.BooleanValue,
+            KEY_USAGE_STATISTICS to SettingsSchema.BooleanValue,
             KEY_HIDE_TOP_BAR to SettingsSchema.BooleanValue,
             KEY_HIDE_BOTTOM_BAR to SettingsSchema.BooleanValue,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to SettingsSchema.IntegerValue(100, 1_000, 100),
@@ -126,6 +128,7 @@ object ProductSettingsCodec {
                 autoStartOnBoot =
                     compatible.boolean(KEY_AUTO_START_ON_BOOT, hostDefaults.autoStartOnBoot),
                 automaticUpdateCheckEnabled = compatible.boolean(KEY_AUTOMATIC_UPDATE_CHECK, hostDefaults.automaticUpdateCheckEnabled),
+                usageStatisticsEnabled = compatible.boolean(KEY_USAGE_STATISTICS, hostDefaults.usageStatisticsEnabled),
                 hideTopBar = compatible.boolean(KEY_HIDE_TOP_BAR, hostDefaults.hideTopBar),
                 hideBottomBar = compatible.boolean(KEY_HIDE_BOTTOM_BAR, hostDefaults.hideBottomBar),
                 hudEnabled = compatible.boolean(KEY_HUD_ENABLED, hostDefaults.hudEnabled),
@@ -195,6 +198,7 @@ object ProductSettingsCodec {
             KEY_RETURN_METHOD to host.returnMethod.name,
             KEY_AUTO_START_ON_BOOT to host.autoStartOnBoot,
             KEY_AUTOMATIC_UPDATE_CHECK to host.automaticUpdateCheckEnabled,
+            KEY_USAGE_STATISTICS to host.usageStatisticsEnabled,
             KEY_HIDE_TOP_BAR to host.hideTopBar,
             KEY_HIDE_BOTTOM_BAR to host.hideBottomBar,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to

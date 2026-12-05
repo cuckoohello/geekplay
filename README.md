@@ -90,6 +90,7 @@ extension boundaries, connection semantics, and acceptance criteria. Use the
 [head-unit integration guide](docs/head-unit-integration.md) when adding a model or platform. Current upstream xcertplay
 and DiPlay changes are reviewed selectively: protocol fixes and evidence-gated platform facts are
 ported, while web/cluster/HUD code and UI rewrites are not copied into the product.
+See [Usage statistics](docs/usage-statistics.md) for what is collected and how to turn it off.
 
 | Path | Purpose |
 | --- | --- |

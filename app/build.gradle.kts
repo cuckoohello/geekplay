@@ -5,6 +5,14 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val usageStatisticsUrl = providers.environmentVariable("GEEKPLAY_USAGE_STATISTICS_URL").getOrElse("").trim()
+if (usageStatisticsUrl.isNotEmpty()) {
+    val uri = URI.create(usageStatisticsUrl)
+    require(uri.scheme == "https" && uri.host != null && uri.rawPath == "/v1/usage" &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        "GEEKPLAY_USAGE_STATISTICS_URL must be an HTTPS URL ending in /v1/usage"
+    }
+}
 val diagnosticReportUrl = providers.environmentVariable("GEEKPLAY_DIAGNOSTIC_REPORT_URL").getOrElse("").trim()
 if (diagnosticReportUrl.isNotEmpty()) {
     val uri = URI.create(diagnosticReportUrl)
@@ -29,6 +37,7 @@ android {
         targetSdk = 37
         versionCode = 2004
         versionName = "0.9.3"
+        buildConfigField("String", "USAGE_STATISTICS_URL", "\"$usageStatisticsUrl\"")
         buildConfigField("String", "DIAGNOSTIC_REPORT_URL", "\"$diagnosticReportUrl\"")
     }
 

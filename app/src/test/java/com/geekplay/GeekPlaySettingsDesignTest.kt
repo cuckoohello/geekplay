@@ -62,6 +62,37 @@ class GeekPlaySettingsDesignTest {
     private val size = DisplaySize(1920, 720)
 
     @Test
+    fun usageStatisticsCanBeDisabledFromAcknowledgementsWithoutLeavingProjectionSettings() = withSettings { context, view, commands ->
+        val initial = state(context).let { it.copy(connection = it.connection.copy(phase = HostConnectionPhase.CONNECTED)) }
+        view.render(initial)
+        view.open("SYSTEM", "about")
+        assertNull(view.view.findViewWithTag<View>(HostSettingsDynamicView.USAGE_STATISTICS))
+        val entry = view.view.descendants().filterIsInstance<Button>().single {
+            it.contentDescription == context.getString(HostR.string.host_settings_acknowledgements_view)
+        }
+        entry.performClick()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val root = dialog.window!!.decorView
+        assertTrue(root.texts().contains(context.getString(HostR.string.host_settings_acknowledgements_body, initial.productIdentity.displayName)))
+        val row = root.findViewWithTag<ViewGroup>(HostSettingsDynamicView.USAGE_STATISTICS)
+        val toggle = row.descendants().filterIsInstance<Switch>().single()
+        assertTrue(toggle.isChecked)
+        assertTrue(row.isEnabled)
+        row.performClick()
+        assertEquals(listOf(HostSettingsCommand.SetUsageStatisticsEnabled(false)),
+            commands.filterIsInstance<HostSettingsCommand.SetUsageStatisticsEnabled>())
+        view.render(initial.copy(draft = initial.draft.copy(host = initial.draft.host.copy(usageStatisticsEnabled = false))))
+        assertTrue(dialog.isShowing)
+        assertSame(row, root.findViewWithTag<ViewGroup>(HostSettingsDynamicView.USAGE_STATISTICS))
+        assertFalse(toggle.isChecked)
+        dialog.dismiss()
+        entry.performClick()
+        val reopened = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        assertFalse(reopened.window!!.decorView.findViewWithTag<ViewGroup>(HostSettingsDynamicView.USAGE_STATISTICS)
+            .descendants().filterIsInstance<Switch>().single().isChecked)
+    }
+
+    @Test
     fun audioChannelPickerOffersZeroToNineteenAndKeepsTheVolumeReminderVisible() = withSettings { context, view, commands ->
         val initial = state(context).let { initial -> initial.copy(draft = initial.draft.copy(audio = initial.draft.audio.copy(outputs =
             com.geekplay.vehicle.audio.AudioOutputSettings(3, com.geekplay.vehicle.audio.AudioOutputRoute(10, true),

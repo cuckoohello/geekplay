@@ -311,6 +311,7 @@ fun HostConnectionUiState.allowsSettingsChange(
         command == HostSettingsCommand.Persist || command == HostSettingsCommand.EndTransientInteraction ||
         command == HostSettingsCommand.StopAudioChannelSample ||
         command is HostSettingsCommand.ObserveLocationPage ||
+        command is HostSettingsCommand.SetUsageStatisticsEnabled ||
         command is HostSettingsCommand.ForgetAutoConnectDevice) return true
     if (command is HostSettingsCommand.ChangeAutomaticUpdateCheck) return true
     if (phase == HostConnectionPhase.CONNECTING || phase == HostConnectionPhase.STOPPING) return false
@@ -327,6 +328,7 @@ fun HostConnectionUiState.allowsSettingsChange(
 
 sealed interface HostSettingsCommand : HostUiCommand {
     data class ChangeAutomaticUpdateCheck(val enabled: Boolean) : HostSettingsCommand
+    data class SetUsageStatisticsEnabled(val enabled: Boolean) : HostSettingsCommand
     data class ForgetAutoConnectDevice(val protocolId: ProtocolId, val bluetoothAddress: String) : HostSettingsCommand
 
     data class SetProtocolEnabled(

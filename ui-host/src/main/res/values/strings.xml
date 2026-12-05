@@ -160,8 +160,11 @@
     <string name="host_settings_current_language">Current language</string>
     <string name="host_settings_open_app_settings">System language settings</string>
     <string name="host_settings_about_tagline">Phone projection for Android head units.</string>
+    <string name="host_settings_usage_statistics">Share usage statistics</string>
+    <string name="host_settings_usage_statistics_note">Help improve head-unit compatibility and projection.</string>
     <string name="host_settings_about_body">%1$s provides phone projection on the head unit.</string>
     <string name="host_settings_acknowledgements">Acknowledgements and licenses</string>
+    <string name="host_settings_acknowledgements_view">View acknowledgements, licenses, and usage statistics settings</string>
     <string name="host_settings_acknowledgements_body">%1$s derives from xcertplay (GPL-3.0) and incorporates selected work informed by DiPlay. Protocol research credits LIVI, Showcase and ApolloAuto/CarLife. See THIRD_PARTY_NOTICES.md in the source distribution for license and copyright notices.</string>
     <string name="host_settings_version">Version</string>
     <string name="host_settings_category_overview">Overview</string>

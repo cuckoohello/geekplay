@@ -201,6 +201,7 @@ internal class CarPlayProtocolCoordinator(
         protocolId = protocolId,
         usbMethod = CarPlayConnectionMethods.USB,
         onNewAttempt = { kind ->
+            activity.hostStore.recordProjectionAttempt(protocolId)
             val method = effectiveCarPlayMethod()
             hostLogger.beginConnection(method, kind,
                 productSettings.networkFor(method).wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
@@ -746,7 +747,8 @@ internal class CarPlayProtocolCoordinator(
             HostSettingsCommand.ToggleMicrophoneTest,
             is HostSettingsCommand.ChangeAudio -> renderSettingsUi()
             is HostSettingsCommand.ObserveLocationPage -> Unit
-            is HostSettingsCommand.ChangeAutomaticUpdateCheck -> renderSettingsUi()
+            is HostSettingsCommand.ChangeAutomaticUpdateCheck,
+            is HostSettingsCommand.SetUsageStatisticsEnabled -> renderSettingsUi()
             is HostSettingsCommand.ForgetAutoConnectDevice -> renderSettingsUi()
             is HostSettingsCommand.ChangeConnectionPreferences -> {
                 if (command.methodKey.protocol == protocolId &&

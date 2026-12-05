@@ -1,12 +1,16 @@
 package com.geekplay.ui.host
 
+import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Color
 import android.os.Build
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.geekplay.configuration.HostAppearance
@@ -33,6 +37,7 @@ enum class HostSettingsDynamicView {
     HOTSPOT_STATUS,
     HOTSPOT_ERROR,
     STARTUP_AUTO_START,
+    USAGE_STATISTICS,
     TARGET_FRAME_RATE,
     HIDE_TOP_BAR,
     HIDE_BOTTOM_BAR,
@@ -99,7 +104,7 @@ class HostSettingsPages(
     private val onProtocolSettingsChanged: (ProtocolSettingsChange<*>) -> Unit,
     private val commands: HostCommandCallbacks,
 ) {
-    private var licenseDialog: android.app.AlertDialog? = null
+    private var licenseDialog: AlertDialog? = null
     private var audioChannelPicker: HostAudioChannelPicker? = null
     private var forgetDeviceDialog: android.app.AlertDialog? = null
     private data class AudioChannelValueTag(val role: com.geekplay.vehicle.audio.AudioOutputRole)
@@ -759,6 +764,9 @@ class HostSettingsPages(
             (ProjectionAudioSettings.MIN_MICROPHONE_GAIN_PERCENT..ProjectionAudioSettings.MAX_MICROPHONE_GAIN_PERCENT).toList(),
             state().draft.audio.microphoneGainPercent)
         root.findViewWithTag<HostAppUpdateSettingsView>(HOST_UPDATE_SETTINGS_TAG)?.render(state())
+        licenseDialog?.window?.decorView?.let { dialogRoot ->
+            bindToggle(dialogRoot, HostSettingsDynamicView.USAGE_STATISTICS, state().draft.host.usageStatisticsEnabled, ::setUsageStatistics)
+        }
         locationValues().forEach { (tag, value) ->
             root.findViewWithTag<LinearLayout>(tag)?.let { row ->
                 (row.getChildAt(1) as? TextView)?.text = value
@@ -1575,34 +1583,53 @@ class HostSettingsPages(
                     row(top = 12),
                 )
                 addView(controls.settingRow(
-                    context.getString(R.string.host_settings_acknowledgements),
-                    controls.action(context.getString(R.string.host_settings_view)) {
-                        licenseDialog?.dismiss()
-                        val dark = android.graphics.Color.red(controls.palette.background) +
-                            android.graphics.Color.green(controls.palette.background) +
-                            android.graphics.Color.blue(controls.palette.background) < 384
-                        val dialogContext = android.view.ContextThemeWrapper(context, if (dark) {
-                            android.R.style.Theme_Material_Dialog_Alert
-                        } else android.R.style.Theme_Material_Light_Dialog_Alert)
-                        licenseDialog = android.app.AlertDialog.Builder(dialogContext)
-                            .setTitle(R.string.host_settings_acknowledgements)
-                            .setMessage(context.getString(R.string.host_settings_acknowledgements_body, state().productIdentity.displayName))
-                            .setPositiveButton(R.string.host_settings_dismiss, null)
-                            .create().also { dialog ->
-                                dialog.setOnShowListener {
-                                    dialog.findViewById<TextView>(android.R.id.message)?.apply {
-                                        textSize = controls.metrics.noteSizeSp
-                                        setTextColor(controls.palette.primaryText)
-                                    }
-                                    dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(controls.palette.accent)
-                                }
-                                dialog.show()
-                            }
-                    }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
+                    label = context.getString(R.string.host_settings_acknowledgements),
+                    control = controls.action(context.getString(R.string.host_settings_view), onClick = ::showLicenseDialog).apply {
+                        tag = HostSettingsDynamicView.READ_ONLY_INFORMATION
+                        contentDescription = context.getString(R.string.host_settings_acknowledgements_view)
+                    },
                 ))
             },
         )
         if (includeExit) addExit(parent)
+    }
+
+    private fun showLicenseDialog() {
+        licenseDialog?.dismiss()
+        val background = controls.palette.background
+        val dark = Color.red(background) + Color.green(background) + Color.blue(background) < 384
+        val dialogContext = ContextThemeWrapper(context, if (dark) {
+            android.R.style.Theme_Material_Dialog_Alert
+        } else android.R.style.Theme_Material_Light_Dialog_Alert)
+        val content = LinearLayout(dialogContext).apply {
+            orientation = LinearLayout.VERTICAL
+            val inset = context.dp(24)
+            setPadding(inset, context.dp(12), inset, 0)
+            addView(controls.text(
+                context.getString(R.string.host_settings_acknowledgements_body, state().productIdentity.displayName),
+                controls.metrics.noteSizeSp,
+                controls.palette.primaryText,
+            ), row())
+            addView(controls.toggle(
+                label = context.getString(R.string.host_settings_usage_statistics),
+                description = context.getString(R.string.host_settings_usage_statistics_note),
+                checked = state().draft.host.usageStatisticsEnabled,
+                onChanged = ::setUsageStatistics,
+            ).apply { tag = HostSettingsDynamicView.USAGE_STATISTICS }, row(top = 12))
+        }
+        val dialog = AlertDialog.Builder(dialogContext)
+            .setTitle(R.string.host_settings_acknowledgements)
+            .setView(ScrollView(dialogContext).apply { addView(content) })
+            .setPositiveButton(R.string.host_settings_dismiss, null)
+            .create()
+        licenseDialog = dialog
+        dialog.setOnDismissListener { if (licenseDialog === dialog) licenseDialog = null }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(controls.palette.accent)
+    }
+
+    private fun setUsageStatistics(enabled: Boolean) {
+        commands.settings(HostSettingsCommand.SetUsageStatisticsEnabled(enabled))
     }
 
     internal fun addExit(parent: LinearLayout) {
