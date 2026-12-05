@@ -96,6 +96,29 @@ class HeadUnitCheckReportTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w576dp-h1024dp-port-300dpi")
+    fun portraitCheckKeepsBothActionsOnTheSameRowWithAVisibleGap() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val screen = report(activity, HostConnectionUiState()).screen
+        val page = HostHeadUnitCheckView(activity, geekPlayHostPalette(dark = true), screen,
+            onBack = {}, onRefresh = {}, onConfigure = {})
+        activity.setContentView(page)
+        repeat(2) {
+            page.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, 1080, 1920)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val refresh = page.viewsWithText("重新检查").filterIsInstance<Button>().single()
+        val configure = page.viewsWithText("配置车机").filterIsInstance<Button>().single()
+        assertEquals(refresh.parent, configure.parent)
+        assertEquals(refresh.top, configure.top)
+        assertEquals(1, refresh.lineCount)
+        assertEquals(1, configure.lineCount)
+        assertTrue(configure.left - refresh.right >= (activity.resources.displayMetrics.density * 12).toInt())
+    }
+
+    @Test
     fun phoneDownloadDialogShowsTheSameAddressInTheQrCodeAndAsText() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val address = "http://192.168.0.12:41234/a2b3c"
@@ -169,6 +192,28 @@ class HeadUnitCheckReportTest {
     }
 
     @Test
+    fun smoothnessOptimizationAppearsInVideoAndAudioOnlyForAReadySession() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val connected = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED, activeMethod = CarPlayConnectionMethods.WIRELESS)
+        val connecting = report(activity, connected.copy(phase = HostConnectionPhase.CONNECTING), canOptimizeSmoothness = true).screen
+        var requests = 0
+        val page = HostHeadUnitCheckView(activity, geekPlayHostPalette(dark = true), connecting,
+            onBack = {}, onOptimizeSmoothness = { requests++ })
+        activity.setContentView(page)
+        val label = activity.getString(HostR.string.host_optimize_video_smoothness)
+        assertTrue(page.viewsWithText(label).isEmpty())
+
+        page.render(report(activity, connected, canOptimizeSmoothness = true).screen)
+        val button = page.viewsWithText(label).filterIsInstance<Button>().single()
+        assertTrue((button.parent as View).viewsWithText(activity.getString(HostR.string.host_check_video_audio)).isNotEmpty())
+        button.performClick()
+        assertEquals(1, requests)
+
+        page.render(report(activity, connected.copy(activeMethod = CarLifeConnectionMethods.USB)).screen)
+        assertTrue(page.viewsWithText(label).isEmpty())
+    }
+
+    @Test
     fun groupPreparationTimeoutIsNotReportedAsPhoneJoinFailure() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         for (method in listOf(CarPlayConnectionMethods.WIRELESS, CarLifeConnectionMethods.WIFI_DIRECT)) {
@@ -194,9 +239,11 @@ class HeadUnitCheckReportTest {
         media: ProjectionMediaEvidence? = null,
         network: ProjectionNetworkEvidence? = null,
         device: HeadUnitInformation? = null,
+        canOptimizeSmoothness: Boolean = false,
     ) = headUnitCheckReport(activity, "0.9.3", device, selected, connection, network,
         networkMode = WirelessHotspotMode.WIFI_P2P.takeIf { network != null }, accessoryFailure = accessory,
-        media = media, wirelessPermissionsGranted = null, mixingSupported = false, mixing = null)
+        media = media, wirelessPermissionsGranted = null, mixingSupported = false, mixing = null,
+        canOptimizeSmoothness = canOptimizeSmoothness)
 
     private fun View.viewsWithText(text: String): List<View> = arrayListOf<View>().apply {
         findViewsWithText(this, text, View.FIND_VIEWS_WITH_TEXT)

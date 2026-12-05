@@ -98,6 +98,9 @@ internal class CarPlaySessionController(
 
     fun mediaEvidence() = synchronized(stateLock) { connection }?.mediaEvidence()
     fun networkEvidence() = synchronized(stateLock) { connection }?.networkEvidence()
+    fun currentLaunchRequest() = synchronized(stateLock) { connection }?.currentLaunchRequest()
+    fun showVideoTrialHome(trial: com.geekplay.protocol.carplay.CarPlayVideoTrial) =
+        synchronized(stateLock) { connection }?.showVideoTrialHome(trial) == true
 
     val observerGeneration: Long
         get() = synchronized(stateLock) { generation }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_trial_reconnecting">Reconnecting · %1$s · target %2$d FPS</string>
+    <string name="video_trial_measuring">Testing video performance · %1$s · target %2$d FPS</string>
+    <string name="video_trial_result">Recommended settings: %1$s · target %2$d FPS</string>
+    <string name="video_trial_shared_fps">Saving the frame rate also changes CarLife. This test only measures CarPlay.</string>
+    <string name="video_trial_use">Apply recommendation</string>
+    <string name="video_trial_keep">Keep existing settings</string>
+    <string name="video_trial_stop">Stop test</string>
+    <string name="video_trial_invalid">No stable configuration was verified. Existing settings were kept.</string>
+    <string name="video_trial_connection_failed">CarPlay did not reconnect for this test. Existing settings were kept.</string>
+    <string name="video_trial_parked">Park before starting. CarPlay will reconnect and scroll its app grid automatically. Nothing is saved until you confirm.</string>
+    <string name="video_trial_start">Start test</string>
+</resources>

@@ -15,6 +15,7 @@ import com.geekplay.protocol.carplay.CarPlaySessionFactory
 import com.geekplay.protocol.carplay.CarPlayWirelessDeviceStore
 import com.geekplay.protocol.carplay.CarPlayProjectionRecoverySupport
 import com.geekplay.protocol.carplay.carPlayRuntimeRegistration
+import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.settings.CarPlaySettingsRegistration
 import com.geekplay.protocol.carplay.ui.CarPlayProtocolSettingsContribution
 import com.geekplay.ui.host.HostConnectionSetupAction

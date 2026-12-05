@@ -110,6 +110,7 @@ class MicrophoneLevelMonitor(
     private val gainPercent: () -> Int,
     private val onPeakPercent: (Int) -> Unit,
     private val onStopped: (Throwable?) -> Unit,
+    private val onPcm: ((ByteArray, Int) -> Boolean)? = null,
 ) : Closeable {
     private val appContext = context.applicationContext
     private val running = AtomicBoolean(false)
@@ -151,6 +152,7 @@ class MicrophoneLevelMonitor(
                 val peak =
                     MicrophoneGain.applyPcm16InPlace(buffer, count, gainPercent())
                 onPeakPercent(MicrophoneGain.peakPercent(peak))
+                if (onPcm?.invoke(buffer, count) == false) break
             }
         } catch (error: Exception) {
             if (running.get()) failure = error

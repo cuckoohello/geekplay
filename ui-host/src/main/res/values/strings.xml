@@ -363,6 +363,10 @@
     <string name="host_audio_channel_role_choose">Choose %1$s audio channel</string>
     <string name="host_audio_channel_choose_sample">Channel %1$d, choose and preview</string>
     <string name="host_audio_channel_picker_title">Choose %1$s channel</string>
+    <string name="host_audio_channel_preview_title">%1$s · Audio channel</string>
+    <string name="host_audio_channel_saved">Current setting: Channel %1$d</string>
+    <string name="host_audio_channel_preview_saved">Preview channel %1$d, current setting</string>
+    <string name="host_audio_channel_use">Use this channel</string>
     <string name="host_audio_channel_close">Close</string>
     <string name="host_audio_sample_stop">Stop preview</string>
     <string name="host_audio_sample_prompt">Automatically previews for 3 seconds after selection</string>
@@ -511,7 +515,7 @@
     <string name="host_check_network_mode">Network method</string>
     <string name="host_check_next">Next step</string>
     <string name="host_check_attempt_footer">This record can be read without the phone. Connect it to retry.</string>
-    <string name="host_check_video_audio">Projection and streams</string>
+    <string name="host_check_video_audio">Video and audio</string>
     <string name="host_check_output">Head-unit audio output</string>
     <string name="host_check_output_note">Receiving audio does not prove that the speakers are playing it.</string>
     <string name="host_check_first_frame">Media startup to first frame</string>

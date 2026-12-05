@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="host_check_configure">Configure head unit</string>
     <string name="host_ui_hotspot_open_manually">Check the head-unit hotspot</string>
     <string name="host_ui_hotspot_prepare_phone">Ready to connect</string>
     <string name="host_ui_hotspot_starts_on_connect">The head-unit hotspot starts when you connect.</string>

@@ -20,6 +20,8 @@ class CarPlayConnection internal constructor(
     val displaySize: DisplaySize get() = session.displaySize
     fun mediaEvidence() = session.mediaEvidence()
     fun networkEvidence() = session.networkEvidence()
+    fun currentLaunchRequest() = session.currentLaunchRequest()
+    fun showVideoTrialHome(trial: CarPlayVideoTrial) = session.showVideoTrialHome(trial)
 }
 
 sealed interface StartCarPlayResult {

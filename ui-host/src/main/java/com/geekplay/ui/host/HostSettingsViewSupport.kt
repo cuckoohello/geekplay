@@ -943,47 +943,8 @@ class HostSettingsControls(
         }
     }
 
-    fun microphoneMeter(state: HostMicrophoneTestUiState): View =
-        LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(
-                text(
-                    state.status,
-                    metrics.noteSizeSp,
-                    if (state.running) palette.success else palette.secondaryText,
-                ),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            row.addView(
-                text(
-                    context.getString(R.string.host_settings_percent, state.peakPercent),
-                    metrics.noteSizeSp,
-                    palette.primaryText,
-                    bold = true,
-                ),
-            )
-            addView(row)
-            addView(
-                ProgressBar(
-                    context,
-                    null,
-                    android.R.attr.progressBarStyleHorizontal,
-                ).apply {
-                    max = 100
-                    progress = state.peakPercent.coerceIn(0, 100)
-                    progressTintList = ColorStateList.valueOf(palette.accent)
-                    progressBackgroundTintList = ColorStateList.valueOf(palette.inactiveTrack)
-                },
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    context.dp(10),
-                ).apply { topMargin = context.dp(6) },
-            )
-        }
+    fun microphoneMeter(state: HostMicrophoneTestUiState): HostMicrophoneMeter =
+        HostMicrophoneMeter(context, this).apply { render(state) }
 
     fun text(
         value: CharSequence,
@@ -1102,5 +1063,33 @@ private fun buildSettingsColumns(
                 marginStart = context.dp(16)
             },
         )
+    }
+}
+
+class HostMicrophoneMeter(context: Context, private val controls: HostSettingsControls) : LinearLayout(context) {
+    private val palette = controls.palette
+    private val status = controls.text("", controls.metrics.noteSizeSp, palette.secondaryText)
+    private val value = controls.text("", controls.metrics.noteSizeSp, palette.primaryText, bold = true)
+    private val level = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        progressTintList = ColorStateList.valueOf(palette.accent)
+        progressBackgroundTintList = ColorStateList.valueOf(palette.inactiveTrack)
+    }
+
+    init {
+        orientation = VERTICAL
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(status, LayoutParams(0, -2, 1f))
+            addView(value)
+        })
+        addView(level, LayoutParams(-1, context.dp(10)).apply { topMargin = context.dp(6) })
+    }
+
+    fun render(state: HostMicrophoneTestUiState) {
+        status.text = state.status
+        status.setTextColor(if (state.running) palette.success else palette.secondaryText)
+        value.text = context.getString(R.string.host_settings_percent, state.peakPercent)
+        level.progress = state.peakPercent.coerceIn(0, 100)
     }
 }

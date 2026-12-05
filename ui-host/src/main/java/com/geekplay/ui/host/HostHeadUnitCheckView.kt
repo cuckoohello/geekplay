@@ -31,6 +31,7 @@ data class HostHeadUnitCheckUiState(
     val local: Boolean = false,
     val connected: Boolean = false,
     val showConnectionSettings: Boolean = false,
+    val showSmoothnessOptimization: Boolean = false,
 )
 
 class HostHeadUnitCheckView(
@@ -43,6 +44,8 @@ class HostHeadUnitCheckView(
     private val onReturnToProjection: (() -> Unit)? = null,
     private val onOpenConnectionSettings: (() -> Unit)? = null,
     private val onExport: (() -> Unit)? = null,
+    private val onConfigure: (() -> Unit)? = null,
+    private val onOptimizeSmoothness: (() -> Unit)? = null,
 ) : FrameLayout(context) {
     private var snapshot = state
     private var detailsDialog: Dialog? = null
@@ -111,10 +114,19 @@ class HostHeadUnitCheckView(
                 snapshot.local -> onRefresh
                 else -> null
             }
-            if (action != null) addView(
-                button(if (snapshot.connected) R.string.host_ui_return_to_projection else R.string.host_check_again, action),
-                LinearLayout.LayoutParams(-2, -2).apply { if (!wide) topMargin = context.dp(8) },
-            )
+            val actions = buildList {
+                if (action != null) add(button(if (snapshot.connected) R.string.host_ui_return_to_projection else R.string.host_check_again, action))
+                if (snapshot.local && onConfigure != null) add(button(R.string.host_check_configure, onConfigure, primary = true))
+            }
+            if (actions.isNotEmpty()) addView(column(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                actions.forEachIndexed { index, child ->
+                    addView(child, LinearLayout.LayoutParams(-2, -2).apply {
+                        if (index > 0) marginStart = context.dp(12)
+                    })
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { if (!wide) topMargin = context.dp(8) })
         }
         content.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(if (fullHeight) 24 else 12) })
         content.addView(hostSettingsDivider(context, palette.outline), LinearLayout.LayoutParams(-1, context.dp(1)))
@@ -125,7 +137,13 @@ class HostHeadUnitCheckView(
         content.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(16) })
         fun panelLayout(weight: Float) =
             if (wide) LinearLayout.LayoutParams(0, -2, weight) else LinearLayout.LayoutParams(-1, -2)
-        body.addView(panel(snapshot.primary, bodySize, wide, fullHeight), panelLayout(11f).apply {
+        body.addView(panel(snapshot.primary, bodySize, wide, fullHeight).apply {
+            onOptimizeSmoothness?.takeIf { snapshot.showSmoothnessOptimization }?.let {
+                addView(button(R.string.host_optimize_video_smoothness, it), LinearLayout.LayoutParams(-2, -2).apply {
+                    topMargin = context.dp(12)
+                })
+            }
+        }, panelLayout(11f).apply {
             if (wide) marginEnd = inset else bottomMargin = context.dp(16)
         })
         if (wide) body.addView(hostSettingsDivider(context, subduedOutline()), LinearLayout.LayoutParams(context.dp(1), -1))

@@ -47,6 +47,7 @@ internal fun headUnitCheckReport(
     wirelessPermissionsGranted: Boolean?,
     mixingSupported: Boolean,
     mixing: NavigationAudioPolicy?,
+    canOptimizeSmoothness: Boolean = false,
 ): HeadUnitCheckReport {
     fun text(id: Int, vararg args: Any) = activity.getString(id, *args)
     fun row(id: Int, value: String) = HostDiagnosticRow(text(id), value)
@@ -239,6 +240,7 @@ internal fun headUnitCheckReport(
                 add(row(HostR.string.host_check_address_family, addressFamily))
             },
             connected = true,
+            showSmoothnessOptimization = canOptimizeSmoothness,
         )
         else -> HostHeadUnitCheckUiState(
             subtitle = text(HostR.string.host_check_local),

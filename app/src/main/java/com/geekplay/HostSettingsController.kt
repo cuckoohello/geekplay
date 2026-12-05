@@ -134,6 +134,15 @@ internal class HostSettingsController(
         return protocol
     }
 
+    fun applySetup(
+        product: (ProductSettings) -> ProductSettings,
+        protocol: (ProtocolSettingsSnapshot) -> ProtocolSettingsSnapshot,
+    ) {
+        val updatedDraft = draft.copy(product = product(draft.product), protocol = protocol(draft.protocol))
+        persistIfChanged(current.copy(product = productForStorage(product(current.product)), protocol = protocol(current.protocol)))
+        draft = if (isEditing) updatedDraft else current
+    }
+
     private fun productForStorage(product: ProductSettings): ProductSettings =
         if (product.manualHotspot.validationError() == null) product.normalized()
         else product.copy(manualHotspot = current.product.manualHotspot).normalized()

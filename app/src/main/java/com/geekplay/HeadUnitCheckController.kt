@@ -92,6 +92,8 @@ internal class HeadUnitCheckController(
         fromConnectionStatus: Boolean,
         returnToProjection: () -> Unit,
         openConnectionSettings: () -> Unit,
+        configure: (() -> Unit)? = null,
+        optimizeSmoothness: (() -> Unit)? = null,
     ) {
         if (isOpen) return
         val current = readReport().also { report = it }
@@ -103,6 +105,8 @@ internal class HeadUnitCheckController(
             onReturnToProjection = if (fromConnectionStatus) ({ closePage(); returnToProjection() }) else null,
             onOpenConnectionSettings = { closePage(); openConnectionSettings() },
             onExport = { prepareLogExport(palette) },
+            onConfigure = configure,
+            onOptimizeSmoothness = optimizeSmoothness,
         )
         page = view
         underlyingAccessibility = (0 until root.childCount).map(root::getChildAt)

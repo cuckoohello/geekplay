@@ -69,6 +69,7 @@ class AndroidMediaSink(
     private val microphoneUplinkFactory: MicrophoneUplinkFactory? = null,
     mediaMetricsMonitor: MediaMetricsMonitor? = null,
     private var audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+    private val videoSmoothnessProbe: VideoSmoothnessProbe? = null,
 ) : MediaSink {
     private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = plan.withRoute(audioOutputs.navigation)
 
@@ -190,6 +191,9 @@ class AndroidMediaSink(
 
     override fun onVideoConfig(type: Int, codecData: ByteArray) {
         val codec = pendingVideoCodec[type] ?: VideoCodec.H264
+        if (videoSmoothnessProbe?.active == true && streamRoles.videoRole(type) == VideoStreamRole.PRIMARY) {
+            videoSmoothnessProbe.codec = codec
+        }
         videoDecoder(type).configure(codec, codecData)
     }
 
@@ -347,11 +351,13 @@ class AndroidMediaSink(
             mediaMetricsMonitor,
             requestKeyFrame = { videoRecoveryHandlers[type]?.invoke() ?: false },
             onRepeatedStartupFailure = { failure ->
+                if (primary && videoSmoothnessProbe?.active == true) videoSmoothnessProbe.decoderFailure = failure
                 videoDecoderFailureListener.get()?.invoke(failure)
             },
             dedicatedOutputThread = primary,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
             refreshPeriodNs = displayRefreshPeriodNs.takeIf { primary },
+            smoothnessProbe = videoSmoothnessProbe.takeIf { primary },
         ).also {
             videoDecoders[type] = it
         }
@@ -531,6 +537,7 @@ private class VideoDecoder(
     dedicatedOutputThread: Boolean,
     private val diagnosticLoggingEnabled: Boolean,
     refreshPeriodNs: Long? = null,
+    private val smoothnessProbe: VideoSmoothnessProbe? = null,
 ) : Closeable {
     private val queue = VideoWorkQueue<VideoJob>(8) { job ->
         if (job is VideoJob.Frame) job.payload.close()
@@ -594,6 +601,7 @@ private class VideoDecoder(
     }
 
     fun submit(payload: VideoPayload, arrivalUs: Long) {
+        if (smoothnessProbe?.active == true) smoothnessProbe.input(arrivalUs * 1_000L)
         if (!queue.frame(VideoJob.Frame(payload, arrivalUs))) payload.close()
     }
 
@@ -1185,6 +1193,7 @@ private class VideoDecoder(
         val now = System.nanoTime()
         if (firstRenderedAtNs == 0L) firstRenderedAtNs = now
         recentFrames.record(now)
+        if (smoothnessProbe?.active == true) smoothnessProbe.output(now)
     }
 
     private fun reportStartupFailure(error: Exception) {

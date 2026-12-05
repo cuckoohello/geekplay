@@ -18,9 +18,14 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.KeyEvent
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import com.geekplay.protocol.carplay.AndroidCarPlayStartupPrerequisiteController
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
@@ -43,6 +48,7 @@ import com.geekplay.projection.ProjectionProblem
 import com.geekplay.protocol.carplay.toProjectionProblem
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.media.MainMediaAudioBuffer
+import com.geekplay.media.VideoCodec
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
 import com.geekplay.media.host.HostPointerFrame
 import com.geekplay.media.host.HostProtocolPresentationMountController
@@ -57,6 +63,7 @@ import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.HostUiState
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
+import com.geekplay.ui.host.hostSettingsActionButton
 import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
@@ -204,6 +211,19 @@ internal class CarPlayProtocolCoordinator(
             !connectionPresenter.state.requiresAttention
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var smoothnessBase: CarPlayLaunchRequest? = null
+    private var smoothnessResult: SmoothnessMode? = null
+    private var smoothnessPanel: View? = null
+    private val smoothness by lazy {
+        CarPlaySmoothnessTest(
+            handler = mainHandler,
+            startTrial = { mode, trial -> reconcileVideoTrial(mode, trial) },
+            showHome = { sessionController.showVideoTrialHome(it) },
+            sendTouch = { presentationMountController.sendPointerFrame(it) },
+            completed = ::onSmoothnessFinished,
+            changed = ::renderSmoothnessPanel,
+        )
+    }
     private val teardownExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val hostLoggerDelegate = lazy {
         HostSessionLogger(
@@ -310,6 +330,7 @@ internal class CarPlayProtocolCoordinator(
             ProjectionLaunchTrigger.USER_RETURN,
         )
         if (returnTarget != null && projectionApplication.phase != ProjectionPhase.IDLE) {
+            discardSmoothness()
             if (menuOpen) {
                 finalizeSettingsForActiveReturn()
             }
@@ -528,11 +549,14 @@ internal class CarPlayProtocolCoordinator(
         if (hasFocus) {
             activity.hostStore.applySystemBars()
             renderHostUi()
+        } else if (smoothnessBase != null && smoothness.running) {
+            discardSmoothness()
         }
     }
 
     override fun onUserDisconnected() {
         if (!projectionApplication.userDisconnected) return
+        abandonSmoothness()
         connectionStart.pause()
         if (displayControllerDelegate.isInitialized()) displayController.cancel()
         sessionController.detachHostConnection()
@@ -555,10 +579,12 @@ internal class CarPlayProtocolCoordinator(
     override fun onMediaMuteStateChanged() = renderHostUi()
 
     override fun onStop() {
+        discardSmoothness()
         // The controller, USB/iAP2 link, and VPN attachment intentionally outlive the UI.
     }
 
     override fun onConfigurationChanged(configuration: Configuration) {
+        discardSmoothness()
         val previousHostDark = hostAppearance.resolveDark(darkMode)
         val nextDarkMode = isDarkMode(configuration.uiMode)
         darkMode = nextDarkMode
@@ -577,6 +603,7 @@ internal class CarPlayProtocolCoordinator(
     }
 
     override fun close() {
+        discardSmoothness()
         recoveryUiController.close()
         artworkPicker.close()
         stopTransactionController.close()
@@ -769,6 +796,7 @@ internal class CarPlayProtocolCoordinator(
             is HostConnectionCommand.Start -> startProjectionFromHome(command)
             HostConnectionCommand.Disconnect -> disconnectProjectionFromSettings()
             HostConnectionCommand.OpenConnectionStatus -> {
+                discardSmoothness()
                 if (activity.hostStore.setConnectionStatusOpen(true)) renderHostUi()
             }
             HostConnectionCommand.ReturnToProjection -> returnToProjection()
@@ -1167,6 +1195,7 @@ internal class CarPlayProtocolCoordinator(
 
     private fun onDisplayChanged(change: CarPlayDisplayChange) {
         renderSettingsUi()
+        if (smoothnessBase != null) return
         val previous = change.previous
         val acceptedSize = change.current
         if (previous == null) {
@@ -1330,6 +1359,7 @@ internal class CarPlayProtocolCoordinator(
 
     private fun openSettingsMenu() {
         if (menuOpen || sessionController.stopping) return
+        discardSmoothness()
         if (projectionApplication.phase == ProjectionPhase.IDLE && projectionSettings.selectedProtocol != protocolId) {
             activity.switchProtocol(ProjectionLaunchTarget(
                 projectionSettings.methodKeyFor(projectionSettings.selectedProtocol), ProjectionLaunchTrigger.USER_SETTINGS,
@@ -1441,6 +1471,7 @@ internal class CarPlayProtocolCoordinator(
         }
 
     private fun switchToProtocol(target: ProjectionLaunchTarget) {
+        abandonSmoothness()
         stopTransactionController.switchProtocol(target)
     }
 
@@ -1463,6 +1494,7 @@ internal class CarPlayProtocolCoordinator(
         !sessionController.stopping && !stopTransactionController.inProgress
 
     override fun exitApplication() {
+        abandonSmoothness()
         stopTransactionController.exitApplication()
     }
 
@@ -1532,7 +1564,7 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun onHostTouch(view: View, event: MotionEvent): Boolean {
-        if (menuOpen) return true
+        if (menuOpen || (smoothnessBase != null && smoothness.running)) return true
         presentationMountController.sendPointerFrame(
             AndroidHostPointerFrameMapper.map(
                 event = event,
@@ -1578,6 +1610,140 @@ internal class CarPlayProtocolCoordinator(
                 returnMethod = hostSettings.returnMethod,
             )
         }
+        if (smoothnessBase != null && smoothnessPanel?.parent !== hostUi?.root) renderSmoothnessPanel()
+    }
+
+    override val canOptimizeSmoothness: Boolean
+        get() = smoothnessBase == null && !menuOpen && projectionScreenActive && !sessionController.stopping &&
+            !projectionApplication.userDisconnectInProgress
+
+    override fun confirmSmoothnessOptimization(onStart: () -> Unit) {
+        if (!canOptimizeSmoothness) return
+        android.app.AlertDialog.Builder(activity)
+            .setTitle(com.geekplay.ui.host.R.string.host_optimize_video_smoothness)
+            .setMessage(R.string.video_trial_parked)
+            .setNegativeButton(R.string.settings_cancel, null)
+            .setPositiveButton(R.string.video_trial_start) { _, _ -> startSmoothnessTest(onStart) }
+            .show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startSmoothnessTest(onStart: () -> Unit) {
+        if (!canOptimizeSmoothness || !activity.hostStore.headUnitCheckOpen) return
+        val base = sessionController.currentLaunchRequest()?.copy(videoTrial = null) ?: return
+        onStart()
+        smoothnessBase = base
+        activity.hostStore.setConnectionStatusOpen(false)
+        renderHostUi()
+        val refresh = activity.windowManager.defaultDisplay.refreshRate
+        smoothness.start(kotlin.math.round(refresh).toInt())
+    }
+
+    private fun reconcileVideoTrial(mode: SmoothnessMode?, trial: com.geekplay.protocol.carplay.CarPlayVideoTrial? = null): Boolean {
+        val base = smoothnessBase ?: return false
+        val request = if (mode == null) base else base.copy(
+            settings = base.settings.copy(hevcEnabled = mode.codec == VideoCodec.H265),
+            targetVideoFrameRate = mode.fps,
+            videoTrial = trial,
+        )
+        return sessionController.reconcile(request) == CarPlaySessionReconcileOutcome.Accepted
+    }
+
+    private fun onSmoothnessFinished(best: SmoothnessMode?, last: SmoothnessMode?, reason: CarPlaySmoothnessTest.Completion) {
+        if (smoothnessBase == null) return
+        when (reason) {
+            CarPlaySmoothnessTest.Completion.MEASURED -> {
+                smoothnessResult = best
+                if (best != last) reconcileVideoTrial(best)
+                renderSmoothnessPanel()
+                return
+            }
+            CarPlaySmoothnessTest.Completion.CONNECTION_FAILED -> {
+                abandonSmoothness()
+                if (!projectionApplication.userDisconnected) projectionApplication.disconnectByUser()
+                Toast.makeText(activity, R.string.video_trial_connection_failed, Toast.LENGTH_LONG).show()
+                return
+            }
+            CarPlaySmoothnessTest.Completion.CANCELED -> Unit
+            CarPlaySmoothnessTest.Completion.INCONCLUSIVE ->
+                Toast.makeText(activity, R.string.video_trial_invalid, Toast.LENGTH_LONG).show()
+        }
+        reconcileVideoTrial(null)
+        abandonSmoothness()
+    }
+
+    private fun discardSmoothness() {
+        if (smoothnessBase == null) return
+        if (smoothness.running) smoothness.cancel() else {
+            reconcileVideoTrial(null)
+            abandonSmoothness()
+        }
+    }
+
+    private fun abandonSmoothness() {
+        if (smoothnessBase == null) return
+        smoothnessBase = null
+        smoothnessResult = null
+        if (smoothness.running) smoothness.cancel()
+        renderSmoothnessPanel()
+    }
+
+    private fun saveSmoothnessResult() {
+        val best = smoothnessResult ?: return
+        try {
+            settingsController.applySetup(
+                { it.copy(performance = it.performance.copy(targetVideoFrameRate = best.fps)) },
+                { it.with(CarPlaySettings.KEY, it.require(CarPlaySettings.KEY).copy(hevcEnabled = best.codec == VideoCodec.H265)) },
+            )
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not save video test configuration", error)
+            Toast.makeText(activity, R.string.setup_save_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        abandonSmoothness()
+        renderHostUi()
+    }
+
+    private fun renderSmoothnessPanel() {
+        smoothnessPanel?.let { (it.parent as? FrameLayout)?.removeView(it) }
+        smoothnessPanel = null
+        if (smoothnessBase == null) return
+        val result = smoothnessResult
+        val mode = result ?: smoothness.current ?: return
+        val shell = hostUi ?: return
+        val palette = com.geekplay.ui.geekplay.geekPlayHostPalette(activity, hostAppearance)
+        val title = getString(when {
+            result != null -> R.string.video_trial_result
+            smoothness.stage == CarPlaySmoothnessTest.Stage.RECONNECTING -> R.string.video_trial_reconnecting
+            else -> R.string.video_trial_measuring
+        }, if (mode.codec == VideoCodec.H265) "H.265" else "H.264", mode.fps)
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(palette.surface)
+                cornerRadius = dp(8).toFloat()
+            }
+            addView(TextView(activity).apply { text = title; textSize = 16f; setTextColor(palette.primaryText) })
+            if (result != null) addView(TextView(activity).apply {
+                text = getString(R.string.video_trial_shared_fps)
+                setTextColor(palette.secondaryText)
+            })
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER
+                if (result != null) addView(hostSettingsActionButton(activity, getString(R.string.video_trial_use), palette,
+                    primary = true, onClick = ::saveSmoothnessResult))
+                addView(hostSettingsActionButton(activity, getString(if (result == null) R.string.video_trial_stop else R.string.video_trial_keep),
+                    palette, onClick = ::discardSmoothness))
+            })
+        }
+        smoothnessPanel = panel
+        shell.root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(12)
+            marginStart = dp(8)
+            marginEnd = dp(8)
+        })
     }
 
 

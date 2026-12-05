@@ -363,6 +363,10 @@
     <string name="host_audio_channel_role_choose">选择%1$s音频通道</string>
     <string name="host_audio_channel_choose_sample">通道 %1$d，选择并试听</string>
     <string name="host_audio_channel_picker_title">选择%1$s通道</string>
+    <string name="host_audio_channel_preview_title">%1$s声道</string>
+    <string name="host_audio_channel_saved">当前设置：声道 %1$d</string>
+    <string name="host_audio_channel_preview_saved">试听声道 %1$d，当前设置</string>
+    <string name="host_audio_channel_use">使用此声道</string>
     <string name="host_audio_channel_close">关闭</string>
     <string name="host_audio_sample_stop">停止试听</string>
     <string name="host_audio_sample_prompt">选择后自动试听 3 秒</string>
@@ -511,7 +515,7 @@
     <string name="host_check_network_mode">联网方式</string>
     <string name="host_check_next">下一步</string>
     <string name="host_check_attempt_footer">查看记录不需要重新接入手机，重试才需要。</string>
-    <string name="host_check_video_audio">投屏与音频流</string>
+    <string name="host_check_video_audio">画面与声音</string>
     <string name="host_check_output">车机音频输出</string>
     <string name="host_check_output_note">收到音频流不等于扬声器出声。</string>
     <string name="host_check_first_frame">媒体启动到首帧</string>

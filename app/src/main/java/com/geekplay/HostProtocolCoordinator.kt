@@ -66,6 +66,8 @@ internal interface HostProtocolCoordinator : Closeable {
     fun onSteeringWheelLearningCompleted(keyCode: Int, command: VehicleInputCommand) = Unit
     fun mediaEvidence(): ProjectionMediaEvidence? = null
     fun networkEvidence(): ProjectionNetworkEvidence? = null
+    val canOptimizeSmoothness: Boolean get() = false
+    fun confirmSmoothnessOptimization(onStart: () -> Unit) = Unit
     fun usbAccessoryFailure(problem: ProjectionProblem): HeadUnitUsbAccessoryFailure? = null
     fun canExitApplication(): Boolean
     fun exitApplication()
@@ -88,6 +90,14 @@ internal class HostStore(
     private val appUpdates = composition.appUpdateController
     private val headUnitCheck = HeadUnitCheckController(activity, ::buildHeadUnitCheckReport) {
         SessionLogEnvironment(appVersionName, headUnitProfile?.id?.value, android.os.Build.VERSION.SDK_INT)
+    }
+    private val headUnitSetup = lazy {
+        HeadUnitSetupController(
+            activity, settings, ::canCalibrateHeadUnit,
+            oemVoiceKey = headUnitProfile?.declaredCapabilities?.contains(com.geekplay.vehicle.HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE) == true,
+            requestMicrophone = { result -> wirelessPermissions.request(listOf(android.Manifest.permission.RECORD_AUDIO), result) },
+            saved = { updateSteeringWheelBindings(currentSteeringWheelSettings()); delegate?.onMediaMuteStateChanged(); headUnitCheck.refresh() },
+        )
     }
     val headUnitCheckOpen: Boolean get() = headUnitCheck.isOpen
     private var foreground = false
@@ -298,7 +308,7 @@ internal class HostStore(
         callbacks: HostUiCallbacks,
         settingsNavigationDestination: String? = null,
     ): HostUiShell {
-        headUnitCheck.closePage()
+        closeCheckPage()
         hostUiCallbacks = callbacks
         if (mediaMetricsControllerDelegate.isInitialized()) {
             mediaMetricsControllerDelegate.value.prepareForShellReplacement()
@@ -364,15 +374,18 @@ internal class HostStore(
     fun onNewIntent(intent: Intent) {
         when (intent.projectionLaunchTarget()?.trigger) {
             ProjectionLaunchTrigger.USER_RETURN -> {
-                headUnitCheck.closePage()
+                closeCheckPage()
                 setConnectionStatusOpen(false)
             }
-            ProjectionLaunchTrigger.USB_ATTACH, ProjectionLaunchTrigger.USER_START -> headUnitCheck.closePage()
+            ProjectionLaunchTrigger.USB_ATTACH, ProjectionLaunchTrigger.USER_START -> closeCheckPage()
             else -> Unit
         }
         requireDelegate().onNewIntent(intent)
     }
-    fun onPause() = headUnitCheck.closeExport()
+    fun onPause() {
+        if (headUnitSetup.isInitialized()) headUnitSetup.value.pause()
+        headUnitCheck.closeExport()
+    }
     fun onResume() {
         foreground = true
         appUpdates?.refreshInstallPermission()
@@ -396,8 +409,10 @@ internal class HostStore(
         mediaMuteState.stopObserving()
         requireDelegate().onStop()
     }
-    fun onConfigurationChanged(configuration: Configuration) =
+    fun onConfigurationChanged(configuration: Configuration) {
         requireDelegate().onConfigurationChanged(configuration)
+        if (headUnitSetup.isInitialized()) headUnitSetup.value.configurationChanged()
+    }
     fun onWindowFocusChanged(hasFocus: Boolean) =
         requireDelegate().onWindowFocusChanged(hasFocus)
 
@@ -632,6 +647,7 @@ internal class HostStore(
         val current = state()
         if (current.connection.connectEnabled) connectionStatusOpen = false
         val snapshot = current.copy(appUpdate = appUpdateUiState(), connectionStatusOpen = connectionStatusOpen)
+        if (!canCalibrateHeadUnit() && headUnitSetup.isInitialized()) headUnitSetup.value.dismiss()
         observeConnectionForCheck(snapshot.connection)
         projectionVisible = snapshot.showsProjection
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
@@ -702,23 +718,42 @@ internal class HostStore(
             mixing = if (navigationHardwareDuckingSupported && connection.phase == HostConnectionPhase.CONNECTED) {
                 runCatching { navigationAudioAdapter.readPolicy() }.getOrNull()
             } else null,
+            canOptimizeSmoothness = delegate?.canOptimizeSmoothness == true,
         )
     }
 
     private fun openHeadUnitCheck() {
         val shell = mountedHostUi ?: return
         val callbacks = hostUiCallbacks ?: return
+        val palette = com.geekplay.ui.geekplay.geekPlayHostPalette(activity, settings.draftProduct.host.appearance)
         headUnitCheck.open(
             root = shell.root,
-            palette = com.geekplay.ui.geekplay.geekPlayHostPalette(activity, settings.draftProduct.host.appearance),
+            palette = palette,
             fromConnectionStatus = !settings.isEditing && (connectionStatusOpen || lastConnection.phase == HostConnectionPhase.FAILED),
             returnToProjection = { callbacks.commands.connection(HostConnectionCommand.ReturnToProjection) },
             openConnectionSettings = {
                 if (!settings.isEditing) callbacks.onOpenSettings()
                 mountedHostUi?.restoreSettingsNavigationDestination("CONNECTION#connection-status")
             },
+            configure = {
+                if (canCalibrateHeadUnit()) {
+                    stopMicrophoneTest()
+                    if (settingsSupportControllerDelegate.isInitialized()) settingsSupportController.stopAudioChannel()
+                    cancelSteeringWheelLearning()
+                    headUnitSetup.value.open(shell.root, palette)
+                }
+            },
+            optimizeSmoothness = { delegate?.confirmSmoothnessOptimization(::closeCheckPage) },
         )
     }
+
+    private fun closeCheckPage() {
+        if (headUnitSetup.isInitialized()) headUnitSetup.value.dismiss()
+        headUnitCheck.closePage()
+    }
+
+    private fun canCalibrateHeadUnit() = projectionApplication.phase == ProjectionPhase.IDLE &&
+        !projectionApplication.userDisconnectInProgress && delegate?.connectionPending != true
 
     private fun appUpdateUiState(): com.geekplay.ui.host.HostAppUpdateUiState =
         (appUpdates?.state ?: com.geekplay.ui.host.HostAppUpdateUiState()).copy(canInstall = canInstallAppUpdate())
@@ -1070,13 +1105,16 @@ internal class HostStore(
 
     private fun currentSteeringWheelBindings():
         com.geekplay.platform.android.input.AndroidVehicleKeyBindings =
-        settings.currentProduct.steeringWheel.toAndroidBindings()
+        currentSteeringWheelSettings().toAndroidBindings()
+
+    private fun currentSteeringWheelSettings() = settings.currentProduct.steeringWheel
 
     private fun SteeringWheelSettings.toAndroidBindings():
         com.geekplay.platform.android.input.AndroidVehicleKeyBindings =
         com.geekplay.platform.android.input.AndroidVehicleKeyBindings(keyMappings)
 
     private fun captureSteeringWheelKey(keyCode: Int): Boolean {
+        if (headUnitSetup.isInitialized() && headUnitSetup.value.captureKey(keyCode)) return true
         val command = pendingSteeringWheelCommand ?: return false
         if (!canEditIdleSettings()) {
             cancelSteeringWheelLearning()
@@ -1102,6 +1140,7 @@ internal class HostStore(
     }
 
     override fun close() {
+        if (headUnitSetup.isInitialized()) headUnitSetup.value.close()
         headUnitCheck.close()
         stopMicrophoneTest()
         disconnectObservation?.close()

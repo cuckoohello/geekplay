@@ -37,6 +37,8 @@ import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputSink
+import com.geekplay.vehicle.input.VehicleButtonPhase
+import com.geekplay.vehicle.input.VehicleNavigationButton
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
 import com.geekplay.vehicle.VehicleProfile
 import com.geekplay.vehicle.VehicleType
@@ -77,6 +79,8 @@ interface CarPlaySession : VehicleInputSink {
     val hasActiveAirPlayAttachment: Boolean
     fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
     fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
+    fun currentLaunchRequest(): CarPlayLaunchRequest? = null
+    fun showVideoTrialHome(trial: CarPlayVideoTrial): Boolean = false
 
     fun start()
     fun observeWiredDeviceDisconnect(observer: () -> Unit) = Unit
@@ -85,6 +89,13 @@ interface CarPlaySession : VehicleInputSink {
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun closeAndAwait(warningTimeoutMillis: Long): CarPlayCloseResult
+}
+
+/** One explicitly requested runtime configuration, not a persisted preference. */
+class CarPlayVideoTrial {
+    val video = com.geekplay.media.VideoSmoothnessProbe()
+    @Volatile var connectionFailed = false
+        internal set
 }
 
 data class CarPlayLaunchRequest(
@@ -104,6 +115,7 @@ data class CarPlayLaunchRequest(
     val diagnosticLoggingEnabled: Boolean = false,
     val preferredWirelessDeviceAddress: String? = null,
     val hudEnabled: Boolean = true,
+    val videoTrial: CarPlayVideoTrial? = null,
 ) {
     init {
         require(connectionMethod.protocol == CARPLAY_PROTOCOL_ID) {
@@ -183,6 +195,7 @@ object CarPlaySessionFactory {
                     networkOwner = sharedNetworkOwner,
                     locationSource = locationSource,
                     locationReportingObserver = locationReportingObserver,
+                    videoTrial = nextRequest.videoTrial,
                 )
             },
         )
@@ -200,6 +213,7 @@ object CarPlaySessionFactory {
         networkOwner: RetainedHeadUnitNetworkOwner,
         locationSource: com.geekplay.vehicle.location.VehicleLocationSource?,
         locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)?,
+        videoTrial: CarPlayVideoTrial?,
     ): CarPlaySessionRuntime {
         val mediaPlan = plan.media
         val display = plan.airPlayConfig.main
@@ -223,6 +237,7 @@ object CarPlaySessionFactory {
                 ).takeIf(CarPlayMicrophoneUplink::start)
             },
             diagnosticLoggingEnabled = plan.runtimeConfig.diagnosticLoggingEnabled,
+            videoSmoothnessProbe = videoTrial?.video,
         )
         val locationProvider =
             if (plan.runtimeConfig.locationReportingEnabled) {
@@ -426,6 +441,19 @@ internal class DefaultCarPlaySession(
 
     override fun mediaEvidence() = synchronized(stateLock) { currentRuntime?.runtime }?.mediaEvidence()
     override fun networkEvidence() = synchronized(stateLock) { currentRuntime?.runtime }?.networkEvidence()
+
+    override fun currentLaunchRequest() = synchronized(stateLock) {
+        desiredRequest.takeIf { !closed && currentRuntime?.requestRevision == desiredRevision }
+    }
+
+    override fun showVideoTrialHome(trial: CarPlayVideoTrial): Boolean = synchronized(stateLock) {
+        val runtime = currentRuntime?.takeIf {
+            !closed && airPlaySessionActive && it.requestRevision == desiredRevision && desiredRequest.videoTrial === trial
+        }?.runtime ?: return@synchronized false
+        val home = VehicleNavigationButton.HOME
+        val sent = runtime.submit(VehicleInput.NavigationButton(home, VehicleButtonPhase.PRESSED))
+        runtime.submit(VehicleInput.NavigationButton(home, VehicleButtonPhase.RELEASED)) && sent
+    }
 
     override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(stateLock) {
         if (closed || pendingRecovery != null || !airPlaySessionActive) return@synchronized false
@@ -673,6 +701,7 @@ internal class DefaultCarPlaySession(
         val observer = synchronized(stateLock) {
             if (!isCurrentLocked(runtimeId)) return
             lastStatus = status
+            if (status is CarPlayStatus.Failed) failVideoTrialLocked()
             activePresentation?.observer
         }
         observer?.onStatus(status)
@@ -714,12 +743,20 @@ internal class DefaultCarPlaySession(
             if (closed || wiredDeviceDisconnected || pendingRecovery != null) return
             if (runtimeId != null && currentRuntime?.id != runtimeId) return
             if (runtimeId == null && currentRuntime != null) return
+            if (failVideoTrialLocked()) return
             PendingRecovery(
                 runtimeId = runtimeId,
                 targetRevision = desiredRevision,
             ).also { pendingRecovery = it }
         }
         schedule(recovery, delayMillis)
+    }
+
+    private fun failVideoTrialLocked(): Boolean {
+        if (currentRuntime?.requestRevision?.let { it != desiredRevision } == true) return false
+        val trial = desiredRequest.videoTrial?.takeIf { it.video.active } ?: return false
+        trial.connectionFailed = true
+        return true
     }
 
     private fun schedule(recovery: PendingRecovery, delayMillis: Long) {
@@ -856,6 +893,7 @@ internal class DefaultCarPlaySession(
         )
         val observer = synchronized(stateLock) {
             lastStatus = status
+            failVideoTrialLocked()
             activePresentation?.observer
         }
         observer?.onStatus(status)
