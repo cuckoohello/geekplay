@@ -263,18 +263,23 @@ internal class CarLifeHandshake(
     }
 
     private fun acceptPhoneProof(payload: ByteArray): CarLifeHandshakeOutput {
-        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION || challenge == null || phoneInfo == null) {
+        if (challenge == null || phoneInfo == null) {
             throw CarLifeConnectionException(CarLifeFailureKind.AUTHENTICATION_FAILED, "Unexpected CarLife phone proof")
         }
         val proof = authenticationText(payload, CarLifeFailureKind.AUTHENTICATION_FAILED)
-        val verified = CarLifePhoneProof.matches(requireNotNull(phoneInfo), requireNotNull(challenge), proof)
+        val proofVerified = CarLifePhoneProof.matches(requireNotNull(phoneInfo), requireNotNull(challenge), proof)
         val result = command(CarLifeService.HU_VERIFIED_PHONE_RESULT,
-            CarLifeProtoCodec.encodePhoneVerificationResult(verified))
-        if (!verified) {
+            CarLifeProtoCodec.encodePhoneVerificationResult(proofVerified))
+        if (!proofVerified) {
             state = CarLifeHandshakeState.FAILED
             return CarLifeHandshakeOutput(frames = listOf(result),
                 events = listOf(CarLifeHandshakeEvent.AuthenticationFailed("CarLife phone proof verification failed")),
             )
+        }
+        if (state != CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION) {
+            // Some senders report eligibility before their proof response. The session has
+            // already advanced; acknowledge the late proof without rewinding negotiation.
+            return CarLifeHandshakeOutput(frames = listOf(result))
         }
         state = CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY
         return CarLifeHandshakeOutput(
@@ -290,8 +295,8 @@ internal class CarLifeHandshake(
     private fun acceptEligibility(payload: ByteArray): CarLifeHandshakeOutput {
         val legacyResult = state == CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION
         if (!legacyResult && state != CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY) {
-            throw CarLifeConnectionException(CarLifeFailureKind.AUTHENTICATION_FAILED,
-                "CarLife eligibility arrived before phone proof verification")
+            // A duplicate or late eligibility after negotiation is harmless.
+            return CarLifeHandshakeOutput.EMPTY
         }
         if (!CarLifeProtoCodec.decodePhoneEligibility(payload).eligible) {
             state = CarLifeHandshakeState.FAILED

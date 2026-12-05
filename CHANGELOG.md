@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 修复 CarLife 手机在认证阶段提前发送 eligibility 时，迟到的 phone proof 被误判为 `CL-203`、导致连接失败的问题。
+
 ## [0.9.3] - 2026-12-04
 
 ### 新增

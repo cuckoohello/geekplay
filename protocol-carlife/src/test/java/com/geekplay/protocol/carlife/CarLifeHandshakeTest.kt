@@ -139,6 +139,31 @@ class CarLifeHandshakeTest {
     }
 
     @Test
+    fun latePhoneProofAfterEarlyEligibilityIsAcknowledgedWithoutFailing() {
+        val handshake = handshake()
+        val phone = CarLifeTestPhone()
+        handshake.start()
+        handshake.accept(command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, byteArrayOf(8, 1)))
+        val device = handshake.accept(command(CarLifeService.MOBILE_DEVICE_INFO,
+            CarLifeProtoCodec.encode(phone.info)))
+        val challenge = CarLifeProtoCodec.decodeAuthenticationText(
+            device.frames.single { it.serviceType == CarLifeService.HU_PHONE_CHALLENGE }.payload,
+        ).removePrefix("2.0;")
+
+        val early = handshake.accept(command(CarLifeService.MOBILE_PHONE_ELIGIBILITY, byteArrayOf(8, 1)))
+        assertTrue(CarLifeHandshakeEvent.Established in early.events)
+        assertTrue(handshake.established)
+
+        val late = handshake.accept(command(
+            CarLifeService.MOBILE_AUTHENTICATION_RESPONSE,
+            CarLifeProtoCodec.encodeAuthenticationText(phone.proof(challenge)),
+        ))
+        assertEquals(listOf(CarLifeService.HU_VERIFIED_PHONE_RESULT), late.frames.map { it.serviceType })
+        assertTrue(handshake.established)
+        handshake.close()
+    }
+
+    @Test
     fun rejectedVersionAndPhoneProofBecomeTypedTerminalEvents() {
         val wrongVersion = handshake()
         wrongVersion.start()
