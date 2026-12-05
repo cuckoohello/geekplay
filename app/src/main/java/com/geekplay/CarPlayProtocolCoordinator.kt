@@ -61,7 +61,6 @@ import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.concurrent.ExecutorService
-import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -194,6 +193,11 @@ internal class CarPlayProtocolCoordinator(
     private val connectionStart = ProtocolConnectionStartState(
         protocolId = protocolId,
         usbMethod = CarPlayConnectionMethods.USB,
+        onNewAttempt = { kind ->
+            val method = effectiveCarPlayMethod()
+            hostLogger.beginConnection(method, kind,
+                productSettings.networkFor(method).wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
+        },
     )
     override val connectionPending: Boolean
         get() = connectionStart.startRequested && !projectionApplication.userDisconnected &&
@@ -207,14 +211,12 @@ internal class CarPlayProtocolCoordinator(
             mainHandler = mainHandler,
             shell = { hostUi },
             visible = { debugLogsEnabled && !menuOpen },
-            fileName = "carplay.log",
+            protocol = SessionLogProtocol.CARPLAY,
         )
     }
     private val hostLogger: HostSessionLogger
         get() = hostLoggerDelegate.value
 
-    override fun sessionLogFile(): File? =
-        hostLoggerDelegate.takeIf { it.isInitialized() }?.value?.file
     private val recoveryUiController =
         ProjectionRecoveryUiController(
             context = this,
@@ -546,6 +548,9 @@ internal class CarPlayProtocolCoordinator(
     override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
         sessionController.setMediaMetricsMonitor(monitor)
     }
+
+    override fun mediaEvidence() = sessionController.mediaEvidence()
+    override fun networkEvidence() = sessionController.networkEvidence()
 
     override fun onMediaMuteStateChanged() = renderHostUi()
 

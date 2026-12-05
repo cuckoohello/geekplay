@@ -252,4 +252,5 @@
     <string name="carlife_recovery_reconnecting">正在重新连接无线 CarLife</string>
     <string name="carplay_settings_preview_connection_waiting">等待连接</string>
     <string name="carplay_settings_preview_requested_canvas">请求画布：%1$d × %2$d</string>
+    <string name="head_unit_check_carlife_usb_advice">解锁 Android 手机，重新插入数据线，然后打开手机上的百度 CarLife 并按提示操作。</string>
 </resources>

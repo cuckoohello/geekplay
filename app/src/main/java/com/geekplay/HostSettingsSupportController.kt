@@ -8,7 +8,6 @@ import android.os.Looper
 import android.os.SystemClock
 import com.geekplay.platform.android.location.AndroidVehicleLocationSource
 import com.geekplay.platform.android.location.AndroidLocationAvailability
-import com.geekplay.ui.host.HostHevcTestStatus
 import com.geekplay.ui.host.HostLocationUiState
 import com.geekplay.ui.host.HostLocationStatus
 import com.geekplay.ui.host.HostLocationProvider
@@ -58,10 +57,6 @@ internal class HostSettingsSupportController(
             handler.postDelayed(this, 1_000L)
         }
     }
-    private var hevcTesting = false
-    private val probeWorker = lazy { java.util.concurrent.Executors.newSingleThreadExecutor { task ->
-        Thread(task, "hevc-hardware-test").apply { isDaemon = true }
-    } }
     private var audioChannelSample = com.geekplay.ui.host.HostAudioChannelSampleUiState()
     private val audioSamplePlayer = com.geekplay.platform.android.audio.AudioChannelSamplePlayer(context) {
         audioChannelSample = audioChannelSample.copy(status = com.geekplay.ui.host.HostAudioChannelSampleStatus.STOPPED)
@@ -201,26 +196,6 @@ internal class HostSettingsSupportController(
             longitudeDegrees = fix?.longitudeDegrees.takeIf { showCoordinates })
     }
 
-    fun hevcTestStatus(width: Int, height: Int): HostHevcTestStatus = when {
-        hevcTesting -> HostHevcTestStatus.RUNNING
-        com.geekplay.media.HardwareHevcProbe.result(width, height) == true -> HostHevcTestStatus.PASSED
-        com.geekplay.media.HardwareHevcProbe.result(width, height) == false -> HostHevcTestStatus.FAILED
-        else -> HostHevcTestStatus.NOT_TESTED
-    }
-
-    fun testHardwareHevc(width: Int, height: Int): Boolean {
-        if (closed || hevcTesting || projectionPhase() != ProjectionPhase.IDLE || width <= 0 || height <= 0) return false
-        hevcTesting = true
-        publish()
-        probeWorker.value.execute {
-            if (projectionPhase() == ProjectionPhase.IDLE) runCatching { com.geekplay.media.HardwareHevcProbe.test(width, height) }
-            handler.post {
-                if (!closed) { hevcTesting = false; publish() }
-            }
-        }
-        return true
-    }
-
     fun refreshDaytimeRunningLight(): DaytimeRunningLightCommandResult =
         daytimeRunningLight.refresh()
 
@@ -284,15 +259,12 @@ internal class HostSettingsSupportController(
             HostMaintenanceCommand.CheckAppUpdate,
             HostMaintenanceCommand.DownloadAppUpdate,
             HostMaintenanceCommand.InstallAppUpdate,
-            HostMaintenanceCommand.CopyHeadUnitInfo,
-            HostMaintenanceCommand.ShareSessionLog,
-            HostMaintenanceCommand.TestHardwareHevc -> Unit // Handled by the host window owner.
+            HostMaintenanceCommand.OpenHeadUnitCheck -> Unit // Handled by the host window owner.
         }
     }
 
     override fun close() {
         setLocationPageVisible(false, false)
-        if (probeWorker.isInitialized()) probeWorker.value.shutdownNow()
         audioSamplePlayer.close()
         synchronized(lock) {
             if (closed) return

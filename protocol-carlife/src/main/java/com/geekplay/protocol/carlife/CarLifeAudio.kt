@@ -254,6 +254,19 @@ internal class AndroidCarLifeAudioRenderer(
     private val outputs = ConcurrentHashMap<CarLifeAudioStream, PcmOutput>()
     private var mediaMetricsMonitor: MediaMetricsMonitor? = null
 
+    fun diagnostics(video: com.geekplay.media.ProjectionMediaEvidence): com.geekplay.media.ProjectionMediaEvidence {
+        val media = outputs[CarLifeAudioStream.MEDIA]
+        val navigation = outputs[CarLifeAudioStream.TTS]
+        return video.copy(
+            mediaObserved = media?.observed == true,
+            navigationObserved = navigation?.observed == true,
+            mediaChannel = media?.diagnosticChannel,
+            navigationChannel = navigation?.diagnosticChannel,
+            navigationFocusHeld = navigation?.diagnosticFocus,
+            mediaUnderruns = media?.diagnosticUnderruns(),
+        )
+    }
+
     @Synchronized
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
         mediaMetricsMonitor = monitor
@@ -339,7 +352,9 @@ internal class AndroidCarLifeAudioRenderer(
         private val audioManager =
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private val focusListener = AudioManager.OnAudioFocusChangeListener {}
-        private var focusHeld = false
+        @Volatile private var focusHeld = false
+        @Volatile var observed = false
+            private set
         private val running = AtomicBoolean(true)
         private val paused = AtomicBoolean(false)
         private val playbackReady = AtomicBoolean(false)
@@ -350,6 +365,12 @@ internal class AndroidCarLifeAudioRenderer(
         private val droppedChunks = AtomicInteger()
         private val worker: Thread
         @Volatile private var mediaMetricsMonitor = monitor
+
+        val diagnosticChannel: Int get() = streamType
+        val diagnosticFocus: Boolean get() = focusHeld
+        fun diagnosticUnderruns(): Int? = if (running.get() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { track.underrunCount }.getOrNull()
+        } else null
 
         fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
             mediaMetricsMonitor = monitor
@@ -413,6 +434,7 @@ internal class AndroidCarLifeAudioRenderer(
         }
 
         fun submit(pcm: ByteArray) {
+            observed = true
             val dropped = queue.submit(pcm)
             if (dropped > 0) {
                 val total = droppedChunks.addAndGet(dropped)

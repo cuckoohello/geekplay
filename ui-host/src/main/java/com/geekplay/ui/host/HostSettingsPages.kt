@@ -57,10 +57,6 @@ enum class HostSettingsDynamicView {
     LOCATION_ACCURACY,
     LOCATION_AGE,
     LOCATION_SHARING,
-    HEVC_TEST_STATUS,
-    HEVC_TEST_ACTION,
-    HEAD_UNIT_SCREEN,
-    HEAD_UNIT_WINDOW,
     STEERING_WHEEL_LEARNING,
     VOICE_KEY_TAKEOVER,
     RETURN_METHOD_DESCRIPTION,
@@ -771,12 +767,6 @@ class HostSettingsPages(
                 }
             }
         }
-        root.findViewWithTag<TextView>(HostSettingsDynamicView.HEVC_TEST_STATUS)?.text = hevcStatusText()
-        root.findViewWithTag<View>(HostSettingsDynamicView.HEVC_TEST_ACTION)?.isEnabled = canTestHevc()
-        state().headUnitInfo?.let { info ->
-            root.findViewWithTag<TextView>(HostSettingsDynamicView.HEAD_UNIT_SCREEN)?.text = screenInfoText(info)
-            root.findViewWithTag<TextView>(HostSettingsDynamicView.HEAD_UNIT_WINDOW)?.text = "${info.windowWidth} × ${info.windowHeight}"
-        }
         com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
             root.findViewWithTag<TextView>(AudioChannelValueTag(role))?.text = audioChannelText(role)
             if (role != com.geekplay.vehicle.audio.AudioOutputRole.MEDIA) {
@@ -1106,54 +1096,17 @@ class HostSettingsPages(
             kotlin.math.abs(longitude), if (longitude < 0) "W" else "E")
     }
 
-    fun headUnitInformationPresent(): Boolean = state().headUnitInfo != null
-
-    fun addHeadUnitInformation(parent: LinearLayout) {
-        val info = state().headUnitInfo ?: return
+    fun addHeadUnitCheckEntry(parent: LinearLayout) {
         parent.addBlock(controls.section(context.getString(R.string.host_device_info)) {
-            addView(controls.settingRow(context.getString(R.string.host_device_info_description),
-                controls.action(context.getString(R.string.host_device_info_copy)) {
-                    commands.maintenance(HostMaintenanceCommand.CopyHeadUnitInfo)
-                }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION }))
-            val hevcValue = controls.text(hevcStatusText(), controls.metrics.noteSizeSp, controls.palette.secondaryText).apply {
-                tag = HostSettingsDynamicView.HEVC_TEST_STATUS
-            }
-            val hevcAction = controls.action(context.getString(R.string.host_device_test)) {
-                commands.maintenance(HostMaintenanceCommand.TestHardwareHevc)
-            }.apply { tag = HostSettingsDynamicView.HEVC_TEST_ACTION; isEnabled = canTestHevc() }
-            fun field(label: String, value: String, owner: HostSettingsDynamicView? = null) {
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    minimumHeight = context.dp(controls.metrics.slimRowHeightDp)
-                    setPadding(0, context.dp(8), 0, context.dp(8))
-                    addView(controls.text(label, controls.metrics.titleSizeSp, controls.palette.primaryText, bold = true))
-                    addView(controls.text(value.ifBlank { "-" }, controls.metrics.noteSizeSp, controls.palette.secondaryText).apply { tag = owner })
-                })
-            }
-            field(context.getString(R.string.host_device_identification), if (info.profileId == "android.standard")
-                context.getString(R.string.host_device_generic) else "${info.vehicleManufacturer} / ${info.vehicleModel}")
-            listOf("Model" to info.buildModel, "Device" to info.buildDevice, "Brand" to info.buildBrand,
-                "Fingerprint" to info.buildFingerprint, "Manufacturer" to info.buildManufacturer,
-                "Product" to info.buildProduct, "Build Display" to info.buildDisplay)
-                .forEach { (label, value) -> field(label, value) }
-            field("Android", "${info.androidVersion} / API ${info.apiLevel}")
-            field("Profile", info.profileId)
-            field(context.getString(R.string.host_device_platform), "${info.platform} / ${info.systemFamily}")
-            field(context.getString(R.string.host_device_screen), screenInfoText(info), HostSettingsDynamicView.HEAD_UNIT_SCREEN)
-            field(context.getString(R.string.host_device_window), "${info.windowWidth} × ${info.windowHeight}", HostSettingsDynamicView.HEAD_UNIT_WINDOW)
-            addView(controls.valueActionRow(context.getString(R.string.host_device_hevc), hevcValue, hevcAction))
+            addView(controls.settingRow(
+                context.getString(R.string.host_check_title),
+                controls.action(context.getString(R.string.host_check_action)) {
+                    commands.maintenance(HostMaintenanceCommand.OpenHeadUnitCheck)
+                }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
+                context.getString(R.string.host_check_settings_description),
+            ))
         })
     }
-
-    private fun screenInfoText(info: HostHeadUnitInfo): String = "${info.screenWidth} × ${info.screenHeight} / ${info.densityDpi} dpi"
-    private fun canTestHevc(): Boolean = state().connection.phase in setOf(HostConnectionPhase.IDLE, HostConnectionPhase.FAILED) &&
-        !state().connection.disconnectEnabled && state().hevcTestStatus != HostHevcTestStatus.RUNNING
-    private fun hevcStatusText(): String = context.getString(when (state().hevcTestStatus) {
-        HostHevcTestStatus.NOT_TESTED -> R.string.host_device_not_tested
-        HostHevcTestStatus.RUNNING -> R.string.host_device_testing
-        HostHevcTestStatus.PASSED -> R.string.host_device_test_passed
-        HostHevcTestStatus.FAILED -> R.string.host_device_test_failed
-    })
 
     fun addDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
         addProjectionQuality(parent)
@@ -1539,12 +1492,6 @@ class HostSettingsPages(
                         onHostChanged(state().draft.host.copy(debugLogsEnabled = checked))
                     }.apply { tag = HostSettingsDynamicView.DEBUG_LOGS },
                     row(top = 12),
-                )
-                addView(
-                    controls.action(
-                        context.getString(R.string.host_settings_share_diagnostics),
-                    ) { commands.maintenance(HostMaintenanceCommand.ShareSessionLog) },
-                    row(top = 14),
                 )
                 addView(
                     controls.action(

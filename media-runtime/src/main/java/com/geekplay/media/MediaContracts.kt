@@ -132,6 +132,21 @@ fun interface MicrophoneUplinkFactory {
     fun start(config: MicrophoneConfig): Closeable?
 }
 
+/** Read-only evidence from the media resources of the current session. */
+data class ProjectionMediaEvidence(
+    val firstFrameMillis: Long? = null,
+    val decoderName: String? = null,
+    val videoCodec: VideoCodec? = null,
+    val recentFrames: Int? = null,
+    val mediaObserved: Boolean = false,
+    val navigationObserved: Boolean = false,
+    val microphoneStarted: Boolean = false,
+    val mediaChannel: Int? = null,
+    val navigationChannel: Int? = null,
+    val navigationFocusHeld: Boolean? = null,
+    val mediaUnderruns: Int? = null,
+)
+
 /** Semantic rendering seam for projection media streams. */
 interface MediaSink {
     fun onVideoCodec(type: Int, codec: VideoCodec) {}

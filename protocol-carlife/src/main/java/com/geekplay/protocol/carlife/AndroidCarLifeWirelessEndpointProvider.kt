@@ -1,5 +1,7 @@
 package com.geekplay.protocol.carlife
 
+import com.geekplay.platform.android.network.projectionEvidence
+
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
 import android.content.Context
 import com.geekplay.network.WirelessBluetoothAdapter
@@ -49,6 +51,7 @@ class AndroidCarLifeWirelessEndpointProvider(
     private val resourceLock = Any()
 
     private var networkLease: HeadUnitNetworkLease? = null
+    override fun networkEvidence() = synchronized(resourceLock) { networkLease?.endpoint }?.projectionEvidence()
     private var bluetoothAdapter: WirelessBluetoothAdapter? = null
     private var sppStream: BlockingDuplexByteStream? = null
     private var discoverySocket: DatagramSocket? = null

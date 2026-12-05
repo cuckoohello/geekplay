@@ -67,7 +67,7 @@ class ProjectionHostActivity : ComponentActivity() {
         val target = intent.projectionLaunchTarget()
         val trigger = target?.trigger
         if (trigger == ProjectionLaunchTrigger.WIRELESS_AUTO_START &&
-            (hostStore.projectionApplication.userDisconnected || pendingLaunchTarget != null ||
+            (hostStore.headUnitCheckOpen || hostStore.projectionApplication.userDisconnected || pendingLaunchTarget != null ||
                 (hostStore.connectionPending && this.intent.projectionLaunchTarget() == target))
         ) return
         if (trigger in setOf(ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH)) {
@@ -119,6 +119,7 @@ class ProjectionHostActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::hostStore.isInitialized) hostStore.onPause()
         val hostApplication = application as ProjectionHostApplication
         if (hostApplication.foregroundHost === this) hostApplication.foregroundHost = null
         super.onPause()
@@ -134,7 +135,7 @@ class ProjectionHostActivity : ComponentActivity() {
     }
 
     private fun canAutoStartFromHome(): Boolean =
-        !isFinishing && !hostStore.settings.isEditing && !hostStore.connectionPending &&
+        !isFinishing && !hostStore.settings.isEditing && !hostStore.connectionPending && !hostStore.headUnitCheckOpen &&
             pendingLaunchTarget == null && hostStore.projectionApplication.phase == ProjectionPhase.IDLE &&
             !hostStore.projectionApplication.userDisconnected
 

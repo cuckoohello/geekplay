@@ -96,6 +96,9 @@ internal class CarPlaySessionController(
     val displaySize: DisplaySize?
         get() = synchronized(stateLock) { connection?.displaySize }
 
+    fun mediaEvidence() = synchronized(stateLock) { connection }?.mediaEvidence()
+    fun networkEvidence() = synchronized(stateLock) { connection }?.networkEvidence()
+
     val observerGeneration: Long
         get() = synchronized(stateLock) { generation }
 

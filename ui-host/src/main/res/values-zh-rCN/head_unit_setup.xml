@@ -6,4 +6,12 @@
     <string name="host_ui_hotspot_already_open">原车热点已开启。</string>
     <string name="host_ui_hotspot_manual_help">如果还没开启，请在车机设置中开启热点，再回来继续。</string>
     <string name="host_ui_hotspot_continue">开启后继续</string>
+    <string name="host_check_direct_prepare_failed">Wi-Fi 直连组未就绪</string>
+    <string name="host_check_direct_prepare_note">车机未能准备好可用的直连组。</string>
+    <string name="host_check_direct_group">准备直连组</string>
+    <string name="host_check_direct_timeout">超时</string>
+    <string name="host_check_direct_not_ready">未就绪</string>
+    <string name="host_check_phone_join">等待手机加入</string>
+    <string name="host_check_hotspot_prepare_failed">原车热点未就绪</string>
+    <string name="host_check_hotspot_prepare_advice">检查原车热点是否开启；手动热点模式还需要确认 GeekPlay 中的热点配置与车机一致。</string>
 </resources>

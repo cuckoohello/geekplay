@@ -15,7 +15,7 @@ import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostWaitingUi
 
-internal fun geekPlayHostPalette(context: Context, appearance: HostAppearance): HostSettingsPalette =
+fun geekPlayHostPalette(context: Context, appearance: HostAppearance): HostSettingsPalette =
     geekPlayHostPalette(appearance.resolveDark(
         context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES,
@@ -83,6 +83,7 @@ class GeekPlayHostUiShell(
         onRetryConnection = callbacks.onRetryConnection,
         onConnectionCommand = callbacks.commands.connection,
         onOpenSoftwareUpdates = callbacks.onOpenSoftwareUpdates,
+        onOpenHeadUnitCheck = { callbacks.commands.maintenance(HostMaintenanceCommand.OpenHeadUnitCheck) },
         onSetupAction = { action ->
             when (action) {
                 HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS ->

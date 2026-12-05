@@ -83,6 +83,8 @@ class AndroidMediaSink(
         if (rate > 1f) (1_000_000_000.0 / rate).toLong() else 16_666_667L
     }.getOrDefault(16_666_667L)
     private val audioRenderers = ConcurrentHashMap<Int, AudioRenderer>()
+    private val observedAudio = mutableSetOf<Int>()
+    private val createdAtNs = System.nanoTime()
     private val retainedAudioClosures = ConcurrentHashMap<Int, ScheduledFuture<*>>()
     private val audioRetentionExecutor =
         Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -106,6 +108,33 @@ class AndroidMediaSink(
     private var navigationFocusHeld = false
     @Volatile private var closed = false
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
+
+    @Synchronized
+    fun diagnostics(): ProjectionMediaEvidence {
+        val primary = videoDecoders.entries.firstOrNull {
+            streamRoles.videoRole(it.key) == VideoStreamRole.PRIMARY
+        }?.value
+        val firstFrame = primary?.firstRenderedAtNs?.takeIf { it >= createdAtNs }
+        val media = audioRenderers.entries.firstOrNull {
+            it.key in observedAudio && it.value.role == AudioStreamRole.MAIN_MEDIA
+        }?.value
+        val navigation = audioRenderers.entries.firstOrNull {
+            it.key in observedAudio && it.value.role == AudioStreamRole.NAVIGATION
+        }?.value
+        return ProjectionMediaEvidence(
+            firstFrameMillis = firstFrame?.let { (it - createdAtNs) / 1_000_000L },
+            decoderName = primary?.configuredDecoderName,
+            videoCodec = primary?.configuredCodec,
+            recentFrames = primary?.recentFrames?.countInLastSecond(System.nanoTime()),
+            mediaObserved = media != null,
+            navigationObserved = navigation != null,
+            microphoneStarted = microphoneUplinks.isNotEmpty(),
+            mediaChannel = media?.diagnosticChannel,
+            navigationChannel = navigation?.diagnosticChannel,
+            navigationFocusHeld = navigationFocusHeld.takeIf { navigation != null },
+            mediaUnderruns = media?.diagnosticUnderruns(),
+        )
+    }
 
     fun setSurface(type: Int, surface: Surface) {
         surfaces[type] = surface
@@ -186,6 +215,7 @@ class AndroidMediaSink(
     @Synchronized
     override fun onAudioStarted(type: Int, format: AudioFormat, firstSample: Int) {
         if (closed) return
+        observedAudio.add(type)
         retainedAudioClosures.remove(type)?.cancel(false)
         audioRenderer(type, format)?.apply {
             start()
@@ -206,6 +236,7 @@ class AndroidMediaSink(
     @Synchronized
     override fun onAudioStopped(type: Int) {
         if (closed) return
+        observedAudio.remove(type)
         speechFocus.stop(type)
         if (
             audioRenderers[type]?.role == AudioStreamRole.MAIN_MEDIA ||
@@ -320,13 +351,7 @@ class AndroidMediaSink(
             },
             dedicatedOutputThread = primary,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
-            videoPacer = if (primary) {
-                VideoOutputPacer(displayRefreshPeriodNs) { codec, index, render ->
-                    codec.releaseOutputBuffer(index, render)
-                }
-            } else {
-                null
-            },
+            refreshPeriodNs = displayRefreshPeriodNs.takeIf { primary },
         ).also {
             videoDecoders[type] = it
         }
@@ -505,7 +530,7 @@ private class VideoDecoder(
     private val onRepeatedStartupFailure: (VideoDecoderFailure) -> Unit,
     dedicatedOutputThread: Boolean,
     private val diagnosticLoggingEnabled: Boolean,
-    private val videoPacer: VideoOutputPacer<MediaCodec>? = null,
+    refreshPeriodNs: Long? = null,
 ) : Closeable {
     private val queue = VideoWorkQueue<VideoJob>(8) { job ->
         if (job is VideoJob.Frame) job.payload.close()
@@ -515,6 +540,14 @@ private class VideoDecoder(
     private val outputLock = Object()
     @Volatile private var running = true
     @Volatile private var decoder: MediaCodec? = null
+    @Volatile var configuredDecoderName: String? = null
+        private set
+    @Volatile var configuredCodec: VideoCodec? = null
+        private set
+    @Volatile var firstRenderedAtNs: Long = 0L
+        private set
+    val recentFrames = RecentVideoFrames()
+    private val videoPacer = refreshPeriodNs?.let { VideoOutputPacer(it, release = ::releaseVideoOutput) }
     @Volatile private var outputFailure: Exception? = null
     private var dequeuingOutputFrom: MediaCodec? = null
     private var pump: CodecDecodePump? = null
@@ -865,6 +898,8 @@ private class VideoDecoder(
             }
         }
         val activeDecoder = next
+        configuredDecoderName = selectedDecoderName
+        configuredCodec = codec
         syncGate = VideoSyncGate(codec)
         pump = CodecDecodePump(object : CodecDecodePump.Port {
             override fun drain() {
@@ -1121,7 +1156,7 @@ private class VideoDecoder(
             }
             val pacer = videoPacer
             if (pacer == null) {
-                codec.releaseOutputBuffer(index, render)
+                releaseVideoOutput(codec, index, render)
             } else {
                 pacer.onOutput(codec, index, render)
             }
@@ -1142,6 +1177,14 @@ private class VideoDecoder(
             info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM == 0
         }
         else -> false
+    }
+
+    private fun releaseVideoOutput(codec: MediaCodec, index: Int, render: Boolean) {
+        codec.releaseOutputBuffer(index, render)
+        if (!render || parkingOutput != null) return
+        val now = System.nanoTime()
+        if (firstRenderedAtNs == 0L) firstRenderedAtNs = now
+        recentFrames.record(now)
     }
 
     private fun reportStartupFailure(error: Exception) {
@@ -1209,6 +1252,8 @@ private class VideoDecoder(
         val codec = synchronized(outputLock) {
             val current = decoder
             decoder = null
+            configuredDecoderName = null
+            configuredCodec = null
             if (outputThread != null) awaitOutputDequeue(current)
             videoPacer?.releaseHeld(render = false)
             current
@@ -1315,7 +1360,7 @@ private class AudioRenderer(
     private val retentionGate = AudioRetentionGate()
     @Volatile private var running = true
     private var codec: MediaCodec? = null
-    private var track: AudioTrack? = null
+    @Volatile private var track: AudioTrack? = null
     private var trackSessionId = 0
     private val outputInfo = MediaCodec.BufferInfo()
     private var pendingPayload: AudioPayload? = null
@@ -1359,6 +1404,12 @@ private class AudioRenderer(
     @Volatile private var mediaMetricsMonitor = mediaMetricsMonitor
     private val thread = Thread(::run, "projection-audio").apply { isDaemon = true }
     private var rebufferCount = 0
+
+    val diagnosticChannel: Int? get() = legacyStreamType
+
+    fun diagnosticUnderruns(): Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        runCatching { track?.underrunCount }.getOrNull()
+    } else null
 
     fun start() {
         val firstStart = retentionGate.startOrResume()

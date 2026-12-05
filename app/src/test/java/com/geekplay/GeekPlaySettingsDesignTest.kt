@@ -132,13 +132,13 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
-    fun allTwentyThreeE01PagesUseTheApprovedThreePaneLayoutWithoutBrandChrome() = withSettings { context, view, _ ->
+    fun allE01SettingsGroupsUseTheApprovedThreePaneLayoutWithoutBrandChrome() = withSettings { context, view, _ ->
         val expected = linkedMapOf(
             "CONNECTION" to listOf("protocol-carplay", "protocol-carlife", "connection-status"),
             "DRIVING" to listOf("driving-side", "steering-wheel", "gestures", "location", "hud", "vehicle-lighting"),
             "DISPLAY" to listOf("appearance", "projection-quality", "display-layout", "safe-area"),
             "SOUND" to listOf("audio-mixing", "audio-output", "microphone"),
-            "SYSTEM" to listOf("startup", "identity", "language", "head-unit-status", "local-tools", "software-update", "about"),
+            "SYSTEM" to listOf("head-unit-info", "startup", "identity", "language", "head-unit-status", "local-tools", "software-update", "about"),
         )
         val rail = view.view.findViewById<View>(HostR.id.host_settings_navigation_rail)
         val detail = view.view.findViewById<View>(HostR.id.host_settings_detail_pane)

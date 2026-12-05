@@ -90,6 +90,8 @@ data class CarLifeCloseResult(
 interface CarLifeSession : VehicleInputSink {
     val connectionMethod: ConnectionMethodKey
     val displaySize: DisplaySize
+    fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
+    fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
 
     fun start()
     fun observeUsbDisconnect(observer: () -> Unit) = Unit
@@ -119,6 +121,7 @@ fun ConnectionMethodKey.carLifeTransportMode(): CarLifeTransportMode =
 interface CarLifeWirelessEndpointProvider : Closeable {
     val networkRestoreFailure: CarLifeConnectionException? get() = null
     val connectedBluetoothDevice: com.geekplay.network.WirelessBluetoothDevice? get() = null
+    fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
     fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit): String
 }
 
@@ -347,6 +350,7 @@ internal object CarLifeHandshakeConfigCompiler {
 }
 
 internal interface CarLifeSessionMedia : Closeable {
+    fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
     fun updateNavigationAudioOutputPlan(plan: com.geekplay.platform.android.audio.NavigationAudioOutputPlan): Boolean = false
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
@@ -463,6 +467,8 @@ internal class DefaultCarLifeSession(
         CarLifeFrameSender(::sendProjectionFrame),
         handshake.videoEncoderInfo,
     )
+    override fun mediaEvidence() = media.mediaEvidence()
+    override fun networkEvidence() = request.wirelessEndpointProvider?.networkEvidence()
     private val gpsPublisher = gpsPublisherFactory(CarLifeFrameSender(::sendProjectionFrame))
     private val themePublisher = themePublisherFactory(CarLifeFrameSender(::sendProjectionFrame))
     private val navigationGuidance = navigationGuidanceSink?.let {

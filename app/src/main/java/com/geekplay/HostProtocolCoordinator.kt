@@ -15,11 +15,16 @@ import com.geekplay.media.host.HostProtocolPresentationCatalog
 import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
+import com.geekplay.platform.android.network.ProjectionNetworkEvidence
+import com.geekplay.media.ProjectionMediaEvidence
 import com.geekplay.platform.android.input.AndroidVehicleInputAdapter
 import com.geekplay.platform.android.audio.AndroidMediaMuteState
 import com.geekplay.projection.ProtocolId
+import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.ui.host.HostConnectionCapability
+import com.geekplay.ui.host.HostConnectionCommand
+import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostOriginalHotspot
 import com.geekplay.ui.host.HostProtocolSettingsUiState
@@ -39,7 +44,6 @@ import com.geekplay.vehicle.input.isVoiceActivation
 import com.geekplay.vehicle.HeadUnitDisplayProfile
 import com.geekplay.vehicle.HeadUnitOrientation
 import java.io.Closeable
-import java.io.File
 
 /** Protocol-owned lifecycle delegate mounted by the one canonical Android host. */
 internal interface HostProtocolCoordinator : Closeable {
@@ -60,7 +64,9 @@ internal interface HostProtocolCoordinator : Closeable {
     val connectionPending: Boolean get() = false
     val projectionScreenActive: Boolean get() = false
     fun onSteeringWheelLearningCompleted(keyCode: Int, command: VehicleInputCommand) = Unit
-    fun sessionLogFile(): File? = null
+    fun mediaEvidence(): ProjectionMediaEvidence? = null
+    fun networkEvidence(): ProjectionNetworkEvidence? = null
+    fun usbAccessoryFailure(problem: ProjectionProblem): HeadUnitUsbAccessoryFailure? = null
     fun canExitApplication(): Boolean
     fun exitApplication()
 }
@@ -80,6 +86,10 @@ internal class HostStore(
     val productIdentity = composition.productIdentity
     private val displayProfile = composition.displayProfile
     private val appUpdates = composition.appUpdateController
+    private val headUnitCheck = HeadUnitCheckController(activity, ::buildHeadUnitCheckReport) {
+        SessionLogEnvironment(appVersionName, headUnitProfile?.id?.value, android.os.Build.VERSION.SDK_INT)
+    }
+    val headUnitCheckOpen: Boolean get() = headUnitCheck.isOpen
     private var foreground = false
     private val buildIdentity = composition.headUnitBuildIdentity
     private val headUnitProfile = composition.headUnitProfile
@@ -207,7 +217,7 @@ internal class HostStore(
 
     fun acceptsProjectionVoice(): Boolean =
         settings.currentProduct.host.voiceKeyTakeoverEnabled &&
-            activity.hasWindowFocus() && !settings.isEditing && !connectionStatusOpen &&
+            activity.hasWindowFocus() && !settings.isEditing && !connectionStatusOpen && !headUnitCheckOpen &&
             delegate?.projectionScreenActive == true &&
             projectionApplication.activeMethod?.protocol == delegate?.protocolId
 
@@ -256,6 +266,16 @@ internal class HostStore(
         get() = uiMountControllerDelegate.value
     val mountedHostUi: HostUiShell?
         get() = uiMountController.current
+    private var hostUiCallbacks: HostUiCallbacks? = null
+    private var lastConnection = HostConnectionUiState()
+    private data class AttemptNetwork(
+        val method: com.geekplay.projection.ConnectionMethodKey,
+        val mode: com.geekplay.configuration.WirelessHotspotMode,
+        val evidence: ProjectionNetworkEvidence? = null,
+    )
+    private data class FailedCheck(val connection: HostConnectionUiState, val network: AttemptNetwork?)
+    private var attemptNetwork: AttemptNetwork? = null
+    private var lastFailure: FailedCheck? = null
     private val mediaMetricsControllerDelegate = lazy {
         HostMediaMetricsController(
             context = activity,
@@ -278,6 +298,8 @@ internal class HostStore(
         callbacks: HostUiCallbacks,
         settingsNavigationDestination: String? = null,
     ): HostUiShell {
+        headUnitCheck.closePage()
+        hostUiCallbacks = callbacks
         if (mediaMetricsControllerDelegate.isInitialized()) {
             mediaMetricsControllerDelegate.value.prepareForShellReplacement()
         }
@@ -340,11 +362,17 @@ internal class HostStore(
         }
     }
     fun onNewIntent(intent: Intent) {
-        if (intent.projectionLaunchTarget()?.trigger == ProjectionLaunchTrigger.USER_RETURN) {
-            setConnectionStatusOpen(false)
+        when (intent.projectionLaunchTarget()?.trigger) {
+            ProjectionLaunchTrigger.USER_RETURN -> {
+                headUnitCheck.closePage()
+                setConnectionStatusOpen(false)
+            }
+            ProjectionLaunchTrigger.USB_ATTACH, ProjectionLaunchTrigger.USER_START -> headUnitCheck.closePage()
+            else -> Unit
         }
         requireDelegate().onNewIntent(intent)
     }
+    fun onPause() = headUnitCheck.closeExport()
     fun onResume() {
         foreground = true
         appUpdates?.refreshInstallPermission()
@@ -358,6 +386,7 @@ internal class HostStore(
             }
         }
         requireDelegate().onResume()
+        headUnitCheck.refresh()
     }
     fun onStop() {
         foreground = false
@@ -452,7 +481,6 @@ internal class HostStore(
         connection: HostConnectionUiState,
     ): HostSettingsUiState {
         val support = settingsSupportController.uiState()
-        val deviceInfo = buildIdentity?.let { headUnitInformation(activity, it, headUnitProfile) }
         return HostSettingsUiState(
             productIdentity = productIdentity,
             draft = settings.draftProduct,
@@ -469,9 +497,6 @@ internal class HostStore(
             navigationHardwareDuckingSupported = navigationHardwareDuckingSupported,
             audioChannelSample = support.audioChannelSample,
             microphone = microphoneUiState(protocolUiState.usesHostAudioOutput),
-            headUnitInfo = deviceInfo,
-            hevcTestStatus = deviceInfo?.let { settingsSupportController.hevcTestStatus(it.screenWidth, it.screenHeight) }
-                ?: com.geekplay.ui.host.HostHevcTestStatus.NOT_TESTED,
             location = settingsSupportController.locationUiState(settings.draftProduct.location.reportingEnabled,
                 connection.phase == com.geekplay.ui.host.HostConnectionPhase.CONNECTED && protocolUiState.reportsLocationSharingStatus)
                 .copy(sharingSupported = protocolUiState.reportsLocationSharingStatus),
@@ -607,12 +632,13 @@ internal class HostStore(
         val current = state()
         if (current.connection.connectEnabled) connectionStatusOpen = false
         val snapshot = current.copy(appUpdate = appUpdateUiState(), connectionStatusOpen = connectionStatusOpen)
+        observeConnectionForCheck(snapshot.connection)
         projectionVisible = snapshot.showsProjection
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
         uiMountController.render(snapshot, settings.draftProduct.host.appearance)
         mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen)
         applySystemBars(force = false)
-        if (foreground && !snapshot.settingsOpen && snapshot.connection.phase == com.geekplay.ui.host.HostConnectionPhase.IDLE &&
+        if (foreground && !headUnitCheckOpen && !snapshot.settingsOpen && snapshot.connection.phase == HostConnectionPhase.IDLE &&
             projectionApplication.phase == ProjectionPhase.IDLE && delegate?.connectionPending != true
         ) {
             @Suppress("DEPRECATION")
@@ -620,6 +646,78 @@ internal class HostStore(
                 .activeNetworkInfo?.isConnected == true
             if (connected) appUpdates?.onIdleHome(settings.currentProduct.host.automaticUpdateCheckEnabled, updateLanguage())
         }
+    }
+
+    private fun observeConnectionForCheck(connection: HostConnectionUiState) {
+        val previous = lastConnection
+        lastConnection = connection
+        if (connection.phase == HostConnectionPhase.CONNECTING &&
+            (previous.phase != connection.phase || previous.activeMethod != connection.activeMethod)
+        ) {
+            attemptNetwork = connection.activeMethod
+                ?.takeIf { connection.capability(it)?.kind == com.geekplay.projection.ConnectionMethodKind.WIRELESS }
+                ?.let { AttemptNetwork(it, settings.currentProduct.networkFor(it).wirelessHotspotMode) }
+        }
+        val stateChanged = previous.phase != connection.phase || previous.step != connection.step ||
+            previous.problem != connection.problem || previous.failedMethod != connection.failedMethod
+        if (stateChanged && connection.phase in setOf(HostConnectionPhase.CONNECTING, HostConnectionPhase.CONNECTED)) {
+            attemptNetwork = attemptNetwork?.let { attempt ->
+                val evidence = delegate?.networkEvidence()
+                if (evidence != null) attempt.copy(evidence = evidence) else attempt
+            }
+        }
+        if (stateChanged && connection.phase == HostConnectionPhase.FAILED) {
+            lastFailure = FailedCheck(connection.copy(step = connection.step ?: previous.step.takeIf {
+                previous.activeMethod == connection.failedMethod
+            }), attemptNetwork?.takeIf { it.method == connection.failedMethod })
+        }
+        if (stateChanged && connection.phase == HostConnectionPhase.IDLE) attemptNetwork = null
+        if (stateChanged && headUnitCheckOpen) {
+            headUnitCheck.refresh()
+        }
+    }
+
+    private fun buildHeadUnitCheckReport(): HeadUnitCheckReport {
+        val selected = settings.draftProduct.projection.methodKeyFor(protocolId)
+        val failure = lastFailure.takeIf { lastConnection.phase in setOf(HostConnectionPhase.FAILED, HostConnectionPhase.IDLE) }
+        val connection = failure?.connection ?: lastConnection
+        val liveNetwork = delegate?.networkEvidence()
+        val method = connection.activeMethod ?: connection.failedMethod ?: selected
+        val readPermissions = permissionsFor(method).takeIf { it.isNotEmpty() }
+        val attempt = if (connection.phase == HostConnectionPhase.FAILED) failure?.network else attemptNetwork
+        val reportNetwork = if (connection.phase == HostConnectionPhase.FAILED) attempt?.evidence else liveNetwork
+        return headUnitCheckReport(
+            activity = activity,
+            version = appVersionName,
+            device = buildIdentity?.let { headUnitInformation(activity, it, headUnitProfile) },
+            selectedMethod = selected,
+            connection = connection,
+            network = reportNetwork,
+            downloadAddress = liveNetwork?.ipv4,
+            networkMode = attempt?.mode,
+            accessoryFailure = connection.problem?.let { delegate?.usbAccessoryFailure(it) },
+            media = if (connection.phase == HostConnectionPhase.CONNECTED) delegate?.mediaEvidence() else null,
+            wirelessPermissionsGranted = readPermissions?.let(wirelessPermissions::granted),
+            mixingSupported = navigationHardwareDuckingSupported,
+            mixing = if (navigationHardwareDuckingSupported && connection.phase == HostConnectionPhase.CONNECTED) {
+                runCatching { navigationAudioAdapter.readPolicy() }.getOrNull()
+            } else null,
+        )
+    }
+
+    private fun openHeadUnitCheck() {
+        val shell = mountedHostUi ?: return
+        val callbacks = hostUiCallbacks ?: return
+        headUnitCheck.open(
+            root = shell.root,
+            palette = com.geekplay.ui.geekplay.geekPlayHostPalette(activity, settings.draftProduct.host.appearance),
+            fromConnectionStatus = !settings.isEditing && (connectionStatusOpen || lastConnection.phase == HostConnectionPhase.FAILED),
+            returnToProjection = { callbacks.commands.connection(HostConnectionCommand.ReturnToProjection) },
+            openConnectionSettings = {
+                if (!settings.isEditing) callbacks.onOpenSettings()
+                mountedHostUi?.restoreSettingsNavigationDestination("CONNECTION#connection-status")
+            },
+        )
     }
 
     private fun appUpdateUiState(): com.geekplay.ui.host.HostAppUpdateUiState =
@@ -905,11 +1003,8 @@ internal class HostStore(
         onExternalActivityFailure: (Throwable) -> Unit,
         onPermissionsChanged: () -> Unit = {},
     ) {
-        if (command == HostMaintenanceCommand.ShareSessionLog) {
-            shareSessionLog()
-            return
-        }
         when (command) {
+            HostMaintenanceCommand.OpenHeadUnitCheck -> { openHeadUnitCheck(); return }
             HostMaintenanceCommand.CheckAppUpdate -> { appUpdates?.check(updateLanguage()); return }
             HostMaintenanceCommand.DownloadAppUpdate -> { appUpdates?.download(); return }
             HostMaintenanceCommand.InstallAppUpdate -> {
@@ -917,16 +1012,6 @@ internal class HostStore(
                 return
             }
             else -> Unit
-        }
-        if (command == HostMaintenanceCommand.CopyHeadUnitInfo || command == HostMaintenanceCommand.TestHardwareHevc) {
-            val info = buildIdentity?.let { headUnitInformation(activity, it, headUnitProfile) } ?: return
-            if (command == HostMaintenanceCommand.CopyHeadUnitInfo) {
-                val clipboard = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("GeekPlay head-unit information",
-                    headUnitInformationJson(info, settingsSupportController.hevcTestStatus(info.screenWidth, info.screenHeight))))
-                Toast.makeText(activity, com.geekplay.ui.host.R.string.host_device_info_copied, Toast.LENGTH_SHORT).show()
-            } else if (canEditIdleSettings()) settingsSupportController.testHardwareHevc(info.screenWidth, info.screenHeight)
-            return
         }
         val permission = when (command) {
             HostMaintenanceCommand.EnableMicrophone -> android.Manifest.permission.RECORD_AUDIO
@@ -1017,6 +1102,7 @@ internal class HostStore(
     }
 
     override fun close() {
+        headUnitCheck.close()
         stopMicrophoneTest()
         disconnectObservation?.close()
         mediaMuteState.stopObserving()
@@ -1044,31 +1130,6 @@ internal class HostStore(
             presentationMountController.close()
         }
         if (uiMountControllerDelegate.isInitialized()) uiMountController.close()
-    }
-
-    private fun shareSessionLog() {
-        val source = delegate?.sessionLogFile()
-        val info = buildIdentity?.let { headUnitInformation(activity, it, headUnitProfile) }
-        val header = info?.let {
-            headUnitInformationJson(
-                it,
-                settingsSupportController.hevcTestStatus(it.screenWidth, it.screenHeight),
-            )
-        }
-        val shared = source?.let { DiagnosticLogShare.writeSanitized(activity, it, header) }
-        if (shared == null) {
-            Toast.makeText(
-                activity,
-                com.geekplay.ui.host.R.string.host_settings_share_diagnostics_unavailable,
-                Toast.LENGTH_SHORT,
-            ).show()
-            return
-        }
-        val chooser = Intent.createChooser(
-            DiagnosticLogShare.shareIntent(activity, shared),
-            activity.getString(com.geekplay.ui.host.R.string.host_settings_share_diagnostics_title),
-        )
-        activity.startActivity(chooser)
     }
 
     private fun requireDelegate(): HostProtocolCoordinator =

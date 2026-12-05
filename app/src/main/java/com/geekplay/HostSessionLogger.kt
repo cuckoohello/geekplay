@@ -2,7 +2,11 @@ package com.geekplay
 
 import android.content.Context
 import android.os.Handler
-import android.os.Process
+import android.util.Log
+import android.widget.Toast
+import com.geekplay.configuration.WirelessHotspotMode
+import com.geekplay.projection.ConnectionMethodKey
+import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.ui.host.HostUiShell
 import java.io.Closeable
 import java.io.File
@@ -12,11 +16,11 @@ import java.util.Date
 import java.util.Locale
 
 internal class HostSessionLogger(
-    context: Context,
+    private val context: Context,
     private val mainHandler: Handler,
     private val shell: () -> HostUiShell?,
     private val visible: () -> Boolean,
-    private val fileName: String,
+    protocol: SessionLogProtocol,
 ) : Closeable {
     private val logLines = ScreenLogBuffer(MAX_SCREEN_LOG_LINES)
     private val pendingScreenLogs = ArrayDeque<PendingLog>()
@@ -24,10 +28,7 @@ internal class HostSessionLogger(
     private var screenDrainPosted = false
     private var logRenderScheduled = false
     private var sessionLog: SessionLogFile? = null
-    private val baseDirectory = context.getExternalFilesDir(null) ?: context.filesDir
-    private val logFile = File(File(baseDirectory, "logs"), fileName)
-
-    val file: File get() = logFile
+    private val logFile = File(sessionLogDirectory(context), protocol.fileName)
 
     private val drainScreenLogs = Runnable {
         val pending = synchronized(pendingScreenLogsLock) {
@@ -45,15 +46,22 @@ internal class HostSessionLogger(
     }
 
     fun initialize() {
-        val activeLog = SessionLogFile(logFile)
-        runCatching {
-            activeLog.reset(
-                "geekplay log started " +
-                    "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())} " +
-                    "pid=${Process.myPid()} path=${logFile.absolutePath}",
-            )
+        sessionLog = SessionLogFile(logFile, onWriteFailure = { error ->
+            Log.w("GeekPlaySessionLog", "Session log recording stopped", error)
+            mainHandler.post {
+                Toast.makeText(context.applicationContext, com.geekplay.ui.host.R.string.host_check_log_write_failed,
+                    Toast.LENGTH_LONG).show()
+            }
+        })
+    }
+
+    fun beginConnection(method: ConnectionMethodKey, kind: ConnectionMethodKind, networkMode: WirelessHotspotMode?) {
+        val message = buildString {
+            append("protocol=${method.protocol.value} method=${method.method.value}")
+            append(" transport=${if (kind == ConnectionMethodKind.USB) "wired" else "wireless"}")
+            networkMode?.let { append(" wifiMode=${it.name}") }
         }
-        sessionLog = activeLog
+        sessionLog?.appendTimestamped(message, System.currentTimeMillis(), beginsConnection = true)
     }
 
     fun append(message: String) {
@@ -162,3 +170,11 @@ internal class HostSessionLogger(
         const val MAX_SCREEN_LOG_LINES = 100
     }
 }
+
+internal enum class SessionLogProtocol(val fileName: String, val displayName: String) {
+    CARPLAY("carplay.log", "CarPlay"),
+    CARLIFE("carlife.log", "CarLife"),
+}
+
+internal fun sessionLogDirectory(context: Context): File =
+    File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")

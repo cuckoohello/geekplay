@@ -54,7 +54,6 @@ import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
-import java.io.File
 import java.util.concurrent.Executors
 
 internal class CarLifeProtocolCoordinator(
@@ -95,14 +94,12 @@ internal class CarLifeProtocolCoordinator(
             mainHandler = mainHandler,
             shell = { hostUi },
             visible = { hostSettings.debugLogsEnabled && !settingsOpen },
-            fileName = "carlife.log",
+            protocol = SessionLogProtocol.CARLIFE,
         )
     }
     private val hostLogger: HostSessionLogger
         get() = hostLoggerDelegate.value
 
-    override fun sessionLogFile(): File? =
-        hostLoggerDelegate.takeIf { it.isInitialized() }?.value?.file
 
     private val productSettings
         get() = settingsController.draftProduct
@@ -124,6 +121,10 @@ internal class CarLifeProtocolCoordinator(
     private val connectionStart = ProtocolConnectionStartState(
         protocolId = protocolId,
         usbMethod = CarLifeConnectionMethods.USB,
+        onNewAttempt = { kind ->
+            hostLogger.beginConnection(effectiveCarLifeMethod(), kind,
+                networkSettings.wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
+        },
     )
     override val connectionPending: Boolean
         get() = connectionStart.startRequested && !projectionApplication.userDisconnected &&
@@ -525,6 +526,14 @@ internal class CarLifeProtocolCoordinator(
 
     override fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
         sessionController.setMediaMetricsMonitor(monitor)
+    }
+
+    override fun mediaEvidence() = sessionController.mediaEvidence()
+    override fun networkEvidence() = sessionController.networkEvidence()
+    override fun usbAccessoryFailure(problem: ProjectionProblem): HeadUnitUsbAccessoryFailure? = when (problem.diagnosticCode) {
+        "device.cl-103" -> HeadUnitUsbAccessoryFailure.SWITCH_TIMEOUT
+        "protocol.cl-102" -> HeadUnitUsbAccessoryFailure.UNAVAILABLE
+        else -> null
     }
 
     override fun onConfigurationChanged(configuration: Configuration) {

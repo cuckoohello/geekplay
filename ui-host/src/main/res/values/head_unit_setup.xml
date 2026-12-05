@@ -6,4 +6,12 @@
     <string name="host_ui_hotspot_already_open">The head-unit hotspot is already on.</string>
     <string name="host_ui_hotspot_manual_help">If it is off, turn it on in the head-unit settings before continuing.</string>
     <string name="host_ui_hotspot_continue">Continue once on</string>
+    <string name="host_check_direct_prepare_failed">Wi-Fi Direct group not ready</string>
+    <string name="host_check_direct_prepare_note">The head unit could not prepare a usable group for the phone.</string>
+    <string name="host_check_direct_group">Prepare Wi-Fi Direct group</string>
+    <string name="host_check_direct_timeout">Timed out</string>
+    <string name="host_check_direct_not_ready">Not ready</string>
+    <string name="host_check_phone_join">Wait for phone to join</string>
+    <string name="host_check_hotspot_prepare_failed">Head-unit hotspot not ready</string>
+    <string name="host_check_hotspot_prepare_advice">Check that the head-unit hotspot is on. In manual hotspot mode also check that GeekPlay and the head unit have matching settings.</string>
 </resources>

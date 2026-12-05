@@ -88,6 +88,7 @@ internal class AndroidCarLifeMicrophone(
     private val applicationContext = context.applicationContext
     private val stateLock = Any()
     private val generation = CarLifeMicrophoneGeneration()
+    val isCapturing: Boolean get() = generation.isRunning
     private val captureThread = AtomicReference<Thread?>()
     private var recorder: CarLifeAudioRecorder? = null
     private var closed = false

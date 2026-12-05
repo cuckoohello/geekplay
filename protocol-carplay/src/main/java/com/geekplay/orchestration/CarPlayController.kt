@@ -1,5 +1,7 @@
 package com.geekplay.orchestration
 
+import com.geekplay.platform.android.network.projectionEvidence
+
 import com.geekplay.network.WirelessBluetoothServiceEndpoints
 import android.content.ComponentName
 import android.content.Context
@@ -259,6 +261,7 @@ class CarPlayController(
     private val wirelessNetworkLock = Any()
     private var networkPreparation: CarPlayNetworkPreparation? = null
     @Volatile private var networkLease: HeadUnitNetworkLease? = null
+    internal fun networkEvidence() = networkLease?.endpoint?.projectionEvidence()
     @Volatile private var networkServedSession = false
     @Volatile private var bonjour: CarPlayBonjour? = null
     @Volatile private var bluetoothStream: BlockingDuplexByteStream? = null
@@ -902,9 +905,9 @@ class CarPlayController(
             debugLog(
                 "wireless hotspot backend=${hotspotInfo.backend.label} " +
                     "iface=${hotspotInfo.interfaceName ?: "unknown"} " +
-                    "host=$hostAddressText bssid=${hotspotInfo.bssid ?: "unavailable"} " +
                     "band=${hotspotInfo.bandLabel} channel=${hotspotInfo.channel} " +
-                    "frequency=${hotspotInfo.frequencyMHz?.toString() ?: "unknown"}MHz",
+                    "frequency=${hotspotInfo.frequencyMHz?.toString() ?: "unknown"}MHz " +
+                    "host=$hostAddressText bssid=${hotspotInfo.bssid ?: "unavailable"}",
             )
             onStatus(
                 CarPlayStatus.HotspotReady(
@@ -1988,7 +1991,7 @@ class CarPlayController(
         Log.w(IphoneCarPlayConfiguration.TAG, message, error)
         try {
             uiCallbacks.get()?.listener?.onDebugLog(
-                "$message: ${error.message ?: error.javaClass.simpleName}",
+                "$message: ${error.javaClass.simpleName}${error.message?.let { ": $it" }.orEmpty()}",
             )
         } catch (callbackError: Exception) {
             Log.w(IphoneCarPlayConfiguration.TAG, "debug log callback failed", callbackError)
@@ -2019,8 +2022,8 @@ class CarPlayController(
         CarPlayStatus.StartingHotspot ->
             "STEP wifi/ap: starting the wireless CarPlay access point"
         is CarPlayStatus.HotspotReady ->
-            "STEP wifi/ap-ready: backend=$backend ssid=$ssid band=$band " +
-                "channel=$channel bssid=$bssid address=$address"
+            "STEP wifi/ap-ready: backend=$backend band=$band channel=$channel " +
+                "address=$address bssid=$bssid ssid=$ssid"
         CarPlayStatus.WaitingForPairedIphone ->
             "STEP bt/select: waiting for a paired or connected iPhone"
         CarPlayStatus.ConnectingBluetooth ->

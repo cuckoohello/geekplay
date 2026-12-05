@@ -21,6 +21,7 @@ jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
 androidx-media3-container = { group = "androidx.media3", name = "media3-container", version.ref = "media3" }
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+zxing-core = { group = "com.google.zxing", name = "core", version = "3.4.1" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -1,7 +1,20 @@
 import com.geekplay.buildlogic.VerifyBundledMfiAssetsTask
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
+}
+
+val diagnosticReportUrl = providers.environmentVariable("GEEKPLAY_DIAGNOSTIC_REPORT_URL").getOrElse("").trim()
+if (diagnosticReportUrl.isNotEmpty()) {
+    val uri = URI.create(diagnosticReportUrl)
+    require(uri.scheme == "https" && uri.host != null && uri.rawPath == "/v1/diagnostics" &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+        "GEEKPLAY_DIAGNOSTIC_REPORT_URL must be an HTTPS URL ending in /v1/diagnostics"
+    }
+}
+val diagnosticTestPort = providers.environmentVariable("GEEKPLAY_DIAGNOSTIC_TEST_PORT").getOrNull()?.let { raw ->
+    requireNotNull(raw.toIntOrNull()?.takeIf { it in 1024..65535 }) { "Invalid GEEKPLAY_DIAGNOSTIC_TEST_PORT" }
 }
 
 android {
@@ -16,8 +29,10 @@ android {
         targetSdk = 37
         versionCode = 2004
         versionName = "0.9.3"
-
+        buildConfigField("String", "DIAGNOSTIC_REPORT_URL", "\"$diagnosticReportUrl\"")
     }
+
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         create("release") {
@@ -33,6 +48,9 @@ android {
 
     buildTypes {
         debug {
+            diagnosticTestPort?.let { port ->
+                buildConfigField("String", "DIAGNOSTIC_REPORT_URL", "\"http://127.0.0.1:$port/v1/diagnostics\"")
+            }
             if (providers.environmentVariable("ANDROID_KEYSTORE_PATH").isPresent) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -83,6 +101,7 @@ dependencies {
     implementation(project(":vehicle-profiles"))
     implementation(libs.androidx.activity)
     implementation(libs.androidx.core)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
 }

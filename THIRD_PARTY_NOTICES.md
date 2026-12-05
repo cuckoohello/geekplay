@@ -31,6 +31,12 @@ The unlicensed [aa112901/CarProjection](https://github.com/aa112901/CarProjectio
 commit `b1ae81117e4baaf809d594fd11af25a0534051fa` was consulted only to cross-check
 observed message order and wire bytes; no source code or asset was copied from it.
 
+## ZXing
+
+[ZXing Core](https://github.com/zxing/zxing) is used to generate the diagnostic download QR code.
+It is licensed under Apache License 2.0; the license is packaged at
+`assets/third-party/apache-2.0-LICENSE.txt`.
+
 ## CarNine
 
 CarLife phone-proof and content-encryption behavior was adapted from

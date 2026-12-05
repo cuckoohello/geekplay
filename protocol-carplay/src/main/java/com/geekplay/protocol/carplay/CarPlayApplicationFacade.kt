@@ -18,6 +18,8 @@ class CarPlayConnection internal constructor(
     internal val identity get() = handle.identity
     val connectionMethod get() = session.connectionMethod
     val displaySize: DisplaySize get() = session.displaySize
+    fun mediaEvidence() = session.mediaEvidence()
+    fun networkEvidence() = session.networkEvidence()
 }
 
 sealed interface StartCarPlayResult {

@@ -17,6 +17,8 @@ class CarLifeConnection internal constructor(
 ) {
     internal val identity get() = handle.identity
     val connectionMethod get() = session.connectionMethod
+    fun mediaEvidence() = session.mediaEvidence()
+    fun networkEvidence() = session.networkEvidence()
 
     fun updateAppearance(appearance: com.geekplay.configuration.HostAppearance) {
         session.updateAppearance(appearance)

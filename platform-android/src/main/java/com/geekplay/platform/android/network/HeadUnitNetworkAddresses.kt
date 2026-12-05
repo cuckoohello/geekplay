@@ -6,6 +6,24 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.Collections
 
+data class ProjectionNetworkEvidence(
+    val frequencyMHz: Int?,
+    val channel: Int?,
+    val ipv4: Inet4Address?,
+    val hasIpv6: Boolean,
+)
+
+fun HeadUnitNetworkEndpoint.projectionEvidence(): ProjectionNetworkEvidence? {
+    val addresses = runCatching { headUnitNetworkAddresses(this) }.getOrNull() ?: return null
+    val observedFrequency = frequencyMHz?.takeIf { it > 0 }
+    return ProjectionNetworkEvidence(
+        frequencyMHz = observedFrequency,
+        channel = observedFrequency?.let(::wifiFrequencyMhzToChannel),
+        ipv4 = addresses.filterIsInstance<Inet4Address>().firstOrNull(),
+        hasIpv6 = addresses.any { it is Inet6Address },
+    )
+}
+
 /** Reads only the interface that owns this lease, never the system's default network. */
 fun headUnitNetworkAddresses(endpoint: HeadUnitNetworkEndpoint): List<InetAddress> {
     val primary = endpoint.hostAddress ?: throw HeadUnitNetworkException(

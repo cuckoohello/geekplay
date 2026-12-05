@@ -109,6 +109,7 @@ jobs:
       - name: Test, lint and build signed release APK
         if: steps.checkpoint.outputs.reuse != 'true'
         env:
+          GEEKPLAY_DIAGNOSTIC_REPORT_URL: ${{ vars.GEEKPLAY_DIAGNOSTIC_REPORT_URL }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

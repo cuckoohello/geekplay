@@ -79,8 +79,6 @@ data class HostSettingsUiState(
     val navigationHardwareDuckingSupported: Boolean = false,
     val audioChannelSample: HostAudioChannelSampleUiState = HostAudioChannelSampleUiState(),
     val microphone: HostMicrophoneTestUiState = HostMicrophoneTestUiState(),
-    val headUnitInfo: HostHeadUnitInfo? = null,
-    val hevcTestStatus: HostHevcTestStatus = HostHevcTestStatus.NOT_TESTED,
     val location: HostLocationUiState = HostLocationUiState(),
     val autoConnectDevices: List<com.geekplay.configuration.WirelessAutoConnectDevice> = emptyList(),
     val autoConnectDescriptions: Map<com.geekplay.projection.ProtocolId, String> = emptyMap(),

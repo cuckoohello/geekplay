@@ -75,6 +75,8 @@ interface CarPlaySession : VehicleInputSink {
     val connectionMethod: ConnectionMethodKey
     val displaySize: DisplaySize
     val hasActiveAirPlayAttachment: Boolean
+    fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
+    fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
 
     fun start()
     fun observeWiredDeviceDisconnect(observer: () -> Unit) = Unit
@@ -302,6 +304,8 @@ object CarPlaySessionFactory {
 }
 
 internal interface CarPlaySessionRuntime : VehicleInputSink {
+    fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
+    fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
     val hasActiveAirPlayAttachment: Boolean
 
     fun start()
@@ -419,6 +423,9 @@ internal class DefaultCarPlaySession(
         replayObservedState(presentation)
         return presentation
     }
+
+    override fun mediaEvidence() = synchronized(stateLock) { currentRuntime?.runtime }?.mediaEvidence()
+    override fun networkEvidence() = synchronized(stateLock) { currentRuntime?.runtime }?.networkEvidence()
 
     override fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = synchronized(stateLock) {
         if (closed || pendingRecovery != null || !airPlaySessionActive) return@synchronized false
@@ -1155,6 +1162,8 @@ private class AndroidCarPlaySessionRuntime(
     private val controller: CarPlayController,
     private val sink: AndroidMediaSink,
 ) : CarPlaySessionRuntime {
+    override fun mediaEvidence() = sink.diagnostics()
+    override fun networkEvidence() = controller.networkEvidence()
     private val vehicleInput = CarPlayVehicleInputMapper(
         sendMedia = controller::sendMedia,
         requestVoiceAssistant = controller::requestSiri,

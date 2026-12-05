@@ -48,19 +48,21 @@ internal class AndroidCarLifeSessionMedia(
         navigationAudioOutputPlan = navigationAudioOutputPlan,
         audioOutputs = audioOutputs,
     )
+    private val microphone = if (microphoneEnabled) {
+        AndroidCarLifeMicrophone(context.applicationContext, sender, microphoneGainPercent = microphoneGainPercent)
+    } else null
     private val protocol = CarLifeProjectionProtocol(
         videoInfo = initialVideoInfo,
         sender = sender,
         videoRenderer = videoRenderer,
         audioRenderer = audioRenderer,
-        microphone =
-            if (microphoneEnabled) {
-                AndroidCarLifeMicrophone(context.applicationContext, sender, microphoneGainPercent = microphoneGainPercent)
-            } else {
-                NoOpCarLifeMicrophone
-            },
+        microphone = microphone ?: NoOpCarLifeMicrophone,
     )
     private var surface: Surface? = null
+
+    override fun mediaEvidence() = audioRenderer.diagnostics(sink.diagnostics()).copy(
+        microphoneStarted = microphone?.isCapturing == true,
+    )
 
     init {
         sink.onScreenStreamActive(SCREEN_TYPE, true)

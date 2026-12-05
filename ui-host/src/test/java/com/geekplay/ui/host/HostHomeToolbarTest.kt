@@ -311,6 +311,22 @@ class HostHomeToolbarTest {
         }
     }
 
+    @Test
+    fun portraitConnectActionKeepsAGapFromThePathDivider() {
+        val waiting = home(360, 640)
+        waiting.render(state())
+        waiting.view.layoutAt(360, 640)
+
+        val card = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+        val action = waiting.view.descendants()
+            .filterIsInstance<Button>()
+            .single { it.text == context.getString(R.string.host_ui_connect_now) }
+        val gap = card.boundsIn(waiting.view).bottom - action.boundsIn(waiting.view).bottom
+
+        assertTrue("connect action must not touch the path divider: $gap px", gap >= context.dp(12))
+        waiting.close()
+    }
+
     private fun home(
         width: Int,
         height: Int,

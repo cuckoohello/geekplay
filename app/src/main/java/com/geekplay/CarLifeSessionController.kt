@@ -85,6 +85,9 @@ internal class CarLifeSessionController(
     val displaySize: DisplaySize?
         get() = connection?.displaySize
 
+    fun mediaEvidence() = connection?.mediaEvidence()
+    fun networkEvidence() = connection?.networkEvidence()
+
     fun updateAppearance(appearance: HostAppearance) {
         connection?.updateAppearance(appearance)
     }

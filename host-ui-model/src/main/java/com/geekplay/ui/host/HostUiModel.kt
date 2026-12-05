@@ -455,12 +455,10 @@ sealed interface HostVehicleCommand : HostUiCommand {
 }
 
 sealed interface HostMaintenanceCommand : HostUiCommand {
+    data object OpenHeadUnitCheck : HostMaintenanceCommand
     data object CheckAppUpdate : HostMaintenanceCommand
     data object DownloadAppUpdate : HostMaintenanceCommand
     data object InstallAppUpdate : HostMaintenanceCommand
-    data object CopyHeadUnitInfo : HostMaintenanceCommand
-    data object ShareSessionLog : HostMaintenanceCommand
-    data object TestHardwareHevc : HostMaintenanceCommand
     data object OpenLanguageSettings : HostMaintenanceCommand
 
     data object OpenBluetoothSettings : HostMaintenanceCommand

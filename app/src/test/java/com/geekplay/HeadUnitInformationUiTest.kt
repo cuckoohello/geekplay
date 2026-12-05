@@ -8,11 +8,9 @@ import android.widget.Button
 import android.widget.TextView
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.HostSettings
-import com.geekplay.platform.host.HeadUnitBuildIdentity
 import com.geekplay.ui.geekplay.GeekPlayHostUi
 import com.geekplay.ui.host.*
 import java.util.Locale
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,66 +21,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class)
 class HeadUnitInformationUiTest {
-    private fun info() = HostHeadUnitInfo("geely.e01.ge13.gkui", "geely", "ge13", "e01", "gkui",
-        "NEUSOFT", "NEUSOFT", "E01", "GE13QJ", "GE13QJ", "NEUSOFT/GE13QJ/test", "test-build",
-        "5.1", 22, 1920, 720, 160, 1920, 720)
-
-    @Test fun copyDocumentContainsTheIdentificationInputsButNoSensitiveFields() {
-        val json = JSONObject(headUnitInformationJson(info(), HostHevcTestStatus.PASSED))
-        assertEquals("E01", json.getJSONObject("androidBuild").getString("model"))
-        assertEquals("NEUSOFT/GE13QJ/test", json.getJSONObject("androidBuild").getString("fingerprint"))
-        assertEquals("PASSED", json.getString("hardwareHevcTest"))
-        val text = json.toString().lowercase()
-        for (field in listOf("serial", "password", "passphrase", "latitude", "longitude", "macaddress")) assertFalse(text.contains(field))
-    }
-
-    @Test fun missingVehicleProfileStillKeepsEveryRawMatchingField() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup()
-        try {
-            val raw = HeadUnitBuildIdentity("NewMaker", "NewBrand", "NewModel", "NewProduct", "NewDevice",
-                "NewBrand/NewDevice/build", "NewBuild", 28)
-            val result = headUnitInformation(activity.get(), raw, null)
-            assertEquals("android.standard", result.profileId)
-            val json = JSONObject(headUnitInformationJson(result, HostHevcTestStatus.NOT_TESTED)).getJSONObject("androidBuild")
-            assertEquals(raw.manufacturer, json.getString("manufacturer"))
-            assertEquals(raw.brand, json.getString("brand"))
-            assertEquals(raw.model, json.getString("model"))
-            assertEquals(raw.product, json.getString("product"))
-            assertEquals(raw.device, json.getString("device"))
-            assertEquals(raw.fingerprint, json.getString("fingerprint"))
-            assertEquals(raw.display, json.getString("display"))
-            assertEquals(raw.apiLevel, json.getInt("apiLevel"))
-        } finally { activity.pause().stop().destroy() }
-    }
-
-    @Test fun unmatchedVehicleShowsMatchingFieldsBeforeAdaptationResults() = withSettings { view, initial, events ->
-        val unknown = initial.copy(headUnitInfo = info().copy(profileId = "android.standard", vehicleModel = "generic"))
-        view.render(unknown)
+    @Test fun headUnitSettingsLinkToTheSharedReadOnlyCheckWithoutCopyOrHevcProbe() = withSettings { view, initial, events ->
         open(view, "SYSTEM", "head-unit-info")
-        val texts = view.view.texts()
-        assertTrue(texts.contains("未识别车型（通用 Android）"))
-        for (label in listOf("Model", "Device", "Brand", "Fingerprint")) {
-            assertTrue("$label should precede the profile result", texts.indexOf(label) < texts.indexOf("Profile"))
-        }
-        assertTrue(texts.contains("E01"))
-        assertTrue(texts.contains("NEUSOFT/GE13QJ/test"))
-        view.view.descendants().filterIsInstance<Button>().single { it.text == "复制信息" }.performClick()
-        assertTrue(events.contains(HostMaintenanceCommand.CopyHeadUnitInfo))
-    }
+        val button = view.view.descendants().filterIsInstance<Button>().single { it.text.toString() == "检查车机" }
+        assertTrue(button.performClick())
+        assertEquals(listOf(HostMaintenanceCommand.OpenHeadUnitCheck), events.filterIsInstance<HostMaintenanceCommand>())
+        assertFalse(view.view.texts().any { it in setOf("复制信息", "H.265 硬件测试", "Fingerprint", "Profile") })
 
-    @Test fun headUnitPageExposesReadOnlyInformationAndAnIdleOnlyHevcTest() = withSettings { view, initial, events ->
-        open(view, "SYSTEM", "head-unit-info")
-        assertTrue(view.view.texts().contains("NEUSOFT/GE13QJ/test"))
-        val copy = view.view.descendants().filterIsInstance<Button>().single { it.text == "复制信息" }
-        copy.performClick()
-        assertTrue(events.contains(HostMaintenanceCommand.CopyHeadUnitInfo))
-        val test = view.view.findViewWithTag<View>(HostSettingsDynamicView.HEVC_TEST_ACTION)
-        assertTrue(test.isEnabled)
-        test.performClick()
-        assertTrue(events.contains(HostMaintenanceCommand.TestHardwareHevc))
-        view.render(initial.copy(connection = initial.connection.copy(phase = HostConnectionPhase.CONNECTED, disconnectEnabled = true)))
-        assertFalse(view.view.findViewWithTag<View>(HostSettingsDynamicView.HEVC_TEST_ACTION).isEnabled)
+        view.render(initial.copy(connection = initial.connection.copy(phase = HostConnectionPhase.CONNECTING)))
         assertTrue(view.view.findViewWithTag<View>(HostSettingsDynamicView.READ_ONLY_INFORMATION).isEnabled)
+    }
+
+    @Test fun localToolsKeepDebugControlsWithoutAnotherExport() = withSettings { view, _, _ ->
+        open(view, "SYSTEM", "local-tools")
+        assertNotNull(view.view.findViewWithTag<View>(HostSettingsDynamicView.MEDIA_METRICS))
+        assertNotNull(view.view.findViewWithTag<View>(HostSettingsDynamicView.DEBUG_LOGS))
+        assertFalse(view.view.texts().any { it.startsWith("导出诊断") || it.startsWith("导出会话日志") })
     }
 
     @Test fun locationDetailsRefreshInPlaceAndDoNotConfuseEnabledWithShared() = withSettings { view, initial, events ->
@@ -133,7 +87,7 @@ class HeadUnitInformationUiTest {
         val state = HostSettingsUiState(productIdentity = com.geekplay.configuration.ProductIdentity("GeekPlay", "geekplay"),
             draft = testProductSettings(host = HostSettings(appearance = HostAppearance.DARK)),
             availableHotspotModes = emptyList(), hotspotSummary = "", manualHotspotError = null,
-            appVersionName = "test", canExitApplication = true, headUnitInfo = info())
+            appVersionName = "test", canExitApplication = true)
         val events = mutableListOf<HostUiCommand>()
         val view = GeekPlayHostUi.createSettingsView(context, state,
             commands = HostCommandCallbacks(settings = events::add, connection = events::add, vehicle = events::add,

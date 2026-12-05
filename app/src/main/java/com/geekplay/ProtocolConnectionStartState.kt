@@ -15,6 +15,7 @@ import com.geekplay.projection.ProtocolId
 internal class ProtocolConnectionStartState(
     private val protocolId: ProtocolId,
     private val usbMethod: ConnectionMethodKey,
+    private val onNewAttempt: (ConnectionMethodKind) -> Unit = {},
 ) {
     private var gate = StartGate.READY
     private var transientMethod: ConnectionMethodKey? = null
@@ -66,6 +67,7 @@ internal class ProtocolConnectionStartState(
                 StartGate.WIRELESS_REQUESTED
             else -> StartGate.READY
         }
+        if (startRequested && trigger != ProjectionLaunchTrigger.RECOVERY_RESUME) onNewAttempt(kind)
     }
 
     fun pause() {
@@ -90,6 +92,7 @@ internal class ProtocolConnectionStartState(
             } else {
                 StartGate.READY
             }
+        if (startsOwnedProtocol) onNewAttempt(kind)
     }
 
     fun retry(kind: ConnectionMethodKind) {
@@ -100,6 +103,7 @@ internal class ProtocolConnectionStartState(
             } else {
                 StartGate.READY
             }
+        onNewAttempt(kind)
     }
 
     fun markStartConsumed() {

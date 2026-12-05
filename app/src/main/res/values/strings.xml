@@ -265,4 +265,5 @@
     <string name="carlife_recovery_reconnecting">Reconnecting wireless CarLife</string>
     <string name="carplay_settings_preview_connection_waiting">Waiting for connection</string>
     <string name="carplay_settings_preview_requested_canvas">Requested canvas: %1$d × %2$d</string>
+    <string name="head_unit_check_carlife_usb_advice">Unlock the Android phone, reconnect the data cable, then open Baidu CarLife and follow the prompts.</string>
 </resources>
