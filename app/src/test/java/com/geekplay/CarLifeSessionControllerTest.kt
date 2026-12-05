@@ -182,6 +182,18 @@ class CarLifeSessionControllerTest {
         assertTrue(events.failures.isEmpty())
     }
 
+    @Test
+    fun hostUiRequestFromTheAttachedSessionReachesTheControllerObserver() {
+        val session = FakeCarLifeSession(DisplaySize(1_280, 720))
+        sessions += session
+        controller.start(wirelessRequest(session.displaySize))
+
+        session.observer.onHostUiRequested()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(1, events.hostUiRequests)
+    }
+
     private fun wirelessRequest(size: DisplaySize): CarLifeLaunchRequest =
         CarLifeLaunchRequest(
             connectionMethod = CarLifeConnectionMethods.HOTSPOT,
@@ -194,6 +206,7 @@ class CarLifeSessionControllerTest {
         val statuses = mutableListOf<CarLifeStatus>()
         val screenStates = mutableListOf<Boolean>()
         val failures = mutableListOf<CarLifeFailure>()
+        var hostUiRequests = 0
 
         override fun onSessionAttached(displaySize: DisplaySize) {
             attachedSizes += displaySize
@@ -209,6 +222,10 @@ class CarLifeSessionControllerTest {
 
         override fun onTransportError(error: CarLifeFailure) {
             failures += error
+        }
+
+        override fun onHostUiRequested() {
+            hostUiRequests += 1
         }
     }
 

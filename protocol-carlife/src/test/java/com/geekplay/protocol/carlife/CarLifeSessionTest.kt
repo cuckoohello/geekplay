@@ -62,6 +62,27 @@ class CarLifeSessionTest {
         } finally { assertTrue(session.closeAndAwait(2_000).completed) }
         assertFalse(session.updateAudioOutputs(outputs))
     }
+
+    @Test
+    fun phoneGoToDesktopCommandReachesTheAttachedHostObserver() {
+        val command = CarLifeFrameCodec.encode(
+            CarLifeFrame(
+                channel = CarLifeChannel.COMMAND,
+                serviceType = CarLifeService.MOBILE_GO_TO_DESKTOP,
+            ),
+        )
+        val session = session(BlockingScriptedStream(command, authenticate = true))
+        val observer = RecordingObserver()
+        session.attachPresentation(observer)
+        try {
+            session.start()
+            assertTrue(observer.hostUiRequested.await(2, TimeUnit.SECONDS))
+            assertEquals(1, observer.hostUiRequests)
+        } finally {
+            assertTrue(session.closeAndAwait(2_000).completed)
+        }
+    }
+
     @Test
     fun onlyEstablishedBluetoothBootstrappedWifiDirectSessionsAreRemembered() {
         for (method in listOf(CarLifeConnectionMethods.WIFI_DIRECT, CarLifeConnectionMethods.HOTSPOT, CarLifeConnectionMethods.USB)) {
@@ -677,8 +698,10 @@ class CarLifeSessionTest {
         val running = CountDownLatch(1)
         val ended = CountDownLatch(1)
         val failed = CountDownLatch(1)
+        val hostUiRequested = CountDownLatch(1)
         val statuses = mutableListOf<CarLifeStatus>()
         val failures = mutableListOf<CarLifeFailure>()
+        var hostUiRequests = 0
 
         override fun onSessionActive() {
             active.countDown()
@@ -700,6 +723,11 @@ class CarLifeSessionTest {
                 failures += error
             }
             failed.countDown()
+        }
+
+        override fun onHostUiRequested() {
+            hostUiRequests += 1
+            hostUiRequested.countDown()
         }
     }
 

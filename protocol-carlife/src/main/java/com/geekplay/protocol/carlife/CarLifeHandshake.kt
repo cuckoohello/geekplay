@@ -28,6 +28,7 @@ internal sealed interface CarLifeHandshakeEvent {
     data class VideoInitialized(val videoInfo: CarLifeVideoEncoderInfo) : CarLifeHandshakeEvent
     data object Established : CarLifeHandshakeEvent
     data object FirstVideoPacket : CarLifeHandshakeEvent
+    data object HostUiRequested : CarLifeHandshakeEvent
     data class GpsReportingChanged(val enabled: Boolean) : CarLifeHandshakeEvent
     data object VersionUnsupported : CarLifeHandshakeEvent
     data class AuthenticationFailed(val detail: String) : CarLifeHandshakeEvent
@@ -137,6 +138,10 @@ internal class CarLifeHandshake(
             CarLifeService.MOBILE_START_CONTENT_ENCRYPTION -> requestPublicKey(frame.payload)
             CarLifeService.MOBILE_CONTENT_KEY -> installContentKey(frame.payload)
             CarLifeService.MOBILE_CONTENT_ENCRYPTION_READY -> acceptEncryptionReady(frame.payload)
+            CarLifeService.MOBILE_GO_TO_DESKTOP ->
+                CarLifeHandshakeOutput(
+                    events = listOf(CarLifeHandshakeEvent.HostUiRequested),
+                )
             CarLifeService.VIDEO_ENCODER_INIT_DONE ->
                 acceptVideoInitialization(frame.payload)
             else -> CarLifeHandshakeOutput.EMPTY
@@ -430,6 +435,7 @@ internal object CarLifeService {
     const val VIDEO_ENCODER_START = 0x00018009
     const val VIDEO_ENCODER_STOP = 0x0001800a
     const val CAR_GPS = 0x00018010
+    const val MOBILE_GO_TO_DESKTOP = 0x00010021
     const val MIC_RECORD_WAKEUP_START = 0x00010022
     const val MIC_RECORD_END = 0x00010023
     const val MIC_RECORD_RECOGNITION_START = 0x00010024

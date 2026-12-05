@@ -99,6 +99,20 @@ class CarLifeHandshakeTest {
     }
 
     @Test
+    fun phoneGoToDesktopCommandRequestsHostUiWithoutChangingProtocolState() {
+        val handshake = handshake()
+        authenticate(handshake)
+        val state = handshake.state
+
+        val output = handshake.accept(command(CarLifeService.MOBILE_GO_TO_DESKTOP))
+
+        assertTrue(output.frames.isEmpty())
+        assertEquals(listOf(CarLifeHandshakeEvent.HostUiRequested), output.events)
+        assertEquals(state, handshake.state)
+        handshake.close()
+    }
+
+    @Test
     fun unsupportedOrMalformedCarDataControlsAreIgnored() {
         val handshake = handshake()
         handshake.start()

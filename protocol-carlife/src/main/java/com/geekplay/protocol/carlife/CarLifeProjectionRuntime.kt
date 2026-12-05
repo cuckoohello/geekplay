@@ -58,6 +58,9 @@ class CarLifeProjectionSession(
                     observer.onSessionEnded()
                 }
 
+                override fun onHostUiRequested() =
+                    observer.onHostUiRequested()
+
                 override fun onTransportError(error: CarLifeFailure) {
                     lifecycleObserver.onFailure(
                         IllegalStateException(error.detail),

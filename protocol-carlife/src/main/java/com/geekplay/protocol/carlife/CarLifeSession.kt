@@ -61,6 +61,7 @@ sealed interface CarLifeStatus {
 interface CarLifeSessionObserver {
     fun onSessionActive() {}
     fun onSessionEnded() {}
+    fun onHostUiRequested() {}
     fun onTransportError(error: CarLifeFailure) {}
     fun onDebugLog(message: String) {}
     fun onStatus(status: CarLifeStatus) {}
@@ -698,6 +699,7 @@ internal class DefaultCarLifeSession(
                     reportScreenStream(active = true)
                     reportStatus(CarLifeStatus.Running)
                 }
+                CarLifeHandshakeEvent.HostUiRequested -> reportHostUiRequested()
                 CarLifeHandshakeEvent.VersionUnsupported -> {
                     reportFailure(CarLifeFailureKind.VERSION_UNSUPPORTED)
                     return false
@@ -888,6 +890,15 @@ internal class DefaultCarLifeSession(
         }
         if (rememberDevice) onWirelessSessionEstablished()
         observer?.onSessionActive()
+    }
+
+    private fun reportHostUiRequested() {
+        val observer = synchronized(stateLock) {
+            if (!sessionActive || sessionEnded) return
+            activePresentation?.observer
+        }
+        debug("CarLife phone requested the head-unit home screen")
+        observer?.onHostUiRequested()
     }
 
     private fun reportSessionEnded() {

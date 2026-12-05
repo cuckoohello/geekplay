@@ -145,6 +145,7 @@ internal class CarLifeProtocolCoordinator(
         },
         onFailure = ::showFailure,
         log = ::appendLog,
+        startActivity = { intent -> activity.startActivity(intent) },
         showVideoGeometry = { geometry -> hostUi?.setVideoGeometry(geometry) },
         showStage = { stage, attention, step ->
             setStage(stage, attention = attention, step = step)

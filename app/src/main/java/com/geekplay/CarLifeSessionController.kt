@@ -40,6 +40,7 @@ internal enum class CarLifeSessionEndDisposition {
 internal interface CarLifeSessionControllerObserver {
     fun onSessionAttached(displaySize: DisplaySize) = Unit
     fun onSessionEnded(disposition: CarLifeSessionEndDisposition) = Unit
+    fun onHostUiRequested() = Unit
     fun onTransportError(error: CarLifeFailure) = Unit
     fun onDebugLog(message: String) = Unit
     fun onStatus(status: CarLifeStatus) = Unit
@@ -311,6 +312,12 @@ internal class CarLifeSessionController(
             override fun onTransportError(error: CarLifeFailure) {
                 postIfCurrent(generation) {
                     observer.onTransportError(error)
+                }
+            }
+
+            override fun onHostUiRequested() {
+                postIfCurrent(generation) {
+                    observer.onHostUiRequested()
                 }
             }
 

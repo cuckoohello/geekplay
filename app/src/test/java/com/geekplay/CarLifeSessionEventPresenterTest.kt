@@ -1,5 +1,6 @@
 package com.geekplay
 
+import android.content.Intent
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeStatus
@@ -24,6 +25,7 @@ class CarLifeSessionEventPresenterTest {
     private val attached = mutableListOf<DisplaySize>()
     private val failures = mutableListOf<CarLifeFailure>()
     private val logs = mutableListOf<String>()
+    private val activities = mutableListOf<Intent>()
     private val geometries = mutableListOf<HostVideoGeometry>()
     private val stages = mutableListOf<Triple<String, Boolean, HostConnectionStep?>>()
     private var recoveryHandoffs = 0
@@ -106,6 +108,18 @@ class CarLifeSessionEventPresenterTest {
         assertEquals(1, renders)
     }
 
+    @Test
+    fun hostUiRequestLaunchesTheSystemHomeScreen() {
+        val presenter = presenter()
+
+        presenter.onHostUiRequested()
+
+        assertEquals(Intent.ACTION_MAIN, activities.single().action)
+        assertTrue(activities.single().categories.orEmpty().contains(Intent.CATEGORY_HOME))
+        assertTrue(activities.single().flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals(listOf("CarLife requested the Android home screen"), logs)
+    }
+
     private fun presenter() = CarLifeSessionEventPresenter(
         statusPresenter = CarLifeStatusPresenter(context),
         connectionPresenter = connection,
@@ -114,6 +128,7 @@ class CarLifeSessionEventPresenterTest {
         shouldPresentStoppedSession = { presentStopped },
         onFailure = failures::add,
         log = logs::add,
+        startActivity = activities::add,
         showVideoGeometry = geometries::add,
         showStage = { stage, attention, step -> stages += Triple(stage, attention, step) },
         render = { renders += 1 },

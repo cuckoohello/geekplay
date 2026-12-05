@@ -1,5 +1,6 @@
 package com.geekplay
 
+import android.content.Intent
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeStatus
 import com.geekplay.ui.host.HostConnectionStep
@@ -21,6 +22,7 @@ internal class CarLifeSessionEventPresenter(
     private val shouldPresentStoppedSession: () -> Boolean,
     private val onFailure: (CarLifeFailure) -> Unit,
     private val log: (String) -> Unit,
+    private val startActivity: (Intent) -> Unit,
     private val showVideoGeometry: (HostVideoGeometry) -> Unit,
     private val showStage: (String, Boolean, HostConnectionStep?) -> Unit,
     private val render: () -> Unit,
@@ -49,6 +51,15 @@ internal class CarLifeSessionEventPresenter(
 
     override fun onTransportError(error: CarLifeFailure) {
         onFailure(error)
+    }
+
+    override fun onHostUiRequested() {
+        log("CarLife requested the Android home screen")
+        startActivity(
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     override fun onDebugLog(message: String) {
