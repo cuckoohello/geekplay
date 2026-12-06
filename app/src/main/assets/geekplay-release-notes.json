@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.4",
+      "releaseNotes": {
+        "en": "- Head-unit checks show local connection conditions, the last failure, and current session details. Redacted logs can be saved, shared, or downloaded over the local network.\n- Preview audio channels for three seconds before saving, check the microphone, and learn steering-wheel buttons. CarPlay can test smoothness during live projection.\n- Manually select bonded Bluetooth devices even when they are absent from discovery. Improve E01 matching, hotspot guidance, and CarLife authentication compatibility.\n- Low-frequency usage statistics can be turned off in Settings > System > About > Acknowledgements and licenses.",
+        "zh-CN": "- 新增车机检查，查看连接条件、上次失败原因和当前会话。脱敏日志可本地保存、分享或同网扫码下载。\n- 配置车机支持声道试听 3 秒后确认、麦克风检查和方控学习。CarPlay 投屏中可测试流畅度。\n- 已配对设备即使未出现在蓝牙搜索结果里，也能手动选择；改善 E01 识别、热点指引和 CarLife 鉴权兼容性。\n- 低频使用统计可在「设置 → 系统 → 关于 → 鸣谢与许可证」关闭。"
+      }
+    },
+    {
       "versionName": "0.9.3",
       "releaseNotes": {
         "en": "- Navigation audio has three modes: don't lower, software duck, and hardware duck. E01 defaults to hardware duck; other Android head units can use software duck. CarPlay steering-wheel Siri, wireless microphone, and audio recovery after decoder failures are fixed.\n- Video is paced to the display refresh, audio threads survive decoder failures, and each screen stream keeps at most 8 MB of video buffers.\n- Settings can export a redacted session log with head-unit facts.\n- Wireless auto-connect rows explain why a saved device is unavailable.",

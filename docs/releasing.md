@@ -47,6 +47,10 @@ Workflow: `.github/workflows/release.yml`. Its `release` environment reuses:
 - Publication secret: `GITEE_ACCESS_TOKEN`.
 - Repository variables: `GITEE_OWNER`, `GITEE_REPO`, `GITEE_TARGET_COMMITISH`,
   `ANDROID_SIGNING_CERT_SHA256`.
+- Optional `release` environment variables: `GEEKPLAY_USAGE_STATISTICS_URL`
+  (`https://<host>/v1/usage`) and `GEEKPLAY_DIAGNOSTIC_REPORT_URL`
+  (`https://<host>/v1/diagnostics`). Leave either unset to disable that feature.
+  Address changes apply only to newly built APKs.
 
 The Gitee API URL must match the client's update source in
 `AppUpdateManager`. Do not rename or copy secrets into repository files. Source
