@@ -25,25 +25,45 @@ internal fun AudioOutputRole.label(context: Context): String = context.getString
 private class HostAudioChannelGrid(
     private val controls: HostSettingsControls,
     context: Context,
-    columns: Int,
     select: (Int) -> Unit,
 ) : LinearLayout(context) {
     private val buttons = linkedMapOf<Int, Button>()
     private var markers: Pair<Int?, Int?>? = null
+    private var columns = 0
 
     init {
         orientation = VERTICAL
+        for (number in MIN_AUDIO_OUTPUT_CHANNEL..MAX_AUDIO_OUTPUT_CHANNEL) {
+            buttons[number] = controls.action(number.toString()) { select(number) }.apply {
+                minWidth = 0
+                minimumWidth = 0
+                minimumHeight = context.dp(48)
+                setPadding(context.dp(3), paddingTop, context.dp(3), paddingBottom)
+            }
+        }
+        arrangeColumns(5)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            val gap = context.dp(6)
+            val minimumCell = maxOf(context.dp(48), buttons.values.maxOf { it.hostRequiredWidth() })
+            val available = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
+            arrangeColumns(((available + gap) / (minimumCell + gap)).coerceIn(1, 10))
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun arrangeColumns(columns: Int) {
+        if (this.columns == columns) return
+        this.columns = columns
+        buttons.values.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        removeAllViews()
         for (start in MIN_AUDIO_OUTPUT_CHANNEL..MAX_AUDIO_OUTPUT_CHANNEL step columns) {
             addView(LinearLayout(context).apply {
                 isBaselineAligned = false
-                for (number in start until minOf(start + columns, MAX_AUDIO_OUTPUT_CHANNEL + 1)) {
-                    val button = controls.action(number.toString()) { select(number) }.apply {
-                        minWidth = 0
-                        minimumWidth = 0
-                        setPadding(context.dp(3), paddingTop, context.dp(3), paddingBottom)
-                    }
-                    buttons[number] = button
-                    addView(button, LayoutParams(0, context.dp(controls.metrics.actionHeightDp), 1f).apply {
+                for (number in start until start + columns) {
+                    addView(buttons[number] ?: View(context), LayoutParams(0, -2, 1f).apply {
                         if (number != start) marginStart = context.dp(6)
                     })
                 }
@@ -96,12 +116,7 @@ class HostAudioChannelPicker internal constructor(
 
     private val guided = onConfirm != null
     private val dialog: AlertDialog
-    private val dialogWidth = minOf(context.dp(if (guided) 650 else (1080 * controls.metrics.scale).toInt()),
-        context.resources.displayMetrics.widthPixels - context.dp(48))
-    private val wideGrid = if (guided) dialogWidth >= context.dp(650)
-        else context.resources.displayMetrics.widthPixels >= context.dp(900)
-    private val grid = HostAudioChannelGrid(controls, context,
-        if (wideGrid) 10 else 5, onSelect)
+    private val grid = HostAudioChannelGrid(controls, context, onSelect)
     private val current = controls.text("", controls.metrics.noteSizeSp, controls.palette.secondaryText)
     private val status = controls.text("", controls.metrics.noteSizeSp, controls.palette.secondaryText, bold = guided).apply {
         if (guided) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -129,18 +144,19 @@ class HostAudioChannelPicker internal constructor(
     }
 
     init {
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(context.dp(24), context.dp(12), context.dp(24), 0)
+            val title = if (guided) R.string.host_audio_channel_preview_title else R.string.host_audio_channel_picker_title
+            addView(controls.text(context.getString(title, role.label(context)), controls.metrics.sectionTitleSizeSp, controls.palette.primaryText, bold = true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(hostSettingsIconButton(context, android.R.drawable.ic_menu_close_clear_cancel,
+                context.getString(R.string.host_audio_channel_close), controls.palette, ::close),
+                LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+        }
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(24), context.dp(12), context.dp(24), context.dp(16))
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                val title = if (guided) R.string.host_audio_channel_preview_title else R.string.host_audio_channel_picker_title
-                addView(controls.text(context.getString(title, role.label(context)), controls.metrics.sectionTitleSizeSp, controls.palette.primaryText, bold = true),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(hostSettingsIconButton(context, android.R.drawable.ic_menu_close_clear_cancel,
-                    context.getString(R.string.host_audio_channel_close), controls.palette, ::close),
-                    LinearLayout.LayoutParams(context.dp(44), context.dp(44)))
-            })
+            setPadding(context.dp(24), 0, context.dp(24), context.dp(16))
             addView(current)
             if (guided) {
                 instruction.setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
@@ -155,10 +171,11 @@ class HostAudioChannelPicker internal constructor(
             }
         }
         val scroll = ScrollView(context).apply { addView(content) }
-        val body = if (confirm == null) scroll else LinearLayout(context).apply {
+        val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            addView(header, LinearLayout.LayoutParams(-1, -2))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(LinearLayout(context).apply {
+            if (confirm != null) addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(context.dp(24), 0, context.dp(24), context.dp(16))
                 addView(hostSettingsDivider(context, controls.palette.outline), LinearLayout.LayoutParams(-1, context.dp(1)))
@@ -188,7 +205,8 @@ class HostAudioChannelPicker internal constructor(
 
     fun show() {
         dialog.show()
-        dialog.window?.setLayout(dialogWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val maximum = if (guided) 650 else (1080 * controls.metrics.scale).toInt()
+        dialog.fitHostWindowWidth(context, maximum, 48)
     }
 
     internal fun refresh(state: HostSettingsUiState) {

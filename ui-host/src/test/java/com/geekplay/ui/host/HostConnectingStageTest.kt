@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProjectionProblem
@@ -12,7 +13,6 @@ import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.RequiredUserAction
 import com.geekplay.ui.geekplay.GeekPlayWaitingUi
-import com.geekplay.ui.geekplay.geekPlayHostPalette
 import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +53,60 @@ class HostConnectingStageTest {
         )
         assertFalse("an attempt must not compete with the idle wired path",
             waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+        waiting.close()
+    }
+
+    @Test
+    fun rotationRecoveryUsesTheSameBottomActionAndReportsWhenItIsWaitingForAFrame() {
+        val waiting = home(640, 360)
+        val connecting = state(HostConnectionPhase.CONNECTING, HostConnectionStep.NETWORK)
+        fun show(value: String) = waiting.view.descendants().filterIsInstance<TextView>().single {
+            it.effectivelyVisible() && it.text == value
+        }
+        for ((width, height) in listOf(640 to 360, 360 to 640)) {
+            waiting.render(connecting.copy(connection = connecting.connection.copy(
+                displayRecovery = HostDisplayRecoveryStage.RECONNECTING,
+            )))
+            waiting.view.layoutAt(width, height)
+            assertTrue(stageLabels(waiting.view).isEmpty())
+            assertTrue(waiting.view.descendants().filterIsInstance<ProgressBar>().single { it.effectivelyVisible() }.isIndeterminate)
+            show(context.getString(if (width > height) R.string.host_display_landscape else R.string.host_display_portrait))
+            val cancel = show(context.getString(R.string.host_ui_cancel_connection)).boundsIn(waiting.view)
+            assertEquals(height - 28, cancel.bottom)
+
+            waiting.render(connecting.copy(connection = connecting.connection.copy(
+                displayRecovery = HostDisplayRecoveryStage.WAITING_FOR_FRAME,
+            )))
+            waiting.view.layoutAt(width, height)
+            show(context.getString(R.string.host_display_waiting_frame))
+            assertEquals(cancel, show(context.getString(R.string.host_ui_cancel_connection)).boundsIn(waiting.view))
+        }
+        waiting.close()
+    }
+
+    @Test
+    fun rotationFailureStopsProgressAndOffersRetryAndDiagnostics() {
+        var retries = 0
+        var checks = 0
+        val waiting = HostConnectionHomeUi(
+            context = context, productDisplayName = "GeekPlay", palette = geekPlayHostPalette(dark = true),
+            onOpenSettings = {}, onRetryConnection = { retries++ }, onConnectionCommand = {},
+            onOpenHeadUnitCheck = { checks++ },
+        )
+        val failure = state(HostConnectionPhase.FAILED, null, needsAttention = true)
+        waiting.render(failure.copy(connection = failure.connection.copy(
+            displayRecovery = HostDisplayRecoveryStage.FAILED,
+            detail = context.getString(R.string.host_display_frame_timeout),
+        )))
+        waiting.view.layoutAt(360, 640)
+        val texts = waiting.view.descendants().filterIsInstance<TextView>().filter { it.effectivelyVisible() }.toList()
+        assertTrue(texts.any { it.text == context.getString(R.string.host_display_recovery_failed) })
+        assertTrue(texts.any { it.text == context.getString(R.string.host_display_frame_timeout) })
+        assertTrue(waiting.view.descendants().filterIsInstance<ProgressBar>().none { it.effectivelyVisible() })
+        texts.single { it.text == context.getString(R.string.host_ui_retry_connection) }.performClick()
+        diagnosticActions(waiting.view).single().performClick()
+        assertEquals(1, retries)
+        assertEquals(1, checks)
         waiting.close()
     }
 

@@ -37,7 +37,7 @@ data class HostUiVisibility(
             val modalOpen = state.settingsOpen || state.safeAreaEditorOpen
             return HostUiVisibility(
                 gestureLayer = state.showsProjection,
-                logs = state.debugLogsEnabled && !modalOpen,
+                logs = state.debugLogsEnabled && !modalOpen && state.connection.displayRecovery == null,
                 stage = !modalOpen && !state.showsProjection,
                 returnButton = state.showsProjection &&
                     state.returnMethod == com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,

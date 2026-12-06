@@ -100,6 +100,7 @@ fun Spinner.bindHostProtocolDropdown(
                     0,
                 )
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             setBackgroundColor(
                 if (selectedView) Color.TRANSPARENT else palette.surfaceElevated,

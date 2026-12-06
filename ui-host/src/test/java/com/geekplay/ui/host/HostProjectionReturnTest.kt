@@ -86,9 +86,10 @@ class HostProjectionReturnTest {
     }
 
     @Test
-    fun enlargedButtonAndIconStayClearOfTheMutedNoticeAndCaptureTheirNewTouchArea() {
+    fun returnButtonScalesToCompactWindowsWhileKeepingItsTouchArea() {
         for (protocol in listOf("carplay", "carlife")) {
-            for ((width, height) in listOf(1920 to 720, 360 to 640)) {
+            for ((width, height, plate) in listOf(Triple(1920, 720, 64), Triple(1000, 560, 56),
+                Triple(640, 360, 36), Triple(360, 640, 36))) {
                 val connected = state.copy(
                     projection = testProjectionSettings(selectedProtocol = ProtocolId(protocol)),
                     mediaMuted = true,
@@ -98,24 +99,30 @@ class HostProjectionReturnTest {
                 send(MotionEvent.ACTION_UP, listOf(width / 2f to height / 2f))
                 render(connected, width, height)
                 val button = button()
+                val hitSize = maxOf(48, plate)
+                val iconSize = maxOf(20, plate / 2).toFloat()
+                val inset = (hitSize - plate) / 2
                 assertTrue(button.isShown)
-                assertEquals(64, button.width)
-                assertEquals(64, button.height)
+                assertEquals(hitSize, button.width)
+                assertEquals(hitSize, button.height)
                 assertEquals(width - 16, button.right)
                 assertEquals(height - 16, button.bottom)
+                val backgroundInset = android.graphics.Rect()
+                button.background.getPadding(backgroundInset)
+                assertEquals(android.graphics.Rect(inset, inset, inset, inset), backgroundInset)
                 val icon = RectF(button.drawable.bounds)
                 button.imageMatrix.mapRect(icon)
-                assertEquals(32f, icon.width(), 0.01f)
-                assertEquals(32f, icon.height(), 0.01f)
+                assertEquals(iconSize, icon.width(), 0.01f)
+                assertEquals(iconSize, icon.height(), 0.01f)
                 val notice = shell.root.descendants().filterIsInstance<TextView>().single { it.isShown }
                 assertTrue(notice.right + 16 <= button.left)
 
                 delivered.clear()
                 val before = returns
-                val newlyCoveredPoint = listOf(button.left + 4f to button.top + 4f)
-                send(MotionEvent.ACTION_DOWN, newlyCoveredPoint)
-                send(MotionEvent.ACTION_UP, newlyCoveredPoint)
-                assertEquals(before + 1, returns)
+                val hitCorner = listOf(button.left + 4f to button.top + 4f)
+                send(MotionEvent.ACTION_DOWN, hitCorner)
+                send(MotionEvent.ACTION_UP, hitCorner)
+                assertEquals("$protocol ${width}x$height, forwarded touches $delivered", before + 1, returns)
                 assertEquals(0, settingsRequests)
                 assertTrue(delivered.isEmpty())
             }

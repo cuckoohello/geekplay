@@ -3,6 +3,7 @@ package com.geekplay
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Handler
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -26,6 +27,7 @@ import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionCommand
 import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostConnectionUiState
+import com.geekplay.ui.host.HostDisplayRecoveryStage
 import com.geekplay.ui.host.HostOriginalHotspot
 import com.geekplay.ui.host.HostProtocolSettingsUiState
 import com.geekplay.ui.host.HostSettingsCommand
@@ -624,6 +626,72 @@ internal class HostStore(
     private var appliedSystemBars: HostSystemBarsVisibility? = null
     private var projectionVisible = false
     private var connectionStatusOpen = false
+    private val displayRecovery = HostDisplayRecovery()
+    private val displayRecoveryHandler = Handler(activity.mainLooper)
+    private var displayRecoveryRender: (() -> Unit)? = null
+    private var displayRecoveryStreamReady: (() -> Boolean)? = null
+    private val refreshDisplayRecovery = Runnable { displayRecoveryRender?.invoke() }
+
+    val displayRecoveryFailed: Boolean get() = displayRecovery.stage == HostDisplayRecoveryStage.FAILED
+
+    fun beginDisplayRecovery(render: () -> Unit, startedAtNanos: Long = System.nanoTime(), streamReady: () -> Boolean) {
+        if ((!projectionVisible || headUnitCheckOpen) && displayRecovery.stage == null) return
+        displayRecoveryHandler.removeCallbacks(refreshDisplayRecovery)
+        displayRecoveryRender = render
+        displayRecoveryStreamReady = streamReady
+        displayRecovery.start(startedAtNanos)
+    }
+
+    fun retryDisplayRecovery() = displayRecovery.start()
+
+    private fun clearDisplayRecovery() {
+        displayRecovery.clear()
+        displayRecoveryHandler.removeCallbacks(refreshDisplayRecovery)
+        displayRecoveryRender = null
+        displayRecoveryStreamReady = null
+    }
+
+    private fun withDisplayRecovery(connection: HostConnectionUiState): HostConnectionUiState {
+        if (displayRecovery.stage == null) return connection
+        if (projectionApplication.userDisconnected || connection.requiredSetupAction != null) {
+            clearDisplayRecovery()
+            return connection
+        }
+        val streamReady = connection.phase == HostConnectionPhase.CONNECTED &&
+            displayRecoveryStreamReady?.invoke() == true
+        val firstFrame = if (streamReady && !displayRecoveryFailed) delegate?.mediaEvidence()?.firstFrameRenderedAtNanos else null
+        displayRecovery.observe(connection.phase == HostConnectionPhase.FAILED, streamReady, firstFrame)
+        val recoveryStage = displayRecovery.stage ?: run {
+            clearDisplayRecovery()
+            return connection
+        }
+        displayRecoveryHandler.removeCallbacks(refreshDisplayRecovery)
+        if (!displayRecoveryFailed) {
+            // Only sample decoder evidence while a restarted stream is waiting for its first frame.
+            displayRecoveryHandler.postDelayed(refreshDisplayRecovery, if (streamReady) 100L else 1_000L)
+        }
+        val failureDetail = when (displayRecovery.failure) {
+            HostDisplayRecovery.Failure.CONNECTION -> connection.status.takeIf { it.isNotBlank() }
+            HostDisplayRecovery.Failure.CONNECTION_TIMEOUT -> activity.getString(com.geekplay.ui.host.R.string.host_display_reconnect_timeout)
+            HostDisplayRecovery.Failure.FRAME_TIMEOUT -> activity.getString(com.geekplay.ui.host.R.string.host_display_frame_timeout)
+            null -> null
+        }
+        return connection.copy(
+            phase = if (displayRecoveryFailed) HostConnectionPhase.FAILED else HostConnectionPhase.CONNECTING,
+            failedMethod = if (displayRecoveryFailed) {
+                connection.failedMethod ?: connection.activeMethod ?: settings.draftProduct.projection.methodKeyFor(protocolId)
+            } else null,
+            status = failureDetail ?: connection.status,
+            detail = failureDetail.orEmpty(),
+            retryAvailable = displayRecoveryFailed && connection.phase != HostConnectionPhase.STOPPING &&
+                projectionApplication.phase != ProjectionPhase.RECOVERING,
+            connectEnabled = connection.connectEnabled && displayRecoveryFailed,
+            disconnectEnabled = true,
+            step = null,
+            returnToProjectionEnabled = false,
+            displayRecovery = recoveryStage,
+        )
+    }
 
     fun setConnectionStatusOpen(open: Boolean): Boolean {
         if (connectionStatusOpen == open || (open && (!projectionVisible || settings.isEditing))) return false
@@ -649,15 +717,19 @@ internal class HostStore(
         if (mountedHostUi == null) return
         val current = state()
         if (current.connection.connectEnabled) connectionStatusOpen = false
-        val snapshot = current.copy(appUpdate = appUpdateUiState(), connectionStatusOpen = connectionStatusOpen)
+        val snapshot = current.copy(
+            appUpdate = appUpdateUiState(),
+            connectionStatusOpen = connectionStatusOpen,
+        )
         if (!canCalibrateHeadUnit() && headUnitSetup.isInitialized()) headUnitSetup.value.dismiss()
-        observeConnectionForCheck(snapshot.connection)
-        projectionVisible = snapshot.showsProjection
+        val displayState = snapshot.copy(connection = withDisplayRecovery(snapshot.connection))
+        observeConnectionForCheck(displayState.connection)
+        projectionVisible = displayState.showsProjection
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
-        uiMountController.render(snapshot, settings.draftProduct.host.appearance)
-        mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen)
+        uiMountController.render(displayState, settings.draftProduct.host.appearance)
+        mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen && displayRecovery.stage == null)
         applySystemBars(force = false)
-        if (foreground && !headUnitCheckOpen && !snapshot.settingsOpen && snapshot.connection.phase == HostConnectionPhase.IDLE &&
+        if (foreground && !headUnitCheckOpen && !snapshot.settingsOpen && displayState.connection.phase == HostConnectionPhase.IDLE &&
             projectionApplication.phase == ProjectionPhase.IDLE && delegate?.connectionPending != true
         ) {
             @Suppress("DEPRECATION")
@@ -774,7 +846,8 @@ internal class HostStore(
     private fun applySystemBars(force: Boolean) {
         val host = settings.draftProduct.host
         val visibility = resolveHostSystemBarsVisibility(
-            projectionVisible = projectionVisible && !settings.isEditing && !connectionStatusOpen,
+            projectionVisible = (projectionVisible || displayRecovery.stage != null) &&
+                !settings.isEditing && !connectionStatusOpen,
             configuredHideTopBar = host.hideTopBar,
             configuredHideBottomBar = host.hideBottomBar,
         )
@@ -1153,6 +1226,7 @@ internal class HostStore(
     }
 
     override fun close() {
+        clearDisplayRecovery()
         if (headUnitSetup.isInitialized()) headUnitSetup.value.close()
         headUnitCheck.close()
         stopMicrophoneTest()

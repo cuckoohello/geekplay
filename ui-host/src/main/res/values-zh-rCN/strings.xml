@@ -214,6 +214,14 @@
     <string name="host_ui_disconnect_title">正在断开连接</string>
     <string name="host_ui_disconnecting_help">正在结束连接，请稍候。</string>
     <string name="host_ui_connection_waiting_help">正在建立投屏连接，请稍候。</string>
+    <string name="host_display_reconnecting">正在重新连接 %1$s</string>
+    <string name="host_display_landscape">已切换到横屏，画面恢复后自动返回投屏</string>
+    <string name="host_display_portrait">已切换到竖屏，画面恢复后自动返回投屏</string>
+    <string name="host_display_waiting_frame">正在恢复投屏画面</string>
+    <string name="host_display_waiting_frame_help">连接已恢复，正在等待画面</string>
+    <string name="host_display_recovery_failed">未能恢复投屏</string>
+    <string name="host_display_reconnect_timeout">切换屏幕后，重新连接超时</string>
+    <string name="host_display_frame_timeout">已重新连接，但未及时收到新画面</string>
     <string name="host_ui_open_wifi_settings">打开 Wi-Fi 设置</string>
     <string name="host_ui_wifi_direct_prerequisite_help">开启后将继续连接，无需连接路由器</string>
     <string name="host_ui_open_hotspot_settings">打开热点设置</string>

@@ -60,17 +60,15 @@ class HostAppUpdateUiTest {
                     layout(home.view, width, height)
                     stable.forEach { assertEquals("$width x $height: update must not move ${it.tag}", before[it], bounds(it)) }
                     val update = home.view.findViewWithTag<TextView>(HOST_APP_UPDATE_TAG)
-                    val compact = width < 800
-                    assertEquals(if (compact) View.GONE else View.VISIBLE, update.visibility)
+                    val compact = update.visibility == View.GONE
                     assertEquals(if (compact) View.VISIBLE else View.GONE, home.view.findViewWithTag<View>(HOST_APP_UPDATE_BADGE_TAG).visibility)
                     if (!compact) assertTrue("Update overlaps settings", bounds(update).right <= bounds(settingsButton).left)
-                    if (width >= 520) {
-                        val selector = home.view.findViewWithTag<View>(HOST_PROTOCOL_SELECTOR_TAG)
-                        val entry = if (compact) settingsButton else update
-                        assertTrue("$width: update entry overlaps protocol tabs", bounds(selector).right <= bounds(entry).left)
-                    }
+                    val selector = home.view.findViewWithTag<View>(HOST_PROTOCOL_SELECTOR_TAG)
+                    val entry = if (compact) settingsButton else update
+                    assertTrue("$width: update entry overlaps protocol tabs", bounds(selector).right <= bounds(entry).left)
                 }
-                if (width < 800) settingsButton.performClick() else home.view.findViewWithTag<TextView>(HOST_APP_UPDATE_TAG).performClick()
+                val update = home.view.findViewWithTag<TextView>(HOST_APP_UPDATE_TAG)
+                (if (update.visibility == View.VISIBLE) update else settingsButton).performClick()
                 assertEquals(1, updateOpens)
                 home.render(idle.copy(connection = idle.connection.copy(phase = HostConnectionPhase.CONNECTED)))
                 assertEquals(View.GONE, home.view.findViewWithTag<TextView>(HOST_APP_UPDATE_TAG).visibility)

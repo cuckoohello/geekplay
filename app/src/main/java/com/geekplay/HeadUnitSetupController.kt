@@ -131,7 +131,16 @@ internal class HeadUnitSetupController(
 
     fun configurationChanged() {
         if (view == null) return
-        stopTools()
+        if (soundPicker == null) {
+            stopTools()
+        } else {
+            val playing = soundPreview as? SoundPreview.Playing
+            if (playing != null) {
+                stopSound()
+                soundPreview = SoundPreview.Unavailable(playing.channel, R.string.setup_sound_interrupted)
+                renderSoundPicker()
+            }
+        }
         view?.post { render() }
     }
 

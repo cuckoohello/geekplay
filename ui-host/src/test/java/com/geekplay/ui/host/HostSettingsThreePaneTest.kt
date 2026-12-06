@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Three-pane settings behaviour on a head-unit sized window.
@@ -199,6 +200,26 @@ class HostSettingsThreePaneTest {
             assertTrue("close action outside ${rail.width}px rail: $bounds", bounds.left >= 0 && bounds.right <= rail.width)
             assertTrue(close.width >= 44 && close.height >= 44)
             assertTrue(close.isClickable && close.isFocusable)
+            settings.close()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theReturnHeaderOnlyShowsItsTitleWhenTheWholeTitleFits() {
+        for ((width, height, showTitle) in listOf(Triple(576, 996, false), Triple(1024, 548, false), Triple(1920, 720, true))) {
+            val settings = create(width = width, height = height)
+            settings.view.layoutAt(width, height)
+            val back = settings.view.findViewById<ViewGroup>(R.id.host_settings_back)
+            val label = back.descendants().filterIsInstance<TextView>().singleOrNull { it.visibility == View.VISIBLE }
+            assertEquals("$width x $height: only a complete title belongs in the rail", showTitle, label != null)
+            assertEquals(context.getString(R.string.host_settings_return_previous), back.contentDescription)
+            assertTrue(back.width >= 44 && back.height >= 44 && back.isClickable)
+            if (label != null) {
+                assertEquals(1, label.lineCount)
+                assertEquals(0, label.layout.getEllipsisCount(0))
+            }
             settings.close()
         }
     }

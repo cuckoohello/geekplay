@@ -1,6 +1,7 @@
 package com.geekplay.ui.host
 
 import android.content.Context
+import android.text.Layout
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -16,38 +17,62 @@ fun hostConnectionStageBlock(
     palette: HostSettingsPalette,
     stages: List<HostConnectionStage>,
     labelSizeSp: Float,
-): View = LinearLayout(context).apply {
-    gravity = Gravity.CENTER
-    stages.forEach { stage ->
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            val color = when (stage.state) {
-                HostConnectionStage.State.DONE, HostConnectionStage.State.ACTIVE -> palette.accent
-                HostConnectionStage.State.FAILED -> palette.danger
-                HostConnectionStage.State.PENDING -> palette.secondaryText
-            }
-            addView(TextView(context).apply {
-                text = when (stage.state) {
-                    HostConnectionStage.State.DONE -> "✓"
-                    HostConnectionStage.State.ACTIVE -> "●"
-                    HostConnectionStage.State.FAILED -> "!"
-                    HostConnectionStage.State.PENDING -> "○"
+): View = object : LinearLayout(context) {
+    init {
+        gravity = Gravity.CENTER
+        stages.forEach { stage ->
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                val color = when (stage.state) {
+                    HostConnectionStage.State.DONE, HostConnectionStage.State.ACTIVE -> palette.accent
+                    HostConnectionStage.State.FAILED -> palette.danger
+                    HostConnectionStage.State.PENDING -> palette.secondaryText
                 }
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                textSize = labelSizeSp
-                setTextColor(color)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(context.dp(24), context.dp(32)))
-            addView(TextView(context).apply {
-                text = stage.label
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                textSize = labelSizeSp
-                setTextColor(color)
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(context).apply {
+                    text = when (stage.state) {
+                        HostConnectionStage.State.DONE -> "✓"
+                        HostConnectionStage.State.ACTIVE -> "●"
+                        HostConnectionStage.State.FAILED -> "!"
+                        HostConnectionStage.State.PENDING -> "○"
+                    }
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    textSize = labelSizeSp
+                    setTextColor(color)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(context.dp(24), context.dp(32)))
+                addView(TextView(context).apply {
+                    text = stage.label
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    textSize = labelSizeSp
+                    setTextColor(color)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val selected = stages.indexOfFirst {
+            it.state == HostConnectionStage.State.ACTIVE || it.state == HostConnectionStage.State.FAILED
+        }
+        val available = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
+        val widest = stages.indices.maxOfOrNull { index ->
+            val row = getChildAt(index) as LinearLayout
+            val label = row.getChildAt(1) as TextView
+            context.dp(32) + kotlin.math.ceil(Layout.getDesiredWidth(stages[index].label, label.paint)).toInt()
+        } ?: 0
+        val compact = selected >= 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+            widest * stages.size > available
+        for (index in stages.indices) {
+            val row = getChildAt(index) as LinearLayout
+            row.visibility = if (!compact || index == selected) VISIBLE else GONE
+            val label = row.getChildAt(1) as TextView
+            val target = if (compact && index == selected) "${index + 1}/${stages.size} · ${stages[index].label}" else stages[index].label
+            if (label.text != target) label.text = target
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
 

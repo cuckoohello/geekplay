@@ -134,6 +134,7 @@ class AndroidMediaSink(
             navigationChannel = navigation?.diagnosticChannel,
             navigationFocusHeld = navigationFocusHeld.takeIf { navigation != null },
             mediaUnderruns = media?.diagnosticUnderruns(),
+            firstFrameRenderedAtNanos = firstFrame,
         )
     }
 

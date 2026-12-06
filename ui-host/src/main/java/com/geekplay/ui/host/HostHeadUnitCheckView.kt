@@ -50,18 +50,20 @@ class HostHeadUnitCheckView(
     private var snapshot = state
     private var detailsDialog: Dialog? = null
     private val controls = HostSettingsControls(context, palette)
+    private var contentScroll: ScrollView? = null
+    private var bodySize = 16f
 
     init {
         setBackgroundColor(palette.background)
         isClickable = true
         isFocusableInTouchMode = true
-        renderContent(resources.displayMetrics.widthPixels)
+        renderContent()
     }
 
     fun render(state: HostHeadUnitCheckUiState) {
         if (snapshot == state) return
         snapshot = state
-        renderContent(width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels)
+        renderContent()
     }
 
     fun dismissDetails() {
@@ -72,17 +74,20 @@ class HostHeadUnitCheckView(
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         if (width > 0 && (width != oldWidth || height != oldHeight)) post {
-            if (this.width == width && this.height == height) renderContent(width)
+            if (this.width == width && this.height == height) renderContent()
         }
     }
 
-    private fun renderContent(width: Int) {
-        val wide = width >= context.dp(840)
-        val fullHeight = wide && height >= context.dp(650)
-        val inset = context.dp(if (wide) 36 else 18)
-        val contentWidth = minOf(width - inset * 2, context.dp(1400)).coerceAtLeast(1)
-        val titleSize = if (wide) 36f else 24f
-        val bodySize = if (wide) 22f else 16f
+    private fun renderContent() {
+        val (windowWidth, windowHeight) = context.hostVisibleWindowSize()
+        val availableWidth = width.takeIf { it > 0 } ?: windowWidth
+        val spec = context.hostLayoutSpec(availableWidth, height.takeIf { it > 0 } ?: windowHeight)
+        val inset = context.dp((spec.widthDp * .02f).toInt().coerceIn(16, 36))
+        val contentWidth = minOf(availableWidth - inset * 2, context.dp(1400)).coerceAtLeast(1)
+        val topSpace = (spec.heightDp * .05f).toInt().coerceIn(12, 40)
+        bodySize = (spec.shortSideDp / 32f).coerceIn(16f, 22f)
+        val titleSize = 24f + (bodySize - 16f) * 2
+        val scrollY = contentScroll?.scrollY ?: 0
         removeAllViews()
         val frame = column(context)
         addView(frame, LayoutParams(-1, -1))
@@ -92,87 +97,78 @@ class HostHeadUnitCheckView(
             clipToPadding = false
             setPadding(inset, 0, inset, 0)
         }
+        contentScroll = scroll
         frame.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val scrollContent = FrameLayout(context)
         scroll.addView(scrollContent, FrameLayout.LayoutParams(-1, -2))
-        val content = column(context).apply {
-            setPadding(0, context.dp(if (fullHeight) 40 else if (wide) 24 else 12), 0, context.dp(12))
-        }
+        val content = column(context).apply { setPadding(0, context.dp(topSpace), 0, context.dp(12)) }
         scrollContent.addView(content, LayoutParams(contentWidth, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        val title = controls.text(context.getString(R.string.host_check_title), titleSize, palette.primaryText, bold = true)
         val heading = column(context).apply {
-            addView(controls.text(context.getString(R.string.host_check_title), titleSize, palette.primaryText, bold = true))
-            addView(controls.text(snapshot.subtitle, bodySize, palette.secondaryText), LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = context.dp(if (fullHeight) 8 else 2)
-            })
+            addView(title)
+            addView(controls.text(snapshot.subtitle, bodySize, palette.secondaryText),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         }
+        val headerActions = buildList {
+            if (snapshot.connected) onReturnToProjection?.let { add(button(R.string.host_ui_return_to_projection, it)) }
+            else if (snapshot.local) onRefresh?.let { add(button(R.string.host_check_again, it)) }
+            if (snapshot.local) onConfigure?.let { add(button(R.string.host_check_configure, it, primary = true)) }
+        }
+        val actionsWidth = headerActions.sumOf { it.hostRequiredWidth() } + (headerActions.size - 1).coerceAtLeast(0) * context.dp(12)
+        val inlineHeader = spec.fitsLandscapeColumns(contentWidth, title.hostRequiredWidth() + context.dp(16) + actionsWidth)
         val header = LinearLayout(context).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            orientation = if (inlineHeader) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(heading, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
-            val action = when {
-                snapshot.connected -> onReturnToProjection
-                snapshot.local -> onRefresh
-                else -> null
-            }
-            val actions = buildList {
-                if (action != null) add(button(if (snapshot.connected) R.string.host_ui_return_to_projection else R.string.host_check_again, action))
-                if (snapshot.local && onConfigure != null) add(button(R.string.host_check_configure, onConfigure, primary = true))
-            }
-            if (actions.isNotEmpty()) addView(column(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                actions.forEachIndexed { index, child ->
-                    addView(child, LinearLayout.LayoutParams(-2, -2).apply {
-                        if (index > 0) marginStart = context.dp(12)
-                    })
-                }
-            }, LinearLayout.LayoutParams(-2, -2).apply { if (!wide) topMargin = context.dp(8) })
+            addView(heading, if (inlineHeader) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(16) }
+                else LinearLayout.LayoutParams(-1, -2))
+            if (headerActions.isNotEmpty()) addView(hostMeasuredActions(context, headerActions, alignment = Gravity.START),
+                LinearLayout.LayoutParams(if (inlineHeader) -2 else -1, -2).apply { if (!inlineHeader) topMargin = context.dp(8) })
         }
-        content.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(if (fullHeight) 24 else 12) })
+        content.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(12) })
         content.addView(hostSettingsDivider(context, palette.outline), LinearLayout.LayoutParams(-1, context.dp(1)))
+
+        val optimize = onOptimizeSmoothness?.takeIf { snapshot.showSmoothnessOptimization }?.let {
+            button(R.string.host_optimize_video_smoothness, it)
+        }
+        val connectionSettings = onOpenConnectionSettings?.takeIf { snapshot.showConnectionSettings }?.let {
+            button(R.string.host_check_open_settings, it, primary = true)
+        }
+        fun requiredWidth(panel: HostHeadUnitCheckPanel, action: View?): Int = maxOf(
+            context.dp(192),
+            controls.text(panel.title, bodySize + 5f, palette.primaryText, bold = true).hostRequiredWidth(),
+            action?.hostRequiredWidth() ?: 0,
+        )
+        val dividerWidth = context.dp(1)
+        val panelWidth = (contentWidth - inset * 2 - dividerWidth).coerceAtLeast(0)
+        val parallel = spec.isLandscape && panelWidth * .55f >= requiredWidth(snapshot.primary, optimize) &&
+            panelWidth * .45f >= requiredWidth(snapshot.secondary, connectionSettings)
         val body = LinearLayout(context).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            orientation = if (parallel) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             isBaselineAligned = false
         }
         content.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(16) })
+        val rowHeight = (bodySize * 2.9f).toInt().coerceIn(48, 64)
         fun panelLayout(weight: Float) =
-            if (wide) LinearLayout.LayoutParams(0, -2, weight) else LinearLayout.LayoutParams(-1, -2)
-        body.addView(panel(snapshot.primary, bodySize, wide, fullHeight).apply {
-            onOptimizeSmoothness?.takeIf { snapshot.showSmoothnessOptimization }?.let {
-                addView(button(R.string.host_optimize_video_smoothness, it), LinearLayout.LayoutParams(-2, -2).apply {
-                    topMargin = context.dp(12)
-                })
-            }
-        }, panelLayout(11f).apply {
-            if (wide) marginEnd = inset else bottomMargin = context.dp(16)
-        })
-        if (wide) body.addView(hostSettingsDivider(context, subduedOutline()), LinearLayout.LayoutParams(context.dp(1), -1))
-        body.addView(panel(snapshot.secondary, bodySize, wide, fullHeight).apply {
-            onOpenConnectionSettings?.takeIf { snapshot.showConnectionSettings }?.let {
-                addView(button(R.string.host_check_open_settings, it, primary = true), LinearLayout.LayoutParams(-2, -2).apply {
-                    topMargin = context.dp(12)
-                })
-            }
-        }, panelLayout(9f).apply { if (wide) marginStart = inset })
-        if (snapshot.footer.isNotBlank() && !(wide && snapshot.local)) content.addView(
+            if (parallel) LinearLayout.LayoutParams(0, -2, weight) else LinearLayout.LayoutParams(-1, -2)
+        body.addView(panel(snapshot.primary, bodySize, rowHeight).apply {
+            optimize?.let { addView(it, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(12) }) }
+        }, panelLayout(11f).apply { if (parallel) marginEnd = inset else bottomMargin = context.dp(16) })
+        if (parallel) body.addView(hostSettingsDivider(context, subduedOutline()), LinearLayout.LayoutParams(dividerWidth, -1))
+        body.addView(panel(snapshot.secondary, bodySize, rowHeight).apply {
+            connectionSettings?.let { addView(it, LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(12) }) }
+        }, panelLayout(9f).apply { if (parallel) marginStart = inset })
+        if (snapshot.footer.isNotBlank()) content.addView(
             controls.text(snapshot.footer, bodySize, palette.secondaryText),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) },
         )
-        if (snapshot.details.isNotEmpty() || onExport != null) frame.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, context.dp(6), 0, context.dp(if (wide) 28 else 12))
-            if (snapshot.details.isNotEmpty()) addView(button(R.string.host_check_details, ::showDetails).apply {
-                background = hostSettingsStateBackground(context, Color.TRANSPARENT, palette.surfaceElevated, Color.TRANSPARENT, 8)
-                setPadding(0, paddingTop, paddingRight, paddingBottom)
-            })
-            if (wide && snapshot.local && snapshot.footer.isNotBlank()) {
-                addView(controls.text(snapshot.footer, bodySize, palette.secondaryText),
-                    LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(16) })
-            } else {
-                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            }
-            onExport?.let { addView(button(R.string.host_check_export, it)) }
+        val footerActions = buildList {
+            if (snapshot.details.isNotEmpty()) add(button(R.string.host_check_details, ::showDetails))
+            onExport?.let { add(button(R.string.host_check_export, it)) }
+        }
+        if (footerActions.isNotEmpty()) frame.addView(hostMeasuredActions(context, footerActions).apply {
+            setPadding(0, context.dp(6), 0, context.dp((spec.heightDp * .04f).toInt().coerceIn(12, 28)))
         }, LinearLayout.LayoutParams(contentWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        if (scrollY > 0) scroll.post { scroll.scrollTo(0, scrollY) }
     }
 
     private fun backButton(bodySize: Float) = LinearLayout(context).apply {
@@ -192,12 +188,12 @@ class HostHeadUnitCheckView(
         setOnClickListener { onBack() }
     }
 
-    private fun panel(panel: HostHeadUnitCheckPanel, bodySize: Float, wide: Boolean, fullHeight: Boolean) = column(context).apply {
+    private fun panel(panel: HostHeadUnitCheckPanel, bodySize: Float, rowHeight: Int) = column(context).apply {
         addView(controls.text(panel.title, bodySize + 5f, palette.primaryText, bold = true))
         if (panel.note.isNotBlank()) addView(controls.text(panel.note, bodySize, palette.secondaryText),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(if (fullHeight) 6 else 2) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         panel.rows.forEachIndexed { index, evidence ->
-            addView(evidenceRow(context, palette, evidence, bodySize, if (fullHeight) 64 else if (wide) 58 else 48,
+            addView(evidenceRow(context, palette, evidence, bodySize, rowHeight,
                 if (evidence.label == panel.warningLabel) palette.warning else palette.secondaryText),
                 LinearLayout.LayoutParams(-1, -2).apply { if (index == 0) topMargin = context.dp(8) })
         }
@@ -205,20 +201,16 @@ class HostHeadUnitCheckView(
 
     private fun showDetails() {
         dismissDetails()
-        detailsDialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_details)) {
+        val actions = hostMeasuredActions(context, listOf(button(R.string.host_check_close, ::dismissDetails)))
+        detailsDialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_details), actions) {
             snapshot.details.forEach { addView(evidenceRow(context, palette, it, 17f, 48)) }
-            addView(button(R.string.host_check_close, ::dismissDetails))
         }
     }
 
     private fun button(text: Int, action: () -> Unit, primary: Boolean = false) =
         hostSettingsActionButton(context, context.getString(text), palette, primary = primary, onClick = action).apply {
-            if (resources.displayMetrics.widthPixels >= context.dp(840)) {
-                textSize = 20f
-                minHeight = context.dp(56)
-                minimumHeight = minHeight
-                setPadding(context.dp(22), paddingTop, context.dp(22), paddingBottom)
-            }
+            textSize = (bodySize - 1f).coerceIn(15f, 20f)
+            minimumHeight = context.dp((bodySize * 2.55f).toInt().coerceIn(48, 56))
         }
 
     private fun subduedOutline() = (palette.outline and 0x00ffffff) or 0x66000000
@@ -233,36 +225,23 @@ fun showHostCheckExport(
     onReport: (() -> Unit)? = null,
 ): Dialog {
     lateinit var dialog: Dialog
-    dialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_export)) {
-        val controls = HostSettingsControls(context, palette)
-        val roomy = context.resources.displayMetrics.widthPixels >= context.dp(580)
-        addView(controls.text(context.getString(R.string.host_check_export_summary), if (roomy) 20f else 17f, palette.secondaryText))
+    val cancel = hostSettingsActionButton(context, context.getString(android.R.string.cancel), palette) { dialog.dismiss() }
+    dialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_export), hostMeasuredActions(context, listOf(cancel))) {
+        val controls = HostSettingsControls(context, palette, metricsProvider = {
+            HostSettingsMetrics.of(0f, 0f, 0).copy(titleSizeSp = 19f, noteSizeSp = 16f)
+        })
+        addView(controls.text(context.getString(R.string.host_check_export_summary), 17f, palette.secondaryText))
         fun option(title: Int, note: Int, button: Int, primary: Boolean, action: (() -> Unit)?) {
             addView(hostSettingsDivider(context, palette.outline), LinearLayout.LayoutParams(-1, context.dp(1)))
             val control = hostSettingsActionButton(context, context.getString(button), palette, primary, onClick = {
                 dialog.dismiss()
                 action?.invoke()
-            }).apply {
-                isEnabled = action != null
-                if (roomy) {
-                    textSize = 18f
-                    minHeight = context.dp(56)
-                    minimumHeight = minHeight
-                }
-            }
-            addView(LinearLayout(context).apply {
-                orientation = if (roomy) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, context.dp(12), 0, context.dp(12))
-                addView(column(context).apply {
-                    addView(controls.text(context.getString(title), if (roomy) 21f else 19f, palette.primaryText, bold = true))
-                    addView(controls.text(context.getString(note), if (roomy) 18f else 16f, palette.secondaryText))
-                }, if (roomy) LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = context.dp(16) }
-                    else LinearLayout.LayoutParams(-1, -2))
-                if (action != null) addView(control, LinearLayout.LayoutParams(-2, -2).apply {
-                    if (!roomy) topMargin = context.dp(8)
-                })
             })
+            if (action == null) addView(column(context).apply {
+                setPadding(0, context.dp(8), 0, context.dp(8))
+                addView(controls.text(context.getString(title), 19f, palette.primaryText, bold = true))
+                addView(controls.text(context.getString(note), 16f, palette.secondaryText))
+            }) else addView(controls.settingRow(context.getString(title), hostMeasuredActions(context, listOf(control)), context.getString(note)))
         }
         addView(View(context), LinearLayout.LayoutParams(1, context.dp(16)))
         option(R.string.host_check_download_option,
@@ -277,8 +256,6 @@ fun showHostCheckExport(
         if (onDownload == null && onSave == null && onShare == null && onReport == null) {
             addView(controls.text(context.getString(R.string.host_check_no_export_target), 16f, palette.secondaryText))
         }
-        addView(hostSettingsActionButton(context, context.getString(android.R.string.cancel), palette) { dialog.dismiss() },
-            LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; topMargin = context.dp(12) })
     }
     return dialog
 }
@@ -291,37 +268,59 @@ fun showHostCheckDownload(
     otherWays: () -> Unit,
 ): Dialog {
     lateinit var dialog: Dialog
-    dialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_phone_download)) {
+    val actions = hostMeasuredActions(context, listOf(
+        hostSettingsActionButton(context, context.getString(R.string.host_check_other_ways), palette, onClick = otherWays),
+        hostSettingsActionButton(context, context.getString(R.string.host_check_close_download), palette) { dialog.dismiss() },
+    ))
+    dialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_phone_download), actions) {
         val controls = HostSettingsControls(context, palette)
-        val screenWidth = context.resources.displayMetrics.widthPixels
-        val roomy = screenWidth >= context.dp(580)
-        val qrSize = minOf(context.dp(if (roomy) 248 else 212), screenWidth - context.dp(80))
-        addView(LinearLayout(context).apply {
-            orientation = if (roomy) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(context).apply {
-                setImageBitmap(bitmap)
-                contentDescription = context.getString(R.string.host_check_download_qr)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(qrSize, qrSize).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            addView(column(context).apply {
-                addView(controls.text(context.getString(R.string.host_check_use_camera), 19f, palette.primaryText, bold = true))
-                addView(controls.text(context.getString(R.string.host_check_scan_description), 17f, palette.secondaryText))
-                addView(controls.text(context.getString(R.string.host_check_manual_address), 16f, palette.secondaryText),
-                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
-                addView(controls.text(address, 16f, palette.primaryText).apply {
-                    typeface = Typeface.MONOSPACE
-                    setTextIsSelectable(true)
-                }, LinearLayout.LayoutParams(-1, -2))
-            }, if (roomy) LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(20) }
-                else LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(10) })
+        val qr = ImageView(context).apply {
+            setImageBitmap(bitmap)
+            contentDescription = context.getString(R.string.host_check_download_qr)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val addressView = controls.text(address, 16f, palette.primaryText).apply {
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+        }
+        val instructions = column(context).apply {
+            addView(controls.text(context.getString(R.string.host_check_use_camera), 19f, palette.primaryText, bold = true))
+            addView(controls.text(context.getString(R.string.host_check_scan_description), 17f, palette.secondaryText))
+            addView(controls.text(context.getString(R.string.host_check_manual_address), 16f, palette.secondaryText),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
+            addView(addressView, LinearLayout.LayoutParams(-1, -2))
+        }
+        addView(object : LinearLayout(context) {
+            init {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(qr, LayoutParams(-2, -2))
+                addView(instructions, LayoutParams(-1, -2))
+            }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val (width, height) = context.hostVisibleWindowSize()
+                val available = MeasureSpec.getSize(widthMeasureSpec).takeIf { it > 0 }
+                    ?: (context.hostDialogWidth(690, 32) - context.dp(48)).coerceAtLeast(1)
+                val spec = context.hostLayoutSpec(width, height)
+                val qrSize = minOf(context.dp(248), (height * .52f).toInt().coerceAtLeast(context.dp(144)), available)
+                val gap = context.dp(20)
+                val inline = spec.fitsLandscapeColumns(available, qrSize + gap + maxOf(context.dp(160), addressView.hostRequiredWidth()))
+                orientation = if (inline) HORIZONTAL else VERTICAL
+                (qr.layoutParams as LayoutParams).apply {
+                    this.width = qrSize
+                    this.height = qrSize
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                (instructions.layoutParams as LayoutParams).apply {
+                    this.width = if (inline) 0 else LayoutParams.MATCH_PARENT
+                    weight = if (inline) 1f else 0f
+                    marginStart = if (inline) gap else 0
+                    topMargin = if (inline) 0 else context.dp(10)
+                    resolveLayoutDirection(layoutDirection)
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
         })
-        addView(LinearLayout(context).apply {
-            orientation = if (roomy) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.END
-            addView(hostSettingsActionButton(context, context.getString(R.string.host_check_other_ways), palette, onClick = otherWays))
-            addView(hostSettingsActionButton(context, context.getString(R.string.host_check_close_download), palette) { dialog.dismiss() })
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(16) })
     }
     return dialog
 }
@@ -330,21 +329,26 @@ internal fun showHostCheckDialog(
     context: Context,
     palette: HostSettingsPalette,
     title: String,
+    footer: View? = null,
     build: LinearLayout.() -> Unit,
 ): Dialog {
-    val content = column(context).apply {
+    val panel = column(context).apply {
         setPadding(context.dp(24), context.dp(20), context.dp(24), context.dp(20))
         background = hostRoundedBackground(context, palette.surface, 8, palette.outline)
-        addView(hostSettingsTitle(context, title, palette.primaryText, 24f))
-        addView(View(context), LinearLayout.LayoutParams(1, context.dp(12)))
-        build()
+        val content = column(context).apply {
+            addView(hostSettingsTitle(context, title, palette.primaryText, 24f))
+            addView(View(context), LinearLayout.LayoutParams(1, context.dp(12)))
+            build()
+        }
+        addView(ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (footer != null) addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(12) })
     }
     return Dialog(context).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        setContentView(ScrollView(context).apply { addView(content) })
+        setContentView(panel)
         window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         show()
-        window?.setLayout(minOf(context.dp(690), context.resources.displayMetrics.widthPixels - context.dp(32)), -2)
+        fitHostWindowWidth(context, 690, 32)
     }
 }
 

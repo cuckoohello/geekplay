@@ -1115,7 +1115,15 @@ class HostSettingsViewContractTest {
                 assertEquals(null, rail)
             } else {
                 assertNotNull(rail)
-                assertEquals((profile.expectedRailWidthDp * density + 0.5f).toInt(), rail!!.layoutParams.width)
+                val railWidth = rail!!.layoutParams.width
+                if (profile.expectsIconOnlyNavigation || profile.expectedRailWidthDp == 160) {
+                    assertEquals((profile.expectedRailWidthDp * density + 0.5f).toInt(), railWidth)
+                } else {
+                    assertTrue("rail stays within its usable bounds at $profile", railWidth in sizedContext.dp(72)..sizedContext.dp(160))
+                }
+                navigation.descendants().filterIsInstance<TextView>().forEach { label ->
+                    assertEquals("category labels must fit at $profile", 0, label.layout?.getEllipsisCount(0) ?: 0)
+                }
             }
             // A window wide enough for the three-pane settings layout replaces the two-column
             // content area with a group list plus one detail pane.

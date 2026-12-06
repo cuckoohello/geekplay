@@ -119,6 +119,26 @@ class HeadUnitCheckReportTest {
     }
 
     @Test
+    @Config(qualifiers = "zh-rCN-w598dp-h360dp-land-xxhdpi")
+    fun landscapeCheckUsesTwoPanelsWhenTheActualPhoneWindowCanFitThem() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val screen = report(activity, HostConnectionUiState()).screen
+        val page = HostHeadUnitCheckView(activity, geekPlayHostPalette(dark = true), screen, onBack = {}, onExport = {})
+        activity.setContentView(page)
+        repeat(2) {
+            page.measure(View.MeasureSpec.makeMeasureSpec(1793, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, 1793, 1080)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val left = page.viewsWithText(screen.primary.title).single().parent as View
+        val right = page.viewsWithText(screen.secondary.title).single().parent as View
+        assertEquals(left.top, right.top)
+        assertTrue(left.right < right.left)
+        assertTrue(page.viewsWithText(activity.getString(HostR.string.host_check_export)).isNotEmpty())
+    }
+
+    @Test
     fun phoneDownloadDialogShowsTheSameAddressInTheQrCodeAndAsText() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val address = "http://192.168.0.12:41234/a2b3c"

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.view.Gravity
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -192,7 +193,25 @@ abstract class BaseHostUiShell(
             if (currentVideoSurface === holder.surface) clearVideoSurface()
         }
     }
-    private val chromeHost = FrameLayout(context)
+    private var returnPlateSizeDp = MAX_RETURN_PLATE_DP
+    private var renderedReturnPlateSizeDp = 0
+    private val chromeHost = object : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val height = MeasureSpec.getSize(heightMeasureSpec)
+            if (width > 0 && height > 0) {
+                val visibleVideo = videoContentBounds?.let(::RectF)?.takeIf { it.intersect(0f, 0f, width.toFloat(), height.toFloat()) }
+                val spec = context.hostLayoutSpec(visibleVideo?.width()?.roundToInt() ?: width,
+                    visibleVideo?.height()?.roundToInt() ?: height)
+                val plateSize = (spec.shortSideDp * .10f).roundToInt().coerceIn(MIN_RETURN_PLATE_DP, MAX_RETURN_PLATE_DP)
+                if (plateSize != returnPlateSizeDp) {
+                    returnPlateSizeDp = plateSize
+                    updateReturnButtonVisibility()
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
     private var latestState: HostUiState? = null
     private var returnButtonVisible = false
     private val returnGesture = HostReturnGestureController(context.dp(72).toFloat())
@@ -422,6 +441,8 @@ abstract class BaseHostUiShell(
         val enabled = latestState?.let {
             HostUiVisibility.resolve(it).returnButton
         } == true
+        val sizeDp = maxOf(MIN_RETURN_TOUCH_DP, returnPlateSizeDp)
+        val sizePx = context.dp(sizeDp)
         if (!enabled) {
             floatingReturnButton?.let {
                 it.setOnClickListener(null)
@@ -433,25 +454,39 @@ abstract class BaseHostUiShell(
                 context = context,
                 backgroundColor = currentPalette.surfaceElevated,
                 iconColor = currentPalette.primaryText,
+                plateSizeDp = returnPlateSizeDp,
+                touchSizeDp = sizeDp,
                 onClick = { callbacks.commands.connection(HostConnectionCommand.OpenConnectionStatus) },
             ).also {
                 it.elevation = context.dp(4).toFloat()
                 floatingReturnButton = it
+                renderedReturnPlateSizeDp = returnPlateSizeDp
                 chromeHost.addView(
                     it,
                     chromeHost.indexOfChild(mediaMutedNotice),
-                    FrameLayout.LayoutParams(context.dp(RETURN_BUTTON_SIZE_DP), context.dp(RETURN_BUTTON_SIZE_DP), Gravity.BOTTOM or Gravity.END).apply {
+                    FrameLayout.LayoutParams(sizePx, sizePx, Gravity.BOTTOM or Gravity.END).apply {
                         setMargins(context.dp(16), 0, context.dp(16), context.dp(16))
                     },
                 )
+            }
+            if (renderedReturnPlateSizeDp != returnPlateSizeDp || button.layoutParams.width != sizePx) {
+                button.layoutParams = (button.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = sizePx
+                    height = sizePx
+                }
+                button.setReturnPlate(context, currentPalette.surfaceElevated, returnPlateSizeDp, sizeDp)
+                renderedReturnPlateSizeDp = returnPlateSizeDp
             }
             button.visibility = visibility(returnButtonVisible)
         }
         val visible = enabled && returnButtonVisible
         (mediaMutedNotice.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
-            params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.marginEnd = context.dp(if (visible) RETURN_BUTTON_SIZE_DP + 32 else 16)
-            mediaMutedNotice.layoutParams = params
+            val margin = context.dp(if (visible) sizeDp + 32 else 16)
+            if (params.width != FrameLayout.LayoutParams.MATCH_PARENT || params.marginEnd != margin) {
+                params.width = FrameLayout.LayoutParams.MATCH_PARENT
+                params.marginEnd = margin
+                mediaMutedNotice.layoutParams = params
+            }
         }
     }
 
@@ -599,7 +634,9 @@ abstract class BaseHostUiShell(
         )
 
     private companion object {
-        const val RETURN_BUTTON_SIZE_DP = 64
+        const val MIN_RETURN_TOUCH_DP = 48
+        const val MIN_RETURN_PLATE_DP = 32
+        const val MAX_RETURN_PLATE_DP = 64
     }
 }
 
@@ -607,16 +644,27 @@ internal fun hostReturnButton(
     context: Context,
     backgroundColor: Int,
     iconColor: Int,
+    plateSizeDp: Int,
+    touchSizeDp: Int,
     onClick: () -> Unit,
 ): ImageButton = ImageButton(context).apply {
     setImageResource(R.drawable.ic_dp_back)
     imageTintList = ColorStateList.valueOf(iconColor)
     scaleType = ImageView.ScaleType.FIT_CENTER
-    background = hostRoundedBackground(context, backgroundColor, 8)
-    setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(16))
+    setReturnPlate(context, backgroundColor, plateSizeDp, touchSizeDp)
     contentDescription = context.getString(R.string.host_ui_return_to_geekplay)
     isFocusable = true
     setOnClickListener { onClick() }
+}
+
+private fun ImageButton.setReturnPlate(context: Context, backgroundColor: Int, plateSizeDp: Int, touchSizeDp: Int) {
+    val plate = hostRoundedBackground(context, backgroundColor, 8)
+    val touchSizePx = context.dp(touchSizeDp)
+    val inset = (touchSizePx - context.dp(plateSizeDp)) / 2
+    background = if (inset == 0) plate else InsetDrawable(plate, inset)
+    val iconSizePx = context.dp((plateSizeDp * .5f).roundToInt().coerceAtLeast(20))
+    val iconInset = (touchSizePx - iconSizePx) / 2
+    setPadding(iconInset, iconInset, iconInset, iconInset)
 }
 
 internal fun hostRoundedBackground(

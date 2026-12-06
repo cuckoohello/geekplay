@@ -43,7 +43,8 @@ fun showHostDiagnosticReport(
     fun action(label: Int, primary: Boolean = false, click: () -> Unit) =
         hostSettingsActionButton(context, strings.getString(label), palette, primary, onClick = click)
 
-    dialog = showHostCheckDialog(context, palette, strings.getString(R.string.host_report_title)) {
+    val footer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    dialog = showHostCheckDialog(context, palette, strings.getString(R.string.host_report_title), footer) {
         val content = this
         isFocusableInTouchMode = true
         val description = field(R.string.host_report_description, R.string.host_report_description_hint,
@@ -109,7 +110,7 @@ fun showHostDiagnosticReport(
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        addView(error, row(top = 6))
+        footer.addView(error, row(top = 6))
         var sending = false
         val back = action(R.string.host_settings_return_previous) { dialog.dismiss(); onBack() }
         val submit = action(R.string.host_report_submit, primary = true) {}
@@ -152,17 +153,14 @@ fun showHostDiagnosticReport(
                     content.addView(controls.text(strings.getString(R.string.host_report_number, receipt), 18f, palette.primaryText).apply {
                         setTextIsSelectable(true)
                     }, row(top = 12))
-                    content.addView(action(R.string.host_settings_done, primary = true) { dialog.dismiss(); onBack() },
-                        LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; topMargin = context.dp(16) })
+                    footer.removeAllViews()
+                    val done = action(R.string.host_settings_done, primary = true) { dialog.dismiss(); onBack() }
+                    footer.addView(hostMeasuredActions(context, listOf(done)), row(top = 8))
                     content.announceForAccessibility(strings.getString(R.string.host_report_sent))
                 }
             }
         }
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.END
-            addView(back)
-            addView(submit, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(8) })
-        }, row(top = 8))
+        footer.addView(hostMeasuredActions(context, listOf(back, submit)), row(top = 8))
         requestFocus()
         syncSubmit()
     }

@@ -60,6 +60,17 @@ class HostLayoutSpecTest {
     }
 
     @Test
+    fun categoryLabelsUseTheirMeasuredWidthInTheSameWindow() {
+        val window = spec(600, 960, 1f)
+        val shortLabels = window.copy(railLabelWidthDp = 84)
+        val longLabels = window.copy(railLabelWidthDp = 120)
+        assertFalse(shortLabels.usesIconOnlyNavigation)
+        assertEquals(84, shortLabels.railWidthDp)
+        assertTrue(longLabels.usesIconOnlyNavigation)
+        assertEquals(72, longLabels.railWidthDp)
+    }
+
+    @Test
     fun everyWindowKeepsTheRailAndOnlyTheLabelsDisappear() {
         listOf(
             spec(320, 480, 1f),

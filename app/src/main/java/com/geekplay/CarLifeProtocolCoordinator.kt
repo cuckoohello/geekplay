@@ -207,7 +207,7 @@ internal class CarLifeProtocolCoordinator(
         activeSessionSize = { sessionController.displaySize },
         onChanged = { change ->
             if (change.shouldRestartSession) {
-                restartCarLifeForDisplayChange()
+                if (!activity.hostStore.displayRecoveryFailed) restartCarLifeForDisplayChange()
             } else {
                 maybePrepareCurrentDevice()
             }
@@ -915,7 +915,10 @@ internal class CarLifeProtocolCoordinator(
         appendLog("Stopping CarLife: ${operation.reason}")
         when (operation) {
             is CarLifeStopOperation.RestartSession -> {
-                if (operation.clearVideoGeometry) hostUi?.setVideoGeometry(null)
+                if (operation.clearVideoGeometry) {
+                    activity.hostStore.beginDisplayRecovery(::render) { !stopTransactionController.inProgress }
+                    hostUi?.setVideoGeometry(null)
+                }
                 setStage(getString(R.string.projection_status_disconnecting))
             }
             CarLifeStopOperation.Disconnect -> {
@@ -1245,8 +1248,9 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun retryConnection() {
+        val retryDisplay = activity.hostStore.displayRecoveryFailed
         if (
-            !connectionPresenter.state.retryAvailable ||
+            (!connectionPresenter.state.retryAvailable && !retryDisplay) ||
             switchingProtocol ||
             settingsOpen ||
             sessionController.stopInProgress ||
@@ -1255,6 +1259,13 @@ internal class CarLifeProtocolCoordinator(
             return
         }
         if (!projectionApplication.allowExplicitConnection()) return
+        if (retryDisplay) {
+            activity.hostStore.retryDisplayRecovery()
+            if (sessionController.hasConnection) {
+                restartCarLife(clearVideoGeometry = true)
+                return
+            }
+        }
         connectionStart.retry(effectiveCarLifeMethodKind())
         setStage(getString(R.string.carlife_status_retrying))
         requestStartupPrerequisites()

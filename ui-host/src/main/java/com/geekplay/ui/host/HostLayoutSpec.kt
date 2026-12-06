@@ -1,6 +1,12 @@
 package com.geekplay.ui.host
 
+import android.app.Activity
+import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
 import kotlin.math.roundToInt
 
 enum class HostOrientation {
@@ -21,6 +27,7 @@ data class HostLayoutKey(
     val isUltraWide720Landscape: Boolean,
     val railWidthDp: Int,
     val listPaneWidthDp: Int,
+    val fontScale: Float,
 )
 
 /**
@@ -112,12 +119,19 @@ data class HostLayoutSpec(
      * do not own and would overflow their parent.
      */
     val isDetailPane: Boolean = false,
+    val fontScale: Float = 1f,
+    val railLabelWidthDp: Int = 96,
 ) {
     val isPortrait: Boolean
         get() = orientation == HostOrientation.PORTRAIT
 
     val isLandscape: Boolean
         get() = orientation == HostOrientation.LANDSCAPE
+
+    val shortSideDp: Float get() = minOf(widthDp, heightDp)
+
+    fun fitsLandscapeColumns(availableWidthPx: Int, requiredWidthPx: Int): Boolean =
+        isLandscape && availableWidthPx >= requiredWidthPx
 
     /**
      * The settings surface always keeps one persistent vertical category rail.
@@ -135,7 +149,7 @@ data class HostLayoutSpec(
      * covers phones, short landscapes and any window below roughly 1160dp.
      */
     val usesIconOnlyNavigation: Boolean
-        get() = railWidthDp < RAIL_TEXT_MIN_WIDTH_DP
+        get() = railWidthDp < railLabelWidthDp
 
     val isCompact: Boolean
         get() = widthDp < MEDIUM_WIDTH_DP || heightDp < MEDIUM_HEIGHT_DP
@@ -156,8 +170,8 @@ data class HostLayoutSpec(
         get() {
             // Tablets and head units keep a labelled rail; only phone-width windows fall back to
             // icons, because a labelled 72dp rail would truncate every category name.
-            val minimum = if (widthDp >= MEDIUM_WIDTH_DP) {
-                RAIL_TEXT_MIN_WIDTH_DP
+            val minimum = if (railLabelWidthDp <= MAX_RAIL_WIDTH_DP && widthDp - railLabelWidthDp >= MIN_LABELLED_WORKSPACE_DP) {
+                maxOf(ICON_ONLY_RAIL_WIDTH_DP, railLabelWidthDp)
             } else {
                 ICON_ONLY_RAIL_WIDTH_DP
             }
@@ -183,7 +197,7 @@ data class HostLayoutSpec(
      */
     val usesThreePaneContent: Boolean
         get() =
-            !isDetailPane && maxFittingGroupListWidthDp >= GROUP_LIST_MIN_WIDTH_DP
+            !isDetailPane && isLandscape && maxFittingGroupListWidthDp >= GROUP_LIST_MIN_WIDTH_DP
 
     /** Group list width, scaled from the 360dp reference. */
     val listPaneWidthDp: Int
@@ -221,6 +235,7 @@ data class HostLayoutSpec(
             widthDp = detailPaneWidthDp.toFloat(),
             heightDp = heightDp,
             isDetailPane = true,
+            fontScale = fontScale,
         )
 
     /**
@@ -326,14 +341,15 @@ data class HostLayoutSpec(
             isUltraWide720Landscape = isUltraWide720Landscape,
             railWidthDp = railWidthDp,
             listPaneWidthDp = listPaneWidthDp,
+            fontScale = fontScale,
         )
 
     companion object {
         private const val MEDIUM_WIDTH_DP = 600f
         private const val MEDIUM_HEIGHT_DP = 480f
         private const val SHORT_PORTRAIT_HEIGHT_DP = 560f
-        /** Below this rail width a category label cannot be shown without truncation. */
-        private const val RAIL_TEXT_MIN_WIDTH_DP = 96
+        /** A labelled rail must leave enough workspace for an ordinary settings row. */
+        private const val MIN_LABELLED_WORKSPACE_DP = 504
         /** Reference rail is 160dp of a 1920dp window. */
         private const val RAIL_WIDTH_FRACTION = 0.0833f
         private const val ICON_ONLY_RAIL_WIDTH_DP = 72
@@ -354,6 +370,7 @@ data class HostLayoutSpec(
             widthPixels: Int,
             heightPixels: Int,
             density: Float,
+            fontScale: Float = 1f,
         ): HostLayoutSpec {
             val safeDensity = density.coerceAtLeast(0.1f)
             val widthDp = widthPixels.coerceAtLeast(0) / safeDensity
@@ -368,6 +385,7 @@ data class HostLayoutSpec(
                 orientation = orientation,
                 widthDp = widthDp,
                 heightDp = heightDp,
+                fontScale = fontScale,
             )
         }
     }
@@ -381,4 +399,48 @@ fun Context.hostLayoutSpec(
         widthPixels = widthPixels,
         heightPixels = heightPixels,
         density = resources.displayMetrics.density,
+        fontScale = resources.configuration.fontScale,
     )
+
+/** The attached window is authoritative for dialogs, including insets and keyboard occlusion. */
+internal fun Context.hostVisibleWindowSize(): Pair<Int, Int> {
+    val content = hostContentView()
+    val metrics = resources.displayMetrics
+    if (content != null && content.width > 0 && content.height > 0) {
+        val frame = Rect()
+        content.getWindowVisibleDisplayFrame(frame)
+        return minOf(content.width, frame.width().takeIf { it > 0 } ?: content.width) to
+            minOf(content.height, frame.height().takeIf { it > 0 } ?: content.height)
+    }
+    return metrics.widthPixels to metrics.heightPixels
+}
+
+internal fun Context.hostDialogWidth(maxWidthDp: Int, marginsDp: Int): Int =
+    minOf(dp(maxWidthDp), hostVisibleWindowSize().first - dp(marginsDp)).coerceAtLeast(1)
+
+internal fun Dialog.fitHostWindowWidth(context: Context, maxWidthDp: Int, marginsDp: Int) {
+    val dialogWindow = window ?: return
+    fun update() {
+        val width = context.hostDialogWidth(maxWidthDp, marginsDp)
+        if (dialogWindow.attributes.width != width) dialogWindow.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+    update()
+    val anchor = context.hostContentView() ?: return
+    val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+            update()
+            dialogWindow.decorView.requestLayout()
+        }
+    }
+    anchor.addOnLayoutChangeListener(listener)
+    dialogWindow.decorView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+        override fun onViewDetachedFromWindow(view: View) {
+            anchor.removeOnLayoutChangeListener(listener)
+            view.removeOnAttachStateChangeListener(this)
+        }
+    })
+}
+
+private fun Context.hostContentView(): View? = generateSequence(this) { (it as? ContextWrapper)?.baseContext }
+    .filterIsInstance<Activity>().firstOrNull()?.findViewById(android.R.id.content)

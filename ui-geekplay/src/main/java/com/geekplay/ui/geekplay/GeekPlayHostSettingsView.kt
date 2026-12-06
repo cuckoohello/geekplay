@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.Layout
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.geekplay.ui.host.HostCommandCallbacks
 import com.geekplay.ui.host.HostConnectionPhase
+import com.geekplay.ui.host.HostLayoutSpec
 import com.geekplay.ui.host.HostSafeAreaEditorUiState
 import com.geekplay.ui.host.HostSafeAreaEditorView
 import com.geekplay.ui.host.HostSettingsControls
@@ -145,7 +146,7 @@ class GeekPlayHostSettingsView(
     private var selectedGroupId: String? = null
     private var groupList: LinearLayout? = null
     private var detailPane: FrameLayout? = null
-    private var layoutSpec = context.hostLayoutSpec(
+    private var layoutSpec = measuredLayoutSpec(
         context.resources.displayMetrics.widthPixels,
         context.resources.displayMetrics.heightPixels,
     )
@@ -200,12 +201,14 @@ class GeekPlayHostSettingsView(
         View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             val width = right - left
             val height = bottom - top
-            if (width != oldRight - oldLeft || height != oldBottom - oldTop) {
-                val next = context.hostLayoutSpec(width, height)
+            val widthChanged = width != oldRight - oldLeft
+            if (widthChanged || height != oldBottom - oldTop) {
+                // An IME resize reduces the scroll viewport, not the editor's layout mode.
+                if (!widthChanged && view.findFocus() is EditText) return@OnLayoutChangeListener
+                val next = measuredLayoutSpec(width, height)
                 val geometryChanged = next.layoutKey != layoutSpec.layoutKey
                 layoutSpec = next
-                // An IME height change must not replace the focused editor and close its input session.
-                if (geometryChanged && (width != oldRight - oldLeft || view.findFocus() !is EditText)) {
+                if (geometryChanged) {
                     scheduleLayoutRebuild()
                 }
             }
@@ -366,7 +369,7 @@ class GeekPlayHostSettingsView(
                                 context.dp(10),
                             )
                             setBackgroundColor(palette.navigation)
-                            addView(buildReturnHeader(topBar = false))
+                            addView(buildReturnHeader(railContentWidth = context.dp(layoutSpec.railWidthDp) - paddingStart - paddingEnd))
                             addView(
                                 ScrollView(context).apply {
                                     // Fill the viewport so the category rows can share the rail
@@ -611,7 +614,7 @@ class GeekPlayHostSettingsView(
                                 context.dp(if (layoutSpec.isShortLandscape) 4 else 10),
                             )
                             setBackgroundColor(palette.navigation)
-                            addView(buildReturnHeader(topBar = false))
+                            addView(buildReturnHeader(railContentWidth = context.dp(layoutSpec.railWidthDp) - paddingStart - paddingEnd))
                             addView(
                                 ScrollView(context).apply {
                                     isFillViewport = true
@@ -681,7 +684,7 @@ class GeekPlayHostSettingsView(
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(
-                buildReturnHeader(topBar = true),
+                buildReturnHeader(),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     context.dp(layoutSpec.toolbarHeightDp),
@@ -706,7 +709,7 @@ class GeekPlayHostSettingsView(
     }
 
     private fun buildReturnHeader(
-        topBar: Boolean,
+        railContentWidth: Int? = null,
         title: String = context.getString(R.string.host_settings_title),
         onReturn: () -> Unit = { navigateBack() },
     ): View = LinearLayout(context).apply {
@@ -718,14 +721,20 @@ class GeekPlayHostSettingsView(
         setPadding(context.dp(8), context.dp(4), context.dp(8), context.dp(4))
         isFocusable = true
         background = hostSettingsStateBackground(context, android.graphics.Color.TRANSPARENT, palette.accentSurface, android.graphics.Color.TRANSPARENT, 8)
+        val arrowSize = context.dp((28 * controls.metrics.scale).toInt().coerceAtLeast(20))
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_dp_back)
             imageTintList = ColorStateList.valueOf(palette.primaryText)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(context.dp((28 * controls.metrics.scale).toInt().coerceAtLeast(20)), context.dp((28 * controls.metrics.scale).toInt().coerceAtLeast(20))))
-        if (topBar || !layoutSpec.usesIconOnlyNavigation) {
-            addView(controls.text(title, 20f * controls.metrics.scale.coerceAtLeast(0.7f), palette.primaryText),
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(8) })
+        }, LinearLayout.LayoutParams(arrowSize, arrowSize))
+        val gap = context.dp(8)
+        val label = controls.text(title, 20f * controls.metrics.scale.coerceAtLeast(0.7f), palette.primaryText)
+        val labelSpace = railContentWidth?.minus(paddingStart + paddingEnd + arrowSize + gap)
+        if (labelSpace == null || Layout.getDesiredWidth(label.text, label.paint) <= labelSpace) {
+            if (railContentWidth != null) label.isSingleLine = true
+            addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
+        } else {
+            gravity = Gravity.CENTER
         }
         setOnClickListener { onReturn() }
     }
@@ -809,8 +818,7 @@ class GeekPlayHostSettingsView(
             if (!iconOnly) {
                 val label = context.getString(category.titleResource)
                 val labelSize = if (vertical) {
-                    // Rail categories scale with the rail so a labelled rail never truncates.
-                    (25 * controls.metrics.scale).coerceAtLeast(14f)
+                    railLabelSize(layoutSpec)
                 } else {
                     if (layoutSpec.isShortLandscape) 14f else 15f
                 }
@@ -823,13 +831,7 @@ class GeekPlayHostSettingsView(
                     gravity = if (vertical) Gravity.CENTER else Gravity.CENTER_VERTICAL
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    if (vertical) {
-                        val available = context.dp(layoutSpec.railWidthDp - 20)
-                        val required = stableNavigationLabelWidth(this, label)
-                        if (required > available) {
-                            setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize * available / required)
-                        }
-                    } else {
+                    if (!vertical) {
                         minWidth = stableNavigationLabelWidth(this, label)
                     }
                 }
@@ -871,6 +873,16 @@ class GeekPlayHostSettingsView(
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }.measureText(label)
         return kotlin.math.ceil(maxOf(regularWidth, selectedWidth).toDouble()).toInt()
+    }
+
+    private fun railLabelSize(spec: HostLayoutSpec): Float = (25f * spec.widthDp / 1920f).coerceIn(14f, 25f)
+
+    private fun measuredLayoutSpec(width: Int, height: Int): HostLayoutSpec {
+        val spec = context.hostLayoutSpec(width, height)
+        val sample = TextView(context).apply { textSize = railLabelSize(spec) }
+        val px = Category.entries.maxOf { stableNavigationLabelWidth(sample, context.getString(it.titleResource)) }
+        val labelWidth = kotlin.math.ceil(px / context.resources.displayMetrics.density).toInt() + 20
+        return spec.copy(railLabelWidthDp = labelWidth)
     }
 
     private fun switchCategory(category: Category) {
@@ -1094,12 +1106,16 @@ class GeekPlayHostSettingsView(
             editorState.onClose()
         }
         finishEditor = ::finish
+        val panelWidth = context.dp(minOf(900, layoutSpec.widthDp.toInt()).coerceAtLeast(1))
         val insetControls = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
             setBackgroundColor(palette.surface)
             val labels = listOf(R.string.host_settings_area_left, R.string.host_settings_area_top, R.string.host_settings_area_right, R.string.host_settings_area_bottom)
-            val columns = if (layoutSpec.widthDp < 700) 2 else 4
+            val sample = TextView(context).apply { textSize = controls.metrics.noteSizeSp }
+            val fieldWidth = maxOf(context.dp(64), labels.maxOf { stableNavigationLabelWidth(sample, context.getString(it)) })
+            val fieldWidths = (fieldWidth + context.dp(12)) * labels.size
+            val columns = if (layoutSpec.fitsLandscapeColumns(panelWidth - paddingLeft - paddingRight, fieldWidths)) 4 else 2
             labels.chunked(columns).forEachIndexed { rowIndex, rowLabels ->
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
@@ -1144,7 +1160,7 @@ class GeekPlayHostSettingsView(
         return FrameLayout(context).apply {
             setBackgroundColor(palette.background)
             addView(canvas, matchParent())
-            addView(buildReturnHeader(topBar = true, title = context.getString(R.string.host_settings_safe_area), onReturn = ::finish),
+            addView(buildReturnHeader(title = context.getString(R.string.host_settings_safe_area), onReturn = ::finish),
                 FrameLayout.LayoutParams(context.dp((layoutSpec.widthDp - 180).toInt().coerceIn(80, 240)), context.dp(56), Gravity.TOP or Gravity.START).apply {
                     leftMargin = context.dp(16); topMargin = context.dp(16)
                 })
@@ -1153,7 +1169,7 @@ class GeekPlayHostSettingsView(
                     rightMargin = context.dp(16); topMargin = context.dp(16)
                 })
             addView(insetControls, FrameLayout.LayoutParams(
-                if (layoutSpec.widthDp < 700) ViewGroup.LayoutParams.MATCH_PARENT else context.dp(minOf(900, layoutSpec.widthDp.toInt())),
+                panelWidth,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ).apply { bottomMargin = context.dp(16) })
             canvas.setArea(editorState.area, editorState.sourceSize)

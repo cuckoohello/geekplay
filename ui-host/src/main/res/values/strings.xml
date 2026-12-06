@@ -214,6 +214,14 @@
     <string name="host_ui_disconnect_title">Disconnecting</string>
     <string name="host_ui_disconnecting_help">Ending the connection. Please wait.</string>
     <string name="host_ui_connection_waiting_help">Establishing the projection connection. Please wait.</string>
+    <string name="host_display_reconnecting">Reconnecting %1$s</string>
+    <string name="host_display_landscape">Switched to landscape. Projection will resume automatically.</string>
+    <string name="host_display_portrait">Switched to portrait. Projection will resume automatically.</string>
+    <string name="host_display_waiting_frame">Restoring the projection picture</string>
+    <string name="host_display_waiting_frame_help">Reconnected. Waiting for the picture to appear.</string>
+    <string name="host_display_recovery_failed">Could not restore projection</string>
+    <string name="host_display_reconnect_timeout">Reconnecting after the screen rotated timed out.</string>
+    <string name="host_display_frame_timeout">Reconnected, but no new picture arrived in time.</string>
     <string name="host_ui_open_wifi_settings">Open Wi-Fi settings</string>
     <string name="host_ui_wifi_direct_prerequisite_help">The connection resumes when Wi-Fi is on. No router is needed.</string>
     <string name="host_ui_open_hotspot_settings">Open hotspot settings</string>

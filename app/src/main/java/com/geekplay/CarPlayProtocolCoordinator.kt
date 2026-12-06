@@ -1207,7 +1207,7 @@ internal class CarPlayProtocolCoordinator(
                     "${acceptedSize.widthPixels}x${acceptedSize.heightPixels}",
             )
             maybeStartCarPlay()
-        } else if (connectionPresenter.state.retryAvailable) {
+        } else if (connectionPresenter.state.retryAvailable || activity.hostStore.displayRecoveryFailed) {
             hostLogger.append(
                 "Display updated while waiting for manual retry: " +
                     "${previous.widthPixels}x${previous.heightPixels} -> " +
@@ -1218,6 +1218,8 @@ internal class CarPlayProtocolCoordinator(
                 "Display orientation changed; renegotiating rectangular CarPlay " +
                     "${previous.widthPixels}x${previous.heightPixels} -> " +
                     "${acceptedSize.widthPixels}x${acceptedSize.heightPixels}",
+                orientationChanged = (previous.widthPixels >= previous.heightPixels) !=
+                    (acceptedSize.widthPixels >= acceptedSize.heightPixels),
             )
         }
     }
@@ -1318,6 +1320,7 @@ internal class CarPlayProtocolCoordinator(
     private fun reconcileCarPlay(
         reason: String,
         stageMessage: String = getString(R.string.carplay_status_reconfiguring),
+        orientationChanged: Boolean = false,
     ) {
         if (sessionController.stopping || menuOpen) return
         val size = displayController.activeSize ?: return
@@ -1328,6 +1331,7 @@ internal class CarPlayProtocolCoordinator(
         val request = createCarPlayLaunchRequest(size) ?: return
         hostLogger.append(reason)
         setConnectionStage(stageMessage)
+        val startedAt = if (orientationChanged) System.nanoTime() else 0L
         Log.i(
             TAG,
             "$reason; reconciling CarPlay at ${size.widthPixels}x${size.heightPixels}",
@@ -1335,6 +1339,12 @@ internal class CarPlayProtocolCoordinator(
         when (sessionController.reconcile(request)) {
             CarPlaySessionReconcileOutcome.Accepted -> {
                 hostLogger.append("CarPlay runtime replacement accepted")
+                if (orientationChanged) {
+                    activity.hostStore.beginDisplayRecovery(::renderHostUi, startedAt) {
+                        sessionController.currentLaunchRequest() != null
+                    }
+                    renderHostUi()
+                }
             }
             CarPlaySessionReconcileOutcome.NoConnection -> maybeStartCarPlay()
             CarPlaySessionReconcileOutcome.LostOwnership -> maybeStartCarPlay()
@@ -1343,16 +1353,19 @@ internal class CarPlayProtocolCoordinator(
 
     private fun retryConnection() {
         val state = connectionPresenter.state
+        val retryDisplay = activity.hostStore.displayRecoveryFailed
         val checkingHotspot = state.requiredSetupAction == com.geekplay.ui.host.HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS
-        if ((!state.retryAvailable && !checkingHotspot) || menuOpen || sessionController.stopping ||
+        if ((!state.retryAvailable && !checkingHotspot && !retryDisplay) || menuOpen || sessionController.stopping ||
             !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
         ) {
             return
         }
         if (!projectionApplication.allowExplicitConnection()) return
+        if (retryDisplay) activity.hostStore.retryDisplayRecovery()
         connectionStart.retry(effectiveCarPlayMethodKind())
         if (!sessionController.hasConnection) {
             setConnectionStage(getString(R.string.carplay_status_retrying))
+            if (retryDisplay) renderHostUi()
             requestStartupPrerequisites()
             return
         }
@@ -1360,6 +1373,7 @@ internal class CarPlayProtocolCoordinator(
             reason = "Manual connection retry requested",
             stageMessage = getString(R.string.carplay_status_retrying),
         )
+        if (retryDisplay) renderHostUi()
     }
 
     private fun openSettingsMenu() {

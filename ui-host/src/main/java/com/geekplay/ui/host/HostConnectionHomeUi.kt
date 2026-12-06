@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -13,10 +14,12 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import com.geekplay.projection.ConnectionMethodKind
+import com.geekplay.projection.ProtocolId
 import kotlin.math.roundToInt
 
 class HostConnectionHomeUi(
@@ -45,19 +48,12 @@ class HostConnectionHomeUi(
     private val brandRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val logo = hostProductLogo(context, productDisplayName)
     private val brand = text(productDisplayName, bold = true).apply { isSingleLine = true }
-    private val settingsLabel = text(context.getString(R.string.host_settings_title))
     private val settingsButton = CenteredImageButton(context).apply {
         setImageResource(R.drawable.ic_host_settings)
         scaleType = ImageView.ScaleType.CENTER
         imageTintList = ColorStateList.valueOf(palette.primaryText)
         contentDescription = context.getString(R.string.host_ui_open_connection_settings)
         background = hostSettingsStateBackground(context, Color.TRANSPARENT, palette.surfaceElevated, Color.TRANSPARENT, 12)
-        setOnClickListener { openSettingsOrUpdate() }
-    }
-    private val settingsRow = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        isClickable = true
-        isFocusable = true
         setOnClickListener { openSettingsOrUpdate() }
     }
     private val updateBadge = View(context).apply {
@@ -94,6 +90,14 @@ class HostConnectionHomeUi(
         visibility = View.GONE
         setOnClickListener { onOpenHeadUnitCheck?.invoke() }
     }
+    private val diagnosticsIcon = CenteredImageButton(context).apply {
+        setImageResource(android.R.drawable.ic_menu_info_details)
+        scaleType = ImageView.ScaleType.CENTER
+        imageTintList = ColorStateList.valueOf(palette.primaryText)
+        contentDescription = diagnosticsLabel
+        visibility = View.GONE
+        setOnClickListener { onOpenHeadUnitCheck?.invoke() }
+    }
     private val protocolHost = FrameLayout(context).apply { tag = HOST_PROTOCOL_SELECTOR_TAG }
     private val protocolRow = LinearLayout(context).apply {
         gravity = Gravity.CENTER
@@ -109,11 +113,11 @@ class HostConnectionHomeUi(
     private val wirelessHeader = pathHeader(R.drawable.ic_connection_wireless, R.string.host_ui_wireless_connection)
     private val usbHeader = pathHeader(R.drawable.ic_connection_usb, R.string.host_ui_wired_connection)
     private val phoneCaption = text(context.getString(R.string.host_ui_paired_phone), secondary = true)
-    private val wirelessTitle = text("", bold = true).apply { minLines = 2 }
-    private val wirelessHelp = text("", secondary = true).apply { minLines = 2 }
+    private val wirelessTitle = text("", bold = true)
+    private val wirelessHelp = text("", secondary = true)
     private val usbCaption = text("", secondary = true)
-    private val usbTitle = text(context.getString(R.string.host_ui_wired_ready), bold = true).apply { minLines = 2 }
-    private val usbHelp = text("", secondary = true).apply { minLines = 2 }
+    private val usbTitle = text(context.getString(R.string.host_ui_wired_ready), bold = true)
+    private val usbHelp = text("", secondary = true)
     private val usbHint = text(context.getString(R.string.host_ui_usb_start_hint), secondary = true).apply { isSingleLine = true }
     private val candidateHost = column()
     private val wirelessCopy = centeredCopy(phoneCaption, wirelessTitle, wirelessHelp)
@@ -126,8 +130,18 @@ class HostConnectionHomeUi(
     private val sessionTitle = text("", bold = true)
     private val sessionHelp = text("", secondary = true).apply { minLines = 2 }
     private val stageHost = FrameLayout(context).apply { minimumHeight = context.dp(32) }
+    private val displayProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        isIndeterminate = true
+        indeterminateTintList = ColorStateList.valueOf(palette.accent)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
     private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp).apply {
         addView(stageHost, matchWidth(top = 18))
+        addView(displayProgress, LinearLayout.LayoutParams(context.dp(88), context.dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = context.dp(16)
+        })
     }
     private val sessionActions = LinearLayout(context).apply { gravity = Gravity.CENTER }
     private val primaryButton = actionButton(primary = true) { performPrimaryAction() }
@@ -160,12 +174,12 @@ class HostConnectionHomeUi(
     private var reservePrimaryActionOnStop = false
     private var latestModel: HostConnectionHomeModel? = null
     private var layoutKey = ""
-    private var narrowToolbar = false
     private var compactUpdate = false
     private var sideBySide = false
+    private var landscape = false
     private var actionWidth = context.dp(180)
     private var sessionActionWidth = actionWidth
-    private var sessionAvailableWidth = 0
+    private var workspaceWidth = 0
     private var actionHeight = context.dp(48)
     private var stageWidth = context.dp(640)
     private var pathActionWidth = 0
@@ -173,19 +187,27 @@ class HostConnectionHomeUi(
     private var externalStageMaxWidth = Int.MAX_VALUE
     private var renderedStep: HostConnectionStep? = null
     private var renderedAttention = false
+    private var protocolDropdownBinding: ProtocolDropdownBinding? = null
+    private var protocolDropdownWidth = 0
+
+    private data class ProtocolDropdownBinding(
+        val choices: List<HostProtocolChoice>,
+        val protocol: ProtocolId,
+        val enabled: Boolean,
+    )
 
     init {
         brandRow.addView(logo, LinearLayout.LayoutParams(context.dp(36), context.dp(36)))
         brandRow.addView(brand, matchWrap().apply { marginStart = context.dp(12) })
-        settingsRow.addView(settingsIcon, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
-        settingsRow.addView(settingsLabel, matchWrap().apply { marginStart = context.dp(8) })
         toolbarRow.addView(brandRow, FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
         toolbarActions.addView(updateButton, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = context.dp(12) })
         toolbarActions.addView(diagnosticsEntry, LinearLayout.LayoutParams(-2, -1))
-        toolbarActions.addView(settingsRow, LinearLayout.LayoutParams(-2, -1))
+        toolbarActions.addView(diagnosticsIcon, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
+        toolbarActions.addView(settingsIcon, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
         toolbarRow.addView(toolbarActions, FrameLayout.LayoutParams(-2, -1, Gravity.END or Gravity.CENTER_VERTICAL))
         protocolHost.addView(protocolRow, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         protocolHost.addView(protocolDropdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        toolbarRow.addView(protocolHost, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         toolbar.addView(toolbarRow, matchWidth())
         content.addView(toolbar, matchWidth())
         content.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -214,6 +236,7 @@ class HostConnectionHomeUi(
 
     override fun render(state: HostUiState) {
         val phase = state.connection.phase
+        val displayRecovery = state.connection.displayRecovery
         val stopping = phase == HostConnectionPhase.STOPPING
         val previousPhase = latestState?.connection?.phase
         if (!stopping || previousPhase != HostConnectionPhase.STOPPING) {
@@ -227,23 +250,21 @@ class HostConnectionHomeUi(
         val idle = state.connection.phase == HostConnectionPhase.IDLE
         val hasUpdate = idle && state.appUpdate.hasUpdate
         val pendingSetup = state.connection.requiredSetupAction.takeIf { phase == HostConnectionPhase.CONNECTING }
-        continueAfterHotspot.visibility = visible(pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS)
-        val showToolbarDiagnostics = when (phase) {
+        val showToolbarDiagnostics = displayRecovery == null && when (phase) {
             HostConnectionPhase.CONNECTED -> state.connectionStatusOpen
             HostConnectionPhase.FAILED -> state.connection.disconnectEnabled
             else -> false
         }
-        diagnosticsEntry.visibility = visible(showToolbarDiagnostics && onOpenHeadUnitCheck != null)
+        toolbar.visibility = visible(displayRecovery == null)
+        displayProgress.visibility = visible(displayRecovery != null && displayRecovery != HostDisplayRecoveryStage.FAILED)
+        continueAfterHotspot.visibility = visible(pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS)
         failureDiagnostics.visibility = visible(onOpenHeadUnitCheck != null && phase == HostConnectionPhase.FAILED && !showToolbarDiagnostics)
-        updateButton.visibility = visible(hasUpdate && !compactUpdate)
-        updateBadge.visibility = visible(hasUpdate && compactUpdate)
-        settingsButton.contentDescription = context.getString(if (hasUpdate && compactUpdate) R.string.host_update_view else R.string.host_ui_open_connection_settings)
         updateButton.text = context.getString(if (state.appUpdate.status in setOf(
             HostAppUpdateStatus.READY_TO_INSTALL, HostAppUpdateStatus.INSTALL_PERMISSION_REQUIRED,
         )) R.string.host_update_home_pending_install else R.string.host_update_home_available)
         paths.visibility = visible(idle && model != null)
         session.visibility = visible(!idle || model == null)
-        bindProtocols(model, idle)
+        bindProtocols(model, idle, hasUpdate, showToolbarDiagnostics)
         if (model == null) {
             val allOff = state.projection.selectedMethodByProtocol.keys.none(state.projection::isProtocolEnabled)
             sessionIdentity.text = ""
@@ -262,8 +283,13 @@ class HostConnectionHomeUi(
         val phone = model.candidates.firstOrNull { it.id == model.selectedCandidateId }?.name
             ?.takeIf(String::isNotBlank)
         val onlyUsb = state.connection.capabilities.none {
-            it.protocol == model.protocol && it.kind == ConnectionMethodKind.WIRELESS
+            it.protocol == model.protocol && it.kind == ConnectionMethodKind.WIRELESS &&
+                state.projection.isMethodEnabled(it.methodKey)
         }
+        val wiredMethods = state.connection.capabilities.filter {
+            it.protocol == model.protocol && it.kind == ConnectionMethodKind.USB
+        }
+        val onlyWireless = wiredMethods.isNotEmpty() && wiredMethods.none { state.projection.isMethodEnabled(it.methodKey) }
         val actionable = model.primaryAction != HostConnectionPrimaryAction.WAIT &&
             model.primaryAction != HostConnectionPrimaryAction.UNAVAILABLE &&
             state.connection.phase != HostConnectionPhase.STOPPING
@@ -287,16 +313,17 @@ class HostConnectionHomeUi(
             stoppingAttempt -> R.string.host_ui_canceling_connection
             stopping -> R.string.host_ui_disconnecting
             phase == HostConnectionPhase.CONNECTING -> R.string.host_ui_cancel_connection
+            displayRecovery == HostDisplayRecoveryStage.FAILED && state.connection.connectEnabled -> R.string.host_check_back
             else -> R.string.host_settings_disconnect
         })
         disconnectButton.contentDescription = disconnectButton.text
         disconnectButton.isEnabled = !stopping && model.showDisconnect
         disconnectButton.alpha = if (stopping) .65f else 1f
         disconnectButton.visibility = visible(model.showDisconnect || stopping)
-        placeActions(idle, onlyUsb)
         if (idle) {
             wirelessPath.visibility = visible(!onlyUsb)
-            divider.visibility = visible(!onlyUsb)
+            usbPath.visibility = visible(!onlyWireless)
+            divider.visibility = visible(!onlyUsb && !onlyWireless)
             val showPhone = phone != null && !model.needsAttention &&
                 model.primaryAction == HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE
             val hotspot = state.connection.originalHotspot[model.methodKey].takeIf {
@@ -304,7 +331,14 @@ class HostConnectionHomeUi(
                     HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE, HostConnectionPrimaryAction.START_HOTSPOT_WAIT,
                 )
             }
-            phoneCaption.visibility = if (showPhone || hotspot != null) View.VISIBLE else View.INVISIBLE
+            val showCandidatePicker = model.candidateSelectionVisible && model.candidates.size > 1
+            val phoneAlreadyInPicker = !sideBySide && hotspot == null && showPhone && showCandidatePicker
+            phoneCaption.visibility = when {
+                phoneAlreadyInPicker -> View.GONE
+                showPhone || hotspot != null -> View.VISIBLE
+                else -> View.INVISIBLE
+            }
+            wirelessTitle.visibility = visible(!phoneAlreadyInPicker)
             phoneCaption.text = context.getString(if (hotspot != null) R.string.host_settings_system_hotspot else R.string.host_ui_paired_phone)
             wirelessTitle.text = when {
                 hotspot == HostOriginalHotspot.MANUAL -> context.getString(R.string.host_ui_hotspot_open_manually)
@@ -325,7 +359,7 @@ class HostConnectionHomeUi(
                     else R.string.host_ui_connect_now)
                 primaryButton.contentDescription = primaryButton.text
             }
-            renderCandidates(model)
+            renderCandidates(model, showCandidatePicker)
             usbCaption.text = state.connection.capabilities.firstOrNull { it.protocol == model.protocol }?.protocolDisplayName.orEmpty()
             usbTitle.text = if (onlyUsb) model.stage?.resolve(context) ?: state.connection.status else {
                 context.getString(if (model.usbEnabled) R.string.host_ui_wired_ready else R.string.host_ui_wired_unavailable)
@@ -337,7 +371,12 @@ class HostConnectionHomeUi(
         } else {
             sessionIdentity.text = listOfNotNull(model.identityLabel, phone).joinToString(" · ")
             sessionIdentity.contentDescription = model.identityLabel
+            sessionIdentity.visibility = visible(displayRecovery == null)
+            val protocolName = state.connection.capability(model.methodKey)?.protocolDisplayName.orEmpty()
             sessionTitle.text = when {
+                displayRecovery == HostDisplayRecoveryStage.RECONNECTING -> context.getString(R.string.host_display_reconnecting, protocolName)
+                displayRecovery == HostDisplayRecoveryStage.WAITING_FOR_FRAME -> context.getString(R.string.host_display_waiting_frame)
+                displayRecovery == HostDisplayRecoveryStage.FAILED -> context.getString(R.string.host_display_recovery_failed)
                 stoppingAttempt -> context.getString(R.string.host_ui_cancel_connection_title)
                 stopping -> context.getString(R.string.host_ui_disconnect_title)
                 phase == HostConnectionPhase.CONNECTED -> context.getString(R.string.host_ui_connected)
@@ -345,6 +384,11 @@ class HostConnectionHomeUi(
             }
             sessionTitle.setTextColor(if (model.needsAttention && !stopping) palette.danger else palette.primaryText)
             sessionHelp.text = when {
+                displayRecovery == HostDisplayRecoveryStage.RECONNECTING -> context.getString(
+                    if (landscape) R.string.host_display_landscape else R.string.host_display_portrait,
+                )
+                displayRecovery == HostDisplayRecoveryStage.WAITING_FOR_FRAME -> context.getString(R.string.host_display_waiting_frame_help)
+                displayRecovery == HostDisplayRecoveryStage.FAILED -> state.connection.detail.ifBlank { model.help.resolve(context) }
                 stopping -> context.getString(R.string.host_ui_disconnecting_help)
                 pendingSetup != null -> model.help.resolve(context)
                 model.needsAttention -> model.help.resolve(context)
@@ -352,51 +396,48 @@ class HostConnectionHomeUi(
                 phase == HostConnectionPhase.CONNECTED -> context.getString(R.string.host_ui_projection_keeps_running)
                 else -> context.getString(R.string.host_ui_connection_waiting_help)
             }
-            renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null }, model.needsAttention)
+            renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null || displayRecovery != null }, model.needsAttention)
         }
+        placeActions(idle, onlyUsb, onlyWireless)
     }
 
-    private fun placeActions(idle: Boolean, onlyUsb: Boolean) {
+    private fun placeActions(idle: Boolean, onlyUsb: Boolean, onlyWireless: Boolean) {
         val target: ViewGroup = if (idle && onlyUsb) usbActions else if (idle) idleButtons else sessionActions
         if (primaryButton.parent !== target) {
             (primaryButton.parent as? ViewGroup)?.removeView(primaryButton)
             if (target === usbActions) {
-                target.addView(primaryButton, FrameLayout.LayoutParams(actionWidth, actionHeight, Gravity.CENTER))
+                target.addView(primaryButton, FrameLayout.LayoutParams(actionWidth, -2, Gravity.CENTER))
             } else {
                 target.addView(primaryButton, 1, buttonLayout())
             }
         }
         if (idle && onlyUsb) {
-            primaryButton.layoutParams = FrameLayout.LayoutParams(actionWidth, actionHeight, Gravity.CENTER)
+            primaryButton.layoutParams = FrameLayout.LayoutParams(minOf(maxOf(actionWidth, primaryButton.hostRequiredWidth()), workspaceWidth), -2, Gravity.CENTER)
         } else if (idle) {
-            val horizontal = sideBySide && pathActionWidth >= actionWidth * 2 + context.dp(16)
-            idleButtons.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            pairButton.layoutParams = buttonLayout()
-            primaryButton.layoutParams = buttonLayout().apply {
-                marginStart = if (horizontal && pairButton.visibility == View.VISIBLE) context.dp(16) else 0
-                topMargin = if (!horizontal && pairButton.visibility == View.VISIBLE) context.dp(8) else 0
-            }
+            val available = if (sideBySide && !onlyWireless) pathActionWidth else
+                workspaceWidth - wirelessPath.paddingStart - wirelessPath.paddingEnd
+            placeVisibleActions(idleButtons, available, actionWidth)
         } else {
-            failureDiagnostics.layoutParams = buttonLayout(sessionActionWidth).apply {
-                marginEnd = if (primaryButton.visibility != View.GONE) context.dp(16) else 0
-            }
-            primaryButton.layoutParams = buttonLayout(sessionActionWidth)
-            val showHotspotCheck = continueAfterHotspot.visibility == View.VISIBLE
-            val stackHotspotActions = showHotspotCheck && sessionActionWidth * 3 + context.dp(32) > sessionAvailableWidth
-            sessionActions.orientation = if (stackHotspotActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            continueAfterHotspot.layoutParams = buttonLayout(sessionActionWidth).apply {
-                marginStart = if (stackHotspotActions) 0 else context.dp(16)
-                topMargin = if (stackHotspotActions) context.dp(8) else 0
-            }
-            disconnectButton.layoutParams = buttonLayout(sessionActionWidth).apply {
-                marginStart = if (!stackHotspotActions && primaryButton.visibility != View.GONE) context.dp(16) else 0
-                topMargin = if (stackHotspotActions) context.dp(8) else 0
+            placeVisibleActions(sessionActions, workspaceWidth, sessionActionWidth)
+        }
+    }
+
+    private fun placeVisibleActions(row: LinearLayout, availableWidth: Int, preferredWidth: Int) {
+        val actions = (0 until row.childCount).map(row::getChildAt).filter { it.visibility != View.GONE }
+        val widths = actions.map { maxOf(preferredWidth, it.hostRequiredWidth()) }
+        val width = availableWidth.coerceAtLeast(1)
+        val gap = context.dp(16)
+        val horizontal = widths.sum() + (actions.size - 1).coerceAtLeast(0) * gap <= width
+        row.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        actions.forEachIndexed { index, action ->
+            action.layoutParams = buttonLayout(minOf(widths[index], width)).apply {
+                marginStart = if (horizontal && index > 0) gap else 0
+                topMargin = if (!horizontal && index > 0) context.dp(8) else 0
             }
         }
     }
 
-    private fun renderCandidates(model: HostConnectionHomeModel) {
-        val show = model.candidateSelectionVisible && model.candidates.size > 1
+    private fun renderCandidates(model: HostConnectionHomeModel, show: Boolean) {
         candidateHost.visibility = visible(show)
         idleButtons.layoutParams = matchWidth(top = if (show) 12 else 0)
         if (!show) {
@@ -414,18 +455,8 @@ class HostConnectionHomeUi(
         }
     }
 
-    private fun bindProtocols(model: HostConnectionHomeModel?, idle: Boolean) {
+    private fun bindProtocols(model: HostConnectionHomeModel?, idle: Boolean, hasUpdate: Boolean, showDiagnostics: Boolean) {
         val choices = model?.protocolChoices.orEmpty()
-        protocolHost.visibility = visible(idle && choices.size > 1)
-        val dropdown = usesProtocolDropdown(choices.size) || (narrowToolbar && choices.size > 2)
-        protocolRow.visibility = visible(!dropdown)
-        protocolDropdown.visibility = visible(dropdown)
-        if (model == null) return
-        if (dropdown) {
-            protocolDropdown.bindHostProtocolDropdown(palette, choices, model.protocol, model.selectionEnabled) { protocol ->
-                onConnectionCommand(HostConnectionCommand.SelectProtocol(protocol))
-            }
-        }
         val keys = choices.map { it.protocol.value }
         if (protocolRow.childCount != keys.size || keys.indices.any { protocolRow.getChildAt(it).tag != keys[it] }) {
             protocolRow.removeAllViews()
@@ -441,9 +472,9 @@ class HostConnectionHomeUi(
         choices.forEachIndexed { index, choice ->
             (protocolRow.getChildAt(index) as Button).apply {
                 text = choice.displayName
-                textSize = brand.textSize / context.resources.displayMetrics.scaledDensity * .75f
-                isSelected = choice.protocol == model.protocol
-                isEnabled = model.selectionEnabled && choice.selectable
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, brand.textSize * .75f)
+                isSelected = choice.protocol == model?.protocol
+                isEnabled = model?.selectionEnabled == true && choice.selectable
                 setTextColor(if (isSelected) palette.accentSurfaceText else palette.primaryText)
                 background = hostSettingsStateBackground(context, if (isSelected) palette.accentSurface else Color.TRANSPARENT,
                     palette.accentSurface, Color.TRANSPARENT, 8)
@@ -452,6 +483,59 @@ class HostConnectionHomeUi(
                 }
             }
         }
+        val showProtocol = idle && choices.size > 1 && model != null
+        protocolHost.visibility = visible(showProtocol)
+        brand.visibility = View.VISIBLE
+        diagnosticsEntry.visibility = visible(showDiagnostics && onOpenHeadUnitCheck != null)
+        diagnosticsIcon.visibility = View.GONE
+        updateButton.visibility = View.GONE
+        val gap = context.dp(8)
+        var selectorWidth = if (showProtocol) protocolRow.hostRequiredWidth() else 0
+        fun fits() = brandRow.hostRequiredWidth() + toolbarActions.hostRequiredWidth() +
+            selectorWidth + (if (showProtocol) gap * 2 else gap) <= workspaceWidth
+        val dropdown = showProtocol && (usesProtocolDropdown(choices.size) || !fits())
+        protocolRow.visibility = visible(!dropdown)
+        protocolDropdown.visibility = visible(dropdown)
+        if (dropdown) {
+            val binding = ProtocolDropdownBinding(choices, model.protocol, model.selectionEnabled)
+            // Spinner dispatches selections after layout; a refresh must not replace its adapter in between.
+            if (protocolDropdownBinding != binding) {
+                protocolDropdownBinding = binding
+                protocolDropdown.bindHostProtocolDropdown(palette, choices, model.protocol, model.selectionEnabled) { protocol ->
+                    onConnectionCommand(HostConnectionCommand.SelectProtocol(protocol))
+                }
+                protocolDropdownWidth = protocolDropdown.hostRequiredWidth()
+            }
+            selectorWidth = protocolDropdownWidth
+        } else if (protocolDropdownBinding != null) {
+            protocolDropdown.onItemSelectedListener = null
+            protocolDropdownBinding = null
+        }
+        if (!fits() && diagnosticsEntry.visibility == View.VISIBLE) {
+            diagnosticsEntry.visibility = View.GONE
+            diagnosticsIcon.visibility = View.VISIBLE
+        }
+        if (!fits()) brand.visibility = View.GONE
+        val leftWidth = brandRow.hostRequiredWidth()
+        val rightWidth = toolbarActions.hostRequiredWidth()
+        if (showProtocol) {
+            val centered = selectorWidth + 2 * (maxOf(leftWidth, rightWidth) + gap) <= workspaceWidth
+            val slotWidth = minOf(selectorWidth, (workspaceWidth - leftWidth - rightWidth - gap * 2).coerceAtLeast(1))
+            protocolHost.layoutParams = FrameLayout.LayoutParams(slotWidth, -1, if (centered) Gravity.CENTER else Gravity.START).apply {
+                if (!centered) marginStart = leftWidth + gap
+            }
+        }
+        // An update notice may use spare space, but must not reflow the existing toolbar.
+        val noticeWidth = if (hasUpdate) updateButton.hostRequiredWidth() + context.dp(12) else 0
+        val showNotice = hasUpdate && if (showProtocol) {
+            selectorWidth + 2 * (maxOf(leftWidth, rightWidth + noticeWidth) + gap) <= workspaceWidth
+        } else {
+            leftWidth + rightWidth + noticeWidth + gap <= workspaceWidth
+        }
+        updateButton.visibility = visible(showNotice)
+        compactUpdate = hasUpdate && !showNotice
+        updateBadge.visibility = visible(compactUpdate)
+        settingsButton.contentDescription = context.getString(if (compactUpdate) R.string.host_update_view else R.string.host_ui_open_connection_settings)
     }
 
     private fun renderStages(step: HostConnectionStep?, attention: Boolean) {
@@ -475,33 +559,24 @@ class HostConnectionHomeUi(
 
     private fun updateLayout(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
-        val density = context.resources.displayMetrics.density
-        val widthDp = width / density
-        val heightDp = height / density
-        val key = "$width:$height:$density"
+        val spec = context.hostLayoutSpec(width, height)
+        landscape = spec.isLandscape
+        val widthDp = spec.widthDp
+        val heightDp = spec.heightDp
+        val key = "$width:$height:${context.resources.displayMetrics.density}:${spec.fontScale}"
         if (layoutKey == key) return
         layoutKey = key
-        sideBySide = width > height && widthDp >= 600f
-        narrowToolbar = widthDp < if (onOpenHeadUnitCheck != null) 700f else 520f
-        compactUpdate = widthDp < if (onOpenHeadUnitCheck != null) 1160f else 800f
         val horizontal = context.dp((widthDp * .036f).roundToInt().coerceIn(12, 72))
+        workspaceWidth = (width - horizontal * 2).coerceAtLeast(1)
         val bottom = context.dp((widthDp * .04f).roundToInt().coerceIn(28, 72))
         content.setPadding(horizontal, context.dp(if (heightDp < 440) 8 else 20), horizontal, 0)
         paths.setPadding(0, 0, 0, bottom)
         session.setPadding(0, 0, 0, context.dp(28))
-        val toolbarHeight = context.dp(if (heightDp < 440 || narrowToolbar) 52 else 64)
+        val toolbarHeight = context.dp((heightDp * .095f).roundToInt().coerceIn(52, 64))
         toolbarRow.layoutParams = matchWidth().apply { this.height = toolbarHeight }
-        (protocolHost.parent as? ViewGroup)?.removeView(protocolHost)
-        if (narrowToolbar) {
-            toolbar.addView(protocolHost, matchWidth().apply { this.height = context.dp(52) })
-        } else {
-            toolbarRow.addView(protocolHost, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
-        }
-        settingsLabel.visibility = visible(!narrowToolbar)
         val logoSize = context.dp((widthDp * .029f).roundToInt().coerceIn(28, 48))
         logo.layoutParams = LinearLayout.LayoutParams(logoSize, logoSize)
         brand.textSize = (widthDp * .0195f).coerceIn(18f, 32f)
-        settingsLabel.textSize = (widthDp * .0152f).coerceIn(15f, 26f)
         updateButton.textSize = (widthDp * .013f).coerceIn(13f, 22f)
         diagnosticsEntry.textSize = (widthDp * .0152f).coerceIn(14f, 26f)
         val heading = (widthDp * .032f).coerceIn(24f, 44f)
@@ -515,12 +590,19 @@ class HostConnectionHomeUi(
             (header.getChildAt(1) as TextView).textSize = (widthDp * .0165f).coerceIn(15f, 28f)
         }
         actionWidth = context.dp((widthDp * .21f).roundToInt().coerceIn(150, 360))
-        sessionAvailableWidth = width - horizontal * 2
-        sessionActionWidth = minOf(actionWidth, ((sessionAvailableWidth - context.dp(16)) / 2).coerceAtLeast(1))
+        val pathPadding = context.dp((heightDp * .025f).roundToInt().coerceIn(8, 20))
+        pathActionWidth = (width - horizontal * 2 - context.dp(1)) / 2 - pathPadding * 2
+        val requiredPathWidth = maxOf(actionWidth, wirelessHeader.hostRequiredWidth(), usbHeader.hostRequiredWidth())
+        sideBySide = spec.fitsLandscapeColumns(pathActionWidth, requiredPathWidth)
+        sessionActionWidth = minOf(actionWidth, ((width - horizontal * 2 - context.dp(16)) / 2).coerceAtLeast(1))
         actionHeight = context.dp((widthDp * .043f).roundToInt().coerceIn(44, 72))
         sessionActions.minimumHeight = actionHeight
-        listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterHotspot).forEach { it.textSize = (widthDp * .016f).coerceIn(15f, 28f) }
-        usbActions.layoutParams = matchWidth().apply { this.height = actionHeight }
+        listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterHotspot).forEach {
+            it.textSize = (widthDp * .016f).coerceIn(15f, 28f)
+            it.minimumHeight = actionHeight
+        }
+        usbHint.minimumHeight = actionHeight
+        usbActions.layoutParams = matchWidth()
         stageWidth = minOf(width - horizontal * 2, context.dp(640))
         stageLabelSize = (widthDp * .0135f).coerceIn(12f, 24f)
         val stageLineHeight = TextView(context).apply { textSize = stageLabelSize; includeFontPadding = false }.lineHeight
@@ -531,12 +613,11 @@ class HostConnectionHomeUi(
         paths.removeAllViews()
         paths.orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         val dividerParams = if (sideBySide) LinearLayout.LayoutParams(context.dp(1), -1) else LinearLayout.LayoutParams(-1, context.dp(1))
-        val pathParams = { if (sideBySide) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, 0, 1f) }
+        // Stacked cards share the spare height, not the space needed for their text and controls.
+        val pathParams = { if (sideBySide) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, -2, 1f) }
         paths.addView(wirelessPath, pathParams())
         paths.addView(divider, dividerParams)
         paths.addView(usbPath, pathParams())
-        val pathPadding = context.dp(if (heightDp < 440 || narrowToolbar) 8 else 20)
-        pathActionWidth = (width - horizontal * 2 - context.dp(1)) / 2 - pathPadding * 2
         listOf(wirelessPath, usbPath).forEach { it.setPadding(pathPadding, context.dp(12), pathPadding, 0) }
         wirelessActions.layoutParams = matchWidth().apply {
             bottomMargin = context.dp(if (sideBySide) 0 else 12)
@@ -577,9 +658,9 @@ class HostConnectionHomeUi(
 
     override fun close() {
         settingsButton.setOnClickListener(null)
-        settingsRow.setOnClickListener(null)
         updateButton.setOnClickListener(null)
         diagnosticsEntry.setOnClickListener(null)
+        diagnosticsIcon.setOnClickListener(null)
         failureDiagnostics.setOnClickListener(null)
         continueAfterHotspot.setOnClickListener(null)
         primaryButton.setOnClickListener(null)
@@ -634,7 +715,7 @@ class HostConnectionHomeUi(
 
     private fun column(): LinearLayout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private fun buttonLayout(width: Int = actionWidth) =
-        LinearLayout.LayoutParams(width, actionHeight).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        LinearLayout.LayoutParams(width, -2).apply { gravity = Gravity.CENTER_HORIZONTAL }
     private fun matchWrap() = LinearLayout.LayoutParams(-2, -2)
     private fun matchWidth(top: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(top) }
     private fun matchParent() = FrameLayout.LayoutParams(-1, -1)

@@ -145,6 +145,8 @@ data class ProjectionMediaEvidence(
     val navigationChannel: Int? = null,
     val navigationFocusHeld: Boolean? = null,
     val mediaUnderruns: Int? = null,
+    /** Monotonic time of the first primary frame released to the display, not a parked surface. */
+    val firstFrameRenderedAtNanos: Long? = null,
 )
 
 /** Semantic rendering seam for projection media streams. */

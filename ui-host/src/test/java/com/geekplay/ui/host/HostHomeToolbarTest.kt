@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.Spinner
 import android.widget.TextView
 import com.geekplay.projection.ConnectionInitiation
 import com.geekplay.projection.ConnectionMethodId
@@ -21,12 +22,14 @@ import com.geekplay.ui.geekplay.GeekPlayWaitingUi
 import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The home screen follows the head-unit toolbar grammar at every window size.
@@ -146,18 +149,24 @@ class HostHomeToolbarTest {
 
     @Test
     fun protocolChoicesStayInTheToolbarWithoutOverlappingBrandAndSettings() {
-        listOf(360 to 640, 640 to 360, 800 to 480).forEach { (w, h) ->
+        listOf(360 to 640, 640 to 360, 800 to 480, 1920 to 720).forEach { (w, h) ->
             val waiting = home(w, h)
             waiting.render(state())
             waiting.view.layoutAt(w, h)
 
-            val brand = waiting.view.descendants()
+            val brandText = waiting.view.descendants()
                 .filterIsInstance<TextView>()
                 .single { it.text == "GeekPlay" }
-            val protocol = waiting.view.findTagged(ProtocolId("carplay").value)
-            val alternate = waiting.view.findTagged(ProtocolId("carlife").value) as Button
-            assertEquals(1, alternate.lineCount)
-            assertEquals(0, alternate.layout.getEllipsisCount(0))
+            val brand = if (brandText.effectivelyVisible()) brandText else waiting.view.descendants().single {
+                it.contentDescription == context.getString(R.string.host_ui_product_logo, "GeekPlay")
+            }
+            val chip = waiting.view.findTagged(ProtocolId("carplay").value)
+            val protocol = if (chip.effectivelyVisible()) chip else waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG)
+            if (chip.effectivelyVisible()) {
+                val alternate = waiting.view.findTagged(ProtocolId("carlife").value) as Button
+                assertEquals(1, alternate.lineCount)
+                assertEquals(0, alternate.layout.getEllipsisCount(0))
+            }
             val settings = waiting.view.descendants()
                 .filterIsInstance<ImageButton>()
                 .single {
@@ -169,12 +178,15 @@ class HostHomeToolbarTest {
             val brandRow = brand.boundsIn(waiting.view)
             val protocolRow = protocol.boundsIn(waiting.view)
             val settingsRow = settings.boundsIn(waiting.view)
-            if (w >= 520) {
-                assertTrue(protocolRow.top < brandRow.bottom && brandRow.top < protocolRow.bottom)
-                assertTrue(brandRow.right <= protocolRow.left && protocolRow.right <= settingsRow.left)
-            } else {
-                assertTrue("narrow windows give protocol choices their own toolbar row", protocolRow.top >= brandRow.bottom)
-            }
+            assertTrue(settings.effectivelyVisible())
+            assertEquals(context.dp(48), settingsRow.width())
+            assertEquals(context.dp(48), settingsRow.height())
+            assertTrue("home settings should be icon-only", waiting.view.descendants().filterIsInstance<TextView>().none {
+                it.effectivelyVisible() && it.text == context.getString(R.string.host_settings_title)
+            })
+            assertTrue(protocol.effectivelyVisible())
+            assertTrue(protocolRow.top < brandRow.bottom && brandRow.top < protocolRow.bottom)
+            assertTrue(brandRow.right <= protocolRow.left && protocolRow.right <= settingsRow.left)
             assertTrue(settingsRow.top < brandRow.bottom && brandRow.top < settingsRow.bottom)
             assertTrue(
                 "$w x $h: the paths must start below the toolbar",
@@ -186,48 +198,78 @@ class HostHomeToolbarTest {
     }
 
     @Test
-    fun narrowToolbarKeepsBothProtocolChoicesFullyVisibleAndSelectable() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeProtocolLabelsUseAnInlineDropdownWithBothSelectableProtocols() {
         val commands = mutableListOf<HostConnectionCommand>()
-        val waiting = home(320, 640, commands::add)
-        waiting.render(state())
+        val waiting = home(320, 640, commands::add, fontScale = 2f)
+        val initial = state()
+        val labels = mapOf(ProtocolId("carplay") to "Wireless CarPlay projection", ProtocolId("carlife") to "Wireless CarLife projection")
+        val rendered = initial.copy(connection = initial.connection.copy(capabilities = initial.connection.capabilities.map {
+            it.copy(protocolDisplayName = labels.getValue(it.protocol))
+        }))
+        waiting.render(rendered)
         waiting.view.layoutAt(320, 640)
-        for (protocol in listOf("carplay", "carlife")) {
-            val button = waiting.view.findTagged(protocol) as Button
-            assertTrue(button.effectivelyVisible())
-            assertTrue(android.graphics.Rect(0, 0, 320, 640).contains(button.boundsIn(waiting.view)))
-            assertEquals(0, button.layout.getEllipsisCount(0))
-        }
-        waiting.view.findTagged("carlife").performClick()
+        val dropdown = waiting.view.findTagged(HOST_PROTOCOL_DROPDOWN_TAG) as Spinner
+        val adapter = dropdown.adapter
+        assertTrue(dropdown.effectivelyVisible())
+        assertEquals(labels.values.toList(), (0 until adapter.count).map { adapter.getItem(it) })
+        assertTrue(android.graphics.Rect(0, 0, 320, 640).contains(dropdown.boundsIn(waiting.view)))
+        dropdown.setSelection(1)
+        // A connection status refresh can run before Spinner dispatches the selection.
+        waiting.render(rendered.copy(connection = rendered.connection.copy(detail = "Updated")))
+        waiting.view.layoutAt(320, 640)
+        assertSame(adapter, dropdown.adapter)
         assertEquals(listOf(HostConnectionCommand.SelectProtocol(ProtocolId("carlife"))), commands)
         waiting.close()
     }
 
     @Test
-    fun aPhoneLandscapePutsBothPathsSideBySideAndKeepsTheActionOnScreen() {
-        val waiting = home(640, 360)
+    fun theIdleHonorToolbarKeepsProtocolsAndSettingsInlineWithoutDiagnostics() {
+        val actual = Configuration(context.resources.configuration).apply {
+            densityDpi = DisplayMetrics.DENSITY_XXHIGH
+            screenWidthDp = 598
+            screenHeightDp = 360
+        }
+        val sized = context.createConfigurationContext(actual)
+        val waiting = HostConnectionHomeUi(sized, "GeekPlay", geekPlayHostPalette(dark = true),
+            onOpenSettings = {}, onRetryConnection = {}, onConnectionCommand = {}, onOpenHeadUnitCheck = {})
         waiting.render(state())
-        waiting.view.layoutAt(640, 360)
-
-        val wired = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
-        val wireless = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
-        val action = waiting.view.descendants()
-            .filterIsInstance<Button>()
-            .single { it.text == context.getString(R.string.host_ui_connect_now) }
-
-        val wiredBox = wired.boundsIn(waiting.view)
-        val wirelessBox = wireless.boundsIn(waiting.view)
-        assertEquals("both paths share one row", wiredBox.top, wirelessBox.top)
-        assertEquals("both paths share one height", wiredBox.bottom, wirelessBox.bottom)
-        assertTrue(
-            "both paths are equal width",
-            kotlin.math.abs(wiredBox.width() - wirelessBox.width()) <= 1,
-        )
-        assertTrue(
-            "the connect action must be visible without scrolling: " +
-                action.boundsIn(waiting.view),
-            action.boundsIn(waiting.view).bottom <= 360,
-        )
+        waiting.view.layoutAt(1793, 1080)
+        val protocol = waiting.view.findTagged(HOST_PROTOCOL_SELECTOR_TAG).boundsIn(waiting.view)
+        val settings = waiting.view.descendants().filterIsInstance<ImageButton>()
+            .single { it.contentDescription == context.getString(R.string.host_ui_open_connection_settings) }
+        val gear = settings.boundsIn(waiting.view)
+        assertTrue(waiting.view.findTagged("carplay").effectivelyVisible())
+        assertTrue(waiting.view.findTagged("carlife").effectivelyVisible())
+        assertTrue(settings.effectivelyVisible())
+        assertTrue(protocol.top < gear.bottom && gear.top < protocol.bottom)
+        assertTrue(protocol.right <= gear.left)
+        val diagnostics = listOf(R.string.host_check_title, R.string.host_check_action, R.string.host_check_view_diagnostics)
+            .map(context::getString)
+        assertTrue("idle home must not offer diagnostics", waiting.view.descendants().none {
+            it.effectivelyVisible() && (it.contentDescription in diagnostics || (it as? TextView)?.text in diagnostics)
+        })
         waiting.close()
+    }
+
+    @Test
+    fun aPhoneLandscapePutsBothPathsSideBySideAndKeepsTheActionOnScreen() {
+        for ((width, height, density) in listOf(Triple(640, 360, 160), Triple(1793, 1080, 480))) {
+            val waiting = home(width, height, densityDpi = density)
+            waiting.render(state())
+            waiting.view.layoutAt(width, height)
+
+            val wiredBox = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).boundsIn(waiting.view)
+            val wirelessBox = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG).boundsIn(waiting.view)
+            val actionBox = waiting.view.descendants().filterIsInstance<Button>()
+                .single { it.text == context.getString(R.string.host_ui_connect_now) }.boundsIn(waiting.view)
+
+            assertEquals("both paths share one row at $width x $height / $density dpi", wiredBox.top, wirelessBox.top)
+            assertEquals("both paths share one height", wiredBox.bottom, wirelessBox.bottom)
+            assertTrue("both paths are equal width", kotlin.math.abs(wiredBox.width() - wirelessBox.width()) <= 1)
+            assertTrue("the connect action stays inside its path: $actionBox", wirelessBox.contains(actionBox))
+            waiting.close()
+        }
     }
 
     @Test
@@ -329,25 +371,65 @@ class HostHomeToolbarTest {
     }
 
     @Test
-    fun idleHomeKeepsProtocolsAndSettingsInlineWithoutDiagnostics() {
-        val waiting = HostConnectionHomeUi(context, "GeekPlay", geekPlayHostPalette(dark = true),
-            onOpenSettings = {}, onRetryConnection = {}, onConnectionCommand = {}, onOpenHeadUnitCheck = {})
-        waiting.render(state())
-        waiting.view.layoutAt(1920, 720)
-        val protocol = waiting.view.findTagged(HOST_PROTOCOL_SELECTOR_TAG).boundsIn(waiting.view)
-        val settings = waiting.view.descendants().filterIsInstance<ImageButton>()
-            .single { it.contentDescription == context.getString(R.string.host_ui_open_connection_settings) }
-        val gear = settings.boundsIn(waiting.view)
-        assertTrue(waiting.view.findTagged("carplay").effectivelyVisible())
-        assertTrue(waiting.view.findTagged("carlife").effectivelyVisible())
-        assertTrue(settings.effectivelyVisible())
-        assertTrue(protocol.top < gear.bottom && gear.top < protocol.bottom)
-        assertTrue(protocol.right <= gear.left)
-        val diagnostics = listOf(R.string.host_check_title, R.string.host_check_action, R.string.host_check_view_diagnostics)
-            .map(context::getString)
-        assertTrue("idle home must not offer diagnostics", waiting.view.descendants().none {
-            it.effectivelyVisible() && (it.contentDescription in diagnostics || (it as? TextView)?.text in diagnostics)
-        })
+    @Config(qualifiers = "zh-rCN")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun stackedWirelessPathKeepsTheReadyHintAboveTheDevicePicker() {
+        val width = 1080
+        val height = 1721
+        val waiting = home(width, height, densityDpi = DisplayMetrics.DENSITY_XXHIGH)
+        val initial = state()
+        val phone = initial.connection.discovery.candidates.single()
+        waiting.render(initial.copy(connection = initial.connection.copy(
+            discovery = HostConnectionDiscoveryUiState(
+                candidates = listOf(phone, phone.copy(id = "other", name = "Other phone")),
+                selectedCandidateIds = mapOf(phone.methodKey to phone.id),
+            ),
+        )))
+        waiting.view.layoutAt(width, height)
+
+        val card = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+        val picker = card.findTagged(HOST_CANDIDATE_DROPDOWN_TAG) as Spinner
+        assertEquals(2, picker.adapter.count)
+        assertTrue(picker.selectedItem.toString().startsWith(phone.name))
+        val hint = card.descendants().filterIsInstance<TextView>().single {
+            it.text == context.getString(R.string.host_ui_ready_to_connect)
+        }
+        val viewport = hint.parent.parent as View
+        val hintBounds = hint.boundsIn(waiting.view)
+        assertTrue("ready hint is clipped by its viewport: $hintBounds", viewport.boundsIn(waiting.view).contains(hintBounds))
+        assertTrue(hintBounds.bottom <= picker.boundsIn(waiting.view).top)
+        assertTrue(card.descendants().filterIsInstance<TextView>().none { it.text == phone.name && it.effectivelyVisible() })
+        waiting.close()
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun manualHotspotInstructionsAreFullyVisibleWithADevicePicker() {
+        val waiting = home(1080, 1721, densityDpi = DisplayMetrics.DENSITY_XXHIGH)
+        val initial = state()
+        val phone = initial.connection.discovery.candidates.single()
+        waiting.render(initial.copy(connection = initial.connection.copy(
+            originalHotspot = mapOf(phone.methodKey to HostOriginalHotspot.MANUAL),
+            discovery = HostConnectionDiscoveryUiState(
+                candidates = listOf(phone, phone.copy(id = "other", name = "Other phone")),
+                selectedCandidateIds = mapOf(phone.methodKey to phone.id),
+            ),
+        )))
+
+        for ((width, height) in listOf(1080 to 1721, 1793 to 1008, 1080 to 1721)) {
+            waiting.view.layoutAt(width, height)
+            val card = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+            val picker = card.findTagged(HOST_CANDIDATE_DROPDOWN_TAG)
+            val help = card.descendants().filterIsInstance<TextView>().single {
+                it.text == it.context.getString(R.string.host_ui_hotspot_manual_help)
+            }
+            val helpBounds = help.boundsIn(waiting.view)
+            val viewport = help.parent.parent as View
+            val visibleBounds = viewport.boundsIn(waiting.view)
+            assertTrue("hotspot help $helpBounds must fit inside $visibleBounds at $width x $height", visibleBounds.contains(helpBounds))
+            assertTrue(helpBounds.bottom <= picker.boundsIn(waiting.view).top)
+        }
         waiting.close()
     }
 
@@ -356,11 +438,14 @@ class HostHomeToolbarTest {
         height: Int,
         onConnectionCommand: (HostConnectionCommand) -> Unit = {},
         onOpenSettings: () -> Unit = {},
+        densityDpi: Int = DisplayMetrics.DENSITY_DEFAULT,
+        fontScale: Float = 1f,
     ): GeekPlayWaitingUi {
         val configuration = Configuration(context.resources.configuration)
-        configuration.densityDpi = DisplayMetrics.DENSITY_DEFAULT
-        configuration.screenWidthDp = width
-        configuration.screenHeightDp = height
+        configuration.densityDpi = densityDpi
+        configuration.fontScale = fontScale
+        configuration.screenWidthDp = width * DisplayMetrics.DENSITY_DEFAULT / densityDpi
+        configuration.screenHeightDp = height * DisplayMetrics.DENSITY_DEFAULT / densityDpi
         val sized = context.createConfigurationContext(configuration).also {
             it.resources.displayMetrics.widthPixels = width
             it.resources.displayMetrics.heightPixels = height

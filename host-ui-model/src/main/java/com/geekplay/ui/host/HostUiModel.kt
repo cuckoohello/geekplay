@@ -241,6 +241,8 @@ data class HostConnectionDiscoveryUiState(
     ): Boolean = method in unavailableMethods
 }
 
+enum class HostDisplayRecoveryStage { RECONNECTING, WAITING_FOR_FRAME, FAILED }
+
 data class HostConnectionUiState(
     val phase: HostConnectionPhase = HostConnectionPhase.IDLE,
     val activeMethod: com.geekplay.projection.ConnectionMethodKey? = null,
@@ -259,6 +261,7 @@ data class HostConnectionUiState(
     val failedMethod: com.geekplay.projection.ConnectionMethodKey? = null,
     val originalHotspot: Map<com.geekplay.projection.ConnectionMethodKey, HostOriginalHotspot> = emptyMap(),
     val requiredSetupAction: HostConnectionSetupAction? = null,
+    val displayRecovery: HostDisplayRecoveryStage? = null,
 ) {
     val registeredProtocolChoices: List<HostProtocolChoice> =
         capabilities.toHostProtocolChoices()
@@ -301,6 +304,7 @@ data class HostUiState(
 
     val showsProjection: Boolean
         get() = connection.phase == HostConnectionPhase.CONNECTED &&
+            connection.displayRecovery == null &&
             !connectionStatusOpen && !settingsOpen && !safeAreaEditorOpen
 }
 

@@ -119,6 +119,43 @@ fun hostSettingsActionButton(
     setOnClickListener { onClick() }
 }
 
+internal fun View.hostRequiredWidth(): Int {
+    val unconstrained = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    measure(unconstrained, unconstrained)
+    return measuredWidth
+}
+
+/** Keep the same actions and order when an inline row no longer fits. */
+internal fun hostMeasuredActions(
+    context: Context,
+    actions: List<View>,
+    preferredWidth: Int = 0,
+    alignment: Int = Gravity.END,
+): LinearLayout = object : LinearLayout(context) {
+    init {
+        gravity = alignment
+        actions.forEach { addView(it, LayoutParams(preferredWidth, LayoutParams.WRAP_CONTENT)) }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+            else (MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd).coerceAtLeast(0)
+        val visible = actions.filter { it.visibility != View.GONE }
+        val widths = visible.map { maxOf(preferredWidth, it.hostRequiredWidth()) }
+        val gap = context.dp(12)
+        val stacked = widths.sum() + (visible.size - 1).coerceAtLeast(0) * gap > available
+        orientation = if (stacked) VERTICAL else HORIZONTAL
+        visible.forEachIndexed { index, action ->
+            val params = action.layoutParams as LayoutParams
+            params.width = minOf(widths[index], available)
+            params.marginStart = if (stacked || index == 0) 0 else gap
+            params.topMargin = if (stacked && index > 0) gap else 0
+            params.resolveLayoutDirection(layoutDirection)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
 fun hostSettingsIconButton(
     context: Context,
     iconResource: Int,
@@ -562,7 +599,7 @@ class HostSettingsControls(
             val gap = context.dp(24)
             // Measure the actual pair before deciding whether the row needs a second line.
             val stacked = widthMode != MeasureSpec.UNSPECIFIED &&
-                (width < context.dp(520) || titleView.measuredWidth + gap + preferredControlWidth > width)
+                titleView.measuredWidth + gap + preferredControlWidth > width
             orientation = if (stacked) VERTICAL else HORIZONTAL
             val copy = getChildAt(0).layoutParams as LayoutParams
             copy.width = if (stacked) LayoutParams.MATCH_PARENT else if (widthMode == MeasureSpec.UNSPECIFIED) LayoutParams.WRAP_CONTENT else 0
@@ -912,36 +949,7 @@ class HostSettingsControls(
         textSize = metrics.noteSizeSp
     }
 
-    /**
-     * Right-aligned actions that stack when their fixed widths exceed the measured pane.
-     */
-    fun actionRow(actions: List<View>): View {
-        val actionWidth = context.dp(metrics.actionWidthDp)
-        val gap = context.dp(12)
-        return object : LinearLayout(context) {
-            init {
-                gravity = Gravity.END
-                actions.forEach { addView(it, LayoutParams(actionWidth, LayoutParams.WRAP_CONTENT)) }
-            }
-
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
-                    Int.MAX_VALUE
-                } else {
-                    MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
-                }.coerceAtLeast(0)
-                val stack = childCount * actionWidth + (childCount - 1) * gap > width
-                orientation = if (stack) VERTICAL else HORIZONTAL
-                for (index in 0 until childCount) {
-                    val params = getChildAt(index).layoutParams as LayoutParams
-                    params.width = minOf(actionWidth, width)
-                    params.topMargin = if (stack && index > 0) gap else 0
-                    params.marginStart = if (!stack && index > 0) gap else 0
-                }
-                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            }
-        }
-    }
+    fun actionRow(actions: List<View>): View = hostMeasuredActions(context, actions, context.dp(metrics.actionWidthDp))
 
     fun microphoneMeter(state: HostMicrophoneTestUiState): HostMicrophoneMeter =
         HostMicrophoneMeter(context, this).apply { render(state) }
