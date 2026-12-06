@@ -9,6 +9,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketException
 import java.net.URL
 
 class HeadUnitDiagnosticDownloadTest {
@@ -34,13 +35,28 @@ class HeadUnitDiagnosticDownloadTest {
             }
             url
         }
-        assertTrue(runCatching { request(endpoint, "GET", endpoint.path) }.isFailure)
+        assertDownloadClosed(endpoint)
     }
 
     private fun request(url: URL, method: String, path: String): String = Socket().use { socket ->
-        socket.connect(InetSocketAddress(url.host, url.port), 2_000)
-        socket.soTimeout = 2_000
-        socket.getOutputStream().write("$method $path HTTP/1.1\r\nHost: ${url.host}\r\n\r\n".toByteArray())
+        socket.sendRequest(url, method, path)
         socket.getInputStream().bufferedReader().readText()
+    }
+
+    private fun assertDownloadClosed(url: URL) {
+        try {
+            Socket().use { socket ->
+                socket.sendRequest(url, "GET", url.path)
+                assertEquals("A closed download must not return any response bytes", -1, socket.getInputStream().read())
+            }
+        } catch (_: SocketException) {
+            // A connection may be refused or reset instead of reaching EOF.
+        }
+    }
+
+    private fun Socket.sendRequest(url: URL, method: String, path: String) {
+        connect(InetSocketAddress(url.host, url.port), 2_000)
+        soTimeout = 2_000
+        getOutputStream().write("$method $path HTTP/1.1\r\nHost: ${url.host}\r\n\r\n".toByteArray())
     }
 }
