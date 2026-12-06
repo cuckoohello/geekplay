@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.5",
+      "releaseNotes": {
+        "en": "- Home, settings, and head-unit checks adapt to portrait and landscape. When rotation needs a reconnect, GeekPlay shows progress and returns automatically once the new picture appears.\n- Wireless setup explains when to turn on Wi-Fi or a manual hotspot. Open diagnostics directly after a connection failure.\n- Improve wireless CarPlay recovery with one IPv4 retry after a dual-stack timeout, and fix interrupted Wi-Fi Direct cleanup.\n- Fix protocol selection in narrow windows and keep manual-hotspot instructions visible.",
+        "zh-CN": "- 首页、设置和车机检查适配横竖屏。投屏转屏需要重连时显示恢复进度，出画面后自动返回。\n- 无线连接缺少 Wi-Fi 或手动热点时提示如何开启；连接失败后可直接查看诊断。\n- 改善无线 CarPlay 连接恢复：双栈连接超时后可用 IPv4 重试一次，修复 Wi-Fi 直连清理异常。\n- 修复窄屏协议下拉切换失效和手动热点说明被截断。"
+      }
+    },
+    {
       "versionName": "0.9.4",
       "releaseNotes": {
         "en": "- Head-unit checks show local connection conditions, the last failure, and current session details. Redacted logs can be saved, shared, or downloaded over the local network.\n- Preview audio channels for three seconds before saving, check the microphone, and learn steering-wheel buttons. CarPlay can test smoothness during live projection.\n- Manually select bonded Bluetooth devices even when they are absent from discovery. Improve E01 matching, hotspot guidance, and CarLife authentication compatibility.\n- Low-frequency usage statistics can be turned off in Settings > System > About > Acknowledgements and licenses.",
