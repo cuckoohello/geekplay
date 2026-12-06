@@ -27,10 +27,11 @@ installation across days, so this is not fully anonymous reporting. No account i
 Reports do not include hardware identifiers, a VIN, user-assigned device names, firmware
 fingerprints, connection results, Wi-Fi credentials, GPS or vehicle location, logs, audio, or video.
 Cloudflare supplies the source IP and its approximate country or territory when it handles an
-upload. For each installation ID, the Worker stores those values and the UTC time of the most recent
-successful upload in D1. The next successful upload replaces them; the Worker does not keep an IP
-history or log request bodies. The IP describes the uploading network, not the car's location on
-any of the usage dates in the report.
+upload. Each installation's daily usage record stores those values and the UTC time of the last
+successful upload that included that usage date. A later upload for the same date replaces that
+record's source details. These details describe the uploading network, not the car's location on
+that usage date. Existing dates are not backfilled from the earlier installation-level snapshot.
+The Worker does not log request bodies.
 
 GeekPlay keeps its most recent seven **active dates**, not seven calendar days. It can upload on
 the first day, with at most one acknowledged batch per upload day. Later activity on a previously
