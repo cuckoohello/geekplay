@@ -186,7 +186,8 @@
     <string name="carplay_status_preparing">正在准备 CarPlay</string>
     <string name="carplay_status_mfi_preparing">正在准备 MFi 认证</string>
     <string name="carplay_status_mfi_ready">MFi 认证已就绪</string>
-    <string name="carplay_status_waiting_wifi">等待开启无线局域网</string>
+    <string name="carplay_status_waiting_wifi">请开启这台设备的 Wi-Fi</string>
+    <string name="carplay_status_waiting_manual_hotspot">请开启这台设备的热点</string>
     <string name="carplay_status_waiting_bluetooth">等待开启蓝牙</string>
     <string name="carplay_status_starting_hotspot">正在启动无线热点</string>
     <string name="carplay_status_hotspot_ready">热点已就绪：%1$s，%2$s，%3$s，信道 %4$s</string>
@@ -211,6 +212,7 @@
     <string name="carplay_status_retrying">正在重新连接…</string>
     <string name="carlife_status_retrying">正在重新连接 CarLife…</string>
     <string name="carplay_failure_wireless_network">无线网络启动失败。请关闭再打开无线局域网，停止正在使用的热点或 Wi-Fi 直连后重试。</string>
+    <string name="carplay_failure_wireless_network_timeout">准备投屏网络超时</string>
     <string name="projection_failure_network_release">无法确认上一次投屏网络已释放。</string>
     <string name="carplay_failure_bluetooth_unavailable">蓝牙不可用。请打开蓝牙、授予附近设备权限后重试。</string>
     <string name="carplay_failure_no_paired_iphone">未找到已配对的 iPhone。请先在 Android 蓝牙设置中完成配对，然后重试。</string>

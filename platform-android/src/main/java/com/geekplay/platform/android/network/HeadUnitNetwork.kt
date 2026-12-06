@@ -106,10 +106,12 @@ data class HeadUnitNetworkEndpoint(
 enum class HeadUnitNetworkReadiness {
     READY,
     WIFI_DISABLED,
+    MANUAL_HOTSPOT_NOT_READY,
 }
 
 enum class HeadUnitNetworkFailureReason {
     WIFI_DISABLED,
+    MANUAL_HOTSPOT_NOT_READY,
     HOTSPOT_UNAVAILABLE,
     PERMISSION,
     CONFIGURATION,

@@ -22,6 +22,8 @@ internal class CarPlayStatusPresenter(
                 text(R.string.carplay_status_mfi_ready)
             CarPlayStatus.WaitingForWifi ->
                 text(R.string.carplay_status_waiting_wifi)
+            CarPlayStatus.WaitingForManualHotspot ->
+                text(R.string.carplay_status_waiting_manual_hotspot)
             CarPlayStatus.WaitingForBluetooth ->
                 text(R.string.carplay_status_waiting_bluetooth)
             CarPlayStatus.StartingHotspot ->

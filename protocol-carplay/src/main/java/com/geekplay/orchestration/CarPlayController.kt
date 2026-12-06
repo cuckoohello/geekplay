@@ -58,6 +58,7 @@ import com.geekplay.platform.android.network.RetainedHeadUnitNetworkOwner
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import com.geekplay.platform.android.network.headUnitNetworkAddresses
+import com.geekplay.platform.android.network.observeHeadUnitWifiState
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.transport.Iap2IdentificationConfig
 import com.geekplay.transport.Iap2LocationProvider
@@ -102,6 +103,7 @@ sealed class CarPlayStatus {
     data object DiscoveringMfi : CarPlayStatus()
     data object MfiReady : CarPlayStatus()
     data object WaitingForWifi : CarPlayStatus()
+    data object WaitingForManualHotspot : CarPlayStatus()
     data object WaitingForBluetooth : CarPlayStatus()
     data object StartingHotspot : CarPlayStatus()
     data class HotspotReady(
@@ -291,6 +293,7 @@ class CarPlayController(
     private var permissionCloseable: Closeable? = null
     private var attachCloseable: Closeable? = null
     private var detachCloseable: Closeable? = null
+    private var wifiStateObservation: Closeable? = null
     private var vpnLatch = CountDownLatch(1)
     private val teardownComplete = CountDownLatch(1)
 
@@ -644,6 +647,7 @@ class CarPlayController(
         synchronized(this) {
             if (closed) return
             closed = true
+            stopWaitingForWifi()
         }
         uiCallbacks.set(null)
         closeReceivers()
@@ -783,7 +787,10 @@ class CarPlayController(
         }
     }
 
+    @Synchronized
     private fun startWireless() {
+        if (closed) return
+        stopWaitingForWifi()
         availabilityPollGeneration.incrementAndGet()
         phase = Phase.WIRELESS
         wirelessHandoffRequested.set(false)
@@ -797,13 +804,16 @@ class CarPlayController(
     }
 
     private fun waitForWirelessPrerequisites(generation: Int): Boolean {
-        if (
-            headUnitNetworkAdapter.readiness(config.networkRequest.mode) ==
-            HeadUnitNetworkReadiness.WIFI_DISABLED
-        ) {
-            onStatus(CarPlayStatus.WaitingForWifi)
-            scheduleWirelessPrerequisiteCheck(generation)
-            return true
+        when (headUnitNetworkAdapter.readiness(config.networkRequest.mode)) {
+            HeadUnitNetworkReadiness.WIFI_DISABLED -> {
+                waitForWifi(generation)
+                return true
+            }
+            HeadUnitNetworkReadiness.MANUAL_HOTSPOT_NOT_READY -> {
+                onStatus(CarPlayStatus.WaitingForManualHotspot)
+                return true
+            }
+            HeadUnitNetworkReadiness.READY -> Unit
         }
         when (wirelessBluetoothAdapter.readiness()) {
             WirelessBluetoothReadiness.DISABLED -> {
@@ -816,6 +826,36 @@ class CarPlayController(
             -> Unit
         }
         return false
+    }
+
+    @Synchronized
+    private fun waitForWifi(generation: Int) {
+        if (isStaleWirelessRun(generation)) return
+        stopWaitingForWifi()
+        val resumeIfReady = {
+            synchronized(this) {
+                if (wifiStateObservation != null && !isStaleWirelessRun(generation) &&
+                    headUnitNetworkAdapter.readiness(config.networkRequest.mode) != HeadUnitNetworkReadiness.WIFI_DISABLED
+                ) {
+                    startWireless()
+                }
+            }
+        }
+        try {
+            wifiStateObservation = observeHeadUnitWifiState(appContext, resumeIfReady)
+        } catch (error: RuntimeException) {
+            fail(error, CarPlayFailureStage.WIRELESS_NETWORK, CarPlayFailureKind.NETWORK_SETUP)
+            return
+        }
+        onStatus(CarPlayStatus.WaitingForWifi)
+        // A user can enable Wi-Fi between the initial readiness check and registration.
+        mainHandler.post { resumeIfReady() }
+    }
+
+    private fun stopWaitingForWifi() {
+        val observation = wifiStateObservation
+        wifiStateObservation = null
+        observation?.close()
     }
 
     private fun scheduleWirelessPrerequisiteCheck(generation: Int) {
@@ -1151,6 +1191,12 @@ class CarPlayController(
                         failureStage == CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT,
                 )
                 if (error is Error) throw error
+                if ((error as? CarPlayFailureException)?.failure?.networkReason ==
+                    HeadUnitNetworkFailureReason.MANUAL_HOTSPOT_NOT_READY
+                ) {
+                    onStatus(CarPlayStatus.WaitingForManualHotspot)
+                    return
+                }
                 fail(if (retryFailed) airPlayStartupFailure(ipv4 = true, cause = error) else error, failureStage)
             }
         }
@@ -1675,10 +1721,11 @@ class CarPlayController(
                 network
             }
         }
-        val timeoutMillis = if (request.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
-            WIFI_P2P_START_TIMEOUT_MILLIS
-        } else {
-            HOTSPOT_START_TIMEOUT_MILLIS
+        val timeoutMillis = when (request.mode) {
+            HeadUnitNetworkMode.WIFI_DIRECT -> WIFI_P2P_START_TIMEOUT_MILLIS
+            // The user has already enabled the hotspot; only allow time for its interface to settle.
+            HeadUnitNetworkMode.MANUAL_HOTSPOT -> MANUAL_HOTSPOT_INTERFACE_TIMEOUT_MILLIS
+            else -> HOTSPOT_START_TIMEOUT_MILLIS
         }
         return try {
             debugLog(
@@ -2120,6 +2167,8 @@ class CarPlayController(
             "STEP mfi/ready: MFi authentication provider is ready"
         CarPlayStatus.WaitingForWifi ->
             "STEP wifi/wait: waiting for Wi-Fi to be enabled"
+        CarPlayStatus.WaitingForManualHotspot ->
+            "STEP wifi/wait: no usable manual hotspot; waiting for user confirmation"
         CarPlayStatus.WaitingForBluetooth ->
             "STEP bt/wait: waiting for Bluetooth to be enabled"
         CarPlayStatus.StartingHotspot ->
@@ -2168,6 +2217,7 @@ class CarPlayController(
         private const val HID_REPORT_HOLD_MILLIS = 50L
         private const val BLUETOOTH_DISCOVERY_TIMEOUT_MILLIS = 3_000L
         private const val HOTSPOT_START_TIMEOUT_MILLIS = 60_000L
+        private const val MANUAL_HOTSPOT_INTERFACE_TIMEOUT_MILLIS = 3_000L
         private const val WIFI_P2P_START_TIMEOUT_MILLIS = 20_000L
         private const val PAIR_TIMEOUT_MILLIS = 5 * 60_000L
         private const val VPN_CONNECT_TIMEOUT_MILLIS = 10_000L

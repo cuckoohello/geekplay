@@ -214,6 +214,10 @@
     <string name="host_ui_disconnect_title">正在断开连接</string>
     <string name="host_ui_disconnecting_help">正在结束连接，请稍候。</string>
     <string name="host_ui_connection_waiting_help">正在建立投屏连接，请稍候。</string>
+    <string name="host_ui_open_wifi_settings">打开 Wi-Fi 设置</string>
+    <string name="host_ui_wifi_direct_prerequisite_help">开启后将继续连接，无需连接路由器</string>
+    <string name="host_ui_open_hotspot_settings">打开热点设置</string>
+    <string name="host_ui_manual_hotspot_prerequisite_help">未检测到可用热点。请在系统设置的热点与网络共享中开启，再回来继续。</string>
     <string name="host_ui_attention_help">请查看上方状态，后台仍会自动尝试恢复连接。</string>
     <string name="host_ui_manual_retry_help">请先完成上方操作，再重新连接。</string>
     <string name="host_ui_action_unlock_phone">解锁手机后重试。</string>
@@ -453,6 +457,7 @@
     <string name="host_settings_microphone_ready">未开始测试</string>
     <string name="host_check_title">车机检查</string>
     <string name="host_check_action">检查车机</string>
+    <string name="host_check_view_diagnostics">查看诊断</string>
     <string name="host_check_settings_description">查看车机能力与连接条件</string>
     <string name="host_check_back">返回</string>
     <string name="host_check_again">重新检查</string>

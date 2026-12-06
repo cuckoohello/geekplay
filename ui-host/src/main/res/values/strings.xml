@@ -214,6 +214,10 @@
     <string name="host_ui_disconnect_title">Disconnecting</string>
     <string name="host_ui_disconnecting_help">Ending the connection. Please wait.</string>
     <string name="host_ui_connection_waiting_help">Establishing the projection connection. Please wait.</string>
+    <string name="host_ui_open_wifi_settings">Open Wi-Fi settings</string>
+    <string name="host_ui_wifi_direct_prerequisite_help">The connection resumes when Wi-Fi is on. No router is needed.</string>
+    <string name="host_ui_open_hotspot_settings">Open hotspot settings</string>
+    <string name="host_ui_manual_hotspot_prerequisite_help">No usable hotspot was found. Turn it on in system hotspot and tethering settings, then return to continue.</string>
     <string name="host_ui_attention_help">Review the status above. Automatic recovery remains active in the background.</string>
     <string name="host_ui_manual_retry_help">Complete the action above, then retry the connection.</string>
     <string name="host_ui_action_unlock_phone">Unlock the phone, then try again.</string>
@@ -453,6 +457,7 @@
     <string name="host_settings_microphone_ready">Test not started</string>
     <string name="host_check_title">Head unit check</string>
     <string name="host_check_action">Check head unit</string>
+    <string name="host_check_view_diagnostics">View diagnostics</string>
     <string name="host_check_settings_description">View head-unit capabilities and connection requirements</string>
     <string name="host_check_back">Back</string>
     <string name="host_check_again">Check again</string>

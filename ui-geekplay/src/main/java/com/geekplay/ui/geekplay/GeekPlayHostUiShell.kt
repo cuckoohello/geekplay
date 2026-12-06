@@ -88,6 +88,10 @@ class GeekPlayHostUiShell(
             when (action) {
                 HostConnectionSetupAction.OPEN_BLUETOOTH_SETTINGS ->
                     callbacks.commands.maintenance(HostMaintenanceCommand.OpenBluetoothSettings)
+                HostConnectionSetupAction.OPEN_WIFI_SETTINGS ->
+                    callbacks.commands.maintenance(HostMaintenanceCommand.OpenWifiSettings)
+                HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS ->
+                    callbacks.commands.maintenance(HostMaintenanceCommand.OpenHotspotSettings)
             }
         },
     ) },

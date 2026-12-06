@@ -10,6 +10,8 @@ import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ConnectionInitiation
 import com.geekplay.projection.ConnectionStartDecision
 import com.geekplay.projection.ConnectionStartRejection
+import com.geekplay.projection.ProjectionProblem
+import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.ui.host.evaluateStart
 import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostConnectionHomeResolver
@@ -27,6 +29,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class HostConnectionUiStateMapperTest {
+    @Test
+    fun aManualNetworkRetryShowsFailureWithoutGivingUpRuntimeOwnership() {
+        val method = CarPlayConnectionMethods.WIRELESS
+        val failed = HostProtocolConnectionSnapshot(
+            method = method, applicationPhase = ProjectionPhase.RUNNING,
+            hasSession = true, screenStreamActive = false, stopInProgress = false,
+            requiresAttention = true, status = "Network setup timed out", retryAvailable = true,
+            problem = ProjectionProblem(method.protocol, ProjectionProblemCategory.NETWORK, "network.prepare-timeout", retryable = true),
+        )
+        val state = failed.toUiState(snapshot().capabilities, HostConnectionDiscoveryUiState())
+        assertEquals(HostConnectionPhase.FAILED, state.phase)
+        assertEquals(method, state.failedMethod)
+        assertEquals(method, state.activeMethod)
+        assertFalse(state.connectEnabled)
+        assertTrue(state.disconnectEnabled)
+        val recovering = failed.copy(applicationPhase = ProjectionPhase.RECOVERING)
+            .toUiState(snapshot().capabilities, HostConnectionDiscoveryUiState())
+        assertEquals(HostConnectionPhase.CONNECTING, recovering.phase)
+    }
+
     @Test
     fun failedUsbAttemptRetainsItsIdentityWithoutClaimingAnActiveSession() {
         val saved = testProjectionSettings().withMethod(CarPlayConnectionMethods.WIRELESS)

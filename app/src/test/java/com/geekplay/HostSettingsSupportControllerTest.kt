@@ -1,5 +1,9 @@
 package com.geekplay
 
+import android.app.Activity
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.recovery.ProjectionControllerFirmwareKind
 import com.geekplay.recovery.ProjectionControllerInspectionResult
@@ -15,14 +19,51 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class HostSettingsSupportControllerTest {
     private val context = RuntimeEnvironment.getApplication().applicationContext
+
+    @Test
+    @Config(sdk = [28, 29])
+    fun wirelessSettingsActionsUseTheSystemEntryAndHotspotKeepsTheBackStack() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val inline = Executor(Runnable::run)
+        val controller = HostSettingsSupportController(
+            context = activity,
+            daytimeRunningLight = DaytimeRunningLightCoordinator(null, inline, inline),
+            maintenance = ProjectionControllerMaintenanceCoordinator(ReadyMaintenanceBackend, inline, inline),
+            projectionPhase = { ProjectionPhase.RUNNING },
+        )
+        controller.use {
+            it.submitMaintenance(
+                HostMaintenanceCommand.OpenWifiSettings,
+                onRestoreRequested = {},
+                onExitRequested = {},
+                onExternalActivityFailure = { error -> throw error },
+            )
+            val expected = if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            val started = shadowOf(activity).nextStartedActivity
+                ?: shadowOf(activity.application).nextStartedActivity
+            assertEquals(expected, started.action)
+
+            it.submitMaintenance(
+                HostMaintenanceCommand.OpenHotspotSettings,
+                onRestoreRequested = {},
+                onExitRequested = {},
+                onExternalActivityFailure = { error -> throw error },
+            )
+            val hotspotSettings = shadowOf(activity).nextStartedActivity
+            assertEquals(Settings.ACTION_WIRELESS_SETTINGS, hotspotSettings.action)
+            assertEquals(0, hotspotSettings.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
 
     @Test
     fun mapsProductSupportOwnersIntoOneSettingsSnapshot() {

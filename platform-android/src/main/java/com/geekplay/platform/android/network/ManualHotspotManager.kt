@@ -3,6 +3,7 @@ package com.geekplay.platform.android.network
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Looper
@@ -33,8 +34,6 @@ internal class ManualHotspotManager(
     security: HeadUnitWifiSecurity,
 ) : WirelessHotspotManager {
     private val appContext = context.applicationContext
-    private val connectivityManager =
-        context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val wifiManager =
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         ?: throw IllegalStateException("WifiManager is unavailable")
@@ -70,10 +69,9 @@ internal class ManualHotspotManager(
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
 
         val deadlineNanos = deadlineAfter(timeoutMillis)
-        var lastReason = "local hotspot interface was not found"
         while (true) {
             check(!closed) { "ManualHotspotManager is closed" }
-            val localInterface = findLocalHotspotInterface()
+            val localInterface = findLocalHotspotInterface(appContext)
             if (localInterface != null) {
                 val connectionFrequency = frequencyFromConnectionInfo()
                 val scanFrequency = frequencyFromScanResult(localInterface)
@@ -117,9 +115,9 @@ internal class ManualHotspotManager(
 
             val remainingNanos = remainingNanos(deadlineNanos)
             if (remainingNanos <= 0) {
-                throw IOException(
-                    "Timed out after ${timeoutMillis}ms waiting for the manual hotspot: " +
-                        lastReason,
+                throw HeadUnitNetworkException(
+                    HeadUnitNetworkFailureReason.MANUAL_HOTSPOT_NOT_READY,
+                    "No usable manual hotspot interface was found",
                 )
             }
             sleep(minOf(remainingNanos, INTERFACE_POLL_NANOS))
@@ -128,90 +126,6 @@ internal class ManualHotspotManager(
 
     override fun close() {
         closed = true
-    }
-
-    private fun findLocalHotspotInterface(): LocalHotspotInterface? {
-        val interfaces = try {
-            NetworkInterface.getNetworkInterfaces()
-        } catch (_: SocketException) {
-            null
-        } ?: return null
-        val primaryInterface = activeNetworkInterfaceName()
-        return Collections.list(interfaces)
-            .asSequence()
-            .filter { isUsableInterface(it, primaryInterface) }
-            .mapNotNull { networkInterface ->
-                networkInterface.hotspotAddress()?.let { address ->
-                    LocalHotspotInterface(
-                        name = networkInterface.name,
-                        hostAddress = address,
-                        hardwareAddress = networkInterface.hardwareAddress?.toMacAddressString(),
-                        score = interfaceScore(networkInterface.name, address),
-                    )
-                }
-            }
-            .maxByOrNull(LocalHotspotInterface::score)
-    }
-
-    private fun activeNetworkInterfaceName(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
-        return connectivityManager?.activeNetwork
-            ?.let { connectivityManager.getLinkProperties(it)?.interfaceName }
-    }
-
-    private fun isUsableInterface(
-        networkInterface: NetworkInterface,
-        primaryInterface: String?,
-    ): Boolean = try {
-        networkInterface.name != primaryInterface &&
-            !networkInterface.isLoopback &&
-            networkInterface.isUp &&
-            EXCLUDED_INTERFACE_PREFIXES.none { networkInterface.name.startsWith(it) }
-    } catch (_: SocketException) {
-        false
-    }
-
-    private fun interfaceScore(name: String, address: InetAddress): Int {
-        var score = when {
-            name.startsWith("ap") || name.contains("softap", ignoreCase = true) -> 100
-            name.startsWith("p2p") -> 80
-            name.startsWith("wlan") -> 70
-            else -> 0
-        }
-        if (address is Inet4Address) {
-            val bytes = address.address
-            when {
-                bytes[0] == 192.toByte() && bytes[1] == 168.toByte() -> score += 30
-                address.isSiteLocalAddress -> score += 20
-            }
-        }
-        if (address is Inet6Address && address.isLinkLocalAddress) score += 15
-        return score
-    }
-
-    private fun NetworkInterface.hotspotAddress(): InetAddress? {
-        var ipv6: Inet6Address? = null
-        for (address in Collections.list(inetAddresses)) {
-            if (address is Inet4Address && !address.isLoopbackAddress &&
-                !address.isLinkLocalAddress
-            ) {
-                return address
-            }
-            if (address is Inet6Address && address.isLinkLocalAddress) {
-                if (ipv6 == null) {
-                    ipv6 = if (address.scopeId == index) {
-                        address
-                    } else {
-                        try {
-                            Inet6Address.getByAddress(null, address.address, this)
-                        } catch (_: UnknownHostException) {
-                            null
-                        }
-                    }
-                }
-            }
-        }
-        return ipv6
     }
 
     @Suppress("DEPRECATION")
@@ -257,9 +171,6 @@ internal class ManualHotspotManager(
         }
     }
 
-    private fun ByteArray.toMacAddressString(): String =
-        joinToString(":") { byte -> "%02x".format(byte.toInt() and 0xff) }
-
     private fun sleep(nanos: Long) {
         try {
             TimeUnit.NANOSECONDS.sleep(nanos)
@@ -285,7 +196,101 @@ internal class ManualHotspotManager(
         val score: Int,
     )
 
-    private companion object {
+    companion object {
+        fun hasUsableInterface(context: Context): Boolean = findLocalHotspotInterface(context) != null
+
+        private fun findLocalHotspotInterface(context: Context): LocalHotspotInterface? {
+            val interfaces = try {
+                NetworkInterface.getNetworkInterfaces()
+            } catch (_: SocketException) {
+                null
+            } ?: return null
+            val clientInterfaces = clientInterfaceNames(context)
+            return Collections.list(interfaces)
+                .asSequence()
+                .filter { isUsableInterface(it, clientInterfaces) }
+                .mapNotNull { networkInterface ->
+                    networkInterface.hotspotAddress()?.let { address ->
+                        LocalHotspotInterface(
+                            name = networkInterface.name,
+                            hostAddress = address,
+                            hardwareAddress = networkInterface.hardwareAddress?.toMacAddressString(),
+                            score = interfaceScore(networkInterface.name, address),
+                        )
+                    }
+                }
+                .maxByOrNull(LocalHotspotInterface::score)
+        }
+
+        @Suppress("DEPRECATION")
+        private fun clientInterfaceNames(context: Context): Set<String> {
+            val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return emptySet()
+            val active = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) connectivity.activeNetwork else null
+            return connectivity.allNetworks.mapNotNull { network ->
+                if (network == active || connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                    connectivity.getLinkProperties(network)?.interfaceName
+                } else null
+            }.toSet()
+        }
+
+        private fun isUsableInterface(
+            networkInterface: NetworkInterface,
+            clientInterfaces: Set<String>,
+        ): Boolean = try {
+            networkInterface.name !in clientInterfaces &&
+                !networkInterface.isLoopback &&
+                networkInterface.isUp &&
+                EXCLUDED_INTERFACE_PREFIXES.none { networkInterface.name.startsWith(it) }
+        } catch (_: SocketException) {
+            false
+        }
+
+        private fun interfaceScore(name: String, address: InetAddress): Int {
+            var score = when {
+                name.startsWith("ap") || name.contains("softap", ignoreCase = true) -> 100
+                name.startsWith("p2p") -> 80
+                name.startsWith("wlan") -> 70
+                else -> 0
+            }
+            if (address is Inet4Address) {
+                val bytes = address.address
+                when {
+                    bytes[0] == 192.toByte() && bytes[1] == 168.toByte() -> score += 30
+                    address.isSiteLocalAddress -> score += 20
+                }
+            }
+            if (address is Inet6Address && address.isLinkLocalAddress) score += 15
+            return score
+        }
+
+        private fun NetworkInterface.hotspotAddress(): InetAddress? {
+            var ipv6: Inet6Address? = null
+            for (address in Collections.list(inetAddresses)) {
+                if (address is Inet4Address && !address.isLoopbackAddress &&
+                    !address.isLinkLocalAddress
+                ) {
+                    return address
+                }
+                if (address is Inet6Address && address.isLinkLocalAddress) {
+                    if (ipv6 == null) {
+                        ipv6 = if (address.scopeId == index) {
+                            address
+                        } else {
+                            try {
+                                Inet6Address.getByAddress(null, address.address, this)
+                            } catch (_: UnknownHostException) {
+                                null
+                            }
+                        }
+                    }
+                }
+            }
+            return ipv6
+        }
+
+        private fun ByteArray.toMacAddressString(): String =
+            joinToString(":") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
         const val TAG = "geekplay-usb"
         const val NANOS_PER_MILLISECOND = 1_000_000L
         val INTERFACE_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(250)

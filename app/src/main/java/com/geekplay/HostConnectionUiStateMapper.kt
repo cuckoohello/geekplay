@@ -3,9 +3,11 @@ package com.geekplay
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProjectionProblem
+import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionDiscoveryUiState
 import com.geekplay.ui.host.HostConnectionPhase
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.projection.ConnectionInitiation
@@ -29,6 +31,7 @@ internal data class HostProtocolConnectionSnapshot(
     val detail: String = "",
     val retryAvailable: Boolean = false,
     val problem: ProjectionProblem? = null,
+    val requiredSetupAction: HostConnectionSetupAction? = null,
 )
 
 internal fun HostProtocolConnectionSnapshot.toUiState(
@@ -44,6 +47,9 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
             HostConnectionPhase.STOPPING
         screenStreamActive ->
             HostConnectionPhase.CONNECTED
+        requiresAttention && retryAvailable && problem?.category == ProjectionProblemCategory.NETWORK &&
+            applicationPhase != ProjectionPhase.RECOVERING ->
+            HostConnectionPhase.FAILED
         runtimeOwned ->
             HostConnectionPhase.CONNECTING
         requiresAttention ->
@@ -65,5 +71,6 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
         disconnectEnabled = runtimeOwned && !stopInProgress,
         returnToProjectionEnabled = screenStreamActive && !stopInProgress,
         discovery = discovery,
+        requiredSetupAction = requiredSetupAction.takeIf { phase == HostConnectionPhase.CONNECTING },
     )
 }

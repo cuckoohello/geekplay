@@ -6,6 +6,7 @@ import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.projection.ProjectionProblem
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.protocol.carplay.toProjectionProblem
 
@@ -80,6 +81,11 @@ internal class CarPlaySessionEventPresenter(
                 it.requiresUserAction && it.kind != CarPlayFailureKind.NETWORK_RELEASE
             } == true,
             problem = failure?.failure?.toProjectionProblem(),
+            requiredSetupAction = when (status) {
+                CarPlayStatus.WaitingForWifi -> HostConnectionSetupAction.OPEN_WIFI_SETTINGS
+                CarPlayStatus.WaitingForManualHotspot -> HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS
+                else -> null
+            },
         )
     }
 
@@ -99,6 +105,7 @@ internal class CarPlaySessionEventPresenter(
         requiresAttention: Boolean = false,
         retryAvailable: Boolean = false,
         problem: ProjectionProblem? = null,
+        requiredSetupAction: HostConnectionSetupAction? = null,
     ) {
         connectionPresenter.update(
             stage = message,
@@ -106,6 +113,7 @@ internal class CarPlaySessionEventPresenter(
             requiresAttention = requiresAttention,
             retryAvailable = retryAvailable,
             problem = problem,
+            requiredSetupAction = requiredSetupAction,
         )
     }
 
@@ -127,6 +135,7 @@ internal class CarPlaySessionEventPresenter(
             CarPlayStatus.WaitingForReenumeration,
             -> HostConnectionStep.DEVICE
             CarPlayStatus.WaitingForWifi,
+            CarPlayStatus.WaitingForManualHotspot,
             CarPlayStatus.WaitingForBluetooth,
             CarPlayStatus.StartingHotspot,
             is CarPlayStatus.HotspotReady,

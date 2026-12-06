@@ -120,9 +120,11 @@ object HostConnectionHomeResolver {
             candidateRefreshFailed &&
                 state.connection.phase == HostConnectionPhase.IDLE &&
                 method.available
+        val pendingSetup = state.connection.requiredSetupAction.takeIf { state.connection.phase == HostConnectionPhase.CONNECTING }
         val primaryAction = when {
             state.connection.returnToProjectionEnabled ->
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION
+            pendingSetup != null -> HostConnectionPrimaryAction.OPEN_SETUP
             state.projection.isMethodEnabled(method.methodKey) &&
                 (state.connection.problem?.retryable == true || state.connection.retryAvailable) ->
                 HostConnectionPrimaryAction.RETRY
@@ -189,6 +191,10 @@ object HostConnectionHomeResolver {
                 else -> null
             },
             help = when {
+                pendingSetup == HostConnectionSetupAction.OPEN_WIFI_SETTINGS ->
+                    HostConnectionText.Resource(R.string.host_ui_wifi_direct_prerequisite_help)
+                pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS ->
+                    HostConnectionText.Resource(R.string.host_ui_manual_hotspot_prerequisite_help)
                 state.connection.problem?.requiredAction != null ->
                     HostConnectionText.Resource(state.connectionHelpResource())
                 primaryAction == HostConnectionPrimaryAction.UNAVAILABLE &&
@@ -224,8 +230,11 @@ object HostConnectionHomeResolver {
                 HostConnectionPrimaryAction.REFRESH_DEVICES ->
                     if (discoveryPermissionRequired) R.string.host_ui_grant_permission
                     else R.string.host_settings_refresh_devices
-                HostConnectionPrimaryAction.OPEN_SETUP ->
-                    R.string.host_settings_open_bluetooth
+                HostConnectionPrimaryAction.OPEN_SETUP -> when (pendingSetup) {
+                    HostConnectionSetupAction.OPEN_WIFI_SETTINGS -> R.string.host_ui_open_wifi_settings
+                    HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS -> R.string.host_ui_open_hotspot_settings
+                    else -> R.string.host_settings_open_bluetooth
+                }
                 HostConnectionPrimaryAction.UNAVAILABLE ->
                     R.string.host_settings_connection_unavailable
                 HostConnectionPrimaryAction.RETRY -> R.string.host_ui_retry_connection
@@ -245,7 +254,7 @@ object HostConnectionHomeResolver {
                     state.connection.evaluateStart(method, selectedCandidateId) is
                         ConnectionStartDecision.Ready
                 HostConnectionPrimaryAction.REFRESH_DEVICES -> state.connection.connectEnabled
-                HostConnectionPrimaryAction.OPEN_SETUP -> state.connection.connectEnabled
+                HostConnectionPrimaryAction.OPEN_SETUP -> pendingSetup != null || state.connection.connectEnabled
                 HostConnectionPrimaryAction.UNAVAILABLE -> false
                 HostConnectionPrimaryAction.RETRY -> true
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION -> true
@@ -275,7 +284,7 @@ object HostConnectionHomeResolver {
                 state.connection.connectEnabled &&
                     selectsDevice &&
                     candidates.size > 1,
-            setupAction = method.setupAction,
+            setupAction = pendingSetup ?: method.setupAction,
         )
     }
 

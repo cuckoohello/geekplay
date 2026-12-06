@@ -3,6 +3,7 @@ package com.geekplay
 import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.vehicle.DisplaySize
 
@@ -14,6 +15,8 @@ internal fun carPlayFailureMessageResource(failure: CarPlayFailure): Int =
             R.string.carplay_failure_airplay_timeout
         failure.kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED ->
             R.string.carplay_failure_airplay_ipv4
+        failure.kind == CarPlayFailureKind.NETWORK_SETUP && failure.networkReason == HeadUnitNetworkFailureReason.TIMED_OUT ->
+            R.string.carplay_failure_wireless_network_timeout
         failure.kind == CarPlayFailureKind.NETWORK_SETUP ->
             R.string.carplay_failure_wireless_network
         failure.kind == CarPlayFailureKind.BACKEND_UNAVAILABLE ->

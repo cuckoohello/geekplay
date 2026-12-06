@@ -1,7 +1,10 @@
 package com.geekplay
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
@@ -238,6 +241,14 @@ internal class HostSettingsSupportController(
                     Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
                     onExternalActivityFailure,
                 )
+            HostMaintenanceCommand.OpenWifiSettings -> openWifiSettings(onExternalActivityFailure)
+            HostMaintenanceCommand.OpenHotspotSettings -> {
+                openActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS), inCurrentTask = true, onFailure = { error ->
+                    if (error is ActivityNotFoundException) {
+                        openActivity(Intent(Settings.ACTION_SETTINGS), onExternalActivityFailure, inCurrentTask = true)
+                    } else onExternalActivityFailure(error)
+                })
+            }
             HostMaintenanceCommand.OpenApplicationSettings ->
                 openActivity(
                     Intent(
@@ -287,9 +298,26 @@ internal class HostSettingsSupportController(
     private fun openActivity(
         intent: Intent,
         onFailure: (Throwable) -> Unit,
+        inCurrentTask: Boolean = false,
     ) {
         runCatching {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (!inCurrentTask || context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
         }.onFailure(onFailure)
+    }
+
+    private fun openWifiSettings(onFailure: (Throwable) -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Some head units expose a full settings page but no panel activity.
+            } catch (error: SecurityException) {
+                onFailure(error)
+                return
+            }
+        }
+        openActivity(Intent(Settings.ACTION_WIFI_SETTINGS), onFailure)
     }
 }

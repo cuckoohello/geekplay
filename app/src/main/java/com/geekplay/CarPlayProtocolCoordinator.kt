@@ -696,6 +696,7 @@ internal class CarPlayProtocolCoordinator(
                 retryAvailable = connectionPresenter.state.retryAvailable,
                 problem = connectionPresenter.state.problem,
                 step = connectionPresenter.state.step,
+                requiredSetupAction = connectionPresenter.state.requiredSetupAction,
             ),
         )
 
@@ -1341,7 +1342,9 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun retryConnection() {
-        if (!connectionPresenter.state.retryAvailable || menuOpen || sessionController.stopping ||
+        val state = connectionPresenter.state
+        val checkingHotspot = state.requiredSetupAction == com.geekplay.ui.host.HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS
+        if ((!state.retryAvailable && !checkingHotspot) || menuOpen || sessionController.stopping ||
             !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
         ) {
             return

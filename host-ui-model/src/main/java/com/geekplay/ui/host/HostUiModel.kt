@@ -106,6 +106,8 @@ enum class HostConnectionStep {
 
 enum class HostConnectionSetupAction {
     OPEN_BLUETOOTH_SETTINGS,
+    OPEN_WIFI_SETTINGS,
+    OPEN_HOTSPOT_SETTINGS,
 }
 
 data class HostConnectionCapability(
@@ -256,6 +258,7 @@ data class HostConnectionUiState(
     /** The last failed attempt is not an active resource owner. */
     val failedMethod: com.geekplay.projection.ConnectionMethodKey? = null,
     val originalHotspot: Map<com.geekplay.projection.ConnectionMethodKey, HostOriginalHotspot> = emptyMap(),
+    val requiredSetupAction: HostConnectionSetupAction? = null,
 ) {
     val registeredProtocolChoices: List<HostProtocolChoice> =
         capabilities.toHostProtocolChoices()
@@ -464,6 +467,8 @@ sealed interface HostMaintenanceCommand : HostUiCommand {
     data object OpenLanguageSettings : HostMaintenanceCommand
 
     data object OpenBluetoothSettings : HostMaintenanceCommand
+    data object OpenWifiSettings : HostMaintenanceCommand
+    data object OpenHotspotSettings : HostMaintenanceCommand
 
     data object OpenApplicationSettings : HostMaintenanceCommand
     data object EnableMicrophone : HostMaintenanceCommand

@@ -18,6 +18,7 @@ import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.RequiredUserAction
 import com.geekplay.ui.geekplay.GeekPlayWaitingUi
+import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -324,6 +325,29 @@ class HostHomeToolbarTest {
         val gap = card.boundsIn(waiting.view).bottom - action.boundsIn(waiting.view).bottom
 
         assertTrue("connect action must not touch the path divider: $gap px", gap >= context.dp(12))
+        waiting.close()
+    }
+
+    @Test
+    fun idleHomeKeepsProtocolsAndSettingsInlineWithoutDiagnostics() {
+        val waiting = HostConnectionHomeUi(context, "GeekPlay", geekPlayHostPalette(dark = true),
+            onOpenSettings = {}, onRetryConnection = {}, onConnectionCommand = {}, onOpenHeadUnitCheck = {})
+        waiting.render(state())
+        waiting.view.layoutAt(1920, 720)
+        val protocol = waiting.view.findTagged(HOST_PROTOCOL_SELECTOR_TAG).boundsIn(waiting.view)
+        val settings = waiting.view.descendants().filterIsInstance<ImageButton>()
+            .single { it.contentDescription == context.getString(R.string.host_ui_open_connection_settings) }
+        val gear = settings.boundsIn(waiting.view)
+        assertTrue(waiting.view.findTagged("carplay").effectivelyVisible())
+        assertTrue(waiting.view.findTagged("carlife").effectivelyVisible())
+        assertTrue(settings.effectivelyVisible())
+        assertTrue(protocol.top < gear.bottom && gear.top < protocol.bottom)
+        assertTrue(protocol.right <= gear.left)
+        val diagnostics = listOf(R.string.host_check_title, R.string.host_check_action, R.string.host_check_view_diagnostics)
+            .map(context::getString)
+        assertTrue("idle home must not offer diagnostics", waiting.view.descendants().none {
+            it.effectivelyVisible() && (it.contentDescription in diagnostics || (it as? TextView)?.text in diagnostics)
+        })
         waiting.close()
     }
 

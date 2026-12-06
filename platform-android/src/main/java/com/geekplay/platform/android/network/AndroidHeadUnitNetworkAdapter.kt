@@ -1,10 +1,32 @@
 package com.geekplay.platform.android.network
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
+import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
+
+/** A passive signal; callers still check readiness for the network mode they own. */
+fun observeHeadUnitWifiState(context: Context, onChange: () -> Unit): Closeable {
+    val app = context.applicationContext
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == WifiManager.WIFI_STATE_CHANGED_ACTION) onChange()
+        }
+    }
+    val filter = IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+    } else {
+        @Suppress("DEPRECATION")
+        app.registerReceiver(receiver, filter)
+    }
+    return Closeable { app.unregisterReceiver(receiver) }
+}
 
 object AndroidHeadUnitNetworkAdapterFactory : HeadUnitNetworkAdapterFactory {
     override fun create(context: Context): HeadUnitNetworkAdapter =
@@ -13,6 +35,7 @@ object AndroidHeadUnitNetworkAdapterFactory : HeadUnitNetworkAdapterFactory {
 
 internal class AndroidHeadUnitNetworkAdapter(
     context: Context,
+    private val hasManualHotspot: () -> Boolean = { ManualHotspotManager.hasUsableInterface(context.applicationContext) },
 ) : HeadUnitNetworkAdapter {
     override val label = "Android public network"
 
@@ -21,6 +44,9 @@ internal class AndroidHeadUnitNetworkAdapter(
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
 
     override fun readiness(mode: HeadUnitNetworkMode): HeadUnitNetworkReadiness {
+        if (mode == HeadUnitNetworkMode.MANUAL_HOTSPOT) {
+            return if (hasManualHotspot()) HeadUnitNetworkReadiness.READY else HeadUnitNetworkReadiness.MANUAL_HOTSPOT_NOT_READY
+        }
         if (mode != HeadUnitNetworkMode.WIFI_DIRECT) {
             return HeadUnitNetworkReadiness.READY
         }
@@ -43,7 +69,7 @@ internal class AndroidHeadUnitNetworkAdapter(
                 "Missing network permission: ${missingPermissions.joinToString()}",
             )
         }
-        if (readiness(request.mode) == HeadUnitNetworkReadiness.WIFI_DISABLED) {
+        if (request.mode == HeadUnitNetworkMode.WIFI_DIRECT && readiness(request.mode) == HeadUnitNetworkReadiness.WIFI_DISABLED) {
             throw HeadUnitNetworkException(
                 HeadUnitNetworkFailureReason.WIFI_DISABLED,
                 "Wi-Fi must be enabled before starting Wi-Fi Direct",

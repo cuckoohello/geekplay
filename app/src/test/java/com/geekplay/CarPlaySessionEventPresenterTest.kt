@@ -8,6 +8,7 @@ import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.projection.ProjectionProblemCategory
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostConnectionStep
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +60,35 @@ class CarPlaySessionEventPresenterTest {
         assertTrue(logs.single().contains("network unavailable"))
         assertTrue(hotspot.summary(true, WirelessHotspotMode.WIFI_P2P).isNotBlank())
         assertEquals(2, overlayUpdates)
+    }
+
+    @Test
+    fun wifiOffOffersSetupWithoutFailureAndWifiReadyClearsIt() {
+        val presenter = presenter()
+        presenter.onStatus(CarPlayStatus.WaitingForWifi)
+        assertEquals(context.getString(R.string.carplay_status_waiting_wifi), connection.state.stage)
+        assertEquals(HostConnectionSetupAction.OPEN_WIFI_SETTINGS, connection.state.requiredSetupAction)
+        assertFalse(connection.state.requiresAttention)
+        assertFalse(connection.state.retryAvailable)
+        assertNull(connection.state.problem)
+
+        presenter.onStatus(CarPlayStatus.StartingHotspot)
+        assertNull(connection.state.requiredSetupAction)
+        assertEquals(HostConnectionStep.NETWORK, connection.state.step)
+    }
+
+    @Test
+    fun missingManualHotspotIsASetupPromptNotAConnectionFailure() {
+        val presenter = presenter()
+        presenter.onStatus(CarPlayStatus.WaitingForManualHotspot)
+        assertEquals(context.getString(R.string.carplay_status_waiting_manual_hotspot), connection.state.stage)
+        assertEquals(HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS, connection.state.requiredSetupAction)
+        assertFalse(connection.state.requiresAttention)
+        assertFalse(connection.state.retryAvailable)
+        assertNull(connection.state.problem)
+
+        presenter.onStatus(CarPlayStatus.ConnectingBluetooth)
+        assertNull(connection.state.requiredSetupAction)
     }
 
     @Test

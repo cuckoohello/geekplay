@@ -7,8 +7,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import com.geekplay.projection.ConnectionMethodKind
+import com.geekplay.projection.ProjectionProblem
+import com.geekplay.projection.ProjectionProblemCategory
 import com.geekplay.projection.ProtocolId
+import com.geekplay.projection.RequiredUserAction
 import com.geekplay.ui.geekplay.GeekPlayWaitingUi
+import com.geekplay.ui.geekplay.geekPlayHostPalette
+import com.geekplay.ui.geekplay.geekPlayHostPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +53,129 @@ class HostConnectingStageTest {
         )
         assertFalse("an attempt must not compete with the idle wired path",
             waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG).effectivelyVisible())
+        waiting.close()
+    }
+
+    @Test
+    fun waitingForWifiShowsSetupAndCancelInsteadOfProgress() {
+        val setup = mutableListOf<HostConnectionSetupAction>()
+        val commands = mutableListOf<HostConnectionCommand>()
+        val waiting = GeekPlayWaitingUi(context, onOpenSettings = {}, onSetupAction = { setup += it },
+            onConnectionCommand = { commands += it })
+        val connecting = state(HostConnectionPhase.CONNECTING, HostConnectionStep.NETWORK)
+        waiting.render(connecting.copy(connection = connecting.connection.copy(
+            requiredSetupAction = HostConnectionSetupAction.OPEN_WIFI_SETTINGS,
+        )))
+        waiting.view.layoutAt(598, 336)
+        fun visibleText(id: Int) = waiting.view.descendants().filterIsInstance<TextView>()
+            .filter { it.effectivelyVisible() && it.text == context.getString(id) }.toList()
+        assertTrue(stageLabels(waiting.view).isEmpty())
+        assertTrue(visibleText(R.string.host_ui_connection_waiting_help).isEmpty())
+        assertEquals(1, visibleText(R.string.host_ui_wifi_direct_prerequisite_help).size)
+        visibleText(R.string.host_ui_open_wifi_settings).single().performClick()
+        visibleText(R.string.host_ui_cancel_connection).single().performClick()
+        assertEquals(listOf(HostConnectionSetupAction.OPEN_WIFI_SETTINGS), setup)
+        assertEquals(listOf(HostConnectionCommand.Disconnect), commands)
+
+        waiting.render(connecting)
+        waiting.view.layoutAt(598, 336)
+        assertTrue(visibleText(R.string.host_ui_open_wifi_settings).isEmpty())
+        assertEquals(stageLabelTexts(), stageLabels(waiting.view))
+        waiting.close()
+    }
+
+    @Test
+    fun manualHotspotPromptOffersSettingsConfirmationAndCancelWithoutProgress() {
+        val setup = mutableListOf<HostConnectionSetupAction>()
+        val commands = mutableListOf<HostConnectionCommand>()
+        var confirmed = 0
+        val waiting = GeekPlayWaitingUi(context, onOpenSettings = {}, onSetupAction = { setup += it },
+            onRetryConnection = { confirmed++ }, onConnectionCommand = { commands += it })
+        val connecting = state(HostConnectionPhase.CONNECTING, HostConnectionStep.NETWORK)
+        waiting.render(connecting.copy(connection = connecting.connection.copy(
+            requiredSetupAction = HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS,
+        )))
+        waiting.view.layoutAt(598, 336)
+        fun visibleText(id: Int) = waiting.view.descendants().filterIsInstance<TextView>()
+            .filter { it.effectivelyVisible() && it.text == context.getString(id) }.toList()
+        assertTrue(stageLabels(waiting.view).isEmpty())
+        assertTrue(visibleText(R.string.host_ui_connection_waiting_help).isEmpty())
+        assertEquals(1, visibleText(R.string.host_ui_manual_hotspot_prerequisite_help).size)
+        visibleText(R.string.host_ui_open_hotspot_settings).single().performClick()
+        visibleText(R.string.host_ui_hotspot_continue).single().performClick()
+        visibleText(R.string.host_ui_cancel_connection).single().performClick()
+        assertEquals(listOf(HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS), setup)
+        assertEquals(1, confirmed)
+        assertEquals(listOf(HostConnectionCommand.Disconnect), commands)
+
+        waiting.render(connecting)
+        waiting.view.layoutAt(598, 336)
+        assertTrue(visibleText(R.string.host_ui_hotspot_continue).isEmpty())
+        assertEquals(stageLabelTexts(), stageLabels(waiting.view))
+        waiting.close()
+    }
+
+    @Test
+    fun aNetworkTimeoutOffersGuidanceAndOneDiagnosticActionWithOrWithoutDisconnect() {
+        var retries = 0
+        var checks = 0
+        val waiting = HostConnectionHomeUi(
+            context = context, productDisplayName = "GeekPlay", palette = geekPlayHostPalette(dark = true),
+            onOpenSettings = {}, onRetryConnection = { retries++ }, onConnectionCommand = {},
+            onOpenHeadUnitCheck = { checks++ },
+        )
+        val failure = state(HostConnectionPhase.FAILED, HostConnectionStep.NETWORK, needsAttention = true)
+        listOf(false, true).forEachIndexed { index, disconnectEnabled ->
+            waiting.render(failure.copy(connection = failure.connection.copy(
+                status = "Network preparation timed out",
+                disconnectEnabled = disconnectEnabled,
+                problem = ProjectionProblem(ProtocolId("carplay"), ProjectionProblemCategory.NETWORK,
+                    "network.prepare-timeout", RequiredUserAction.ENABLE_WIFI, retryable = true),
+            )))
+            waiting.view.layoutAt(598, 336)
+            val texts = waiting.view.descendants().filterIsInstance<TextView>()
+                .filter { it.effectivelyVisible() }.map { it.text }.toList()
+            assertTrue("Network preparation timed out" in texts)
+            assertTrue(context.getString(R.string.host_ui_action_enable_wifi) in texts)
+            assertEquals(stageLabelTexts(), stageLabels(waiting.view))
+            assertEquals("rendering a timeout does not open diagnostics", index, checks)
+            val actions = waiting.view.descendants().filter { it.effectivelyVisible() && it.isClickable }.toList()
+            assertEquals(disconnectEnabled, actions.any { it.contentDescription == context.getString(R.string.host_settings_disconnect) })
+            actions.single { it.contentDescription == context.getString(R.string.host_ui_retry_connection) }.performClick()
+            val check = diagnosticActions(waiting.view).single()
+            assertTrue(check.contentDescription == context.getString(R.string.host_check_view_diagnostics) ||
+                (check as? TextView)?.text == context.getString(R.string.host_check_view_diagnostics))
+            check.performClick()
+        }
+        assertEquals(2, retries)
+        assertEquals(2, checks)
+        waiting.close()
+    }
+
+    @Test
+    fun afterConnectionDiagnosticsAreAvailableOnlyFromTheVisibleConnectionStatus() {
+        var checks = 0
+        val waiting = HostConnectionHomeUi(
+            context = context, productDisplayName = "GeekPlay", palette = geekPlayHostPalette(dark = true),
+            onOpenSettings = {}, onRetryConnection = {}, onConnectionCommand = {},
+            onOpenHeadUnitCheck = { checks++ },
+        )
+        val attempt = state(HostConnectionPhase.CONNECTING, HostConnectionStep.STARTING)
+        val connected = state(HostConnectionPhase.CONNECTED, step = null).let {
+            it.copy(connection = it.connection.copy(returnToProjectionEnabled = true))
+        }
+        listOf(attempt, connected, connected.copy(connectionStatusOpen = true), connected).forEach { state ->
+            waiting.render(state)
+            waiting.view.layoutAt(598, 336)
+            val actions = diagnosticActions(waiting.view)
+            if (state.connectionStatusOpen) {
+                assertEquals(0, checks)
+                actions.single().performClick()
+            } else {
+                assertTrue(actions.isEmpty())
+            }
+        }
+        assertEquals(1, checks)
         waiting.close()
     }
 
@@ -274,6 +402,14 @@ class HostConnectingStageTest {
             R.string.host_ui_step_authentication,
             R.string.host_ui_step_starting,
         ).map(context::getString)
+
+    private fun diagnosticActions(view: View): List<View> {
+        val labels = listOf(R.string.host_check_title, R.string.host_check_action, R.string.host_check_view_diagnostics)
+            .map(context::getString)
+        return view.descendants().filter {
+            it.effectivelyVisible() && it.isClickable && (it.contentDescription in labels || (it as? TextView)?.text in labels)
+        }.toList()
+    }
 
     private fun stageLabels(view: View): List<String> {
         val labels = stageLabelTexts()

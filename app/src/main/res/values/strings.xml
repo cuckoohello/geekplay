@@ -199,7 +199,8 @@
     <string name="carplay_status_preparing">Preparing CarPlay</string>
     <string name="carplay_status_mfi_preparing">Preparing MFi authentication</string>
     <string name="carplay_status_mfi_ready">MFi authentication ready</string>
-    <string name="carplay_status_waiting_wifi">Waiting for Wi-Fi to be enabled</string>
+    <string name="carplay_status_waiting_wifi">Turn on Wi-Fi on this device</string>
+    <string name="carplay_status_waiting_manual_hotspot">Turn on the hotspot on this device</string>
     <string name="carplay_status_waiting_bluetooth">Waiting for Bluetooth to be enabled</string>
     <string name="carplay_status_starting_hotspot">Starting wireless hotspot</string>
     <string name="carplay_status_hotspot_ready">Hotspot ready: %1$s, %2$s, %3$s, channel %4$s</string>
@@ -224,6 +225,7 @@
     <string name="carplay_status_retrying">Retrying connection…</string>
     <string name="carlife_status_retrying">Retrying CarLife connection…</string>
     <string name="carplay_failure_wireless_network">Wireless network could not start. Turn Wi-Fi off and on, stop any active hotspot or Wi-Fi Direct session, then retry.</string>
+    <string name="carplay_failure_wireless_network_timeout">Preparing the projection network timed out</string>
     <string name="projection_failure_network_release">Could not confirm that the previous projection network was released.</string>
     <string name="carplay_failure_bluetooth_unavailable">Bluetooth is unavailable. Turn Bluetooth on, grant nearby-device access, then retry.</string>
     <string name="carplay_failure_no_paired_iphone">No paired iPhone was found. Pair the iPhone in Android Bluetooth settings, then retry.</string>

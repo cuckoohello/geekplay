@@ -1,6 +1,7 @@
 package com.geekplay
 
 import com.geekplay.projection.ProjectionProblem
+import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostConnectionStep
 
 internal data class CarPlayConnectionPresentation(
@@ -10,6 +11,7 @@ internal data class CarPlayConnectionPresentation(
     val requiresAttention: Boolean = false,
     val retryAvailable: Boolean = false,
     val problem: ProjectionProblem? = null,
+    val requiredSetupAction: HostConnectionSetupAction? = null,
 )
 
 /**
@@ -30,6 +32,7 @@ internal class CarPlayConnectionPresenter(
         requiresAttention: Boolean = false,
         retryAvailable: Boolean = false,
         problem: ProjectionProblem? = null,
+        requiredSetupAction: HostConnectionSetupAction? = null,
     ) {
         state = CarPlayConnectionPresentation(
             stage = stage,
@@ -37,6 +40,7 @@ internal class CarPlayConnectionPresenter(
             requiresAttention = requiresAttention,
             retryAvailable = retryAvailable,
             problem = problem,
+            requiredSetupAction = requiredSetupAction,
         )
         onChanged()
     }

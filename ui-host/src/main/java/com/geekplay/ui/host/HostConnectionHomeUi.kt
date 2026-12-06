@@ -85,7 +85,8 @@ class HostConnectionHomeUi(
         tag = HOST_APP_UPDATE_TAG
     }
     private val toolbarActions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val checkEntry = text(context.getString(R.string.host_check_title)).apply {
+    private val diagnosticsLabel = context.getString(R.string.host_check_view_diagnostics)
+    private val diagnosticsEntry = text(diagnosticsLabel).apply {
         isSingleLine = true
         gravity = Gravity.CENTER
         setPadding(context.dp(8), 0, context.dp(8), 0)
@@ -130,8 +131,13 @@ class HostConnectionHomeUi(
     }
     private val sessionActions = LinearLayout(context).apply { gravity = Gravity.CENTER }
     private val primaryButton = actionButton(primary = true) { performPrimaryAction() }
-    private val checkFailure = actionButton(primary = false) { onOpenHeadUnitCheck?.invoke() }.apply {
-        text = context.getString(R.string.host_check_action)
+    private val failureDiagnostics = actionButton(primary = false) { onOpenHeadUnitCheck?.invoke() }.apply {
+        text = diagnosticsLabel
+        visibility = View.GONE
+    }
+    private val continueAfterHotspot = actionButton(primary = false) { onRetryConnection() }.apply {
+        text = context.getString(R.string.host_ui_hotspot_continue)
+        contentDescription = text
         visibility = View.GONE
     }
     private val pairButton = actionButton(primary = true) {
@@ -159,6 +165,7 @@ class HostConnectionHomeUi(
     private var sideBySide = false
     private var actionWidth = context.dp(180)
     private var sessionActionWidth = actionWidth
+    private var sessionAvailableWidth = 0
     private var actionHeight = context.dp(48)
     private var stageWidth = context.dp(640)
     private var pathActionWidth = 0
@@ -174,7 +181,7 @@ class HostConnectionHomeUi(
         settingsRow.addView(settingsLabel, matchWrap().apply { marginStart = context.dp(8) })
         toolbarRow.addView(brandRow, FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
         toolbarActions.addView(updateButton, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = context.dp(12) })
-        toolbarActions.addView(checkEntry, LinearLayout.LayoutParams(-2, -1))
+        toolbarActions.addView(diagnosticsEntry, LinearLayout.LayoutParams(-2, -1))
         toolbarActions.addView(settingsRow, LinearLayout.LayoutParams(-2, -1))
         toolbarRow.addView(toolbarActions, FrameLayout.LayoutParams(-2, -1, Gravity.END or Gravity.CENTER_VERTICAL))
         protocolHost.addView(protocolRow, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -198,7 +205,8 @@ class HostConnectionHomeUi(
         wirelessActions.addView(idleButtons, matchWidth())
         idleButtons.addView(pairButton, buttonLayout())
         idleButtons.addView(primaryButton, buttonLayout())
-        sessionActions.addView(checkFailure, buttonLayout())
+        sessionActions.addView(failureDiagnostics, buttonLayout())
+        sessionActions.addView(continueAfterHotspot, buttonLayout())
         sessionActions.addView(disconnectButton, buttonLayout())
         view.addView(content, matchParent())
         updateLayout(context.resources.displayMetrics.widthPixels, context.resources.displayMetrics.heightPixels)
@@ -218,8 +226,15 @@ class HostConnectionHomeUi(
         latestModel = model
         val idle = state.connection.phase == HostConnectionPhase.IDLE
         val hasUpdate = idle && state.appUpdate.hasUpdate
-        checkEntry.visibility = visible(onOpenHeadUnitCheck != null && (idle || phase == HostConnectionPhase.CONNECTED))
-        checkFailure.visibility = visible(onOpenHeadUnitCheck != null && phase == HostConnectionPhase.FAILED)
+        val pendingSetup = state.connection.requiredSetupAction.takeIf { phase == HostConnectionPhase.CONNECTING }
+        continueAfterHotspot.visibility = visible(pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS)
+        val showToolbarDiagnostics = when (phase) {
+            HostConnectionPhase.CONNECTED -> state.connectionStatusOpen
+            HostConnectionPhase.FAILED -> state.connection.disconnectEnabled
+            else -> false
+        }
+        diagnosticsEntry.visibility = visible(showToolbarDiagnostics && onOpenHeadUnitCheck != null)
+        failureDiagnostics.visibility = visible(onOpenHeadUnitCheck != null && phase == HostConnectionPhase.FAILED && !showToolbarDiagnostics)
         updateButton.visibility = visible(hasUpdate && !compactUpdate)
         updateBadge.visibility = visible(hasUpdate && compactUpdate)
         settingsButton.contentDescription = context.getString(if (hasUpdate && compactUpdate) R.string.host_update_view else R.string.host_ui_open_connection_settings)
@@ -278,7 +293,6 @@ class HostConnectionHomeUi(
         disconnectButton.isEnabled = !stopping && model.showDisconnect
         disconnectButton.alpha = if (stopping) .65f else 1f
         disconnectButton.visibility = visible(model.showDisconnect || stopping)
-        if (disconnectButton.visibility == View.VISIBLE) checkFailure.visibility = View.GONE
         placeActions(idle, onlyUsb)
         if (idle) {
             wirelessPath.visibility = visible(!onlyUsb)
@@ -332,12 +346,13 @@ class HostConnectionHomeUi(
             sessionTitle.setTextColor(if (model.needsAttention && !stopping) palette.danger else palette.primaryText)
             sessionHelp.text = when {
                 stopping -> context.getString(R.string.host_ui_disconnecting_help)
+                pendingSetup != null -> model.help.resolve(context)
                 model.needsAttention -> model.help.resolve(context)
                 state.connection.detail.isNotBlank() -> state.connection.detail
                 phase == HostConnectionPhase.CONNECTED -> context.getString(R.string.host_ui_projection_keeps_running)
                 else -> context.getString(R.string.host_ui_connection_waiting_help)
             }
-            renderStages(state.connection.step.takeUnless { stopping }, model.needsAttention)
+            renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null }, model.needsAttention)
         }
     }
 
@@ -362,12 +377,20 @@ class HostConnectionHomeUi(
                 topMargin = if (!horizontal && pairButton.visibility == View.VISIBLE) context.dp(8) else 0
             }
         } else {
-            checkFailure.layoutParams = buttonLayout(sessionActionWidth).apply {
+            failureDiagnostics.layoutParams = buttonLayout(sessionActionWidth).apply {
                 marginEnd = if (primaryButton.visibility != View.GONE) context.dp(16) else 0
             }
             primaryButton.layoutParams = buttonLayout(sessionActionWidth)
+            val showHotspotCheck = continueAfterHotspot.visibility == View.VISIBLE
+            val stackHotspotActions = showHotspotCheck && sessionActionWidth * 3 + context.dp(32) > sessionAvailableWidth
+            sessionActions.orientation = if (stackHotspotActions) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            continueAfterHotspot.layoutParams = buttonLayout(sessionActionWidth).apply {
+                marginStart = if (stackHotspotActions) 0 else context.dp(16)
+                topMargin = if (stackHotspotActions) context.dp(8) else 0
+            }
             disconnectButton.layoutParams = buttonLayout(sessionActionWidth).apply {
-                marginStart = if (primaryButton.visibility != View.GONE) context.dp(16) else 0
+                marginStart = if (!stackHotspotActions && primaryButton.visibility != View.GONE) context.dp(16) else 0
+                topMargin = if (stackHotspotActions) context.dp(8) else 0
             }
         }
     }
@@ -480,7 +503,7 @@ class HostConnectionHomeUi(
         brand.textSize = (widthDp * .0195f).coerceIn(18f, 32f)
         settingsLabel.textSize = (widthDp * .0152f).coerceIn(15f, 26f)
         updateButton.textSize = (widthDp * .013f).coerceIn(13f, 22f)
-        checkEntry.textSize = (widthDp * .0152f).coerceIn(14f, 26f)
+        diagnosticsEntry.textSize = (widthDp * .0152f).coerceIn(14f, 26f)
         val heading = (widthDp * .032f).coerceIn(24f, 44f)
         val bodySize = (widthDp * .0152f).coerceIn(14f, 26f)
         val caption = (widthDp * .013f).coerceIn(13f, 22f)
@@ -492,10 +515,11 @@ class HostConnectionHomeUi(
             (header.getChildAt(1) as TextView).textSize = (widthDp * .0165f).coerceIn(15f, 28f)
         }
         actionWidth = context.dp((widthDp * .21f).roundToInt().coerceIn(150, 360))
-        sessionActionWidth = minOf(actionWidth, ((width - horizontal * 2 - context.dp(16)) / 2).coerceAtLeast(1))
+        sessionAvailableWidth = width - horizontal * 2
+        sessionActionWidth = minOf(actionWidth, ((sessionAvailableWidth - context.dp(16)) / 2).coerceAtLeast(1))
         actionHeight = context.dp((widthDp * .043f).roundToInt().coerceIn(44, 72))
         sessionActions.minimumHeight = actionHeight
-        listOf(primaryButton, disconnectButton, pairButton, checkFailure).forEach { it.textSize = (widthDp * .016f).coerceIn(15f, 28f) }
+        listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterHotspot).forEach { it.textSize = (widthDp * .016f).coerceIn(15f, 28f) }
         usbActions.layoutParams = matchWidth().apply { this.height = actionHeight }
         stageWidth = minOf(width - horizontal * 2, context.dp(640))
         stageLabelSize = (widthDp * .0135f).coerceIn(12f, 24f)
@@ -555,8 +579,9 @@ class HostConnectionHomeUi(
         settingsButton.setOnClickListener(null)
         settingsRow.setOnClickListener(null)
         updateButton.setOnClickListener(null)
-        checkEntry.setOnClickListener(null)
-        checkFailure.setOnClickListener(null)
+        diagnosticsEntry.setOnClickListener(null)
+        failureDiagnostics.setOnClickListener(null)
+        continueAfterHotspot.setOnClickListener(null)
         primaryButton.setOnClickListener(null)
         disconnectButton.setOnClickListener(null)
         pairButton.setOnClickListener(null)
