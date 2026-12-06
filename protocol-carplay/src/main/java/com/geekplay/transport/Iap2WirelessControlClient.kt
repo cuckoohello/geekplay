@@ -31,6 +31,9 @@ class Iap2WirelessControlClient(
         onReady: () -> Unit = {},
         onStopped: () -> Unit = {},
         onIncoming: (Iap2Frame) -> Unit = {},
+        startSessionTimeoutMillis: Long? = null,
+        waitForStartSessionRequest: Boolean = false,
+        onStartSessionTimeout: () -> Unit = {},
         onProgress: (String) -> Unit = {},
     ): Iap2WirelessControlResult {
         require(identification.wireless != null) {
@@ -42,6 +45,7 @@ class Iap2WirelessControlClient(
         ) {
             "bringUpTimeoutMillis must be in 1..$MAX_TIMEOUT_MILLIS or NO_TIMEOUT_MILLIS"
         }
+        require(startSessionTimeoutMillis == null || startSessionTimeoutMillis in 1..MAX_TIMEOUT_MILLIS)
 
         val bringUpDeadlineNanos = if (bringUpTimeoutMillis == NO_TIMEOUT_MILLIS) {
             Long.MAX_VALUE
@@ -74,6 +78,7 @@ class Iap2WirelessControlClient(
         var carPlayStartSessionsSent = 0
         var preTransportWiFiConfigurationsSent = 0
         var postTransportWiFiConfigurationsSent = 0
+        var startSessionDeadlineNanos: Long? = null
         var transportNotificationSeen = false
         var wirelessCarPlayAvailableSeen = false
         var locationActive = false
@@ -92,8 +97,15 @@ class Iap2WirelessControlClient(
             hidStarted = true
             onProgress("iap2 tx=0x6800 start media playback remote")
             onReady()
+            if (waitForStartSessionRequest && startSessionTimeoutMillis != null) {
+                startSessionDeadlineNanos = deadlineAfter(startSessionTimeoutMillis)
+            }
             // The control session is long-lived. Poll timeouts only wake this loop; they do not end it.
             while (true) {
+                if (startSessionDeadlineNanos?.let { remainingMillis(it) == 0L } == true) {
+                    startSessionDeadlineNanos = null
+                    if (!session.isClosed) onStartSessionTimeout()
+                }
                 vehicleStatus.tick(::sendDuringControl)
                 if (
                     locationActive &&
@@ -108,7 +120,10 @@ class Iap2WirelessControlClient(
                 } else {
                     CONTROL_POLL_INTERVAL_MILLIS
                 }
-                val pollTimeout = vehicleStatus.pollTimeout(locationPollTimeout)
+                val controlPollTimeout = vehicleStatus.pollTimeout(locationPollTimeout)
+                val pollTimeout = startSessionDeadlineNanos?.let {
+                    minOf(controlPollTimeout, remainingMillis(it).coerceAtLeast(1L))
+                } ?: controlPollTimeout
                 val incoming = session.recv(pollTimeout)
                 if (incoming == null) {
                     if (session.isClosed) {
@@ -168,6 +183,9 @@ class Iap2WirelessControlClient(
                         onProgress("iap2 rx=0x4300 carplay-availability")
                         sendDuringControl(carPlayStartSession(endpoint))
                         stage = later(stage, Iap2WirelessControlStage.CARPLAY_START_SENT)
+                        if (carPlayStartSessionsSent == 0 && startSessionTimeoutMillis != null) {
+                            startSessionDeadlineNanos = deadlineAfter(startSessionTimeoutMillis)
+                        }
                         carPlayStartSessionsSent++
                         onProgress("iap2 tx=0x4301 carplay-start-session")
                     }

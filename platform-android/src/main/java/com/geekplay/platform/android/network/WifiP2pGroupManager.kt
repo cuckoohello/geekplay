@@ -282,9 +282,8 @@ internal class WifiP2pGroupManager(
 
     private fun removeOwnedGroup(channel: WifiP2pManager.Channel) {
         try {
-            removeGroupBlocking(channel)
+            removeGroupBlocking(channel, duringCleanup = true)
         } catch (failure: IOException) {
-            if (Thread.currentThread().isInterrupted) throw failure
             val group = AtomicReference<WifiP2pGroup?>()
             val ready = CountDownLatch(1)
             val replied = try {
@@ -292,7 +291,7 @@ internal class WifiP2pGroupManager(
                     group.set(it)
                     ready.countDown()
                 }
-                await(ready, REQUEST_POLL_NANOS)
+                awaitCleanup(ready, REQUEST_POLL_NANOS)
             } catch (queryFailure: Exception) {
                 failure.addSuppressed(queryFailure)
                 throw IOException("${failure.message}; group state could not be checked", failure)
@@ -599,6 +598,26 @@ internal class WifiP2pGroupManager(
         throw IOException("Interrupted while waiting for Wi-Fi P2P", interrupted)
     }
 
+    // Cancellation stops projection, but must not skip confirmation that its group was removed.
+    private fun awaitCleanup(latch: CountDownLatch, timeoutNanos: Long): Boolean {
+        val deadline = System.nanoTime() + timeoutNanos
+        var remaining = timeoutNanos
+        var interrupted = false
+        try {
+            while (remaining > 0) {
+                try {
+                    return latch.await(remaining, TimeUnit.NANOSECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                    remaining = remainingNanos(deadline)
+                }
+            }
+            return latch.count == 0L
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
     private fun interfaceAddress(interfaceName: String): InetAddress? {
         val networkInterface = networkInterface(interfaceName) ?: return null
         var linkLocalIpv6: InetAddress? = null
@@ -680,7 +699,9 @@ internal class WifiP2pGroupManager(
             if (callbackThread === failedThread) callbackThread = null
         }
         try {
-            if (removeGroup && failedChannel != null) removeGroupBlocking(failedChannel)
+            if (removeGroup && failedChannel != null) {
+                removeGroupBlocking(failedChannel, duringCleanup = true)
+            }
         } catch (cleanupFailure: IOException) {
             Log.w(TAG, "Could not remove the Wi-Fi P2P group after a failed start", cleanupFailure)
         } finally {
@@ -698,7 +719,7 @@ internal class WifiP2pGroupManager(
         }
     }
 
-    private fun removeGroupBlocking(channel: WifiP2pManager.Channel) {
+    private fun removeGroupBlocking(channel: WifiP2pManager.Channel, duringCleanup: Boolean = false) {
         val deadlineNanos = deadlineAfter(REMOVE_GROUP_TIMEOUT_MILLIS)
         while (true) {
             val remainingBudgetNanos = remainingNanos(deadlineNanos)
@@ -727,7 +748,9 @@ internal class WifiP2pGroupManager(
                 throw IOException("Could not request Wi-Fi P2P group removal", failure)
             }
 
-            if (!await(latch, remainingBudgetNanos)) {
+            val replied = if (duringCleanup) awaitCleanup(latch, remainingBudgetNanos)
+            else await(latch, remainingBudgetNanos)
+            if (!replied) {
                 throw IOException("Wi-Fi P2P group removal callback timed out")
             }
 
@@ -742,7 +765,7 @@ internal class WifiP2pGroupManager(
                 remainingNanos(deadlineNanos),
             )
             if (retryDelayNanos <= 0) continue
-            sleepNanos(retryDelayNanos)
+            if (duringCleanup) awaitCleanup(CountDownLatch(1), retryDelayNanos) else sleepNanos(retryDelayNanos)
         }
     }
 

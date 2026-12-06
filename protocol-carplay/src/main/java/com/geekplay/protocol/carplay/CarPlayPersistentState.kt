@@ -4,11 +4,31 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.geekplay.airplay.AirPlayIdentity
 import com.geekplay.airplay.PairingStore
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.transport.LockdownPairRecord
+import java.security.MessageDigest
 
 internal class CarPlayPersistentState(context: Context) {
     private val preferences: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    fun prefersWirelessIpv4(request: HeadUnitNetworkRequest): Boolean =
+        preferences.getString("$IPV4_PREFERENCE_PREFIX${request.mode.name}", null) == request.preferenceFingerprint()
+
+    fun rememberWirelessIpv4(request: HeadUnitNetworkRequest) {
+        val key = "$IPV4_PREFERENCE_PREFIX${request.mode.name}"
+        val fingerprint = request.preferenceFingerprint()
+        if (preferences.getString(key, null) != fingerprint) {
+            preferences.edit().putString(key, fingerprint).apply()
+        }
+    }
+
+    private fun HeadUnitNetworkRequest.preferenceFingerprint(): String {
+        val fields = listOf(band.name, channel.toString(), credentials?.ssid.orEmpty(),
+            credentials?.security?.name.orEmpty(), credentials?.passphrase.orEmpty())
+        return MessageDigest.getInstance("SHA-256")
+            .digest(fields.joinToString("\u0000").toByteArray(Charsets.UTF_8)).toHex()
+    }
 
     fun loadIdentity(): AirPlayIdentity {
         val restored = runCatching {
@@ -130,6 +150,7 @@ internal class CarPlayPersistentState(context: Context) {
 
     private companion object {
         const val PREFERENCES_NAME = "geekplay_v1_carplay_pairing"
+        const val IPV4_PREFERENCE_PREFIX = "wireless_ipv4."
         const val KEY_IDENTITY_PRIVATE = "identity_private"
         const val KEY_IDENTITY_PUBLIC = "identity_public"
         const val KEY_PAIRING_ID = "pairing_id"

@@ -32,6 +32,8 @@ enum class CarPlayFailureKind {
     IAP2_READY,
     NETWORK_SETUP,
     NETWORK_RELEASE,
+    AIRPLAY_START_TIMEOUT,
+    AIRPLAY_IPV4_FAILED,
     CHANNEL_CLOSED,
     SERVICE_DISCONNECTED,
     PROTOCOL,
@@ -59,6 +61,8 @@ data class CarPlayFailure(
             stage == CarPlayFailureStage.WIRELESS_NETWORK &&
                 kind == CarPlayFailureKind.NETWORK_SETUP -> true
             kind == CarPlayFailureKind.NETWORK_RELEASE -> true
+            kind == CarPlayFailureKind.AIRPLAY_START_TIMEOUT ||
+                kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED -> true
             kind == CarPlayFailureKind.ASSET_LOAD -> true
             kind == CarPlayFailureKind.BACKEND_UNAVAILABLE -> true
             kind == CarPlayFailureKind.DEVICE_DISCOVERY -> true

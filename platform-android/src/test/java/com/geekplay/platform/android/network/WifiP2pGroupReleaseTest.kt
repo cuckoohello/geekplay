@@ -42,7 +42,16 @@ class WifiP2pGroupReleaseTest {
         assertTrue(failure.message.orEmpty().contains("group query timed out"))
     }
 
-    private fun closeGroup(reply: GroupReply, replyToRemoval: Boolean = true): IOException? {
+    @Test
+    fun interruptedCloseStillConfirmsTheGroupWasRemoved() {
+        assertNull(closeGroup(GroupReply.ABSENT, interruptBeforeClose = true))
+    }
+
+    private fun closeGroup(
+        reply: GroupReply,
+        replyToRemoval: Boolean = true,
+        interruptBeforeClose: Boolean = false,
+    ): IOException? {
         val context = RuntimeEnvironment.getApplication()
         val wifiP2p = context.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
         val shadow = shadowOf(wifiP2p) as ReleaseShadow
@@ -53,11 +62,14 @@ class WifiP2pGroupReleaseTest {
             val failure = executor.submit<IOException?> {
                 val manager = WifiP2pGroupManager(context)
                 manager.start(timeoutMillis = 2_000)
+                if (interruptBeforeClose) Thread.currentThread().interrupt()
                 try {
                     manager.close()
                     null
                 } catch (error: IOException) {
                     error
+                } finally {
+                    if (interruptBeforeClose) assertTrue(Thread.interrupted())
                 }
             }.get(8, TimeUnit.SECONDS)
             assertEquals(1, shadow.removals)

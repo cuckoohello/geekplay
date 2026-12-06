@@ -10,6 +10,10 @@ internal fun carPlayFailureMessageResource(failure: CarPlayFailure): Int =
     when {
         failure.kind == CarPlayFailureKind.NETWORK_RELEASE ->
             R.string.projection_failure_network_release
+        failure.kind == CarPlayFailureKind.AIRPLAY_START_TIMEOUT ->
+            R.string.carplay_failure_airplay_timeout
+        failure.kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED ->
+            R.string.carplay_failure_airplay_ipv4
         failure.kind == CarPlayFailureKind.NETWORK_SETUP ->
             R.string.carplay_failure_wireless_network
         failure.kind == CarPlayFailureKind.BACKEND_UNAVAILABLE ->

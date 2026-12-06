@@ -37,7 +37,6 @@ import com.geekplay.mfi.MfiAuthenticator
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.CarPlayBonjour
 import com.geekplay.network.CarPlayVpnService
-import com.geekplay.platform.android.network.headUnitNetworkAddresses
 import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothConnectException
@@ -48,6 +47,7 @@ import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.network.WirelessBluetoothReadiness
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapter
+import com.geekplay.platform.android.network.HeadUnitNetworkBackend
 import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
 import com.geekplay.platform.android.network.HeadUnitNetworkException
 import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
@@ -57,6 +57,7 @@ import com.geekplay.platform.android.network.HeadUnitNetworkReadiness
 import com.geekplay.platform.android.network.RetainedHeadUnitNetworkOwner
 import com.geekplay.platform.android.network.HeadUnitWifiCredentials
 import com.geekplay.platform.android.network.HeadUnitWifiSecurity
+import com.geekplay.platform.android.network.headUnitNetworkAddresses
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.transport.Iap2IdentificationConfig
 import com.geekplay.transport.Iap2LocationProvider
@@ -83,6 +84,7 @@ import com.geekplay.vehicle.status.VehicleStatusSource
 import com.geekplay.vehicle.navigation.NavigationGuidanceSink
 import java.io.Closeable
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Inet6Address
 import java.util.IdentityHashMap
@@ -183,6 +185,8 @@ class CarPlayController(
         AndroidHeadUnitNetworkAdapterFactory.create(context),
     private val networkOwner: RetainedHeadUnitNetworkOwner =
         RetainedHeadUnitNetworkOwner(headUnitNetworkAdapter),
+    private val prefersWirelessIpv4: () -> Boolean = { false },
+    private val rememberWirelessIpv4: () -> Unit = {},
 ) : Closeable {
     init {
         require(!config.locationReportingEnabled || locationProvider != null) {
@@ -207,6 +211,8 @@ class CarPlayController(
         val channel: Iap2Session,
         val accessoryBluetoothMac: String,
     )
+
+    private class AirPlayStartupTimeout : IOException("The iPhone did not open an AirPlay TCP connection")
 
     private val appContext = context.applicationContext
     private val iap2Trace: ((String) -> Unit)? =
@@ -380,6 +386,33 @@ class CarPlayController(
             forwardDebugLog(message)
         }
     }
+
+    private fun ipv4RetryListener(generation: Int, bootstrap: Iap2Session): AirPlaySessionListener =
+        object : AirPlaySessionListener by sessionListener {
+            override fun onSessionActive(session: AirPlaySession) {
+                if (isStaleWirelessRun(generation)) return
+                if (!networkServedSession && session.controllerId != null) {
+                    try {
+                        rememberWirelessIpv4()
+                        debugLog("wireless AirPlay IPv4 retry succeeded; saved network preference")
+                    } catch (error: RuntimeException) {
+                        debugLog("could not save wireless IPv4 preference", error)
+                    }
+                }
+                sessionListener.onSessionActive(session)
+            }
+
+            override fun onSessionEnded(session: AirPlaySession) {
+                if (isStaleWirelessRun(generation)) return
+                if (networkServedSession) {
+                    sessionListener.onSessionEnded(session)
+                } else if (csm === bootstrap) {
+                    // Finish this attempt without restarting the entire dual-stack runtime.
+                    debugLog("wireless IPv4 AirPlay connection ended before the session became active")
+                    closeBestEffort("IPv4 retry control channel") { bootstrap.close() }
+                }
+            }
+        }
 
     fun attachUi(
         listener: AirPlaySessionListener,
@@ -816,6 +849,7 @@ class CarPlayController(
 
     private fun runWireless(generation: Int) {
         var failureStage = CarPlayFailureStage.WIRELESS_BLUETOOTH_DISCOVERY
+        var retriedIpv4 = false
         try {
             closeWirelessStack()
             if (
@@ -884,7 +918,7 @@ class CarPlayController(
                     .also { networkPreparation = it }
             }
             failureStage = CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT
-            val bluetoothBootstrap = try {
+            var bluetoothBootstrap = try {
                 connectWirelessBluetoothDevices(selectedDevices, generation)
             } catch (error: Exception) {
                 preservePreparedWirelessNetworkForRetry(preparation, generation)
@@ -898,157 +932,209 @@ class CarPlayController(
                 closeWirelessStack()
                 return
             }
-            val listenerAddresses = headUnitNetworkAddresses(hotspotInfo)
-            val hostAddress = listenerAddresses.first()
-            val hostAddressText = hostAddressText(hostAddress)
-            val deviceIdentifier = hotspotInfo.bssid ?: airPlayConfig.deviceId
-            debugLog(
-                "wireless hotspot backend=${hotspotInfo.backend.label} " +
-                    "iface=${hotspotInfo.interfaceName ?: "unknown"} " +
-                    "band=${hotspotInfo.bandLabel} channel=${hotspotInfo.channel} " +
-                    "frequency=${hotspotInfo.frequencyMHz?.toString() ?: "unknown"}MHz " +
-                    "host=$hostAddressText bssid=${hotspotInfo.bssid ?: "unavailable"}",
-            )
-            onStatus(
-                CarPlayStatus.HotspotReady(
-                    ssid = hotspotCredentials.ssid,
-                    band = hotspotInfo.bandLabel,
-                    channel = hotspotInfo.channel,
-                    bssid = deviceIdentifier,
-                    address = hostAddressText,
-                    backend = hotspotInfo.backend.label,
-                ),
-            )
-            val hostBluetoothMac = bluetoothBootstrap.accessoryBluetoothMac
-            val wirelessAirPlayConfig = airPlayConfig.copy(
-                deviceId = deviceIdentifier,
-                btMac = hostBluetoothMac,
-                wirelessAudio = true,
-            )
+            val availableAddresses = headUnitNetworkAddresses(hotspotInfo)
+            val ipv4Addresses = availableAddresses.filterIsInstance<Inet4Address>()
+            val dualStack = ipv4Addresses.isNotEmpty() && ipv4Addresses.size < availableAddresses.size
+            val useLearnedIpv4 = dualStack && prefersWirelessIpv4()
+            if (useLearnedIpv4) debugLog("wireless AirPlay using saved IPv4 network preference")
+            var listenerAddresses: List<InetAddress> = if (useLearnedIpv4) ipv4Addresses else availableAddresses
+            while (true) {
+                failureStage = CarPlayFailureStage.WIRELESS_NETWORK
+                val hostAddress = listenerAddresses.first()
+                val hostAddressText = hostAddressText(hostAddress)
+                val deviceIdentifier = hotspotInfo.bssid ?: airPlayConfig.deviceId
+                debugLog(
+                    "wireless hotspot backend=${hotspotInfo.backend.label} " +
+                        "iface=${hotspotInfo.interfaceName ?: "unknown"} " +
+                        "band=${hotspotInfo.bandLabel} channel=${hotspotInfo.channel} " +
+                        "frequency=${hotspotInfo.frequencyMHz?.toString() ?: "unknown"}MHz " +
+                        "host=$hostAddressText bssid=${hotspotInfo.bssid ?: "unavailable"}",
+                )
+                onStatus(
+                    CarPlayStatus.HotspotReady(
+                        ssid = hotspotCredentials.ssid,
+                        band = hotspotInfo.bandLabel,
+                        channel = hotspotInfo.channel,
+                        bssid = deviceIdentifier,
+                        address = hostAddressText,
+                        backend = hotspotInfo.backend.label,
+                    ),
+                )
+                val hostBluetoothMac = bluetoothBootstrap.accessoryBluetoothMac
+                val wirelessAirPlayConfig = airPlayConfig.copy(
+                    deviceId = deviceIdentifier,
+                    btMac = hostBluetoothMac,
+                    wirelessAudio = true,
+                )
 
-            failureStage = CarPlayFailureStage.WIRELESS_NETWORK
-            onStatus(CarPlayStatus.AttachingNetwork)
-            val service = awaitVpnService()
-                ?: throw IOException("Could not bind the CarPlay AirPlay service")
-            when (
-                val result = service.attachWireless(
-                    bindAddresses = listenerAddresses,
+                onStatus(CarPlayStatus.AttachingNetwork)
+                val service = awaitVpnService()
+                    ?: throw IOException("Could not bind the CarPlay AirPlay service")
+                when (
+                    val result = service.attachWireless(
+                        bindAddresses = listenerAddresses,
+                        config = wirelessAirPlayConfig,
+                        identity = identity,
+                        pairings = pairings,
+                        mfi = mfi,
+                        listener = if (retriedIpv4) ipv4RetryListener(generation, bluetoothBootstrap.channel) else sessionListener,
+                        media = media,
+                    )
+                ) {
+                    CarPlayVpnService.AttachResult.Started -> Unit
+                    CarPlayVpnService.AttachResult.AlreadyStarted ->
+                        throw IOException("Wireless AirPlay transport is already attached")
+                    is CarPlayVpnService.AttachResult.Failed ->
+                        throw IOException(result.message)
+                }
+                debugLog(
+                    "wireless AirPlay listener attached addresses=${listenerAddresses.map(::hostAddressText)} " +
+                        "port=${airPlayConfig.port}",
+                )
+                if (isStaleWirelessRun(generation)) {
+                    closeWirelessStack()
+                    return
+                }
+
+                val bonjourClient = CarPlayBonjour(
+                    context = appContext,
                     config = wirelessAirPlayConfig,
                     identity = identity,
-                    pairings = pairings,
-                    mfi = mfi,
-                    listener = sessionListener,
-                    media = media,
+                    advertisedHost = hostAddress.hostAddress,
+                    useInterfaceMdns = true,
+                    onEvent = { event -> debugLog("wireless bonjour: $event") },
+                    additionalAddresses = listenerAddresses.drop(1),
                 )
-            ) {
-                CarPlayVpnService.AttachResult.Started -> Unit
-                CarPlayVpnService.AttachResult.AlreadyStarted ->
-                    throw IOException("Wireless AirPlay transport is already attached")
-                is CarPlayVpnService.AttachResult.Failed ->
-                    throw IOException(result.message)
-            }
-            debugLog(
-                "wireless AirPlay listener attached addresses=${listenerAddresses.map(::hostAddressText)} " +
-                    "port=${airPlayConfig.port}",
-            )
-            if (isStaleWirelessRun(generation)) {
-                closeWirelessStack()
-                return
-            }
+                bonjour = bonjourClient
+                bonjourClient.start()
+                debugLog("wireless Bonjour services started")
+                if (isStaleWirelessRun(generation)) {
+                    closeWirelessStack()
+                    return
+                }
 
-            val bonjourClient = CarPlayBonjour(
-                context = appContext,
-                config = wirelessAirPlayConfig,
-                identity = identity,
-                advertisedHost = hostAddress.hostAddress,
-                useInterfaceMdns = true,
-                onEvent = { event -> debugLog("wireless bonjour: $event") },
-                additionalAddresses = listenerAddresses.drop(1),
-            )
-            bonjour = bonjourClient
-            bonjourClient.start()
-            debugLog("wireless Bonjour services started")
-            if (isStaleWirelessRun(generation)) {
-                closeWirelessStack()
-                return
-            }
+                val channel = bluetoothBootstrap.channel
+                val identification = iap2Identification.copy(
+                    wireless = Iap2WirelessIdentification(hostBluetoothMac, hotspotCredentials.ssid),
+                )
+                val endpoint = Iap2WirelessCarPlayEndpoint(
+                    ssid = hotspotCredentials.ssid,
+                    passphrase = hotspotCredentials.passphrase,
+                    channel = hotspotInfo.channel,
+                    security = hotspotCredentials.security.toIap2Security(),
+                    ipAddresses = listenerAddresses.map(::hostAddressText),
+                    airPlayPort = airPlayConfig.port,
+                    deviceIdentifier = deviceIdentifier,
+                    publicKey = identity.publicKeyHex,
+                    sourceVersion = airPlayConfig.sourceVersion,
+                )
+                wirelessIdentification = identification
+                wirelessAirPlayEndpoint = endpoint
+                media.setIapTunnelHandler(::startWirelessTunnelControl)
 
-            val channel = bluetoothBootstrap.channel
-            val identification = iap2Identification.copy(
-                wireless = Iap2WirelessIdentification(hostBluetoothMac, hotspotCredentials.ssid),
-            )
-            val endpoint = Iap2WirelessCarPlayEndpoint(
-                ssid = hotspotCredentials.ssid,
-                passphrase = hotspotCredentials.passphrase,
-                channel = hotspotInfo.channel,
-                security = hotspotCredentials.security.toIap2Security(),
-                ipAddresses = listenerAddresses.map(::hostAddressText),
-                airPlayPort = airPlayConfig.port,
-                deviceIdentifier = deviceIdentifier,
-                publicKey = identity.publicKeyHex,
-                sourceVersion = airPlayConfig.sourceVersion,
-            )
-            wirelessIdentification = identification
-            wirelessAirPlayEndpoint = endpoint
-            media.setIapTunnelHandler(::startWirelessTunnelControl)
-
-            failureStage = CarPlayFailureStage.WIRELESS_CONTROL
-            onStatus(CarPlayStatus.RunningWireless)
-            debugLog("wireless Bluetooth iAP2 control starting")
-            val result = Iap2WirelessControlClient(
-                session = channel,
-                mfi = Iap2MfiAuthenticationClient(mfi),
-            ).run(
-                identification = identification,
-                endpoint = endpoint,
-                bringUpTimeoutMillis = CONTROL_BRING_UP_TIMEOUT_MILLIS,
-                locationProvider = locationProvider,
-                vehicleStatusSource = vehicleStatusSource,
-                onReady = { activateMediaRemote(channel) },
-                onStopped = { deactivateMediaRemote(channel) },
-                onIncoming = ::onIap2Incoming,
-                onProgress = diagnosticProgress(),
-            )
-            if (isStaleWirelessRun(generation)) {
-                closeWirelessStack()
-                return
-            }
-            when (result.terminal) {
-                Iap2WirelessControlTerminal.CHANNEL_CLOSED -> {
-                    debugLog(
-                        "wireless RFCOMM EOF: iap2State=${result.stage} " +
-                            "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen} " +
-                            "transportIdentifier=${result.transportNotificationSeen} " +
-                            "carPlayStartSessions=${result.carPlayStartSessionsSent} " +
-                            "postTransportConfigs=${result.postTransportWiFiConfigurationsSent} " +
-                            "handoffRequested=${wirelessHandoffRequested.get()} " +
-                            "tunnelReady=${wirelessTunnelReady.get()} " +
-                            "wirelessActive=${wirelessActiveReported.get()}",
+                failureStage = CarPlayFailureStage.WIRELESS_CONTROL
+                onStatus(CarPlayStatus.RunningWireless)
+                debugLog("wireless Bluetooth iAP2 control starting")
+                val result = try {
+                    Iap2WirelessControlClient(
+                        session = channel,
+                        mfi = Iap2MfiAuthenticationClient(mfi),
+                    ).run(
+                        identification = identification,
+                        endpoint = endpoint,
+                        bringUpTimeoutMillis = CONTROL_BRING_UP_TIMEOUT_MILLIS,
+                        locationProvider = locationProvider,
+                        vehicleStatusSource = vehicleStatusSource,
+                        onReady = { activateMediaRemote(channel) },
+                        onStopped = { deactivateMediaRemote(channel) },
+                        onIncoming = ::onIap2Incoming,
+                        startSessionTimeoutMillis = when {
+                            retriedIpv4 || useLearnedIpv4 -> WIRELESS_IPV4_START_TIMEOUT_MILLIS
+                            dualStack -> WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS
+                            else -> null
+                        },
+                        waitForStartSessionRequest = retriedIpv4,
+                        onStartSessionTimeout = {
+                            if (!isStaleWirelessRun(generation) && service.detachUnconnectedWireless()) {
+                                throw AirPlayStartupTimeout()
+                            }
+                        },
+                        onProgress = diagnosticProgress(),
                     )
-                    if (!wirelessActiveReported.get()) {
-                        val handoffInProgress = isWirelessHandoffInProgress(
-                            handoffRequested = wirelessHandoffRequested.get(),
-                            tunnelActive = wirelessTunnelChannel != null,
-                            sessionActive = activeSession != null,
+                } catch (timeout: AirPlayStartupTimeout) {
+                    if (isStaleWirelessRun(generation)) {
+                        closeWirelessStack()
+                        return
+                    }
+                    if (retriedIpv4 || useLearnedIpv4) {
+                        throw airPlayStartupFailure(ipv4 = true, cause = timeout)
+                    }
+                    val retryDevice = bluetoothDevice ?: throw airPlayStartupFailure(ipv4 = false, cause = timeout)
+                    closeWirelessTransport(service = null)
+                    if (isStaleWirelessRun(generation)) {
+                        closeWirelessStack()
+                        return
+                    }
+                    failureStage = CarPlayFailureStage.WIRELESS_NETWORK
+                    val liveAddresses = try {
+                        headUnitNetworkAddresses(hotspotInfo).filterIsInstance<Inet4Address>()
+                    } catch (failure: HeadUnitNetworkException) {
+                        throw airPlayStartupFailure(ipv4 = false, cause = failure)
+                    }
+                    val sameGroup = hotspotInfo.backend != HeadUnitNetworkBackend.WIFI_DIRECT ||
+                        preparedLease.isValidForReuse(HeadUnitNetworkDeadline.afterMillis(WIRELESS_RETRY_NETWORK_CHECK_MILLIS))
+                    if (networkLease !== preparedLease || !sameGroup || liveAddresses != ipv4Addresses) {
+                        throw airPlayStartupFailure(ipv4 = false, cause = timeout)
+                    }
+                    debugLog("wireless AirPlay TCP timed out; retrying IPv4 on the existing network")
+                    retriedIpv4 = true
+                    listenerAddresses = liveAddresses
+                    failureStage = CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT
+                    bluetoothBootstrap = connectWirelessBluetoothDevices(listOf(retryDevice), generation)
+                    continue
+                }
+                if (isStaleWirelessRun(generation)) {
+                    closeWirelessStack()
+                    return
+                }
+                when (result.terminal) {
+                    Iap2WirelessControlTerminal.CHANNEL_CLOSED -> {
+                        debugLog(
+                            "wireless RFCOMM EOF: iap2State=${result.stage} " +
+                                "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen} " +
+                                "transportIdentifier=${result.transportNotificationSeen} " +
+                                "carPlayStartSessions=${result.carPlayStartSessionsSent} " +
+                                "postTransportConfigs=${result.postTransportWiFiConfigurationsSent} " +
+                                "handoffRequested=${wirelessHandoffRequested.get()} " +
+                                "tunnelReady=${wirelessTunnelReady.get()} " +
+                                "wirelessActive=${wirelessActiveReported.get()}",
                         )
-                        if (!handoffInProgress) {
-                            throw CarPlayFailureException(
-                                CarPlayFailure(
-                                    stage = CarPlayFailureStage.WIRELESS_IAP2_READY,
-                                    kind = CarPlayFailureKind.IAP2_READY,
-                                    detail =
-                                        "Wireless CarPlay control channel closed before " +
-                                            "tunnel iAP2 ready",
-                                    wirelessBackend = wirelessBluetoothAdapter.backend,
-                                ),
+                        if (!wirelessActiveReported.get()) {
+                            val handoffInProgress = isWirelessHandoffInProgress(
+                                handoffRequested = wirelessHandoffRequested.get(),
+                                tunnelActive = wirelessTunnelChannel != null,
+                                sessionActive = activeSession != null,
+                            )
+                            if (!handoffInProgress) {
+                                throw CarPlayFailureException(
+                                    CarPlayFailure(
+                                        stage = CarPlayFailureStage.WIRELESS_IAP2_READY,
+                                        kind = CarPlayFailureKind.IAP2_READY,
+                                        detail =
+                                            "Wireless CarPlay control channel closed before " +
+                                                "tunnel iAP2 ready",
+                                        wirelessBackend = wirelessBluetoothAdapter.backend,
+                                    ),
+                                )
+                            }
+                            debugLog(
+                                "wireless Bluetooth bootstrap closed during handoff; " +
+                                    "keeping the Wi-Fi AirPlay tunnel alive",
                             )
                         }
-                        debugLog(
-                            "wireless Bluetooth bootstrap closed during handoff; " +
-                                "keeping the Wi-Fi AirPlay tunnel alive",
-                        )
                     }
                 }
+                return
             }
         } catch (error: Throwable) {
             if (closed || generation != wirelessGeneration.get()) {
@@ -1058,15 +1144,28 @@ class CarPlayController(
                 debugLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}")
             } else {
                 debugLog("wireless bring-up failed", error)
+                val retryFailed = retriedIpv4 && !networkServedSession && error is Exception &&
+                    (error as? CarPlayFailureException)?.failure?.requiresUserAction != true
                 closeWirelessStack(
                     retainNetworkForRetry =
                         failureStage == CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT,
                 )
                 if (error is Error) throw error
-                fail(error, failureStage)
+                fail(if (retryFailed) airPlayStartupFailure(ipv4 = true, cause = error) else error, failureStage)
             }
         }
     }
+
+    private fun airPlayStartupFailure(ipv4: Boolean, cause: Throwable): CarPlayFailureException =
+        CarPlayFailureException(
+            CarPlayFailure(
+                stage = CarPlayFailureStage.AIRPLAY_TRANSPORT,
+                kind = if (ipv4) CarPlayFailureKind.AIRPLAY_IPV4_FAILED else CarPlayFailureKind.AIRPLAY_START_TIMEOUT,
+                detail = if (ipv4) "Wireless AirPlay IPv4 attempt failed: ${cause.message}"
+                else "Wireless AirPlay TCP timed out; the original network could not be reused",
+            ),
+            cause,
+        )
 
     private fun startWirelessTunnelControl(stream: BlockingDuplexByteStream): Boolean {
         if (closed || config.transport != CarPlayTransport.WIRELESS) return false
@@ -1730,19 +1829,7 @@ class CarPlayController(
         service: CarPlayVpnService? = vpnService,
         retainNetworkForRetry: Boolean = false,
     ) {
-        media.setIapTunnelHandler(null)
-        val activeTunnel = wirelessTunnelChannel
-        wirelessTunnelChannel = null
-        if (activeTunnel != null) closeBestEffort("tunneled iAP2 link") { activeTunnel.close() }
-
-        closeBluetoothBootstrapTransport()
-
-        val activeBonjour = bonjour
-        bonjour = null
-        if (activeBonjour != null) closeBestEffort("Bonjour") { activeBonjour.close() }
-
-        if (service != null) closeBestEffort("AirPlay service") { service.detach() }
-
+        closeWirelessTransport(service)
         val (pendingNetwork, activeNetworkLease) = synchronized(wirelessNetworkLock) {
             (networkPreparation to networkLease).also {
                 networkPreparation = null
@@ -1775,8 +1862,24 @@ class CarPlayController(
                 )
             }
         }
-        wirelessIdentification = null
         networkServedSession = false
+    }
+
+    private fun closeWirelessTransport(service: CarPlayVpnService?) {
+        media.setIapTunnelHandler(null)
+        val activeTunnel = wirelessTunnelChannel
+        wirelessTunnelChannel = null
+        if (activeTunnel != null) closeBestEffort("tunneled iAP2 link") { activeTunnel.close() }
+
+        closeBluetoothBootstrapTransport()
+
+        val activeBonjour = bonjour
+        bonjour = null
+        if (activeBonjour != null) closeBestEffort("Bonjour") { activeBonjour.close() }
+
+        if (service != null) closeBestEffort("AirPlay service") { service.detach() }
+
+        wirelessIdentification = null
         wirelessAirPlayEndpoint = null
         wirelessHandoffRequested.set(false)
         wirelessTunnelReady.set(false)
@@ -2073,6 +2176,10 @@ class CarPlayController(
         private const val DEVICE_AVAILABILITY_POLL_INTERVAL_MILLIS = 2_000L
         private const val WIRELESS_PREREQUISITE_RECHECK_MILLIS = 5_000L
         private const val WIRELESS_HANDOFF_TIMEOUT_MILLIS = 45_000L
+        // The iPhone can keep the first AirPlay TCP dial alive for 30 seconds.
+        private const val WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS = 35_000L
+        private const val WIRELESS_IPV4_START_TIMEOUT_MILLIS = 20_000L
+        private const val WIRELESS_RETRY_NETWORK_CHECK_MILLIS = 1_000L
         private const val MAXIMUM_REENUMERATION_ATTEMPTS = 2
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
     }

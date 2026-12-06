@@ -135,6 +135,11 @@ class RetainedHeadUnitNetworkOwner internal constructor(
         override val endpoint get() = physical.endpoint
         var outcome: HeadUnitNetworkRestoreOutcome? = null
 
+        override fun isValidForReuse(deadline: HeadUnitNetworkDeadline): Boolean =
+            synchronized(this@RetainedHeadUnitNetworkOwner) {
+                active === this && physical.isValidForReuse(deadline)
+            }
+
         override fun close(): HeadUnitNetworkRestoreOutcome =
             synchronized(this@RetainedHeadUnitNetworkOwner) {
             outcome?.let { return@synchronized it }

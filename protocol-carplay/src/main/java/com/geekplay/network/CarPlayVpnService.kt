@@ -58,6 +58,7 @@ class CarPlayVpnService : VpnService() {
     private var bridge: Ipv6NcmBridge? = null
     private var tun: ParcelFileDescriptor? = null
     private var attachGeneration = 0
+    private var acceptedControlConnection = false
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -162,6 +163,13 @@ class CarPlayVpnService : VpnService() {
         releaseLocked()
     }
 
+    @Synchronized
+    internal fun detachUnconnectedWireless(): Boolean {
+        if (attachment == null || tun != null || acceptedControlConnection) return false
+        releaseLocked()
+        return true
+    }
+
     fun isAttached(): Boolean = active.get() && attachment != null
 
     override fun onDestroy() {
@@ -175,6 +183,7 @@ class CarPlayVpnService : VpnService() {
     ) {
         val listeners = AirPlayControlListeners.bind(replacement.bindAddresses, replacement.config.port)
         attachment = replacement
+        acceptedControlConnection = false
         controlListeners = listeners
         listeners.servers.forEach { server ->
             Log.i(TAG, "airplay listener bound=${server.localSocketAddress}")
@@ -209,6 +218,7 @@ class CarPlayVpnService : VpnService() {
                         socket.close()
                         return
                     }
+                    acceptedControlConnection = true
                     AirPlaySession(
                         socket = socket,
                         config = current.config,

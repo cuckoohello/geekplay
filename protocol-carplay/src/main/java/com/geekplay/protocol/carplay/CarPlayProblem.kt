@@ -55,6 +55,14 @@ fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
                 RequiredUserAction.RESTART_APP,
                 retryable = false,
             )
+        kind == CarPlayFailureKind.AIRPLAY_START_TIMEOUT || kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.NETWORK,
+                if (kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED) "network.airplay-ipv4-failed" else "network.airplay-timeout",
+                RequiredUserAction.RETRY,
+                retryable = true,
+            )
         stage == CarPlayFailureStage.MFI_AUTHENTICATION ->
             ProjectionProblem(
                 CARPLAY_PROTOCOL_ID,

@@ -284,6 +284,8 @@ object CarPlaySessionFactory {
                 wirelessBluetoothAdapter = wirelessBluetoothAdapter,
                 headUnitNetworkAdapter = headUnitNetworkAdapterFactory.create(context),
                 networkOwner = networkOwner,
+                prefersWirelessIpv4 = { persistentState.prefersWirelessIpv4(plan.runtimeConfig.networkRequest) },
+                rememberWirelessIpv4 = { persistentState.rememberWirelessIpv4(plan.runtimeConfig.networkRequest) },
             )
             unownedVehicleStatusSource = null
             unownedWirelessBluetoothAdapter = null

@@ -230,6 +230,8 @@
     <string name="carplay_failure_permission">A required Bluetooth, Wi-Fi or USB permission is missing. Open Settings, grant access, then retry.</string>
     <string name="carplay_failure_authentication">CarPlay authentication could not start. Reinstall the complete GeekPlay package or check the bundled identity files.</string>
     <string name="carplay_failure_wireless_phone_link">The wireless link to the iPhone failed. Keep Bluetooth and Wi-Fi on, unlock the iPhone, then retry.</string>
+    <string name="carplay_failure_airplay_timeout">The iPhone did not connect to AirPlay. Check the wireless network and try again.</string>
+    <string name="carplay_failure_airplay_ipv4">Wireless AirPlay could not connect using IPv4. Check the wireless network and try again.</string>
     <string name="carplay_failure_wired_usb">The USB connection failed. Unlock the iPhone, reconnect a data-capable cable and approve USB access.</string>
     <string name="carplay_status_session_ended">CarPlay session ended; recovering</string>
     <string name="carplay_status_transport_error">Transport error; recovering</string>
