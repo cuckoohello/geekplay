@@ -3,6 +3,7 @@ package com.geekplay.update
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.geekplay.ui.host.HostAppUpdateStatus
 import java.io.File
 import java.io.IOException
@@ -181,8 +182,13 @@ class AppUpdateControllerTest {
         val installer = intents.last()
         assertEquals(Intent.ACTION_VIEW, installer.action)
         assertEquals("application/vnd.android.package-archive", installer.type)
-        assertEquals("content", installer.data?.scheme)
-        assertTrue(installer.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            assertEquals("file", installer.data?.scheme)
+            assertTrue(File(requireNotNull(installer.data?.path)).isFile)
+        } else {
+            assertEquals("content", installer.data?.scheme)
+            assertTrue(installer.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        }
     }
 
     private fun checkedController() = controller().also { it.check("en"); worker.runAll() }

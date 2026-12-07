@@ -24,6 +24,10 @@ jobs:
       GITEE_REPO: ${{ vars.GITEE_REPO }}
       GITEE_TARGET_COMMITISH: ${{ vars.GITEE_TARGET_COMMITISH }}
       ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_PREFIX: ${{ vars.R2_PREFIX }}
+      R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -179,6 +183,77 @@ jobs:
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP/github-verify" --clobber
             cmp "$file" "$RUNNER_TEMP/github-verify/$name"
           done
+      - name: Publish and verify Cloudflare R2 assets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          TAG: ${{ steps.target.outputs.tag }}
+          APK_NAME: ${{ steps.target.outputs.apk_name }}
+          MANIFEST_NAME: ${{ steps.target.outputs.manifest_name }}
+          DIRECTORY: ${{ steps.target.outputs.directory }}
+        run: |
+          set -euo pipefail
+          test -n "${R2_ACCOUNT_ID:-}" || { echo "::error::Missing repository variable: R2_ACCOUNT_ID" >&2; exit 1; }
+          test -n "${R2_BUCKET:-}" || { echo "::error::Missing repository variable: R2_BUCKET" >&2; exit 1; }
+          test -n "${R2_PREFIX:-}" || { echo "::error::Missing repository variable: R2_PREFIX" >&2; exit 1; }
+          test -n "${R2_PUBLIC_BASE_URL:-}" || { echo "::error::Missing repository variable: R2_PUBLIC_BASE_URL" >&2; exit 1; }
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          public_base="${R2_PUBLIC_BASE_URL%/}"
+          apk_key="${R2_PREFIX}/${APK_NAME}"
+          manifest_key="${R2_PREFIX}/${MANIFEST_NAME}"
+          latest_key="${R2_PREFIX}/latest.json"
+
+          # Released bytes are immutable: an existing object must match this build exactly.
+          for pair in "${apk_key}:${DIRECTORY}/${APK_NAME}" "${manifest_key}:${DIRECTORY}/${MANIFEST_NAME}"; do
+            key="${pair%%:*}"
+            file="${pair#*:}"
+            if aws s3api head-object --endpoint-url "$endpoint" --bucket "$R2_BUCKET" --key "$key" >/dev/null 2>&1; then
+              aws s3 cp --endpoint-url "$endpoint" --only-show-errors "s3://${R2_BUCKET}/${key}" "$RUNNER_TEMP/existing.bin"
+              cmp -s "$file" "$RUNNER_TEMP/existing.bin" || {
+                echo "::error::R2 already contains different bytes for $key" >&2
+                exit 1
+              }
+            else
+              case "$key" in
+                *.apk) content_type="application/vnd.android.package-archive" ;;
+                *) content_type="application/json" ;;
+              esac
+              aws s3 cp --endpoint-url "$endpoint" --only-show-errors \
+                --content-type "$content_type" \
+                --cache-control 'public, max-age=31536000, immutable' \
+                "$file" "s3://${R2_BUCKET}/${key}"
+            fi
+          done
+
+          # latest.json is the client entry point. Never let an old tag rerun move it backwards.
+          new_version_code="$(jq -r '.versionCode' "$DIRECTORY/$MANIFEST_NAME")"
+          current_version_code="$(
+            curl --fail --silent --show-error --location --max-time 30 "$public_base/$latest_key?probe=$GITHUB_RUN_ID" 2>/dev/null |
+              jq -r '.versionCode' 2>/dev/null || true
+          )"
+          if [[ "$current_version_code" =~ ^[0-9]+$ ]] && (( current_version_code > new_version_code )); then
+            echo "Keeping newer latest.json: versionCode $current_version_code > $new_version_code"
+          else
+            aws s3 cp --endpoint-url "$endpoint" --only-show-errors \
+              --content-type application/json \
+              --cache-control 'no-store' \
+              "$DIRECTORY/$MANIFEST_NAME" "s3://${R2_BUCKET}/${latest_key}"
+          fi
+
+          for key in "$apk_key" "$manifest_key"; do
+            case "$key" in
+              *.apk) expected="$DIRECTORY/$APK_NAME" ;;
+              *) expected="$DIRECTORY/$MANIFEST_NAME" ;;
+            esac
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+              --max-time 600 --output "$RUNNER_TEMP/public.bin" "$public_base/$key?verify=$GITHUB_RUN_ID"
+            cmp -s "$expected" "$RUNNER_TEMP/public.bin" || {
+              echo "::error::Public bytes for $key do not match the signed build" >&2
+              exit 1
+            }
+          done
+
       - name: Publish and verify Gitee assets
         env:
           GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}

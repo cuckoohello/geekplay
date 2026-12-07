@@ -92,7 +92,124 @@ class AppUpdateManagerTest {
         assertEquals("https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.92/geekplay-0.2.92.apk",
             release.apkUrl.toExternalForm())
         assertEquals(listOf(api.toExternalForm(), manifest.toExternalForm()), transport.textUrls)
-        assertEquals(AppUpdateSource.GiteeLatestRelease(api), AppUpdateManager.DEFAULT_SOURCE)
+    }
+
+    @Test
+    fun defaultSourceTriesCloudflareThenGiteeThenGitHub() {
+        val sources = (AppUpdateManager.DEFAULT_SOURCE as AppUpdateSource.Fallback).sources
+        assertEquals(
+            listOf(
+                AppUpdateSource.DirectManifest(URL("https://dl.geekplay.889121.xyz/geekplay/latest.json")),
+                AppUpdateSource.GiteeLatestRelease(
+                    URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest"),
+                ),
+                AppUpdateSource.GitHubLatestRelease(
+                    URL("https://api.github.com/repos/cuckoohello/geekplay/releases?per_page=30"),
+                ),
+            ),
+            sources,
+        )
+    }
+
+    @Test
+    fun staleMirrorServingAnotherPackageDoesNotStopTheFallback() {
+        val cloudflare = URL("https://dl.geekplay.889121.xyz/geekplay/latest.json")
+        val api = URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val manifest = URL("https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.92/geekplay-0.2.92.json")
+        val transport = FakeTransport(
+            manifestJson(),
+            textResponses = mapOf(
+                cloudflare.toExternalForm() to manifestJson(packageName = "com.shihab.geekplay"),
+                api.toExternalForm() to giteeReleaseJson(manifest),
+                manifest.toExternalForm() to manifestJson(),
+            ),
+        )
+        val manager = AppUpdateManager(
+            activity,
+            AppUpdateSource.Fallback(
+                listOf(AppUpdateSource.DirectManifest(cloudflare), AppUpdateSource.GiteeLatestRelease(api)),
+            ),
+            transport,
+            FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        assertEquals(
+            AppUpdateDecision.Available::class.java,
+            (result as AppUpdateCheckResult.Success).decision.javaClass,
+        )
+    }
+
+    @Test
+    fun unreachableGiteeAlsoFallsBackToGitHub() {
+        val cloudflare = URL("https://dl.geekplay.889121.xyz/geekplay/latest.json")
+        val api = URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val githubApi = URL("https://api.github.com/repos/cuckoohello/geekplay/releases?per_page=30")
+        val manifest = URL("https://github.com/cuckoohello/geekplay/releases/download/v0.2.92/geekplay-0.2.92.json")
+        val transport = FakeTransport(
+            manifestJson(),
+            textResponses = mapOf(
+                githubApi.toExternalForm() to githubReleasesJson(manifest),
+                manifest.toExternalForm() to manifestJson(),
+            ),
+            readFailures = mapOf(
+                cloudflare.toExternalForm() to IOException("Cloudflare is unreachable"),
+                api.toExternalForm() to IOException("Gitee is unreachable"),
+            ),
+        )
+        val manager = AppUpdateManager(
+            activity,
+            AppUpdateSource.Fallback(
+                listOf(
+                    AppUpdateSource.DirectManifest(cloudflare),
+                    AppUpdateSource.GiteeLatestRelease(api),
+                    AppUpdateSource.GitHubLatestRelease(githubApi),
+                ),
+            ),
+            transport,
+            FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        assertEquals(
+            listOf(cloudflare.toExternalForm(), api.toExternalForm(), githubApi.toExternalForm(), manifest.toExternalForm()),
+            transport.textUrls,
+        )
+    }
+
+    @Test
+    fun unreachableCloudflareManifestFallsBackToGitee() {
+        val cloudflare = URL("https://dl.geekplay.889121.xyz/geekplay/latest.json")
+        val api = URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")
+        val manifest = URL("https://gitee.com/cuckoohello/geekplay-releases/releases/download/v0.2.92/geekplay-0.2.92.json")
+        val transport = FakeTransport(
+            manifestJson(),
+            textResponses = mapOf(
+                api.toExternalForm() to giteeReleaseJson(manifest),
+                manifest.toExternalForm() to manifestJson(),
+            ),
+            readFailures = mapOf(cloudflare.toExternalForm() to IOException("Cloudflare is unreachable")),
+        )
+        val manager = AppUpdateManager(
+            activity,
+            AppUpdateSource.Fallback(
+                listOf(AppUpdateSource.DirectManifest(cloudflare), AppUpdateSource.GiteeLatestRelease(api)),
+            ),
+            transport,
+            FakeInspector(),
+        )
+
+        val result = manager.check("en")
+
+        assertTrue(result is AppUpdateCheckResult.Success)
+        assertEquals(
+            listOf(cloudflare.toExternalForm(), api.toExternalForm(), manifest.toExternalForm()),
+            transport.textUrls,
+        )
     }
 
     @Test
@@ -225,6 +342,36 @@ class AppUpdateManagerTest {
             intent.type,
         )
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    @Config(sdk = [23])
+    fun legacyInstallerUsesAReadableFileUri() {
+        shadowOf(activity.packageManager).setCanRequestPackageInstalls(false)
+        val manager = AppUpdateManager(
+            context = activity,
+            source = null,
+            transport = FakeTransport(manifestJson()),
+            packageInspector = FakeInspector(),
+        )
+        val bytes = byteArrayOf(1, 2, 3)
+        val apk = File(activity.cacheDir, "updates/app.apk").apply {
+            parentFile?.mkdirs()
+            writeBytes(bytes)
+        }
+
+        val action = manager.installAction(apk)
+
+        assertTrue(action.toString(), action is AppUpdateInstallAction.LaunchInstaller)
+        val intent = (action as AppUpdateInstallAction.LaunchInstaller).intent
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("file", intent.data?.scheme)
+        assertEquals("application/vnd.android.package-archive", intent.type)
+        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        val publicApk = File(requireNotNull(intent.data?.path))
+        assertTrue(publicApk.isFile)
+        assertTrue(publicApk.canRead())
+        assertEquals(bytes.toList(), publicApk.readBytes().toList())
     }
 
     @Test
@@ -364,11 +511,11 @@ class AppUpdateManagerTest {
             releaseNotes = "Security update.",
         )
 
-    private fun manifestJson(): String =
+    private fun manifestJson(packageName: String = "com.geekplay"): String =
         """
         {
           "schemaVersion": 1,
-          "packageName": "com.geekplay",
+          "packageName": "$packageName",
           "versionCode": 102,
           "versionName": "0.2.92",
           "minSdk": 21,
@@ -381,6 +528,26 @@ class AppUpdateManagerTest {
             "zh-CN": "安全更新。"
           }
         }
+        """.trimIndent()
+
+    private fun githubReleasesJson(
+        manifestUrl: URL,
+        tag: String = "v0.2.92",
+    ): String =
+        """
+        [
+          {
+            "tag_name": "$tag",
+            "draft": false,
+            "prerelease": true,
+            "assets": [
+              {
+                "name": "geekplay-${tag.removePrefix("v")}.json",
+                "browser_download_url": "${manifestUrl.toExternalForm()}"
+              }
+            ]
+          }
+        ]
         """.trimIndent()
 
     private fun giteeReleaseJson(

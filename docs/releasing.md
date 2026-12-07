@@ -2,16 +2,19 @@
 
 The release workflow builds one canonical APK and publishes the same bytes to:
 
+- Cloudflare R2 behind `https://dl.geekplay.889121.xyz`, including `latest.json`.
 - GitHub Releases in `cuckoohello/geekplay`.
 - Gitee Releases in `cuckoohello/geekplay-releases`.
 
 It does not delete historical releases or overwrite different versioned files.
-Both destinations receive the same verified APK and schema-1 manifest. GitHub
+Every destination receives the same verified APK and schema-1 manifest. GitHub
 versions below 1.0 are marked as prereleases; Gitee still exposes their versioned
-manifest through its latest-release API so the client update path can be tested. Gitee's
-latest-release API is the client update source. Application signing keys remain
-in the runner's temporary directory, never in source or APK assets. The two
-offline MFi assets are intentionally packaged for projection authentication.
+manifest through its latest-release API. The client reads `latest.json` from
+Cloudflare first, then Gitee's latest-release API, then GitHub's releases list.
+GitHub is last because pre-1.0 releases are published as prereleases, which the
+`/releases/latest` endpoint hides, so the client reads the list endpoint instead. Application signing keys remain in the runner's temporary
+directory, never in source or APK assets. The two offline MFi assets are
+intentionally packaged for projection authentication.
 
 ## Prepare a version
 
@@ -44,16 +47,19 @@ Workflow: `.github/workflows/release.yml`. Its `release` environment reuses:
 - Signing secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 - Authentication assets: `MFI_IDENTITY_PK8_BASE64`, `MFI_CERTIFICATE_P7B_BASE64`.
-- Publication secret: `GITEE_ACCESS_TOKEN`.
+- Publication secrets: `GITEE_ACCESS_TOKEN`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`.
 - Repository variables: `GITEE_OWNER`, `GITEE_REPO`, `GITEE_TARGET_COMMITISH`,
-  `ANDROID_SIGNING_CERT_SHA256`.
+  `ANDROID_SIGNING_CERT_SHA256`, `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_PREFIX`,
+  `R2_PUBLIC_BASE_URL` (`https://dl.geekplay.889121.xyz`). The R2 bucket needs the
+  matching custom domain before the verification step can read the uploaded bytes.
 - Optional `release` environment variables: `GEEKPLAY_USAGE_STATISTICS_URL`
   (`https://<host>/v1/usage`) and `GEEKPLAY_DIAGNOSTIC_REPORT_URL`
   (`https://<host>/v1/diagnostics`). Leave either unset to disable that feature.
   Address changes apply only to newly built APKs.
 
-The Gitee API URL must match the client's update source in
-`AppUpdateManager`. Do not rename or copy secrets into repository files. Source
+The Cloudflare manifest URL, the Gitee API URL and the GitHub releases API URL
+must match the client's update sources in `AppUpdateManager`. Do not rename or copy secrets into repository files. Source
 checks run without release credentials; the release job verifies the existing
 signing fingerprint and checks that its APK version matches the tag.
 

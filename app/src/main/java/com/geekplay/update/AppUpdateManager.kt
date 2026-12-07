@@ -71,9 +71,22 @@ internal sealed interface AppUpdateSource {
         override val url: URL,
     ) : AppUpdateSource
 
+    data class GitHubLatestRelease(
+        override val url: URL,
+    ) : AppUpdateSource
+
     data class DirectManifest(
         override val url: URL,
     ) : AppUpdateSource
+
+    /** Tries each source in order and keeps the first usable manifest. */
+    data class Fallback(
+        val sources: List<AppUpdateSource>,
+    ) : AppUpdateSource {
+        init { require(sources.isNotEmpty()) }
+
+        override val url: URL get() = sources.first().url
+    }
 }
 
 internal class AppUpdateManager(
@@ -96,19 +109,52 @@ internal class AppUpdateManager(
             return AppUpdateCheckResult.Failure(AppUpdateFailureKind.INVALID_RESPONSE,
                 error.message ?: error.javaClass.simpleName)
         }
+        return check(activeSource, installed, preferredLanguage)
+    }
+
+    private fun check(
+        activeSource: AppUpdateSource,
+        installed: AppPackageIdentity,
+        preferredLanguage: String,
+    ): AppUpdateCheckResult {
+        if (activeSource is AppUpdateSource.Fallback) {
+            var failure: AppUpdateCheckResult.Failure? = null
+            var mismatch: AppUpdateCheckResult.Success? = null
+            for (candidate in activeSource.sources) {
+                when (val result = check(candidate, installed, preferredLanguage)) {
+                    is AppUpdateCheckResult.Success -> {
+                        // A manifest for another package means this mirror is stale, not that
+                        // every mirror is; keep trying the remaining sources.
+                        if (result.decision is AppUpdateDecision.OtherApplication) {
+                            if (mismatch == null) mismatch = result
+                        } else {
+                            return result
+                        }
+                    }
+                    is AppUpdateCheckResult.Failure -> failure = result
+                    AppUpdateCheckResult.Disabled -> Unit
+                }
+            }
+            return mismatch ?: failure ?: AppUpdateCheckResult.Disabled
+        }
         return try {
-            var giteeTag: String? = null
+            var releaseTag: String? = null
             val manifestUrl = when (activeSource) {
                 is AppUpdateSource.DirectManifest -> activeSource.url
                 is AppUpdateSource.GiteeLatestRelease -> {
-                    val releaseJson = transport.readText(activeSource.url, MAX_GITEE_RELEASE_BYTES)
-                    GiteeReleaseCodec.latestManifest(releaseJson, activeSource.url).also { giteeTag = it.tag }.url
+                    val releaseJson = transport.readText(activeSource.url, MAX_RELEASE_INDEX_BYTES)
+                    GiteeReleaseCodec.latestManifest(releaseJson, activeSource.url).also { releaseTag = it.tag }.url
                 }
+                is AppUpdateSource.GitHubLatestRelease -> {
+                    val releaseJson = transport.readText(activeSource.url, MAX_RELEASE_INDEX_BYTES)
+                    GitHubReleaseCodec.latestManifest(releaseJson, activeSource.url).also { releaseTag = it.tag }.url
+                }
+                is AppUpdateSource.Fallback -> error("Fallback sources are resolved before reading a manifest")
             }
             val release = AppUpdateManifestCodec.decode(
                 transport.readText(manifestUrl, MAX_MANIFEST_BYTES), manifestUrl, preferredLanguage)
-            giteeTag?.let { tag ->
-                require(tag == "v${release.versionName}") { "Gitee release tag does not match manifest version" }
+            releaseTag?.let { tag ->
+                require(tag == "v${release.versionName}") { "Release tag does not match manifest version" }
             }
             AppUpdateCheckResult.Success(AppUpdateManifestCodec.decide(release, installed.packageName,
                 installed.versionCode, Build.VERSION.SDK_INT))
@@ -172,17 +218,20 @@ internal class AppUpdateManager(
             )
         }
         return try {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.updates",
-                apk,
-            )
-            AppUpdateInstallAction.LaunchInstaller(
+            val intent = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                legacyInstallerIntent(apk)
+            } else {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.updates",
+                    apk,
+                )
                 Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, APK_MIME_TYPE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-            )
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            AppUpdateInstallAction.LaunchInstaller(intent)
         } catch (error: Throwable) {
             AppUpdateInstallAction.Failure(
                 error.message ?: error.javaClass.simpleName,
@@ -190,13 +239,39 @@ internal class AppUpdateManager(
         }
     }
 
+    private fun legacyInstallerIntent(apk: File): Intent {
+        val externalDirectory = context.externalCacheDir
+            ?.let { File(it, UPDATE_CACHE_DIRECTORY) }
+            ?: throw IOException("External update cache is unavailable")
+        if (!externalDirectory.exists() && !externalDirectory.mkdirs()) {
+            throw IOException("Could not create the external update cache directory")
+        }
+        externalDirectory.listFiles()?.forEach { it.delete() }
+        val externalApk = File(externalDirectory, apk.name)
+        apk.copyTo(externalApk, overwrite = true)
+        if (!externalApk.setReadable(true, false)) {
+            throw IOException("Could not make the update APK readable by the installer")
+        }
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.fromFile(externalApk), APK_MIME_TYPE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
     companion object {
-        val DEFAULT_SOURCE: AppUpdateSource = AppUpdateSource.GiteeLatestRelease(
-            URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest"))
+        /** Cloudflare R2 first, then Gitee, then GitHub for networks where both are unreachable. */
+        val DEFAULT_SOURCE: AppUpdateSource = AppUpdateSource.Fallback(
+            listOf(
+                AppUpdateSource.DirectManifest(URL("https://dl.geekplay.889121.xyz/geekplay/latest.json")),
+                AppUpdateSource.GiteeLatestRelease(
+                    URL("https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest")),
+                AppUpdateSource.GitHubLatestRelease(
+                    URL("https://api.github.com/repos/cuckoohello/geekplay/releases?per_page=30")),
+            ),
+        )
         private const val UPDATE_CACHE_DIRECTORY = "updates"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val MAX_MANIFEST_BYTES = 64 * 1024
-        private const val MAX_GITEE_RELEASE_BYTES = 256 * 1024
+        private const val MAX_RELEASE_INDEX_BYTES = 512 * 1024
 
     }
 

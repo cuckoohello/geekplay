@@ -838,7 +838,7 @@ internal class HostStore(
 
     private fun canInstallAppUpdate(): Boolean = foreground && settings.isEditing && !activity.isFinishing && !activity.isDestroyed &&
         activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
-        projectionApplication.phase == ProjectionPhase.IDLE && delegate?.connectionPending != true && !projectionApplication.userDisconnectInProgress
+        projectionApplication.phase == ProjectionPhase.IDLE && !projectionApplication.userDisconnectInProgress
 
     @Suppress("DEPRECATION")
     private fun updateLanguage(): String = activity.resources.configuration.locale.language
