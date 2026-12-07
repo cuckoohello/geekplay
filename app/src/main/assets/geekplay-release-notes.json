@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.6",
+      "releaseNotes": {
+        "en": "- After the first CarPlay picture appears, a brief prompt offers optional smoothness testing. Testing starts only after you confirm the vehicle is parked.\n- If H.265 decoding fails before the first frame, CarPlay retries once with H.264. It saves HEVC as off only after H.264 displays a picture, without changing frame rate or resolution.\n- Rotation reuses an available USB or wireless connection and shortens the wait for the picture.\n- Local-only hotspot setup explains when Android location must be enabled and correctly cleans up canceled requests.",
+        "zh-CN": "- CarPlay 首次出画面后短暂提示「优化流畅度」，停车确认后才开始测试。\n- 首帧前确认 H.265 解码失败时，用 H.264 重连一次。成功出画面后只保存关闭 HEVC，不改帧率或分辨率。\n- CarPlay 转屏时复用仍有效的 USB 或无线连接，缩短恢复画面的等待。\n- 改善「仅本地热点」的系统定位引导，取消时正确清理尚未完成的热点请求。"
+      }
+    },
+    {
       "versionName": "0.9.5",
       "releaseNotes": {
         "en": "- Home, settings, and head-unit checks adapt to portrait and landscape. When rotation needs a reconnect, GeekPlay shows progress and returns automatically once the new picture appears.\n- Wireless setup explains when to turn on Wi-Fi or a manual hotspot. Open diagnostics directly after a connection failure.\n- Improve wireless CarPlay recovery with one IPv4 retry after a dual-stack timeout, and fix interrupted Wi-Fi Direct cleanup.\n- Fix protocol selection in narrow windows and keep manual-hotspot instructions visible.",
