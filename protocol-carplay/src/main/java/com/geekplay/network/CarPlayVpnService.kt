@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.geekplay.airplay.AirPlayConfig
+import com.geekplay.airplay.AirPlayDisplayConfig
 import com.geekplay.airplay.AirPlayIdentity
 import com.geekplay.airplay.AirPlayMediaHandler
 import com.geekplay.airplay.AirPlaySession
@@ -163,6 +164,17 @@ class CarPlayVpnService : VpnService() {
         releaseLocked()
     }
 
+    /** Only the AirPlay sessions change; their listener, VPN and USB/NCM path stay open. */
+    @Synchronized
+    internal fun reconfigureWiredDisplay(display: AirPlayDisplayConfig, updateVideoSize: () -> Unit): Boolean {
+        val current = attachment ?: return false
+        if (!active.get() || bridge == null || tun == null) return false
+        closeSessionsLocked(displayChange = true)
+        updateVideoSize()
+        attachment = current.copy(config = current.config.copy(main = display))
+        return true
+    }
+
     @Synchronized
     internal fun detachUnconnectedWireless(): Boolean {
         if (attachment == null || tun != null || acceptedControlConnection) return false
@@ -252,11 +264,11 @@ class CarPlayVpnService : VpnService() {
         synchronized(sessionsLock) { sessions.remove(session) }
     }
 
-    private fun closeSessionsLocked() {
+    private fun closeSessionsLocked(displayChange: Boolean = false) {
         synchronized(sessionsLock) {
             sessions.toList().forEach { session ->
                 try {
-                    session.close()
+                    if (displayChange) session.closeForDisplayChange() else session.close()
                 } catch (error: Exception) {
                     Log.w(TAG, "AirPlay session replacement failed", error)
                 }

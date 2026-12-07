@@ -31,6 +31,8 @@ internal class CarPlaySessionEventPresenter(
     private val startActivity: (Intent) -> Unit,
     private val updateDebugOverlays: () -> Unit,
     private val onSessionActiveAccepted: () -> Unit,
+    private val onStartupVideo: () -> Unit = updateDebugOverlays,
+    private val startupVideoFailed: () -> Boolean = { false },
 ) : CarPlaySessionControllerObserver {
     override fun onSessionActive() {
         onSessionActiveAccepted()
@@ -38,6 +40,7 @@ internal class CarPlaySessionEventPresenter(
     }
 
     override fun onSessionEnded() {
+        if (startupVideoFailed()) return
         updateConnection(
             message = context.getString(R.string.carplay_status_session_ended),
             requiresAttention = true,
@@ -57,6 +60,7 @@ internal class CarPlaySessionEventPresenter(
     }
 
     override fun onTransportError(failure: CarPlayFailure) {
+        if (startupVideoFailed()) return
         updateConnection(
             message = statusPresenter.present(failure),
             requiresAttention = true,
@@ -93,6 +97,8 @@ internal class CarPlaySessionEventPresenter(
     override fun onScreenStreamChanged(active: Boolean) {
         updateDebugOverlays()
     }
+
+    override fun onStartupVideoChanged() = onStartupVideo()
 
     override fun onDebugLog(generation: Long, message: String) {
         if (!message.startsWith(PROTOCOL_TRACE_PREFIX)) {

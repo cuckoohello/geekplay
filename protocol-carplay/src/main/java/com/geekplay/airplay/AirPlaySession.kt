@@ -122,6 +122,11 @@ class AirPlaySession(
         if (notified.compareAndSet(false, true)) listener.onSessionEnded(this)
     }
 
+    internal fun closeForDisplayChange() {
+        notified.set(true)
+        close()
+    }
+
     fun sendCommand(command: Map<String, Any?>): Boolean = synchronized(eventWriteLock) {
         sendCommandLocked(command)
     }

@@ -83,6 +83,8 @@ class CarPlayProjectionSession(
 
                 override fun onScreenStreamChanged(type: Int, active: Boolean) =
                     observer.onScreenStreamChanged(type, active)
+
+                override fun onStartupVideoChanged() = observer.onStartupVideoChanged()
             },
         )
     }

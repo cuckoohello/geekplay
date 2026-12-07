@@ -18,6 +18,7 @@ import android.util.Log
 import com.geekplay.airplay.AirPlayConfig
 import com.geekplay.airplay.AirPlayContact
 import com.geekplay.airplay.AirPlayDeviceInfo
+import com.geekplay.airplay.AirPlayDisplayConfig
 import com.geekplay.airplay.AirPlayIdentity
 import com.geekplay.airplay.AirPlayKnobState
 import com.geekplay.airplay.AirPlayMediaHandler
@@ -36,6 +37,7 @@ import com.geekplay.mfi.LocalMfiAuthenticationClient
 import com.geekplay.mfi.MfiAuthenticator
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.CarPlayBonjour
+import com.geekplay.network.CarPlayBonjourHandoff
 import com.geekplay.network.CarPlayVpnService
 import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothBackendType
@@ -169,7 +171,7 @@ internal fun resolveSelectedWirelessCarPlayDevice(
  * All blocking document and USB work runs on one worker executor. Status callbacks are delivered on the
  * main thread. This class is the integration seam only and is not evidence of hardware operation.
  */
-class CarPlayController(
+internal class CarPlayController(
     context: Context,
     private val config: CarPlayRuntimeConfig,
     private val airPlayConfig: AirPlayConfig,
@@ -188,6 +190,7 @@ class CarPlayController(
         AndroidHeadUnitNetworkAdapterFactory.create(context),
     private val networkOwner: RetainedHeadUnitNetworkOwner =
         RetainedHeadUnitNetworkOwner(headUnitNetworkAdapter),
+    private val bonjourHandoff: CarPlayBonjourHandoff = CarPlayBonjourHandoff(),
     private val prefersWirelessIpv4: () -> Boolean = { false },
     private val rememberWirelessIpv4: () -> Unit = {},
 ) : Closeable {
@@ -257,6 +260,7 @@ class CarPlayController(
     private var permissionPollGeneration = 0
     private var pendingPermissionDeviceName: String? = null
     @Volatile private var wiredDataDeviceName: String? = null
+    @Volatile private var wiredEndpoint: Iap2WiredCarPlayEndpoint? = null
     private var reenumerationAttempts = 0
     private var lastReportedStatus: CarPlayStatus? = null
     @Volatile private var closed = false
@@ -272,7 +276,8 @@ class CarPlayController(
     @Volatile private var networkLease: HeadUnitNetworkLease? = null
     internal fun networkEvidence() = networkLease?.endpoint?.projectionEvidence()
     @Volatile private var networkServedSession = false
-    @Volatile private var bonjour: CarPlayBonjour? = null
+    @Volatile private var retainWirelessNetworkOnClose = false
+    private val bonjour = AtomicReference<CarPlayBonjour?>(null)
     @Volatile private var bluetoothStream: BlockingDuplexByteStream? = null
     @Volatile private var bluetoothDevice: WirelessBluetoothDevice? = null
     @Volatile private var wirelessTunnelChannel: Iap2Session? = null
@@ -458,25 +463,6 @@ class CarPlayController(
         startMfi()
     }
 
-    /** Reloads the bundled MFi assets without restarting the app. */
-    fun reconnectMfi() = synchronized(lifecycleLock) {
-        if (closed) return
-        mfiAuthenticator = null
-        startMfi()
-    }
-
-    /** Re-runs iPhone discovery/bring-up using the already-open MFi session. */
-    fun reconnectIphone() = synchronized(lifecycleLock) {
-        if (closed) return
-        if (mfiAuthenticator == null) {
-            startMfi()
-        } else if (config.transport == CarPlayTransport.WIRELESS) {
-            restartWireless()
-        } else {
-            startIphone()
-        }
-    }
-
     fun sendTouch(contacts: List<AirPlayContact>): Boolean {
         if (closed) return false
         val session = activeSession ?: return false
@@ -644,9 +630,14 @@ class CarPlayController(
         }
     }
 
-    override fun close() {
+    override fun close() = close(retainNetworkForDisplayChange = false)
+
+    internal fun closeForDisplayChange() = close(retainNetworkForDisplayChange = true)
+
+    private fun close(retainNetworkForDisplayChange: Boolean) {
         synchronized(this) {
             if (closed) return
+            retainWirelessNetworkOnClose = retainNetworkForDisplayChange
             closed = true
             stopWaitingForWifi()
         }
@@ -678,6 +669,7 @@ class CarPlayController(
                     }
                     closeBestEffort("USBMUX") { mux?.close() }
                     mux = null
+                    wiredEndpoint = null
                     if (config.transport == CarPlayTransport.WIRED) {
                         closeBestEffort("VPN/NCM") { service?.detach() }
                     }
@@ -709,6 +701,23 @@ class CarPlayController(
             isDaemon = true
             start()
         }
+    }
+
+    internal fun reconfigureWiredDisplay(display: AirPlayDisplayConfig, updateVideoSize: () -> Unit): Boolean {
+        if (closed || config.transport != CarPlayTransport.WIRED || wiredDataDeviceName == null) return false
+        val control = csm?.takeUnless { it.isClosed } ?: return false
+        val endpoint = wiredEndpoint ?: return false
+        val service = vpnService ?: return false
+        if (!service.reconfigureWiredDisplay(display) {
+                activeSession = null
+                viewAreaIndex = display.initialViewArea
+                viewAreaGeneration.incrementAndGet()
+                updateVideoSize()
+            }
+        ) return false
+        control.send(Iap2WiredControlClient.carPlayStartSession(endpoint), MEDIA_REMOTE_SEND_TIMEOUT_MILLIS)
+        debugLog("wired display restarted on the existing USB/NCM and iAP2 connection")
+        return true
     }
 
     /** Waits for USB, iAP2, MFi and VPN teardown; intended for a non-main lifecycle thread. */
@@ -878,20 +887,6 @@ class CarPlayController(
         )
     }
 
-    private fun restartWireless() {
-        wirelessGeneration.incrementAndGet()
-        Thread(
-            {
-                closeWirelessStack()
-                if (!closed) startWireless()
-            },
-            "geekplay-wireless-restart",
-        ).apply {
-            isDaemon = true
-            start()
-        }
-    }
-
     private fun runWireless(generation: Int) {
         var failureStage = CarPlayFailureStage.WIRELESS_BLUETOOTH_DISCOVERY
         var retriedIpv4 = false
@@ -1041,6 +1036,11 @@ class CarPlayController(
                     return
                 }
 
+                bonjourHandoff.awaitClosed()
+                if (isStaleWirelessRun(generation)) {
+                    closeWirelessStack()
+                    return
+                }
                 val bonjourClient = CarPlayBonjour(
                     context = appContext,
                     config = wirelessAirPlayConfig,
@@ -1050,7 +1050,7 @@ class CarPlayController(
                     onEvent = { event -> debugLog("wireless bonjour: $event") },
                     additionalAddresses = listenerAddresses.drop(1),
                 )
-                bonjour = bonjourClient
+                bonjour.set(bonjourClient)
                 bonjourClient.start()
                 debugLog("wireless Bonjour services started")
                 if (isStaleWirelessRun(generation)) {
@@ -1663,6 +1663,7 @@ class CarPlayController(
                 sourceVersion = airPlayConfig.sourceVersion,
                 deviceIdentifier = ncmHostMac.macString(),
             )
+            wiredEndpoint = endpoint
             onStatus(CarPlayStatus.RunningControl)
             debugLog("wired iAP2 control starting")
             val result = Iap2WiredControlClient(csm, Iap2MfiAuthenticationClient(mfi)).run(
@@ -1694,6 +1695,7 @@ class CarPlayController(
             if (!ncmOwnedLocally) vpnService?.detach()
             fail(error)
         } finally {
+            wiredEndpoint = null
             if (ncmOwnedLocally) ncm.close()
         }
     }
@@ -1886,40 +1888,45 @@ class CarPlayController(
         service: CarPlayVpnService? = vpnService,
         retainNetworkForRetry: Boolean = false,
     ) {
-        closeWirelessTransport(service)
-        val (pendingNetwork, activeNetworkLease) = synchronized(wirelessNetworkLock) {
-            (networkPreparation to networkLease).also {
-                networkPreparation = null
-                networkLease = null
+        val displayChange = retainWirelessNetworkOnClose
+        var retiringBonjour = if (displayChange) bonjour.getAndSet(null) else null
+        try {
+            // The old TCP listeners must still close before the replacement runtime starts.
+            closeWirelessTransport(service)
+            val (pendingNetwork, activeNetworkLease) = synchronized(wirelessNetworkLock) {
+                (networkPreparation to networkLease).also {
+                    networkPreparation = null
+                    networkLease = null
+                }
             }
+            if (pendingNetwork != null) closeBestEffort("pending wireless network") { pendingNetwork.close() }
+            if (activeNetworkLease != null) {
+                val retained = if (displayChange) {
+                    networkOwner.retainForDisplayChange(activeNetworkLease)
+                } else {
+                    (networkServedSession || retainNetworkForRetry) && networkOwner.retainForReconnect(activeNetworkLease)
+                }
+                if (displayChange && retained) {
+                    retiringBonjour?.let { closing -> bonjourHandoff.retire { closeBonjour(closing) } }
+                    retiringBonjour = null
+                }
+                if (retained) {
+                    val reason = if (displayChange) "display reconfiguration"
+                    else if (networkServedSession) "session teardown" else "Bluetooth bootstrap failure"
+                    debugLog("wireless network retained for up to ${networkOwner.retentionWindowMillis / 1_000}s after $reason")
+                } else {
+                    retiringBonjour?.let(::closeBonjour)
+                    retiringBonjour = null
+                    bonjourHandoff.awaitClosed()
+                    activeNetworkLease.close().failures.forEach { failure ->
+                        debugLog("head-unit network restore failed resource=${failure.resource}: ${failure.detail}")
+                    }
+                }
+            }
+        } finally {
+            retiringBonjour?.let(::closeBonjour)
+            networkServedSession = false
         }
-        if (pendingNetwork != null) {
-            closeBestEffort("pending wireless network") { pendingNetwork.close() }
-        }
-        if (activeNetworkLease != null) {
-            val retained = (networkServedSession || retainNetworkForRetry) &&
-                networkOwner.retainForReconnect(activeNetworkLease)
-            if (retained) {
-                val reason =
-                    if (networkServedSession) "session teardown" else "Bluetooth bootstrap failure"
-                debugLog(
-                    "wireless network retained for up to " +
-                        "${networkOwner.retentionWindowMillis / 1_000}s after $reason",
-                )
-            }
-            val outcome = if (retained) {
-                com.geekplay.platform.android.network.HeadUnitNetworkRestoreOutcome()
-            } else {
-                activeNetworkLease.close()
-            }
-            outcome.failures.forEach { failure ->
-                debugLog(
-                    "head-unit network restore failed resource=${failure.resource}: " +
-                        failure.detail,
-                )
-            }
-        }
-        networkServedSession = false
     }
 
     private fun closeWirelessTransport(service: CarPlayVpnService?) {
@@ -1930,9 +1937,7 @@ class CarPlayController(
 
         closeBluetoothBootstrapTransport()
 
-        val activeBonjour = bonjour
-        bonjour = null
-        if (activeBonjour != null) closeBestEffort("Bonjour") { activeBonjour.close() }
+        bonjour.getAndSet(null)?.let(::closeBonjour)
 
         if (service != null) closeBestEffort("AirPlay service") { service.detach() }
 
@@ -1942,6 +1947,8 @@ class CarPlayController(
         wirelessTunnelReady.set(false)
         wirelessActiveReported.set(false)
     }
+
+    private fun closeBonjour(ads: CarPlayBonjour) = closeBestEffort("Bonjour") { ads.close() }
 
     private fun hostAddressText(address: InetAddress): String {
         val text = address.hostAddress?.substringBefore('%')

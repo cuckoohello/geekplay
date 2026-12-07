@@ -39,6 +39,7 @@ internal sealed interface CarPlaySessionStartOutcome {
 
 internal sealed interface CarPlaySessionReconcileOutcome {
     data object Accepted : CarPlaySessionReconcileOutcome
+    data object Unchanged : CarPlaySessionReconcileOutcome
     data object NoConnection : CarPlaySessionReconcileOutcome
     data object LostOwnership : CarPlaySessionReconcileOutcome
 }
@@ -55,6 +56,7 @@ internal interface CarPlaySessionControllerObserver {
     fun onTransportError(failure: CarPlayFailure) = Unit
     fun onStatus(status: CarPlayStatus) = Unit
     fun onScreenStreamChanged(active: Boolean) = Unit
+    fun onStartupVideoChanged() = Unit
     fun onDebugLog(generation: Long, message: String) = Unit
 }
 
@@ -92,6 +94,8 @@ internal class CarPlaySessionController(
 
     val screenStreamActive: Boolean
         get() = synchronized(stateLock) { screenStreamTypes.isNotEmpty() }
+
+    val startupVideo get() = synchronized(stateLock) { connection }?.startupVideo
 
     val displaySize: DisplaySize?
         get() = synchronized(stateLock) { connection?.displaySize }
@@ -182,12 +186,13 @@ internal class CarPlaySessionController(
         }
     }
 
-    fun reconcile(request: CarPlayLaunchRequest): CarPlaySessionReconcileOutcome {
+    fun reconcile(request: CarPlayLaunchRequest, displayOnly: Boolean = false): CarPlaySessionReconcileOutcome {
         val expected = synchronized(stateLock) { connection }
             ?: return CarPlaySessionReconcileOutcome.NoConnection
-        return when (application.reconcileCarPlay(expected, request)) {
+        return when (application.reconcileCarPlay(expected, request, displayOnly)) {
             ReconcileCarPlayResult.Accepted ->
                 CarPlaySessionReconcileOutcome.Accepted
+            ReconcileCarPlayResult.Unchanged -> CarPlaySessionReconcileOutcome.Unchanged
             ReconcileCarPlayResult.NoSession,
             ReconcileCarPlayResult.NotOwner,
             -> {
@@ -330,6 +335,9 @@ internal class CarPlaySessionController(
                     }
                     observer.onScreenStreamChanged(screenActive)
                 }
+
+            override fun onStartupVideoChanged() =
+                postIfCurrent(observerGeneration, observer::onStartupVideoChanged)
 
             override fun onDebugLog(message: String) {
                 // Protocol debug output can be frequent. Keep it off the Android main queue; the

@@ -243,6 +243,7 @@ class CarPlaySessionControllerTest {
         }
 
         override fun reconcile(request: CarPlayLaunchRequest) = Unit
+        override fun reconcileDisplay(display: com.geekplay.protocol.carplay.CarPlayDisplayFacts) = false
         override fun submit(input: VehicleInput): Boolean = true
 
         override fun closeAndAwait(warningTimeoutMillis: Long): CarPlayCloseResult {

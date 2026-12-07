@@ -98,6 +98,10 @@ internal class GkuiHeadUnitNetworkAdapter(
                 delegate = acquiredLease,
                 endpoint = endpoint,
                 journal = journal,
+                radioMatches = {
+                    request.mode != HeadUnitNetworkMode.SYSTEM_HOTSPOT ||
+                        radio.softApState() == GkuiRadioState.ENABLED && radio.readSoftApCredentials() == endpoint.credentials
+                },
                 onClosed = {
                     synchronized(this) {
                         leaseActive = false
@@ -139,13 +143,14 @@ private class GkuiHeadUnitNetworkLease(
     private val delegate: HeadUnitNetworkLease,
     override val endpoint: com.geekplay.platform.android.network.HeadUnitNetworkEndpoint,
     private val journal: GkuiRadioMutationJournal,
+    private val radioMatches: () -> Boolean,
     private val onClosed: () -> Unit,
 ) : HeadUnitNetworkLease {
     private var outcome: HeadUnitNetworkRestoreOutcome? = null
 
     @Synchronized
     override fun isValidForReuse(deadline: HeadUnitNetworkDeadline): Boolean =
-        outcome == null && delegate.isValidForReuse(deadline)
+        outcome == null && radioMatches() && delegate.isValidForReuse(deadline)
 
     @Synchronized
     override fun hasConnectedPeer(deadline: HeadUnitNetworkDeadline): Boolean =

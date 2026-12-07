@@ -141,6 +141,20 @@ internal class LocalOnlyHotspotManager(
         activeReservation?.close()
     }
 
+    fun matchesLiveHotspot(endpoint: HeadUnitNetworkEndpoint): Boolean = synchronized(stateLock) {
+        if (closed || stopped || reservation == null) return@synchronized false
+        val name = endpoint.interfaceName ?: return@synchronized false
+        val address = endpoint.hostAddress ?: return@synchronized false
+        try {
+            val network = NetworkInterface.getByName(name) ?: return@synchronized false
+            val bssid = network.hardwareAddress?.toMacAddressString() ?: (address as? Inet6Address)?.toEui64MacAddress()
+            network.isUp && Collections.list(network.inetAddresses).contains(address) &&
+                bssid != null && bssid.equals(endpoint.bssid, ignoreCase = true)
+        } catch (_: SocketException) {
+            false
+        }
+    }
+
     private fun createCallback(attempt: StartAttempt): WifiManager.LocalOnlyHotspotCallback =
         object : WifiManager.LocalOnlyHotspotCallback() {
             override fun onStarted(

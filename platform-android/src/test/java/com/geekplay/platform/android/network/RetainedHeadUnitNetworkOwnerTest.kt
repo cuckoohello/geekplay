@@ -85,6 +85,21 @@ class RetainedHeadUnitNetworkOwnerTest {
     }
 
     @Test
+    fun displayChangeRevalidatesAndReusesEachWirelessBackend() {
+        for (backend in HeadUnitNetworkBackend.entries) {
+            val rig = Rig(backend)
+            val before = rig.acquire()
+            assertTrue(rig.owner.retainForDisplayChange(before))
+            val after = rig.acquire()
+            assertSame(before.endpoint, after.endpoint)
+            assertEquals(listOf("acquire", "validate"), rig.events)
+            before.close()
+            after.close()
+            assertEquals(1, rig.physical.single().closes)
+        }
+    }
+
+    @Test
     fun activeBorrowRejectsSecondBorrowAndProtocolRelease() {
         val rig = Rig()
         val lease = rig.acquire()

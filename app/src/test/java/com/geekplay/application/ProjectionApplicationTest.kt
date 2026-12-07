@@ -906,6 +906,7 @@ class ProjectionApplicationTest {
         override fun reconcile(request: CarPlayLaunchRequest) {
             reconcileRequests += request
         }
+        override fun reconcileDisplay(display: com.geekplay.protocol.carplay.CarPlayDisplayFacts) = false
 
         override fun submit(input: VehicleInput): Boolean {
             vehicleInputs += input

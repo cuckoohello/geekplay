@@ -19,6 +19,7 @@ enum class CarPlayFailureStage {
     WIRED_USB_TRANSPORT,
     WIRED_CONTROL,
     AIRPLAY_TRANSPORT,
+    VIDEO_STARTUP,
     RUNTIME_RECOVERY,
 }
 
@@ -34,6 +35,8 @@ enum class CarPlayFailureKind {
     NETWORK_RELEASE,
     AIRPLAY_START_TIMEOUT,
     AIRPLAY_IPV4_FAILED,
+    VIDEO_DECODER_FAILED,
+    VIDEO_FRAME_TIMEOUT,
     CHANNEL_CLOSED,
     SERVICE_DISCONNECTED,
     PROTOCOL,
@@ -63,6 +66,7 @@ data class CarPlayFailure(
             kind == CarPlayFailureKind.NETWORK_RELEASE -> true
             kind == CarPlayFailureKind.AIRPLAY_START_TIMEOUT ||
                 kind == CarPlayFailureKind.AIRPLAY_IPV4_FAILED -> true
+            stage == CarPlayFailureStage.VIDEO_STARTUP -> true
             kind == CarPlayFailureKind.ASSET_LOAD -> true
             kind == CarPlayFailureKind.BACKEND_UNAVAILABLE -> true
             kind == CarPlayFailureKind.DEVICE_DISCOVERY -> true

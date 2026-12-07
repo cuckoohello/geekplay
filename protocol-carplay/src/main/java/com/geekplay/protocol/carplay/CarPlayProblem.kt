@@ -10,6 +10,12 @@ import com.geekplay.projection.RequiredUserAction
 
 fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
     when {
+        stage == CarPlayFailureStage.VIDEO_STARTUP ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID, ProjectionProblemCategory.MEDIA,
+                if (kind == CarPlayFailureKind.VIDEO_FRAME_TIMEOUT) "media.first-frame-timeout" else "media.decoder-startup",
+                RequiredUserAction.RETRY, retryable = true,
+            )
         kind == CarPlayFailureKind.PERMISSION_DENIED ||
             kind == CarPlayFailureKind.PERMISSION_TIMEOUT ->
             ProjectionProblem(

@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit
  * One physical head-unit network owner shared across projection protocol lifetimes.
  *
  * A protocol borrows one lease at a time. Closing is immediate unless [retainForReconnect]
- * explicitly transfers a Wi-Fi Direct lease back for a bounded reconnect window. A competing
+ * explicitly transfers a Wi-Fi Direct lease back for a bounded reconnect window, or a display
+ * reconfiguration hands back its unchanged network. A competing
  * protocol calls [releaseRetained] before opening transport, preventing cross-protocol races.
  * Discovery and bootstrap policy stay protocol-owned.
  */
@@ -32,6 +33,7 @@ class RetainedHeadUnitNetworkOwner internal constructor(
         val request: HeadUnitNetworkRequest,
         val physical: HeadUnitNetworkLease,
         val expiresAt: Long,
+        val displayChange: Boolean,
     )
 
     private var active: Borrowed? = null
@@ -53,7 +55,7 @@ class RetainedHeadUnitNetworkOwner internal constructor(
                 previous.physical.isValidForReuse(deadline)
             if (reusable) {
                 retained = null
-                onEvent("wireless network reused after live group validation")
+                onEvent("wireless network reused after live ${if (previous.physical.endpoint.backend == HeadUnitNetworkBackend.WIFI_DIRECT) "group" else "hotspot"} validation")
                 return Borrowed(request, previous.physical).also { active = it }
             }
             releaseRetained()
@@ -69,14 +71,20 @@ class RetainedHeadUnitNetworkOwner internal constructor(
 
     /** Invalidates the controller's handle. No listener, media or protocol session is retained. */
     @Synchronized
-    fun retainForReconnect(lease: HeadUnitNetworkLease): Boolean {
+    fun retainForReconnect(lease: HeadUnitNetworkLease): Boolean = retain(lease, displayChange = false)
+
+    @Synchronized
+    fun retainForDisplayChange(lease: HeadUnitNetworkLease): Boolean = retain(lease, displayChange = true)
+
+    private fun retain(lease: HeadUnitNetworkLease, displayChange: Boolean): Boolean {
         val borrowed = active?.takeIf { it === lease } ?: return false
-        if (borrowed.endpoint.backend != HeadUnitNetworkBackend.WIFI_DIRECT) return false
+        if (!displayChange && borrowed.endpoint.backend != HeadUnitNetworkBackend.WIFI_DIRECT) return false
         check(retained == null)
         val idle = Retained(
             borrowed.request,
             borrowed.physical,
             nowNanos() + TimeUnit.MILLISECONDS.toNanos(retentionMillis),
+            displayChange,
         )
         active = null
         borrowed.outcome = HeadUnitNetworkRestoreOutcome()
@@ -89,6 +97,11 @@ class RetainedHeadUnitNetworkOwner internal constructor(
             throw error
         }
         return true
+    }
+
+    @Synchronized
+    fun releaseDisplayHandoff() {
+        if (retained?.displayChange == true) releaseRetained()
     }
 
     /** Barrier used by the next protocol's worker before opening its transport. */

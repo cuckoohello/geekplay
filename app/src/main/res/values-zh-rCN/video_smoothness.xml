@@ -11,4 +11,9 @@
     <string name="video_trial_connection_failed">CarPlay 未能为本次测试重新连接，已保留原设置。</string>
     <string name="video_trial_parked">请停车后开始。测试会重新连接 CarPlay，并自动滑动应用列表。确认前不保存设置。</string>
     <string name="video_trial_start">开始测试</string>
+    <string name="carplay_first_frame_hint">CarPlay 已连接</string>
+    <string name="carplay_dismiss_smoothness_hint">关闭流畅度提示</string>
+    <string name="carplay_status_h264_fallback">H.265 无法启动，正在用 H.264 重连</string>
+    <string name="carplay_failure_video_decoder">无法解码 CarPlay 画面</string>
+    <string name="carplay_failure_video_first_frame">CarPlay 未能及时出画面</string>
 </resources>

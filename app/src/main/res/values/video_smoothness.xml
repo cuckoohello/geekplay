@@ -11,4 +11,9 @@
     <string name="video_trial_connection_failed">CarPlay did not reconnect for this test. Existing settings were kept.</string>
     <string name="video_trial_parked">Park before starting. CarPlay will reconnect and scroll its app grid automatically. Nothing is saved until you confirm.</string>
     <string name="video_trial_start">Start test</string>
+    <string name="carplay_first_frame_hint">CarPlay connected</string>
+    <string name="carplay_dismiss_smoothness_hint">Dismiss smoothness tip</string>
+    <string name="carplay_status_h264_fallback">H.265 could not start. Reconnecting with H.264…</string>
+    <string name="carplay_failure_video_decoder">CarPlay video could not be decoded</string>
+    <string name="carplay_failure_video_first_frame">CarPlay did not produce a picture in time</string>
 </resources>

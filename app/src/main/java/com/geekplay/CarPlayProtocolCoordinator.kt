@@ -31,6 +31,7 @@ import com.geekplay.protocol.carplay.AndroidCarPlayStartupPrerequisiteController
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import com.geekplay.protocol.carplay.CarPlayStartupPrerequisiteEvent
 import com.geekplay.protocol.carplay.CarPlayLaunchRequest
+import com.geekplay.protocol.carplay.CarPlayStartupVideo
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.airplay.AirPlayDisplaySettings
 import com.geekplay.airplay.CarPlayDisplayScale
@@ -215,6 +216,7 @@ internal class CarPlayProtocolCoordinator(
     private var smoothnessBase: CarPlayLaunchRequest? = null
     private var smoothnessResult: SmoothnessMode? = null
     private var smoothnessPanel: View? = null
+    private val smoothnessHint = CarPlaySmoothnessHint(activity, mainHandler)
     private val smoothness by lazy {
         CarPlaySmoothnessTest(
             handler = mainHandler,
@@ -278,6 +280,8 @@ internal class CarPlayProtocolCoordinator(
         startActivity = ::startActivity,
         updateDebugOverlays = ::renderHostUi,
         onSessionActiveAccepted = ::syncAirPlayDarkMode,
+        onStartupVideo = ::onStartupVideoChanged,
+        startupVideoFailed = { sessionController.startupVideo == CarPlayStartupVideo.FAILED },
     )
     private val sessionControllerDelegate = lazy {
         CarPlaySessionController(
@@ -580,6 +584,7 @@ internal class CarPlayProtocolCoordinator(
     override fun onMediaMuteStateChanged() = renderHostUi()
 
     override fun onStop() {
+        smoothnessHint.hide()
         discardSmoothness()
         // The controller, USB/iAP2 link, and VPN attachment intentionally outlive the UI.
     }
@@ -604,6 +609,7 @@ internal class CarPlayProtocolCoordinator(
     }
 
     override fun close() {
+        smoothnessHint.hide()
         discardSmoothness()
         recoveryUiController.close()
         artworkPicker.close()
@@ -680,25 +686,32 @@ internal class CarPlayProtocolCoordinator(
         )
     }
 
-    private fun buildConnectionUiState(): HostConnectionUiState =
-        activity.hostStore.buildConnectionUiState(
+    private fun buildConnectionUiState(): HostConnectionUiState {
+        val video = sessionController.startupVideo
+        val presentation = connectionPresenter.state
+        return activity.hostStore.buildConnectionUiState(
             snapshot = HostProtocolConnectionSnapshot(
                 method = sessionController.activeMethod ?: effectiveCarPlayMethod(),
                 applicationPhase = projectionApplication.phase,
                 startPending = connectionPending,
                 hasSession = sessionController.hasConnection,
-                screenStreamActive = sessionController.screenStreamActive,
+                screenStreamActive = sessionController.screenStreamActive && video.isReady(),
                 stopInProgress = sessionController.stopping,
-                requiresAttention = connectionPresenter.state.requiresAttention,
-                status = connectionPresenter.state.stage.ifBlank {
-                    getString(R.string.carplay_status_waiting_usb_iphone)
+                requiresAttention = presentation.requiresAttention,
+                status = when {
+                    video == CarPlayStartupVideo.RETRYING_H264 && presentation.requiredSetupAction == null ->
+                        getString(R.string.carplay_status_h264_fallback)
+                    else -> presentation.stage.ifBlank { getString(R.string.carplay_status_waiting_usb_iphone) }
                 },
-                retryAvailable = connectionPresenter.state.retryAvailable,
-                problem = connectionPresenter.state.problem,
-                step = connectionPresenter.state.step,
-                requiredSetupAction = connectionPresenter.state.requiredSetupAction,
+                retryAvailable = presentation.retryAvailable || video == CarPlayStartupVideo.FAILED &&
+                    presentation.problem?.requiredAction != com.geekplay.projection.RequiredUserAction.RESTART_APP,
+                problem = presentation.problem,
+                step = if (video == CarPlayStartupVideo.RETRYING_H264) com.geekplay.ui.host.HostConnectionStep.STARTING else presentation.step,
+                requiredSetupAction = presentation.requiredSetupAction,
+                videoStartupFailed = video == CarPlayStartupVideo.FAILED,
             ),
         )
+    }
 
     private fun displayPreviewText(): String {
         if (!sessionController.hasConnection) return getString(R.string.carplay_settings_preview_connection_waiting)
@@ -1198,7 +1211,7 @@ internal class CarPlayProtocolCoordinator(
 
     private fun onDisplayChanged(change: CarPlayDisplayChange) {
         renderSettingsUi()
-        if (smoothnessBase != null) return
+        if (smoothnessBase != null || sessionController.startupVideo == CarPlayStartupVideo.RETRYING_H264) return
         val previous = change.previous
         val acceptedSize = change.current
         if (previous == null) {
@@ -1218,6 +1231,7 @@ internal class CarPlayProtocolCoordinator(
                 "Display orientation changed; renegotiating rectangular CarPlay " +
                     "${previous.widthPixels}x${previous.heightPixels} -> " +
                     "${acceptedSize.widthPixels}x${acceptedSize.heightPixels}",
+                displayOnly = true,
                 orientationChanged = (previous.widthPixels >= previous.heightPixels) !=
                     (acceptedSize.widthPixels >= acceptedSize.heightPixels),
             )
@@ -1320,6 +1334,7 @@ internal class CarPlayProtocolCoordinator(
     private fun reconcileCarPlay(
         reason: String,
         stageMessage: String = getString(R.string.carplay_status_reconfiguring),
+        displayOnly: Boolean = false,
         orientationChanged: Boolean = false,
     ) {
         if (sessionController.stopping || menuOpen) return
@@ -1336,15 +1351,19 @@ internal class CarPlayProtocolCoordinator(
             TAG,
             "$reason; reconciling CarPlay at ${size.widthPixels}x${size.heightPixels}",
         )
-        when (sessionController.reconcile(request)) {
+        when (sessionController.reconcile(request, displayOnly)) {
             CarPlaySessionReconcileOutcome.Accepted -> {
-                hostLogger.append("CarPlay runtime replacement accepted")
+                hostLogger.append(if (displayOnly) "CarPlay display change accepted" else "CarPlay runtime replacement accepted")
                 if (orientationChanged) {
                     activity.hostStore.beginDisplayRecovery(::renderHostUi, startedAt) {
                         sessionController.currentLaunchRequest() != null
                     }
                     renderHostUi()
                 }
+            }
+            CarPlaySessionReconcileOutcome.Unchanged -> {
+                activity.hostStore.clearDisplayRecovery()
+                renderHostUi()
             }
             CarPlaySessionReconcileOutcome.NoConnection -> maybeStartCarPlay()
             CarPlaySessionReconcileOutcome.LostOwnership -> maybeStartCarPlay()
@@ -1355,7 +1374,7 @@ internal class CarPlayProtocolCoordinator(
         val state = connectionPresenter.state
         val retryDisplay = activity.hostStore.displayRecoveryFailed
         val checkingSetup = state.requiredSetupAction?.requiresConfirmation == true
-        if ((!state.retryAvailable && !checkingSetup && !retryDisplay) || menuOpen || sessionController.stopping ||
+        if ((!buildConnectionUiState().retryAvailable && !checkingSetup && !retryDisplay) || menuOpen || sessionController.stopping ||
             !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
         ) {
             return
@@ -1430,7 +1449,7 @@ internal class CarPlayProtocolCoordinator(
         activity.hostStore.cancelSteeringWheelLearning()
         if (impact.restartProjection) {
             reconcileCarPlay("Settings changed; applying")
-        } else {
+        } else if (!reconcileDeferredCompatibilityDisplay()) {
             maybeStartCarPlay()
         }
     }
@@ -1457,6 +1476,8 @@ internal class CarPlayProtocolCoordinator(
         syncAirPlayDarkMode()
         if (impact.restartProjection) {
             reconcileCarPlay("Settings changed; applying")
+        } else {
+            reconcileDeferredCompatibilityDisplay()
         }
     }
 
@@ -1501,7 +1522,7 @@ internal class CarPlayProtocolCoordinator(
         activity.hostStore.updateSteeringWheelBindings(productSettings.steeringWheel)
         finishSettingsMenu("Settings changes discarded")
         remountHostUi()
-        maybeStartCarPlay()
+        if (!reconcileDeferredCompatibilityDisplay()) maybeStartCarPlay()
     }
 
     private fun finishSettingsMenu(prefix: String) {
@@ -1629,26 +1650,75 @@ internal class CarPlayProtocolCoordinator(
                 returnMethod = hostSettings.returnMethod,
             )
         }
+        val shell = hostUi
+        if (shell != null && canOptimizeSmoothness && deferredCompatibilityDisplay() == null &&
+            activity.hasWindowFocus() && activity.hostStore.projectionOnScreen
+        ) {
+            val palette = com.geekplay.ui.geekplay.geekPlayHostPalette(activity, hostAppearance)
+            smoothnessHint.show(shell, palette) { confirmSmoothnessOptimization(fromCheck = false) {} }
+        } else {
+            smoothnessHint.hide()
+        }
         if (smoothnessBase != null && smoothnessPanel?.parent !== hostUi?.root) renderSmoothnessPanel()
     }
 
+    private fun onStartupVideoChanged() {
+        if (!sessionController.stopping && !projectionApplication.userDisconnected) {
+            try {
+                if (settingsController.saveVerifiedCarPlayCodec(sessionController.startupVideo)) {
+                    hostLogger.append("CarPlay rendered its first H.264 frame after H.265 failed; HEVC disabled in settings")
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not save the verified H.264 setting", error)
+                Toast.makeText(activity, R.string.setup_save_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+        renderHostUi()
+        reconcileDeferredCompatibilityDisplay()
+    }
+
+    private fun reconcileDeferredCompatibilityDisplay(): Boolean {
+        val (previous, current) = deferredCompatibilityDisplay() ?: return false
+        reconcileCarPlay(
+            "Applying the display size measured during H.264 compatibility reconnect",
+            displayOnly = true,
+            orientationChanged = (previous.widthPixels >= previous.heightPixels) != (current.widthPixels >= current.heightPixels),
+        )
+        return true
+    }
+
+    private fun deferredCompatibilityDisplay(): Pair<DisplaySize, DisplaySize>? {
+        if (sessionController.startupVideo != CarPlayStartupVideo.VERIFIED_H264 || menuOpen) return null
+        val previous = sessionController.displaySize ?: return null
+        val current = displayController.activeSize ?: return null
+        return if (previous != current) previous to current else null
+    }
+
+    private fun CarPlayStartupVideo?.isReady(): Boolean =
+        this == CarPlayStartupVideo.READY || this == CarPlayStartupVideo.VERIFIED_H264
+
     override val canOptimizeSmoothness: Boolean
-        get() = smoothnessBase == null && !menuOpen && projectionScreenActive && !sessionController.stopping &&
+        get() = smoothnessBase == null && !menuOpen && projectionScreenActive && sessionController.startupVideo.isReady() && !sessionController.stopping &&
             !projectionApplication.userDisconnectInProgress
 
-    override fun confirmSmoothnessOptimization(onStart: () -> Unit) {
-        if (!canOptimizeSmoothness) return
+    override fun confirmSmoothnessOptimization(onStart: () -> Unit) = confirmSmoothnessOptimization(fromCheck = true, onStart)
+
+    private fun canStartSmoothnessTest(fromCheck: Boolean): Boolean = canOptimizeSmoothness &&
+        if (fromCheck) activity.hostStore.headUnitCheckOpen else activity.hostStore.projectionOnScreen
+
+    private fun confirmSmoothnessOptimization(fromCheck: Boolean, onStart: () -> Unit) {
+        if (!canStartSmoothnessTest(fromCheck)) return
         android.app.AlertDialog.Builder(activity)
             .setTitle(com.geekplay.ui.host.R.string.host_optimize_video_smoothness)
             .setMessage(R.string.video_trial_parked)
             .setNegativeButton(R.string.settings_cancel, null)
-            .setPositiveButton(R.string.video_trial_start) { _, _ -> startSmoothnessTest(onStart) }
+            .setPositiveButton(R.string.video_trial_start) { _, _ -> startSmoothnessTest(fromCheck, onStart) }
             .show()
     }
 
     @Suppress("DEPRECATION")
-    private fun startSmoothnessTest(onStart: () -> Unit) {
-        if (!canOptimizeSmoothness || !activity.hostStore.headUnitCheckOpen) return
+    private fun startSmoothnessTest(fromCheck: Boolean, onStart: () -> Unit) {
+        if (!canStartSmoothnessTest(fromCheck)) return
         val base = sessionController.currentLaunchRequest()?.copy(videoTrial = null) ?: return
         onStart()
         smoothnessBase = base

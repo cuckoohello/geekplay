@@ -53,8 +53,8 @@ data class VideoDecoderFailure(
 class AndroidMediaSink(
     private val context: Context,
     surface: Surface? = null,
-    private val videoWidth: Int = 1280,
-    private val videoHeight: Int = 720,
+    videoWidth: Int = 1280,
+    videoHeight: Int = 720,
     private val videoFrameRate: Int = 30,
     private val preferSoftwareHevcDecoder: Boolean = false,
     private val advancedAudioChannelMapping: Boolean = false,
@@ -78,6 +78,8 @@ class AndroidMediaSink(
         AtomicReference<((Int, Boolean) -> Unit)?>(null)
     private val surfaces = ConcurrentHashMap<Int, Surface>()
     private val videoDecoders = ConcurrentHashMap<Int, VideoDecoder>()
+    private var videoWidth = videoWidth
+    private var videoHeight = videoHeight
     private val displayRefreshPeriodNs: Long = runCatching {
         val rate = (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
             ?.defaultDisplay?.refreshRate ?: 60f
@@ -97,6 +99,7 @@ class AndroidMediaSink(
     private val pendingVideoCodec = ConcurrentHashMap<Int, VideoCodec>()
     private val videoDecoderFailureListener =
         AtomicReference<((VideoDecoderFailure) -> Unit)?>(null)
+    private val firstVideoFrameListener = AtomicReference<((VideoCodec) -> Unit)?>(null)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val speechFocus = SpeechAudioFocus(
         outputs = audioOutputs,
@@ -175,6 +178,11 @@ class AndroidMediaSink(
         }
     }
 
+    fun attachFirstVideoFrameListener(listener: (VideoCodec) -> Unit): Closeable {
+        firstVideoFrameListener.set(listener)
+        return Closeable { firstVideoFrameListener.compareAndSet(listener, null) }
+    }
+
     fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) {
         mediaMetricsMonitor = monitor
         videoDecoders.values.forEach { it.setMediaMetricsMonitor(monitor) }
@@ -215,6 +223,16 @@ class AndroidMediaSink(
             videoRecoveryHandlers.remove(type)
         }
         screenStreamActiveChanged.get()?.invoke(type, active)
+    }
+
+    /** Call after the previous AirPlay session has closed and before accepting its successor. */
+    fun updateVideoSize(width: Int, height: Int) = synchronized(videoDecoders) {
+        require(width > 0 && height > 0)
+        videoDecoders.values.forEach(VideoDecoder::close)
+        videoDecoders.clear()
+        pendingVideoCodec.clear()
+        videoWidth = width
+        videoHeight = height
     }
 
     @Synchronized
@@ -330,6 +348,7 @@ class AndroidMediaSink(
         videoRecoveryHandlers.clear()
         pendingVideoCodec.clear()
         videoDecoderFailureListener.set(null)
+        firstVideoFrameListener.set(null)
         retainedAudioClosures.values.forEach { it.cancel(false) }
         retainedAudioClosures.clear()
         audioRetentionExecutor.shutdownNow()
@@ -355,6 +374,7 @@ class AndroidMediaSink(
                 if (primary && videoSmoothnessProbe?.active == true) videoSmoothnessProbe.decoderFailure = failure
                 videoDecoderFailureListener.get()?.invoke(failure)
             },
+            onFirstFrame = { codec -> if (primary) firstVideoFrameListener.get()?.invoke(codec) },
             dedicatedOutputThread = primary,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
             refreshPeriodNs = displayRefreshPeriodNs.takeIf { primary },
@@ -535,6 +555,7 @@ private class VideoDecoder(
     mediaMetricsMonitor: MediaMetricsMonitor?,
     private val requestKeyFrame: () -> Boolean,
     private val onRepeatedStartupFailure: (VideoDecoderFailure) -> Unit,
+    private val onFirstFrame: (VideoCodec) -> Unit,
     dedicatedOutputThread: Boolean,
     private val diagnosticLoggingEnabled: Boolean,
     refreshPeriodNs: Long? = null,
@@ -1190,9 +1211,12 @@ private class VideoDecoder(
 
     private fun releaseVideoOutput(codec: MediaCodec, index: Int, render: Boolean) {
         codec.releaseOutputBuffer(index, render)
-        if (!render || parkingOutput != null) return
+        if (!render || outputSurface === parkingOutput?.surface) return
         val now = System.nanoTime()
-        if (firstRenderedAtNs == 0L) firstRenderedAtNs = now
+        if (firstRenderedAtNs == 0L) {
+            firstRenderedAtNs = now
+            configuredCodec?.let(onFirstFrame)
+        }
         recentFrames.record(now)
         if (smoothnessProbe?.active == true) smoothnessProbe.output(now)
     }

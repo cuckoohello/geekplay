@@ -5,10 +5,22 @@ import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import com.geekplay.projection.ConnectionMethodKind
+import com.geekplay.protocol.carplay.CarPlayStartupVideo
+import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.vehicle.DisplaySize
+
+internal fun HostSettingsController.saveVerifiedCarPlayCodec(video: CarPlayStartupVideo?): Boolean {
+    if (video != CarPlayStartupVideo.VERIFIED_H264 || !currentProtocol.require(CarPlaySettings.KEY).hevcEnabled) return false
+    persistAppliedProtocolSetting { settings ->
+        settings.with(CarPlaySettings.KEY, settings.require(CarPlaySettings.KEY).copy(hevcEnabled = false))
+    }
+    return true
+}
 
 internal fun carPlayFailureMessageResource(failure: CarPlayFailure): Int =
     when {
+        failure.kind == CarPlayFailureKind.VIDEO_DECODER_FAILED -> R.string.carplay_failure_video_decoder
+        failure.kind == CarPlayFailureKind.VIDEO_FRAME_TIMEOUT -> R.string.carplay_failure_video_first_frame
         failure.kind == CarPlayFailureKind.NETWORK_RELEASE ->
             R.string.projection_failure_network_release
         failure.kind == CarPlayFailureKind.AIRPLAY_START_TIMEOUT ->

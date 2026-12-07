@@ -128,6 +128,13 @@ internal class ManualHotspotManager(
         closed = true
     }
 
+    fun matchesLiveHotspot(endpoint: HeadUnitNetworkEndpoint): Boolean {
+        if (closed) return false
+        val live = findLocalHotspotInterface(appContext) ?: return false
+        return live.name == endpoint.interfaceName && live.hostAddress == endpoint.hostAddress &&
+            live.hardwareAddress.equals(endpoint.bssid, ignoreCase = true)
+    }
+
     @Suppress("DEPRECATION")
     private fun frequencyFromConnectionInfo(): Int? {
         val connectionInfo = try {

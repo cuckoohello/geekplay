@@ -143,6 +143,14 @@ internal class HostSettingsController(
         draft = if (isEditing) updatedDraft else current
     }
 
+    fun persistAppliedProtocolSetting(transform: (ProtocolSettingsSnapshot) -> ProtocolSettingsSnapshot) {
+        val updatedDraft = transform(draft.protocol)
+        persistIfChanged(current.copy(protocol = transform(current.protocol)))
+        // The session already uses this value; closing settings must not apply it again.
+        baseline = baseline?.let { it.copy(protocol = transform(it.protocol)) }
+        draft = if (isEditing) draft.copy(protocol = updatedDraft) else current
+    }
+
     private fun productForStorage(product: ProductSettings): ProductSettings =
         if (product.manualHotspot.validationError() == null) product.normalized()
         else product.copy(manualHotspot = current.product.manualHotspot).normalized()

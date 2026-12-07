@@ -17,6 +17,7 @@ import com.geekplay.media.AndroidMediaSink
 import com.geekplay.media.MediaMetricsMonitor
 import com.geekplay.media.MicrophoneUplinkFactory
 import com.geekplay.media.VideoDecoderFailure
+import com.geekplay.media.VideoCodec
 import com.geekplay.network.AndroidWirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothAdapterFactory
@@ -24,6 +25,7 @@ import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.orchestration.CarPlayController
+import com.geekplay.network.CarPlayBonjourHandoff
 import com.geekplay.platform.android.network.RetainedHeadUnitNetworkOwner
 import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayStatus
@@ -58,7 +60,10 @@ interface CarPlaySessionObserver {
     fun onDebugLog(message: String) {}
     fun onStatus(status: CarPlayStatus) {}
     fun onScreenStreamChanged(type: Int, active: Boolean) {}
+    fun onStartupVideoChanged() {}
 }
+
+enum class CarPlayStartupVideo { STARTING, RETRYING_H264, READY, VERIFIED_H264, FAILED }
 
 interface CarPlayPresentation : Closeable {
     fun replaceSurface(surface: Surface?)
@@ -77,6 +82,7 @@ interface CarPlaySession : VehicleInputSink {
     val connectionMethod: ConnectionMethodKey
     val displaySize: DisplaySize
     val hasActiveAirPlayAttachment: Boolean
+    val startupVideo: CarPlayStartupVideo get() = CarPlayStartupVideo.READY
     fun mediaEvidence(): com.geekplay.media.ProjectionMediaEvidence? = null
     fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
     fun currentLaunchRequest(): CarPlayLaunchRequest? = null
@@ -86,6 +92,7 @@ interface CarPlaySession : VehicleInputSink {
     fun observeWiredDeviceDisconnect(observer: () -> Unit) = Unit
     fun attachPresentation(observer: CarPlaySessionObserver): CarPlayPresentation
     fun reconcile(request: CarPlayLaunchRequest)
+    fun reconcileDisplay(display: CarPlayDisplayFacts): Boolean
     fun updateNavigationAudioPolicy(policy: NavigationAudioPolicy): Boolean = false
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun closeAndAwait(warningTimeoutMillis: Long): CarPlayCloseResult
@@ -156,10 +163,15 @@ object CarPlaySessionFactory {
         val sharedNetworkOwner = networkOwner ?: RetainedHeadUnitNetworkOwner(
             headUnitNetworkAdapterFactory.create(appContext),
         )
+        val bonjourHandoff = CarPlayBonjourHandoff()
         return DefaultCarPlaySession(
             initialRequest = request,
             navigationAudioAdapter = navigationAudioAdapter,
             onWirelessSessionEstablished = onWirelessSessionEstablished,
+            releaseDisplayHandoff = {
+                bonjourHandoff.awaitClosed()
+                sharedNetworkOwner.releaseDisplayHandoff()
+            },
             createRuntime = { nextRequest ->
                 createRuntime(
                     context = appContext,
@@ -193,6 +205,7 @@ object CarPlaySessionFactory {
                     headUnitNetworkAdapterFactory = headUnitNetworkAdapterFactory,
                     vehicleStatusSourceFactory = vehicleStatusSourceFactory.takeIf { electricVehicle != null },
                     networkOwner = sharedNetworkOwner,
+                    bonjourHandoff = bonjourHandoff,
                     locationSource = locationSource,
                     locationReportingObserver = locationReportingObserver,
                     videoTrial = nextRequest.videoTrial,
@@ -211,6 +224,7 @@ object CarPlaySessionFactory {
         headUnitNetworkAdapterFactory: HeadUnitNetworkAdapterFactory,
         vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
         networkOwner: RetainedHeadUnitNetworkOwner,
+        bonjourHandoff: CarPlayBonjourHandoff,
         locationSource: com.geekplay.vehicle.location.VehicleLocationSource?,
         locationReportingObserver: (() -> com.geekplay.vehicle.location.LocationReportingObserver)?,
         videoTrial: CarPlayVideoTrial?,
@@ -284,6 +298,7 @@ object CarPlaySessionFactory {
                 wirelessBluetoothAdapter = wirelessBluetoothAdapter,
                 headUnitNetworkAdapter = headUnitNetworkAdapterFactory.create(context),
                 networkOwner = networkOwner,
+                bonjourHandoff = bonjourHandoff,
                 prefersWirelessIpv4 = { persistentState.prefersWirelessIpv4(plan.runtimeConfig.networkRequest) },
                 rememberWirelessIpv4 = { persistentState.rememberWirelessIpv4(plan.runtimeConfig.networkRequest) },
             )
@@ -334,6 +349,7 @@ internal interface CarPlaySessionRuntime : VehicleInputSink {
     fun attachVideoDecoderFailureListener(
         listener: (VideoDecoderFailure) -> Unit,
     ): Closeable = Closeable {}
+    fun attachFirstVideoFrameListener(listener: (VideoCodec) -> Unit): Closeable = Closeable {}
     fun setSurface(type: Int, surface: Surface)
     fun clearSurface(type: Int, surface: Surface)
     fun sendTouch(contacts: List<AirPlayContact>): Boolean
@@ -343,6 +359,8 @@ internal interface CarPlaySessionRuntime : VehicleInputSink {
     fun updateNavigationAudioOutputPlan(plan: NavigationAudioOutputPlan): Boolean = false
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun closeController()
+    fun closeControllerForDisplayChange()
+    fun reconfigureWiredDisplay(display: com.geekplay.airplay.AirPlayDisplayConfig): Boolean
     fun awaitControllerClosed(timeoutMillis: Long): Boolean
     fun closeMedia()
 }
@@ -373,6 +391,7 @@ internal class DefaultCarPlaySession(
         ExecutorCarPlayRecoveryScheduler(),
     private val navigationAudioAdapter: NavigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
     private val onWirelessSessionEstablished: (String, String?) -> Unit = { _, _ -> },
+    private val releaseDisplayHandoff: () -> Unit = {},
 ) : CarPlaySession {
     private val stateLock = Any()
     private val operationLock = Any()
@@ -384,6 +403,10 @@ internal class DefaultCarPlaySession(
     private var currentRuntime: RuntimeAttachment? = null
     private var retainedRuntime: RuntimeAttachment? = null
     private var pendingRecovery: PendingRecovery? = null
+    private var pendingDisplayChange = false
+    private var videoStartup = CarPlayStartupVideo.STARTING
+    private var firstFrameDeadline: Closeable? = null
+    private var firstFrameDeadlineGeneration = 0L
     private var activePresentation: DefaultCarPlayPresentation? = null
     private var lastStatus: CarPlayStatus? = null
     private var airPlaySessionActive = false
@@ -396,6 +419,9 @@ internal class DefaultCarPlaySession(
 
     override val displaySize: DisplaySize
         get() = synchronized(stateLock) { desiredRequest.display.displaySize }
+
+    override val startupVideo: CarPlayStartupVideo
+        get() = synchronized(stateLock) { videoStartup }
 
     override val hasActiveAirPlayAttachment: Boolean
         get() = synchronized(stateLock) {
@@ -434,6 +460,7 @@ internal class DefaultCarPlaySession(
         val presentation = DefaultCarPlayPresentation(this, observer)
         val previous = synchronized(stateLock) {
             check(!closed) { "CarPlay Session is closed" }
+            pauseFirstFrameWhileDetachedLocked()
             activePresentation.also { activePresentation = presentation }
         }
         previous?.retire(replaced = true)
@@ -486,8 +513,11 @@ internal class DefaultCarPlaySession(
             require(request.connectionMethod == desiredRequest.connectionMethod) {
                 "CarPlay connection method changes require a new session"
             }
+            if (videoStartup == CarPlayStartupVideo.FAILED) videoStartup = CarPlayStartupVideo.STARTING
             desiredRequest = request
+            cancelFirstFrameDeadlineLocked()
             desiredRevision += 1
+            pendingDisplayChange = false
             lastStatus = null
             if (!started) return
             superseded = pendingRecovery
@@ -499,6 +529,45 @@ internal class DefaultCarPlaySession(
         }
         superseded?.cancellation?.close()
         schedule(recovery ?: return, delayMillis = 0)
+    }
+
+    override fun reconcileDisplay(display: CarPlayDisplayFacts): Boolean {
+        val change = synchronized(stateLock) {
+            if (closed || wiredDeviceDisconnected || videoStartup == CarPlayStartupVideo.RETRYING_H264) return false
+            val runtime = currentRuntime
+            if (runtime?.displaySize == display.displaySize && activeScreenStreams.isNotEmpty() &&
+                pendingRecovery?.displayOnly != false
+            ) {
+                desiredRequest = desiredRequest.copy(display = display)
+                runtime.requestRevision = ++desiredRevision
+                pendingDisplayChange = false
+                pendingRecovery?.cancellation?.close()
+                pendingRecovery = null
+                return false
+            }
+            if (display.displaySize == desiredRequest.display.displaySize) return true
+            desiredRequest = desiredRequest.copy(display = display)
+            desiredRevision += 1
+            pendingDisplayChange = true
+            prepareDisplayChangeLocked()
+        }
+        change?.let { schedule(it, delayMillis = 0) }
+        return true
+    }
+
+    private fun prepareDisplayChangeLocked(): PendingRecovery? {
+        if (!started || !pendingDisplayChange || pendingRecovery != null) return null
+        val runtime = currentRuntime
+        if (runtime != null) {
+            if (runtime.displaySize == desiredRequest.display.displaySize) {
+                runtime.requestRevision = desiredRevision
+                pendingDisplayChange = false
+                return null
+            }
+            // Let the requested network or USB link finish the original connection first.
+            if (activeScreenStreams.isEmpty()) return null
+        }
+        return PendingRecovery(runtime?.id, desiredRevision, displayOnly = true).also { pendingRecovery = it }
     }
 
     override fun accepts(input: VehicleInput): Boolean = synchronized(stateLock) {
@@ -528,6 +597,7 @@ internal class DefaultCarPlaySession(
                 activePresentation = null
                 pending = pendingRecovery
                 pendingRecovery = null
+                cancelFirstFrameDeadlineLocked()
             }
         }
         pending?.cancellation?.close()
@@ -555,6 +625,7 @@ internal class DefaultCarPlaySession(
                     synchronized(stateLock) { retainedRuntime = runtime }
                 }
             }
+            if (completed) releaseDisplayHandoff()
             CarPlayCloseResult(
                 completed = completed,
                 exceededWarningTimeout = exceededWarning,
@@ -570,6 +641,7 @@ internal class DefaultCarPlaySession(
         var uiAttachment: Closeable? = null
         var streamAttachment: Closeable? = null
         var decoderFailureAttachment: Closeable? = null
+        var firstFrameAttachment: Closeable? = null
         try {
             val listener = object : AirPlaySessionListener {
                 override fun onDeviceInfo(session: AirPlaySession, info: com.geekplay.airplay.AirPlayDeviceInfo) {
@@ -616,16 +688,21 @@ internal class DefaultCarPlaySession(
                 currentObserver(id)?.onDebugLog(
                     "Video decoder failure ${failure.width}x${failure.height}: ${failure.detail}",
                 )
+                handleStartupDecoderFailure(id, failure)
             }
+            firstFrameAttachment = runtime.attachFirstVideoFrameListener { codec -> handleFirstVideoFrame(id, codec) }
             return RuntimeAttachment(
                 id = id,
                 requestRevision = desired.revision,
+                displaySize = desired.request.display.displaySize,
                 runtime = runtime,
                 uiAttachment = uiAttachment,
                 screenAttachment = streamAttachment,
                 decoderFailureAttachment = decoderFailureAttachment,
+                firstFrameAttachment = firstFrameAttachment,
             )
         } catch (error: Throwable) {
+            firstFrameAttachment?.close()
             decoderFailureAttachment?.close()
             streamAttachment?.close()
             uiAttachment?.close()
@@ -658,6 +735,7 @@ internal class DefaultCarPlaySession(
             if (!isCurrentLocked(runtimeId)) return
             airPlaySessionActive = false
             activeScreenStreams.clear()
+            if (videoStartup == CarPlayStartupVideo.STARTING) cancelFirstFrameDeadlineLocked()
             activePresentation?.observer
         }
         observer?.onSessionEnded()
@@ -676,6 +754,7 @@ internal class DefaultCarPlaySession(
             if (!isCurrentLocked(runtimeId)) return
             airPlaySessionActive = false
             activeScreenStreams.clear()
+            if (videoStartup == CarPlayStartupVideo.STARTING) cancelFirstFrameDeadlineLocked()
             activePresentation?.observer
         }
         observer?.onTransportError(failure)
@@ -694,6 +773,7 @@ internal class DefaultCarPlaySession(
             synchronized(stateLock) {
                 if (!isCurrentLocked(runtimeId)) return
                 wiredDeviceDisconnected = true
+                cancelFirstFrameDeadlineLocked()
                 pendingRecovery?.cancellation?.close()
                 pendingRecovery = null
             }
@@ -701,7 +781,12 @@ internal class DefaultCarPlaySession(
             return
         }
         val observer = synchronized(stateLock) {
-            if (!isCurrentLocked(runtimeId)) return
+            if (!isCurrentLocked(runtimeId) || videoStartup == CarPlayStartupVideo.FAILED) return
+            if (videoStartup == CarPlayStartupVideo.RETRYING_H264 && currentRuntime?.requestRevision != desiredRevision) return
+            if (status is CarPlayStatus.Failed && videoStartup == CarPlayStartupVideo.RETRYING_H264) {
+                videoStartup = CarPlayStartupVideo.FAILED
+                cancelFirstFrameDeadlineLocked()
+            }
             lastStatus = status
             if (status is CarPlayStatus.Failed) failVideoTrialLocked()
             activePresentation?.observer
@@ -713,12 +798,102 @@ internal class DefaultCarPlaySession(
     }
 
     private fun handleScreenStream(runtimeId: Long, type: Int, active: Boolean) {
-        val observer = synchronized(stateLock) {
+        val (observer, queuedDisplay) = synchronized(stateLock) {
             if (!isCurrentLocked(runtimeId)) return
-            if (active) activeScreenStreams += type else activeScreenStreams -= type
+            val streamChanged = if (active) activeScreenStreams.add(type) else activeScreenStreams.remove(type)
+            val display = if (active) prepareDisplayChangeLocked() else null
+            if (type == SCREEN_TYPE_MAIN && active && streamChanged && display == null && currentRuntime?.requestRevision == desiredRevision) {
+                // Once the primary stream is negotiated, the remaining wait is for rendering, not transport.
+                cancelFirstFrameDeadlineLocked()
+                armFirstFrameIfDrawableLocked()
+            }
+            activePresentation?.observer to display
+        }
+        if (queuedDisplay == null) observer?.onScreenStreamChanged(type, active)
+        else schedule(queuedDisplay, delayMillis = 0)
+    }
+
+    private fun handleFirstVideoFrame(runtimeId: Long, codec: VideoCodec) {
+        val observer = synchronized(stateLock) {
+            if (!isCurrentLocked(runtimeId) || currentRuntime?.requestRevision != desiredRevision) return
+            videoStartup = when (videoStartup) {
+                CarPlayStartupVideo.STARTING -> CarPlayStartupVideo.READY
+                CarPlayStartupVideo.RETRYING_H264 -> {
+                    if (codec != VideoCodec.H264) return
+                    CarPlayStartupVideo.VERIFIED_H264
+                }
+                else -> return
+            }
+            cancelFirstFrameDeadlineLocked()
             activePresentation?.observer
         }
-        observer?.onScreenStreamChanged(type, active)
+        observer?.onStartupVideoChanged()
+    }
+
+    private fun handleStartupDecoderFailure(runtimeId: Long, failure: VideoDecoderFailure) {
+        if (failure.streamType != SCREEN_TYPE_MAIN) return
+        val (recovery, observer) = synchronized(stateLock) {
+            if (!isCurrentLocked(runtimeId) || currentRuntime?.requestRevision != desiredRevision || pendingRecovery != null ||
+                desiredRequest.videoTrial != null || videoStartup !in setOf(CarPlayStartupVideo.STARTING, CarPlayStartupVideo.RETRYING_H264)
+            ) return
+            if (videoStartup == CarPlayStartupVideo.STARTING && failure.codec == VideoCodec.H265 && desiredRequest.settings.hevcEnabled) {
+                videoStartup = CarPlayStartupVideo.RETRYING_H264
+                cancelFirstFrameDeadlineLocked()
+                desiredRequest = desiredRequest.copy(settings = desiredRequest.settings.copy(hevcEnabled = false))
+                val next = PendingRecovery(runtimeId, ++desiredRevision).also { pendingRecovery = it }
+                next to activePresentation?.observer
+            } else null to null
+        }
+        if (recovery != null) {
+            observer?.onStartupVideoChanged()
+            schedule(recovery, delayMillis = 0)
+        } else {
+            failVideoStartup(runtimeId, CarPlayFailure(CarPlayFailureStage.VIDEO_STARTUP,
+                CarPlayFailureKind.VIDEO_DECODER_FAILED, "${failure.codec} decoder failed: ${failure.detail}"))
+        }
+    }
+
+    private fun armFirstFrameDeadlineLocked(runtimeId: Long, timeoutMillis: Long) {
+        cancelFirstFrameDeadlineLocked()
+        val generation = firstFrameDeadlineGeneration
+        firstFrameDeadline = recoveryScheduler.schedule(timeoutMillis) {
+            failVideoStartup(runtimeId, CarPlayFailure(CarPlayFailureStage.VIDEO_STARTUP,
+                CarPlayFailureKind.VIDEO_FRAME_TIMEOUT, "CarPlay did not render a first video frame"), generation)
+        }
+    }
+
+    private fun armFirstFrameIfDrawableLocked() {
+        val runtime = currentRuntime ?: return
+        if (runtime.requestRevision != desiredRevision || pendingRecovery != null || firstFrameDeadline != null ||
+            SCREEN_TYPE_MAIN !in activeScreenStreams || activePresentation?.hasSurface() != true ||
+            desiredRequest.videoTrial != null || videoStartup !in setOf(CarPlayStartupVideo.STARTING, CarPlayStartupVideo.RETRYING_H264)
+        ) return
+        armFirstFrameDeadlineLocked(runtime.id, FIRST_FRAME_TIMEOUT_MILLIS)
+    }
+
+    private fun pauseFirstFrameWhileDetachedLocked() {
+        if (SCREEN_TYPE_MAIN in activeScreenStreams) cancelFirstFrameDeadlineLocked()
+    }
+
+    private fun cancelFirstFrameDeadlineLocked() {
+        firstFrameDeadlineGeneration += 1
+        firstFrameDeadline?.close()
+        firstFrameDeadline = null
+    }
+
+    private fun failVideoStartup(runtimeId: Long?, failure: CarPlayFailure, deadlineGeneration: Long? = null) {
+        val status = CarPlayStatus.Failed(failure)
+        val observer = synchronized(stateLock) {
+            if (closed || wiredDeviceDisconnected || currentRuntime?.id != runtimeId || pendingRecovery != null ||
+                (deadlineGeneration != null && deadlineGeneration != firstFrameDeadlineGeneration) ||
+                videoStartup !in setOf(CarPlayStartupVideo.STARTING, CarPlayStartupVideo.RETRYING_H264)
+            ) return
+            videoStartup = CarPlayStartupVideo.FAILED
+            cancelFirstFrameDeadlineLocked()
+            lastStatus = status
+            activePresentation?.observer
+        }
+        observer?.onStatus(status)
     }
 
     private fun currentObserver(runtimeId: Long): CarPlaySessionObserver? =
@@ -742,16 +917,18 @@ internal class DefaultCarPlaySession(
                 RECOVERY_DELAY_MILLIS
             }
         val recovery = synchronized(stateLock) {
-            if (closed || wiredDeviceDisconnected || pendingRecovery != null) return
+            if (closed || wiredDeviceDisconnected || pendingRecovery != null || videoStartup == CarPlayStartupVideo.FAILED) return
             if (runtimeId != null && currentRuntime?.id != runtimeId) return
             if (runtimeId == null && currentRuntime != null) return
             if (failVideoTrialLocked()) return
+            if (videoStartup == CarPlayStartupVideo.RETRYING_H264) return@synchronized null
             PendingRecovery(
                 runtimeId = runtimeId,
                 targetRevision = desiredRevision,
             ).also { pendingRecovery = it }
         }
-        schedule(recovery, delayMillis)
+        if (recovery == null) failVideoStartup(runtimeId, failure)
+        else schedule(recovery, delayMillis)
     }
 
     private fun failVideoTrialLocked(): Boolean {
@@ -781,7 +958,8 @@ internal class DefaultCarPlaySession(
 
     private fun recover(recovery: PendingRecovery) {
         synchronized(operationLock) {
-            val previous = synchronized(stateLock) {
+            if (recovery.displayOnly && recoverWiredDisplay(recovery)) return
+            val (previous, oldStreams, observer) = synchronized(stateLock) {
                 if (closed || pendingRecovery !== recovery) return
                 if (retainedRuntime != null) {
                     pendingRecovery = null
@@ -792,16 +970,26 @@ internal class DefaultCarPlaySession(
                     pendingRecovery = null
                     return
                 }
+                if (recovery.displayOnly && active != null && active.displaySize == desiredRequest.display.displaySize) {
+                    active.requestRevision = desiredRevision
+                    pendingRecovery = null
+                    pendingDisplayChange = false
+                    return
+                }
                 pendingRecovery = null
+                cancelFirstFrameDeadlineLocked()
                 currentRuntime = null
                 airPlaySessionActive = false
-                activeScreenStreams.clear()
-                active
+                Triple(active, activeScreenStreams.toList(), activePresentation?.observer).also {
+                    activeScreenStreams.clear()
+                }
             }
+            oldStreams.forEach { observer?.onScreenStreamChanged(it, false) }
             if (previous != null) {
                 val closeResult = previous.closeAndAwait(
                     warningTimeoutMillis = Long.MAX_VALUE,
                     waitPastWarning = false,
+                    retainNetworkForDisplay = recovery.displayOnly,
                 )
                 if (!closeResult.completed) {
                     synchronized(stateLock) { retainedRuntime = previous }
@@ -841,7 +1029,11 @@ internal class DefaultCarPlaySession(
                     desiredRevision != desired.revision -> true
                     else -> {
                         currentRuntime = replacement
+                        if (videoStartup == CarPlayStartupVideo.RETRYING_H264) {
+                            armFirstFrameDeadlineLocked(replacement.id, COMPATIBILITY_RECONNECT_TIMEOUT_MILLIS)
+                        }
                         lastStatus = null
+                        pendingDisplayChange = false
                         pendingRecovery
                             ?.takeIf { it.targetRevision <= desired.revision }
                             ?.let {
@@ -880,6 +1072,41 @@ internal class DefaultCarPlaySession(
                 )
             }
         }
+    }
+
+    /** Reuses the same wired runtime; only the AirPlay session and display decoder are replaced. */
+    private fun recoverWiredDisplay(recovery: PendingRecovery): Boolean {
+        val change = synchronized(stateLock) {
+            val runtime = currentRuntime ?: return false
+            if (desiredRequest.connectionMethod != CarPlayConnectionMethods.USB) return false
+            if (closed || wiredDeviceDisconnected || pendingRecovery !== recovery || runtime.id != recovery.runtimeId) return true
+            pendingRecovery = null
+            pendingDisplayChange = false
+            val request = desiredRequest
+            runtime.requestRevision = desiredRevision
+            if (runtime.displaySize == request.display.displaySize) return true
+            cancelFirstFrameDeadlineLocked()
+            runtime.displaySize = request.display.displaySize
+            airPlaySessionActive = false
+            lastStatus = null
+            WiredDisplayChange(runtime, request, activeScreenStreams.toList(), activePresentation?.observer).also {
+                activeScreenStreams.clear()
+            }
+        }
+        change.oldStreams.forEach { change.observer?.onScreenStreamChanged(it, false) }
+        synchronized(change.runtime.commandLock) { change.runtime.lastAppliedNightMode = null }
+        val display = CarPlayPlanCompiler.compileDisplay(
+            change.request.settings.normalized(), change.request.display, change.request.targetVideoFrameRate,
+        )
+        val failure = try {
+            if (change.runtime.runtime.reconfigureWiredDisplay(display)) return true
+            "The existing USB/NCM transport is no longer available"
+        } catch (error: Exception) {
+            error.message ?: error.javaClass.simpleName
+        }
+        reportRecoveryFailure(CarPlayFailureKind.RUNTIME_START, failure)
+        scheduleRecovery(change.runtime.id, CarPlayFailure(CarPlayFailureStage.AIRPLAY_TRANSPORT, CarPlayFailureKind.IO, failure))
+        return true
     }
 
     private fun reportRecoveryFailure(
@@ -926,6 +1153,7 @@ internal class DefaultCarPlaySession(
         snapshot.activeScreenStreams.forEach { type ->
             presentation.observer.onScreenStreamChanged(type, true)
         }
+        if (startupVideo != CarPlayStartupVideo.STARTING) presentation.observer.onStartupVideoChanged()
     }
 
     private fun replayPresentationState(runtime: RuntimeAttachment) {
@@ -957,8 +1185,11 @@ internal class DefaultCarPlaySession(
     ) {
         if (!isActive(presentation)) return
         val previous = presentation.replaceSurfaceState(surface) ?: return
-        if (!isActive(presentation)) return
-        val runtime = synchronized(stateLock) { currentRuntime } ?: return
+        val runtime = synchronized(stateLock) {
+            if (closed || activePresentation !== presentation) return
+            if (surface == null) pauseFirstFrameWhileDetachedLocked() else armFirstFrameIfDrawableLocked()
+            currentRuntime
+        } ?: return
         previous.surface?.let { clearSurface(runtime.runtime, it) }
         surface?.let { setSurface(runtime.runtime, it) }
     }
@@ -968,7 +1199,10 @@ internal class DefaultCarPlaySession(
         surface: Surface,
     ) {
         if (!isActive(presentation) || !presentation.detachSurfaceState(surface)) return
-        synchronized(stateLock) { currentRuntime }?.let { clearSurface(it.runtime, surface) }
+        synchronized(stateLock) {
+            if (activePresentation === presentation) pauseFirstFrameWhileDetachedLocked()
+            currentRuntime
+        }?.let { clearSurface(it.runtime, surface) }
     }
 
     private fun sendTouch(
@@ -1003,6 +1237,7 @@ internal class DefaultCarPlaySession(
                 false
             } else {
                 activePresentation = null
+                pauseFirstFrameWhileDetachedLocked()
                 true
             }
         }
@@ -1104,6 +1339,8 @@ internal class DefaultCarPlaySession(
 
         fun snapshot(): PresentationState = synchronized(stateLock) { snapshotLocked() }
 
+        fun hasSurface(): Boolean = synchronized(stateLock) { surface != null }
+
         fun retire(replaced: Boolean) {
             val state = synchronized(stateLock) {
                 if (closed) return
@@ -1128,11 +1365,13 @@ internal class DefaultCarPlaySession(
 
     private class RuntimeAttachment(
         val id: Long,
-        val requestRevision: Long,
+        var requestRevision: Long,
+        var displaySize: DisplaySize,
         val runtime: CarPlaySessionRuntime,
         private val uiAttachment: Closeable,
         private val screenAttachment: Closeable,
         private val decoderFailureAttachment: Closeable,
+        private val firstFrameAttachment: Closeable,
     ) {
         val commandLock = Any()
         var lastAppliedNightMode: Boolean? = null
@@ -1143,14 +1382,16 @@ internal class DefaultCarPlaySession(
         fun closeAndAwait(
             warningTimeoutMillis: Long,
             waitPastWarning: Boolean,
+            retainNetworkForDisplay: Boolean = false,
         ): CarPlayCloseResult {
             if (callbacksClosed.compareAndSet(false, true)) {
+                firstFrameAttachment.close()
                 decoderFailureAttachment.close()
                 uiAttachment.close()
                 screenAttachment.close()
             }
             if (controllerCloseStarted.compareAndSet(false, true)) {
-                runtime.closeController()
+                if (retainNetworkForDisplay) runtime.closeControllerForDisplayChange() else runtime.closeController()
             }
             val completedWithinWarning = runtime.awaitControllerClosed(warningTimeoutMillis)
             val completed =
@@ -1169,7 +1410,15 @@ internal class DefaultCarPlaySession(
     private data class PendingRecovery(
         val runtimeId: Long?,
         val targetRevision: Long,
+        val displayOnly: Boolean = false,
         var cancellation: Closeable? = null,
+    )
+
+    private data class WiredDisplayChange(
+        val runtime: RuntimeAttachment,
+        val request: CarPlayLaunchRequest,
+        val oldStreams: List<Int>,
+        val observer: CarPlaySessionObserver?,
     )
 
     private data class DesiredRuntime(
@@ -1191,6 +1440,8 @@ internal class DefaultCarPlaySession(
     )
 
     private companion object {
+        const val FIRST_FRAME_TIMEOUT_MILLIS = 15_000L
+        const val COMPATIBILITY_RECONNECT_TIMEOUT_MILLIS = 45_000L
         const val SCREEN_TYPE_MAIN = 110
         const val SCREEN_TYPE_ALTERNATE = 111
         const val RECOVERY_DELAY_MILLIS = 2_000L
@@ -1237,6 +1488,9 @@ private class AndroidCarPlaySessionRuntime(
         listener: (VideoDecoderFailure) -> Unit,
     ): Closeable = sink.attachVideoDecoderFailureListener(listener)
 
+    override fun attachFirstVideoFrameListener(listener: (VideoCodec) -> Unit): Closeable =
+        sink.attachFirstVideoFrameListener(listener)
+
     override fun setSurface(type: Int, surface: Surface) = sink.setSurface(type, surface)
     override fun clearSurface(type: Int, surface: Surface) = sink.clearSurface(type, surface)
     override fun sendTouch(contacts: List<AirPlayContact>): Boolean = controller.sendTouch(contacts)
@@ -1246,6 +1500,9 @@ private class AndroidCarPlaySessionRuntime(
     override fun setMediaMetricsMonitor(monitor: MediaMetricsMonitor?) =
         sink.setMediaMetricsMonitor(monitor)
     override fun closeController() = controller.close()
+    override fun closeControllerForDisplayChange() = controller.closeForDisplayChange()
+    override fun reconfigureWiredDisplay(display: com.geekplay.airplay.AirPlayDisplayConfig): Boolean =
+        controller.reconfigureWiredDisplay(display) { sink.updateVideoSize(display.widthPixels, display.heightPixels) }
     override fun awaitControllerClosed(timeoutMillis: Long): Boolean =
         controller.awaitClosed(timeoutMillis)
     override fun closeMedia() = sink.close()

@@ -203,8 +203,12 @@ internal class AndroidHeadUnitNetworkLease(
 
     @Synchronized
     override fun isValidForReuse(deadline: HeadUnitNetworkDeadline): Boolean =
-        outcome == null &&
-            (manager as? WifiP2pGroupManager)?.matchesLiveGroup(endpoint, deadline) == true
+        outcome == null && deadline.remainingMillis() > 0 && when (manager) {
+            is WifiP2pGroupManager -> manager.matchesLiveGroup(endpoint, deadline)
+            is LocalOnlyHotspotManager -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.matchesLiveHotspot(endpoint) else false
+            is ManualHotspotManager -> manager.matchesLiveHotspot(endpoint)
+            else -> false
+        }
 
     @Synchronized
     override fun hasConnectedPeer(deadline: HeadUnitNetworkDeadline): Boolean =

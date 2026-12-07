@@ -18,6 +18,7 @@ class CarPlayConnection internal constructor(
     internal val identity get() = handle.identity
     val connectionMethod get() = session.connectionMethod
     val displaySize: DisplaySize get() = session.displaySize
+    val startupVideo get() = session.startupVideo
     fun mediaEvidence() = session.mediaEvidence()
     fun networkEvidence() = session.networkEvidence()
     fun currentLaunchRequest() = session.currentLaunchRequest()
@@ -37,6 +38,7 @@ sealed interface AttachCarPlayResult {
 
 sealed interface ReconcileCarPlayResult {
     data object Accepted : ReconcileCarPlayResult
+    data object Unchanged : ReconcileCarPlayResult
     data object NoSession : ReconcileCarPlayResult
     data object NotOwner : ReconcileCarPlayResult
 }
@@ -108,16 +110,22 @@ fun ProjectionApplication.attachCarPlay(
 fun ProjectionApplication.reconcileCarPlay(
     expected: CarPlayConnection,
     request: CarPlayLaunchRequest,
+    displayOnly: Boolean = false,
 ): ReconcileCarPlayResult =
     when (
-        accessSession(
+        val result = accessSession(
             key = CARPLAY_RUNTIME_KEY,
             expected = expected.handle,
         ) { session ->
-            session.session.reconcile(request)
+            if (displayOnly) session.session.reconcileDisplay(request.display)
+            else {
+                session.session.reconcile(request)
+                true
+            }
         }
     ) {
-        is ProjectionSessionAccessResult.Accessed -> ReconcileCarPlayResult.Accepted
+        is ProjectionSessionAccessResult.Accessed ->
+            if (result.value) ReconcileCarPlayResult.Accepted else ReconcileCarPlayResult.Unchanged
         ProjectionSessionAccessResult.NoSession -> ReconcileCarPlayResult.NoSession
         ProjectionSessionAccessResult.NotOwner -> ReconcileCarPlayResult.NotOwner
     }

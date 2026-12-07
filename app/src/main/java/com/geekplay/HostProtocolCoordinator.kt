@@ -625,6 +625,7 @@ internal class HostStore(
 
     private var appliedSystemBars: HostSystemBarsVisibility? = null
     private var projectionVisible = false
+    val projectionOnScreen: Boolean get() = foreground && projectionVisible && !headUnitCheckOpen
     private var connectionStatusOpen = false
     private val displayRecovery = HostDisplayRecovery()
     private val displayRecoveryHandler = Handler(activity.mainLooper)
@@ -644,7 +645,7 @@ internal class HostStore(
 
     fun retryDisplayRecovery() = displayRecovery.start()
 
-    private fun clearDisplayRecovery() {
+    fun clearDisplayRecovery() {
         displayRecovery.clear()
         displayRecoveryHandler.removeCallbacks(refreshDisplayRecovery)
         displayRecoveryRender = null

@@ -270,6 +270,98 @@ class CarPlaySessionTest {
             events,
         )
         assertEquals(listOf(2_000L), scheduler.delays)
+        assertEquals(1, scheduler.pendingCount)
+    }
+
+    @Test
+    fun provenHevcStartupFailureReplacesOnlyTheCodecAndWaitsForAnAvcFrame() {
+        val initial = testRequest().copy(targetVideoFrameRate = 45)
+        val first = FakeRuntime()
+        val replacement = FakeRuntime()
+        val launches = mutableListOf<CarPlayLaunchRequest>()
+        val scheduler = FakeRecoveryScheduler()
+        val session = DefaultCarPlaySession(initial, { request ->
+            launches += request
+            if (launches.size == 1) first else replacement
+        }, scheduler)
+        val states = mutableListOf<CarPlayStartupVideo>()
+        val presentation = session.attachPresentation(object : CarPlaySessionObserver {
+            override fun onStartupVideoChanged() { states += session.startupVideo }
+        })
+        session.start()
+        val surface = uninitializedSurface()
+        presentation.replaceSurface(surface)
+        first.screenListener(110, true)
+        first.videoFailureListener(VideoDecoderFailure(111, VideoCodec.H265, 1280, 720, "alternate decoder rejected format"))
+        assertEquals(CarPlayStartupVideo.STARTING, session.startupVideo)
+
+        val failure = VideoDecoderFailure(110, VideoCodec.H265, 1280, 720, "decoder rejected format")
+        first.videoFailureListener(failure)
+        first.videoFailureListener(failure)
+        assertFalse(session.reconcileDisplay(initial.display.copy(displaySize = DisplaySize(720, 1280))))
+        first.firstFrameListener(VideoCodec.H264)
+        assertEquals(listOf(CarPlayStartupVideo.RETRYING_H264), states)
+        assertEquals(1, scheduler.pendingCount)
+        presentation.detachSurface(surface)
+        scheduler.runNext()
+        assertEquals(listOf(initial, initial.copy(settings = initial.settings.copy(hevcEnabled = false))), launches)
+        assertEquals(1, scheduler.pendingCount) // The transport deadline does not depend on a Surface.
+        replacement.screenListener(110, true)
+        assertEquals(0, scheduler.pendingCount)
+        assertEquals(CarPlayStartupVideo.RETRYING_H264, session.startupVideo)
+        presentation.replaceSurface(surface)
+        assertEquals(1, scheduler.pendingCount)
+        replacement.firstFrameListener(VideoCodec.H264)
+        assertEquals(listOf(CarPlayStartupVideo.RETRYING_H264, CarPlayStartupVideo.VERIFIED_H264), states)
+        assertEquals(0, scheduler.pendingCount)
+    }
+
+    @Test
+    fun compatibilityDecoderFailureStaysFailedAndDoesNotScheduleAnotherRestart() {
+        val first = FakeRuntime()
+        val second = FakeRuntime()
+        val scheduler = FakeRecoveryScheduler()
+        val runtimes = ArrayDeque(listOf(first, second))
+        val session = DefaultCarPlaySession(testRequest(), { runtimes.removeFirst() }, scheduler)
+        val failures = mutableListOf<CarPlayFailure>()
+        session.attachPresentation(object : CarPlaySessionObserver {
+            override fun onStatus(status: CarPlayStatus) { if (status is CarPlayStatus.Failed) failures += status.failure }
+        })
+        session.start()
+        first.videoFailureListener(VideoDecoderFailure(110, VideoCodec.H265, 1280, 720, "no HEVC decoder"))
+        scheduler.runNext()
+        second.videoFailureListener(VideoDecoderFailure(110, VideoCodec.H264, 1280, 720, "AVC rejected format"))
+        second.uiListener.onTransportError("peer closed")
+        second.firstFrameListener(VideoCodec.H264)
+        assertEquals(CarPlayStartupVideo.FAILED, session.startupVideo)
+        assertEquals(CarPlayFailureKind.VIDEO_DECODER_FAILED, failures.single().kind)
+        assertEquals(0, scheduler.pendingCount)
+    }
+
+    @Test
+    fun aMissingFirstFrameIsNotEvidenceThatTheCodecShouldChange() {
+        val runtime = FakeRuntime()
+        val scheduler = FakeRecoveryScheduler()
+        val session = testSession(runtime, scheduler)
+        val failures = mutableListOf<CarPlayFailure>()
+        val presentation = session.attachPresentation(object : CarPlaySessionObserver {
+            override fun onStatus(status: CarPlayStatus) { if (status is CarPlayStatus.Failed) failures += status.failure }
+        })
+        session.start()
+        runtime.screenListener(110, true)
+        assertEquals(0, scheduler.pendingCount)
+        val surface = uninitializedSurface()
+        presentation.replaceSurface(surface)
+        assertEquals(1, scheduler.pendingCount)
+        presentation.detachSurface(surface)
+        scheduler.runAll()
+        assertEquals(CarPlayStartupVideo.STARTING, session.startupVideo)
+        presentation.replaceSurface(surface)
+        assertFalse(session.reconcileDisplay(testRequest().display))
+        scheduler.runAll()
+        assertEquals(CarPlayStartupVideo.FAILED, session.startupVideo)
+        assertEquals(CarPlayFailureKind.VIDEO_FRAME_TIMEOUT, failures.single().kind)
+        assertTrue(session.currentLaunchRequest()!!.settings.hevcEnabled)
     }
 
     @Test
@@ -501,6 +593,50 @@ class CarPlaySessionTest {
     }
 
     @Test
+    fun displayChangesDuringConnectionWaitForTheFirstStreamAndUseTheLatestSize() {
+        val first = FakeRuntime()
+        val replacement = FakeRuntime()
+        val runtimes = ArrayDeque(listOf(first, replacement))
+        val scheduler = FakeRecoveryScheduler()
+        val initial = testRequest()
+        val sizes = mutableListOf<DisplaySize>()
+        val session = DefaultCarPlaySession(initial, { request ->
+            sizes += request.display.displaySize
+            runtimes.removeFirst()
+        }, scheduler)
+        session.start()
+        session.reconcileDisplay(initial.display.copy(displaySize = DisplaySize(720, 1280)))
+        session.reconcileDisplay(initial.display.copy(displaySize = DisplaySize(1080, 1920)))
+        assertEquals(0, scheduler.pendingCount)
+        assertEquals(listOf("start"), first.lifecycleEvents)
+
+        first.screenListener(110, true)
+        assertEquals(1, scheduler.pendingCount)
+        scheduler.runNext()
+        assertEquals(listOf(DisplaySize(1280, 720), DisplaySize(1080, 1920)), sizes)
+        assertTrue("the old wireless runtime must hand back its network", "close-controller-keep-network" in first.lifecycleEvents)
+        assertEquals(listOf("start"), replacement.lifecycleEvents)
+    }
+
+    @Test
+    fun wiredDisplayChangeKeepsTheExistingRuntimeAndChangesOnlyTheDisplay() {
+        val runtime = FakeRuntime()
+        val scheduler = FakeRecoveryScheduler()
+        val initial = testRequest().copy(connectionMethod = CarPlayConnectionMethods.USB)
+        var constructions = 0
+        val session = DefaultCarPlaySession(initial, { constructions++; runtime }, scheduler)
+        session.start()
+        runtime.screenListener(110, true)
+        session.reconcileDisplay(initial.display.copy(displaySize = DisplaySize(720, 1280)))
+        scheduler.runAll()
+
+        assertEquals(1, constructions)
+        assertEquals(listOf("start"), runtime.lifecycleEvents)
+        assertEquals(listOf(DisplaySize(720, 1280)), runtime.wiredDisplays)
+        assertEquals(DisplaySize(720, 1280), session.currentLaunchRequest()?.display?.displaySize)
+    }
+
+    @Test
     fun reconcileRejectsAConnectionMethodChangeWithinTheOwnedSession() {
         val session = testSession(FakeRuntime())
         session.start()
@@ -712,6 +848,7 @@ class CarPlaySessionTest {
         lateinit var reportStatus: (CarPlayStatus) -> Unit
         lateinit var screenListener: (Int, Boolean) -> Unit
         lateinit var videoFailureListener: (VideoDecoderFailure) -> Unit
+        lateinit var firstFrameListener: (VideoCodec) -> Unit
         var uiAttachmentCloses = 0
         var screenAttachmentCloses = 0
         var touchCalls = 0
@@ -722,6 +859,7 @@ class CarPlaySessionTest {
         val metricUpdates = mutableListOf<MediaMetricsMonitor?>()
         val vehicleInputs = mutableListOf<VehicleInput>()
         val lifecycleEvents = mutableListOf<String>()
+        val wiredDisplays = mutableListOf<DisplaySize>()
         val navigationRoutes = mutableListOf<NavigationAudioOutputPlan>()
         val audioOutputUpdates = mutableListOf<com.geekplay.vehicle.audio.AudioOutputSettings>()
 
@@ -755,6 +893,11 @@ class CarPlaySessionTest {
             listener: (VideoDecoderFailure) -> Unit,
         ): Closeable {
             videoFailureListener = listener
+            return Closeable {}
+        }
+
+        override fun attachFirstVideoFrameListener(listener: (VideoCodec) -> Unit): Closeable {
+            firstFrameListener = listener
             return Closeable {}
         }
 
@@ -794,6 +937,14 @@ class CarPlaySessionTest {
             hasActiveAirPlayAttachment = false
             lifecycleEvents += "close-controller"
         }
+
+        override fun closeControllerForDisplayChange() {
+            hasActiveAirPlayAttachment = false
+            lifecycleEvents += "close-controller-keep-network"
+        }
+
+        override fun reconfigureWiredDisplay(display: com.geekplay.airplay.AirPlayDisplayConfig): Boolean =
+            wiredDisplays.add(DisplaySize(display.widthPixels, display.heightPixels))
 
         override fun awaitControllerClosed(timeoutMillis: Long): Boolean {
             lifecycleEvents += "await-controller:$timeoutMillis"

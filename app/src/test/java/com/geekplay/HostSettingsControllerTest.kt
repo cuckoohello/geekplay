@@ -9,6 +9,8 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.projection.ProtocolSettingsValue
+import com.geekplay.protocol.carplay.CarPlayStartupVideo
+import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -16,6 +18,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostSettingsControllerTest {
+    @Test
+    fun onlyVerifiedH264FallbackPersistsTheCodecWithoutChangingSharedSettings() {
+        val base = testProductSettings()
+        val product = base.copy(performance = base.performance.copy(targetVideoFrameRate = 45))
+        val carPlay = CarPlaySettings(hevcEnabled = true)
+        val protocol = ProtocolSettingsSnapshot.EMPTY.with(CarPlaySettings.KEY, carPlay)
+        val persistence = FakePersistence(SettingsDocument(product, protocol))
+        val controller = HostSettingsController(persistence)
+
+        for (state in CarPlayStartupVideo.entries.filter { it != CarPlayStartupVideo.VERIFIED_H264 }) {
+            assertFalse(controller.saveVerifiedCarPlayCodec(state))
+        }
+        assertEquals(0, persistence.writes)
+        controller.beginEdit()
+        assertTrue(controller.saveVerifiedCarPlayCodec(CarPlayStartupVideo.VERIFIED_H264))
+        assertEquals(product, persistence.value.product)
+        assertEquals(carPlay.copy(hevcEnabled = false), persistence.value.protocol.require(CarPlaySettings.KEY))
+        assertFalse(controller.saveVerifiedCarPlayCodec(CarPlayStartupVideo.VERIFIED_H264))
+        assertFalse(controller.saveDraft().impact.restartProjection)
+        assertEquals(1, persistence.writes)
+    }
+
     @Test
     fun oneControllerOwnsCurrentAndDraftSettings() {
         val product = testProductSettings(

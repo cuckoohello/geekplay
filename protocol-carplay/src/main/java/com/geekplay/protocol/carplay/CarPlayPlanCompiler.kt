@@ -85,59 +85,7 @@ object CarPlayPlanCompiler {
         preferredWirelessDeviceAddress: String? = null,
     ): CarPlayEffectivePlan {
         val carPlay = settings.normalized()
-        val maximumWidth = maxOf(display.maximumWidthPixels, display.displaySize.widthPixels)
-        val maximumHeight = maxOf(display.maximumHeightPixels, display.displaySize.heightPixels)
-        val physical = AirPlayDisplaySettings.resolvePhysicalSizeMm(
-            currentWidthPixels = display.displaySize.widthPixels,
-            currentHeightPixels = display.displaySize.heightPixels,
-            maximumWidthPixels = maximumWidth,
-            maximumHeightPixels = maximumHeight,
-            referenceMillimeters = carPlay.widthPhysicalMm,
-            basis = when (carPlay.physicalSizeBasis) {
-                PhysicalSizeBasis.WIDTH -> AirPlayPhysicalSizeBasis.WIDTH
-                PhysicalSizeBasis.HEIGHT -> AirPlayPhysicalSizeBasis.HEIGHT
-            },
-        )
-        val scaledDisplay = CarPlayDisplayScale.apply(
-            AirPlayDisplayConfig(
-                widthPixels = display.displaySize.widthPixels,
-                heightPixels = display.displaySize.heightPixels,
-                widthPhysicalMm = physical.widthMm,
-                heightPhysicalMm = physical.heightMm,
-                fps = targetVideoFrameRate,
-            ),
-            carPlay.displayScaleTenths,
-        )
-        val airPlayDisplay = scaledDisplay.copy(
-            safeArea = AirPlaySafeArea.toInsets(
-                mapping = display.safeArea,
-                activitySize = display.displaySize,
-                displaySize = DisplaySize(
-                    scaledDisplay.widthPixels,
-                    scaledDisplay.heightPixels,
-                ),
-            ),
-            safeAreaDrawOutside = carPlay.safeAreaDrawOutside,
-        )
-        val mainDisplay = when {
-            carPlay.dock == CarPlayDock.AUTOMATIC -> airPlayDisplay
-            else -> airPlayDisplay.copy(
-                viewAreas = listOf(
-                    AirPlayViewArea(
-                        width = airPlayDisplay.widthPixels,
-                        height = airPlayDisplay.heightPixels,
-                        dockEdge = AirPlayInfoPlist.DOCK_EDGE_DRIVER_SIDE,
-                    ),
-                    AirPlayViewArea(
-                        width = airPlayDisplay.widthPixels,
-                        height = airPlayDisplay.heightPixels,
-                        dockEdge = AirPlayInfoPlist.DOCK_EDGE_BOTTOM,
-                    ),
-                ),
-                initialViewArea =
-                    if (carPlay.dock == CarPlayDock.DRIVER_SIDE) 0 else 1,
-            )
-        }
+        val mainDisplay = compileDisplay(carPlay, display, targetVideoFrameRate)
         val runtimeConfig = CarPlayRuntimeConfig(
             label = productIdentity.displayName,
             hostName = productIdentity.hostName,
@@ -196,6 +144,66 @@ object CarPlayPlanCompiler {
             audioOutputs = if (carPlay.carBluetoothAudioEnabled) com.geekplay.vehicle.audio.AudioOutputSettings() else audioOutputs,
         )
         return CarPlayEffectivePlan(runtimeConfig, airPlayConfig, media)
+    }
+
+    internal fun compileDisplay(
+        carPlay: CarPlaySettings,
+        display: CarPlayDisplayFacts,
+        targetVideoFrameRate: Int,
+    ): AirPlayDisplayConfig {
+        val maximumWidth = maxOf(display.maximumWidthPixels, display.displaySize.widthPixels)
+        val maximumHeight = maxOf(display.maximumHeightPixels, display.displaySize.heightPixels)
+        val physical = AirPlayDisplaySettings.resolvePhysicalSizeMm(
+            currentWidthPixels = display.displaySize.widthPixels,
+            currentHeightPixels = display.displaySize.heightPixels,
+            maximumWidthPixels = maximumWidth,
+            maximumHeightPixels = maximumHeight,
+            referenceMillimeters = carPlay.widthPhysicalMm,
+            basis = when (carPlay.physicalSizeBasis) {
+                PhysicalSizeBasis.WIDTH -> AirPlayPhysicalSizeBasis.WIDTH
+                PhysicalSizeBasis.HEIGHT -> AirPlayPhysicalSizeBasis.HEIGHT
+            },
+        )
+        val scaledDisplay = CarPlayDisplayScale.apply(
+            AirPlayDisplayConfig(
+                widthPixels = display.displaySize.widthPixels,
+                heightPixels = display.displaySize.heightPixels,
+                widthPhysicalMm = physical.widthMm,
+                heightPhysicalMm = physical.heightMm,
+                fps = targetVideoFrameRate,
+            ),
+            carPlay.displayScaleTenths,
+        )
+        val airPlayDisplay = scaledDisplay.copy(
+            safeArea = AirPlaySafeArea.toInsets(
+                mapping = display.safeArea,
+                activitySize = display.displaySize,
+                displaySize = DisplaySize(
+                    scaledDisplay.widthPixels,
+                    scaledDisplay.heightPixels,
+                ),
+            ),
+            safeAreaDrawOutside = carPlay.safeAreaDrawOutside,
+        )
+        return when {
+            carPlay.dock == CarPlayDock.AUTOMATIC -> airPlayDisplay
+            else -> airPlayDisplay.copy(
+                viewAreas = listOf(
+                    AirPlayViewArea(
+                        width = airPlayDisplay.widthPixels,
+                        height = airPlayDisplay.heightPixels,
+                        dockEdge = AirPlayInfoPlist.DOCK_EDGE_DRIVER_SIDE,
+                    ),
+                    AirPlayViewArea(
+                        width = airPlayDisplay.widthPixels,
+                        height = airPlayDisplay.heightPixels,
+                        dockEdge = AirPlayInfoPlist.DOCK_EDGE_BOTTOM,
+                    ),
+                ),
+                initialViewArea =
+                    if (carPlay.dock == CarPlayDock.DRIVER_SIDE) 0 else 1,
+            )
+        }
     }
 
     private const val DEVICE_ID = "02:00:00:00:00:02"

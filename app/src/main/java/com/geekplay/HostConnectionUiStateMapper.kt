@@ -32,6 +32,7 @@ internal data class HostProtocolConnectionSnapshot(
     val retryAvailable: Boolean = false,
     val problem: ProjectionProblem? = null,
     val requiredSetupAction: HostConnectionSetupAction? = null,
+    val videoStartupFailed: Boolean = false,
 )
 
 internal fun HostProtocolConnectionSnapshot.toUiState(
@@ -45,6 +46,7 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
     val phase = when {
         stopInProgress || applicationPhase == ProjectionPhase.STOPPING ->
             HostConnectionPhase.STOPPING
+        videoStartupFailed && requiresAttention -> HostConnectionPhase.FAILED
         screenStreamActive ->
             HostConnectionPhase.CONNECTED
         requiresAttention && retryAvailable && problem?.category == ProjectionProblemCategory.NETWORK &&
