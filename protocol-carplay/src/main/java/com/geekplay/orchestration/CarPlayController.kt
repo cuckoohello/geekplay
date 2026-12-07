@@ -103,6 +103,7 @@ sealed class CarPlayStatus {
     data object DiscoveringMfi : CarPlayStatus()
     data object MfiReady : CarPlayStatus()
     data object WaitingForWifi : CarPlayStatus()
+    data object WaitingForSystemLocation : CarPlayStatus()
     data object WaitingForManualHotspot : CarPlayStatus()
     data object WaitingForBluetooth : CarPlayStatus()
     data object StartingHotspot : CarPlayStatus()
@@ -809,6 +810,10 @@ class CarPlayController(
                 waitForWifi(generation)
                 return true
             }
+            HeadUnitNetworkReadiness.LOCATION_DISABLED -> {
+                onStatus(CarPlayStatus.WaitingForSystemLocation)
+                return true
+            }
             HeadUnitNetworkReadiness.MANUAL_HOTSPOT_NOT_READY -> {
                 onStatus(CarPlayStatus.WaitingForManualHotspot)
                 return true
@@ -1191,11 +1196,16 @@ class CarPlayController(
                         failureStage == CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT,
                 )
                 if (error is Error) throw error
-                if ((error as? CarPlayFailureException)?.failure?.networkReason ==
-                    HeadUnitNetworkFailureReason.MANUAL_HOTSPOT_NOT_READY
-                ) {
-                    onStatus(CarPlayStatus.WaitingForManualHotspot)
-                    return
+                when ((error as? CarPlayFailureException)?.failure?.networkReason) {
+                    HeadUnitNetworkFailureReason.MANUAL_HOTSPOT_NOT_READY -> {
+                        onStatus(CarPlayStatus.WaitingForManualHotspot)
+                        return
+                    }
+                    HeadUnitNetworkFailureReason.LOCATION_DISABLED -> {
+                        onStatus(CarPlayStatus.WaitingForSystemLocation)
+                        return
+                    }
+                    else -> Unit
                 }
                 fail(if (retryFailed) airPlayStartupFailure(ipv4 = true, cause = error) else error, failureStage)
             }
@@ -2167,6 +2177,8 @@ class CarPlayController(
             "STEP mfi/ready: MFi authentication provider is ready"
         CarPlayStatus.WaitingForWifi ->
             "STEP wifi/wait: waiting for Wi-Fi to be enabled"
+        CarPlayStatus.WaitingForSystemLocation ->
+            "STEP wifi/wait: waiting for system location services for the local-only hotspot"
         CarPlayStatus.WaitingForManualHotspot ->
             "STEP wifi/wait: no usable manual hotspot; waiting for user confirmation"
         CarPlayStatus.WaitingForBluetooth ->

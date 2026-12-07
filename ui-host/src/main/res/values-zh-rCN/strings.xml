@@ -225,6 +225,8 @@
     <string name="host_ui_open_wifi_settings">打开 Wi-Fi 设置</string>
     <string name="host_ui_wifi_direct_prerequisite_help">开启后将继续连接，无需连接路由器</string>
     <string name="host_ui_open_hotspot_settings">打开热点设置</string>
+    <string name="host_ui_open_location_settings">打开定位设置</string>
+    <string name="host_ui_local_hotspot_location_help">当前 Android 版本需要开启系统定位服务才能创建仅本地热点，无需开启 GeekPlay 的位置共享。</string>
     <string name="host_ui_manual_hotspot_prerequisite_help">未检测到可用热点。请在系统设置的热点与网络共享中开启，再回来继续。</string>
     <string name="host_ui_attention_help">请查看上方状态，后台仍会自动尝试恢复连接。</string>
     <string name="host_ui_manual_retry_help">请先完成上方操作，再重新连接。</string>

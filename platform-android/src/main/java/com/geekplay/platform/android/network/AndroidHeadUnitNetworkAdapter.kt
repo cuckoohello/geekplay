@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
@@ -36,6 +37,7 @@ object AndroidHeadUnitNetworkAdapterFactory : HeadUnitNetworkAdapterFactory {
 internal class AndroidHeadUnitNetworkAdapter(
     context: Context,
     private val hasManualHotspot: () -> Boolean = { ManualHotspotManager.hasUsableInterface(context.applicationContext) },
+    private val locationEnabled: () -> Boolean = { context.applicationContext.isSystemLocationEnabled() },
 ) : HeadUnitNetworkAdapter {
     override val label = "Android public network"
 
@@ -47,6 +49,9 @@ internal class AndroidHeadUnitNetworkAdapter(
         if (mode == HeadUnitNetworkMode.MANUAL_HOTSPOT) {
             return if (hasManualHotspot()) HeadUnitNetworkReadiness.READY else HeadUnitNetworkReadiness.MANUAL_HOTSPOT_NOT_READY
         }
+        if (mode == HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT &&
+            Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.TIRAMISU && !locationEnabled()
+        ) return HeadUnitNetworkReadiness.LOCATION_DISABLED
         if (mode != HeadUnitNetworkMode.WIFI_DIRECT) {
             return HeadUnitNetworkReadiness.READY
         }
@@ -73,6 +78,12 @@ internal class AndroidHeadUnitNetworkAdapter(
             throw HeadUnitNetworkException(
                 HeadUnitNetworkFailureReason.WIFI_DISABLED,
                 "Wi-Fi must be enabled before starting Wi-Fi Direct",
+            )
+        }
+        if (request.mode == HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT && readiness(request.mode) == HeadUnitNetworkReadiness.LOCATION_DISABLED) {
+            throw HeadUnitNetworkException(
+                HeadUnitNetworkFailureReason.LOCATION_DISABLED,
+                "System location services must be enabled before starting a local-only hotspot",
             )
         }
         val manager = createManager(request)
@@ -142,6 +153,12 @@ internal class AndroidHeadUnitNetworkAdapter(
                 )
             }
         }
+}
+
+private fun Context.isSystemLocationEnabled(): Boolean {
+    val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return true
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) manager.isLocationEnabled
+    else manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
 }
 
 internal object AndroidWifiPerformanceLock {

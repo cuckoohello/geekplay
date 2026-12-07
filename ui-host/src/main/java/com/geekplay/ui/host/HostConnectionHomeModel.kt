@@ -195,6 +195,8 @@ object HostConnectionHomeResolver {
                     HostConnectionText.Resource(R.string.host_ui_wifi_direct_prerequisite_help)
                 pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS ->
                     HostConnectionText.Resource(R.string.host_ui_manual_hotspot_prerequisite_help)
+                pendingSetup == HostConnectionSetupAction.OPEN_LOCATION_SETTINGS ->
+                    HostConnectionText.Resource(R.string.host_ui_local_hotspot_location_help)
                 state.connection.problem?.requiredAction != null ->
                     HostConnectionText.Resource(state.connectionHelpResource())
                 primaryAction == HostConnectionPrimaryAction.UNAVAILABLE &&
@@ -233,6 +235,7 @@ object HostConnectionHomeResolver {
                 HostConnectionPrimaryAction.OPEN_SETUP -> when (pendingSetup) {
                     HostConnectionSetupAction.OPEN_WIFI_SETTINGS -> R.string.host_ui_open_wifi_settings
                     HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS -> R.string.host_ui_open_hotspot_settings
+                    HostConnectionSetupAction.OPEN_LOCATION_SETTINGS -> R.string.host_ui_open_location_settings
                     else -> R.string.host_settings_open_bluetooth
                 }
                 HostConnectionPrimaryAction.UNAVAILABLE ->

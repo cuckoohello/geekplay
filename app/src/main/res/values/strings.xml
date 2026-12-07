@@ -201,6 +201,7 @@
     <string name="carplay_status_mfi_ready">MFi authentication ready</string>
     <string name="carplay_status_waiting_wifi">Turn on Wi-Fi on this device</string>
     <string name="carplay_status_waiting_manual_hotspot">Turn on the hotspot on this device</string>
+    <string name="carplay_status_waiting_system_location">Turn on location services on this device</string>
     <string name="carplay_status_waiting_bluetooth">Waiting for Bluetooth to be enabled</string>
     <string name="carplay_status_starting_hotspot">Starting wireless hotspot</string>
     <string name="carplay_status_hotspot_ready">Hotspot ready: %1$s, %2$s, %3$s, channel %4$s</string>

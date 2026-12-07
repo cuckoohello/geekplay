@@ -2,6 +2,7 @@ package com.geekplay.platform.android.network
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiConfiguration
@@ -19,6 +20,7 @@ import java.net.NetworkInterface
 import java.net.SocketException
 import java.net.UnknownHostException
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -30,17 +32,23 @@ import java.util.concurrent.TimeUnit
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @SuppressLint("MissingPermission")
-internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManager {
+internal class LocalOnlyHotspotManager(
+    context: Context,
+    private val submitRequest: ((WifiManager.LocalOnlyHotspotCallback, Handler) -> Unit)? = null,
+) : WirelessHotspotManager {
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-    private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        ?: throw IllegalStateException("WifiManager is unavailable")
+    // Android 8 may finalize a closed reservation by stopping its WifiManager's current request.
+    // A manager owned by this request prevents an old reservation from stopping its successor.
+    @SuppressLint("WifiManagerLeak") // Requires API 26; the lint check targets contexts on pre-24 devices.
+    private val wifiManager = context.applicationContext
+        .createConfigurationContext(Configuration(context.resources.configuration))
+        .getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: throw IllegalStateException("WifiManager is unavailable")
     private val stateLock = Object()
 
     private var startAttempt: StartAttempt? = null
     private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var callbackThread: HandlerThread? = null
     private var stopped = false
     private var closed = false
 
@@ -63,18 +71,15 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
             startAttempt = attempt
         }
 
-        val thread = HandlerThread("geekplay-local-only-hotspot").apply { start() }
-        attempt.thread = thread
         var acquiredMulticastLock: WifiManager.MulticastLock? = null
+        var submitted = false
         val deadlineNanos = deadlineAfter(timeoutMillis)
         val preStartInterfaces = networkInterfaceNames()
 
         try {
             ensureStartActive(attempt)
-            wifiManager.startLocalOnlyHotspot(
-                createCallback(attempt),
-                Handler(thread.looper),
-            )
+            (submitRequest ?: wifiManager::startLocalOnlyHotspot)(createCallback(attempt), callbackHandler)
+            submitted = true
 
             val activeReservation = awaitStart(attempt, deadlineNanos, timeoutMillis)
             acquiredMulticastLock = acquireMulticastLock(attempt)
@@ -90,7 +95,6 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
                 ensureStartActiveLocked(attempt)
                 reservation = activeReservation
                 multicastLock = acquiredMulticastLock
-                callbackThread = thread
                 startAttempt = null
                 stopped = false
                 acquiredMulticastLock = null
@@ -109,7 +113,12 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
                 backend = HeadUnitNetworkBackend.LOCAL_ONLY_HOTSPOT,
             )
         } catch (failure: Exception) {
-            cleanupFailedStart(attempt, acquiredMulticastLock)
+            try {
+                cleanupFailedStart(attempt, acquiredMulticastLock, submitted)
+            } catch (releaseFailure: HeadUnitNetworkException) {
+                releaseFailure.addSuppressed(failure)
+                throw releaseFailure
+            }
             throw failure
         }
     }
@@ -117,7 +126,6 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
     override fun close() {
         val activeReservation: WifiManager.LocalOnlyHotspotReservation?
         val activeMulticastLock: WifiManager.MulticastLock?
-        val activeCallbackThread: HandlerThread?
         synchronized(stateLock) {
             if (closed) return
             closed = true
@@ -125,15 +133,12 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
             stateLock.notifyAll()
             activeReservation = reservation
             activeMulticastLock = multicastLock
-            activeCallbackThread = callbackThread
             reservation = null
             multicastLock = null
-            callbackThread = null
         }
 
         releaseMulticastLock(activeMulticastLock)
         activeReservation?.close()
-        activeCallbackThread?.quitSafely()
     }
 
     private fun createCallback(attempt: StartAttempt): WifiManager.LocalOnlyHotspotCallback =
@@ -155,7 +160,13 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
                         false
                     }
                 }
-                if (closeReservation) reservation.close()
+                try {
+                    if (closeReservation) reservation.close()
+                } catch (error: RuntimeException) {
+                    attempt.releaseFailure = error
+                } finally {
+                    attempt.initialCallback.countDown()
+                }
             }
 
             override fun onFailed(reason: Int) {
@@ -167,6 +178,7 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
                         stateLock.notifyAll()
                     }
                 }
+                attempt.initialCallback.countDown()
             }
 
             override fun onStopped() {
@@ -181,6 +193,7 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
                     stateLock.notifyAll()
                 }
                 releaseMulticastLock(lockToRelease)
+                attempt.initialCallback.countDown()
             }
         }
 
@@ -435,20 +448,49 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
     private fun cleanupFailedStart(
         attempt: StartAttempt,
         multicastLock: WifiManager.MulticastLock?,
+        submitted: Boolean,
     ) {
         val failedReservation: WifiManager.LocalOnlyHotspotReservation?
-        val failedThread: HandlerThread?
         synchronized(stateLock) {
             if (startAttempt === attempt) startAttempt = null
             attempt.stopped = true
             stateLock.notifyAll()
             failedReservation = attempt.reservation
-            failedThread = attempt.thread
         }
         releaseMulticastLock(multicastLock)
-        failedReservation?.close()
-        failedThread?.quitSafely()
+        if (failedReservation != null) {
+            try {
+                failedReservation.close()
+            } catch (error: RuntimeException) {
+                throw hotspotReleaseFailed(error)
+            }
+        } else if (submitted) {
+            // The public API cannot cancel a pending request. Let the late callback release it before the next start.
+            val deadline = deadlineAfter(CALLBACK_DRAIN_MILLIS)
+            var interrupted = Thread.interrupted()
+            try {
+                while (true) {
+                    try {
+                        if (!attempt.initialCallback.await((deadline - System.nanoTime()).coerceAtLeast(0L), TimeUnit.NANOSECONDS)) {
+                            throw hotspotReleaseFailed()
+                        }
+                        attempt.releaseFailure?.let { throw hotspotReleaseFailed(it) }
+                        break
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                    }
+                }
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt()
+            }
+        }
     }
+
+    private fun hotspotReleaseFailed(cause: RuntimeException? = null) = HeadUnitNetworkException(
+        HeadUnitNetworkFailureReason.RELEASE_FAILED,
+        "Could not release the previous LocalOnlyHotspot request",
+        cause,
+    )
 
     private fun waitNanos(nanos: Long) {
         val millis = nanos / NANOS_PER_MILLISECOND
@@ -606,7 +648,8 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
     }
 
     private class StartAttempt {
-        var thread: HandlerThread? = null
+        val initialCallback = CountDownLatch(1)
+        @Volatile var releaseFailure: RuntimeException? = null
         var reservation: WifiManager.LocalOnlyHotspotReservation? = null
         var failure: IOException? = null
         var stopped = false
@@ -629,6 +672,10 @@ internal class LocalOnlyHotspotManager(context: Context) : WirelessHotspotManage
     )
 
     private companion object {
+        const val CALLBACK_DRAIN_MILLIS = 5_000L
+        val callbackHandler: Handler by lazy {
+            Handler(HandlerThread("geekplay-local-only-hotspot").apply { start() }.looper)
+        }
         const val MULTICAST_LOCK_TAG = "geekplay-local-only-hotspot-mdns"
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val WPA2_PSK_KEY_MANAGEMENT_BIT = 4

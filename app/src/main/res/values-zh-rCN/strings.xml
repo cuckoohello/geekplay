@@ -188,6 +188,7 @@
     <string name="carplay_status_mfi_ready">MFi 认证已就绪</string>
     <string name="carplay_status_waiting_wifi">请开启这台设备的 Wi-Fi</string>
     <string name="carplay_status_waiting_manual_hotspot">请开启这台设备的热点</string>
+    <string name="carplay_status_waiting_system_location">请开启这台设备的定位服务</string>
     <string name="carplay_status_waiting_bluetooth">等待开启蓝牙</string>
     <string name="carplay_status_starting_hotspot">正在启动无线热点</string>
     <string name="carplay_status_hotspot_ready">热点已就绪：%1$s，%2$s，%3$s，信道 %4$s</string>

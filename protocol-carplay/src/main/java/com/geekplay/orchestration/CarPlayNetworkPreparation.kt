@@ -1,6 +1,8 @@
 package com.geekplay.orchestration
 
 import com.geekplay.platform.android.network.HeadUnitNetworkLease
+import com.geekplay.platform.android.network.HeadUnitNetworkException
+import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -27,7 +29,12 @@ internal class CarPlayNetworkPreparation(
                 }
                 if (discard) release(acquired)
             } catch (error: Throwable) {
-                synchronized(lock) { failure = error }
+                synchronized(lock) {
+                    failure = error
+                    if (error is HeadUnitNetworkException && error.reason == HeadUnitNetworkFailureReason.RELEASE_FAILED) {
+                        releaseFailure = error
+                    }
+                }
             } finally {
                 finished.countDown()
             }

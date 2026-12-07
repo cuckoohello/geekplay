@@ -83,6 +83,7 @@ internal class CarPlaySessionEventPresenter(
             problem = failure?.failure?.toProjectionProblem(),
             requiredSetupAction = when (status) {
                 CarPlayStatus.WaitingForWifi -> HostConnectionSetupAction.OPEN_WIFI_SETTINGS
+                CarPlayStatus.WaitingForSystemLocation -> HostConnectionSetupAction.OPEN_LOCATION_SETTINGS
                 CarPlayStatus.WaitingForManualHotspot -> HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS
                 else -> null
             },
@@ -135,6 +136,7 @@ internal class CarPlaySessionEventPresenter(
             CarPlayStatus.WaitingForReenumeration,
             -> HostConnectionStep.DEVICE
             CarPlayStatus.WaitingForWifi,
+            CarPlayStatus.WaitingForSystemLocation,
             CarPlayStatus.WaitingForManualHotspot,
             CarPlayStatus.WaitingForBluetooth,
             CarPlayStatus.StartingHotspot,

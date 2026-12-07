@@ -17,6 +17,7 @@ internal class CarPlayHotspotPresenter(
         if (!wirelessEnabled) return false
         val next = when (protocolStatus) {
             CarPlayStatus.WaitingForWifi -> Status(State.WAITING_WIFI)
+            CarPlayStatus.WaitingForSystemLocation -> Status(State.WAITING_SYSTEM_LOCATION)
             CarPlayStatus.WaitingForManualHotspot -> Status(State.WAITING_MANUAL_HOTSPOT)
             CarPlayStatus.WaitingForBluetooth -> Status(State.WAITING_BLUETOOTH)
             CarPlayStatus.StartingHotspot -> Status(State.STARTING)
@@ -84,6 +85,7 @@ internal class CarPlayHotspotPresenter(
         when (state) {
             State.NOT_IN_USE -> R.string.carplay_settings_hotspot_state_not_in_use
             State.WAITING_WIFI -> R.string.carplay_settings_hotspot_state_waiting_wifi
+            State.WAITING_SYSTEM_LOCATION -> R.string.carplay_status_waiting_system_location
             State.WAITING_MANUAL_HOTSPOT -> R.string.carplay_status_waiting_manual_hotspot
             State.WAITING_BLUETOOTH ->
                 R.string.carplay_settings_hotspot_state_waiting_bluetooth
@@ -104,6 +106,7 @@ internal class CarPlayHotspotPresenter(
     private enum class State {
         NOT_IN_USE,
         WAITING_WIFI,
+        WAITING_SYSTEM_LOCATION,
         WAITING_MANUAL_HOTSPOT,
         WAITING_BLUETOOTH,
         STARTING,

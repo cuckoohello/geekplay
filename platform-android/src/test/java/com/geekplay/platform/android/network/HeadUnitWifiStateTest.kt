@@ -3,6 +3,7 @@ package com.geekplay.platform.android.network
 import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -19,7 +20,7 @@ class HeadUnitWifiStateTest {
     fun wifiSignalIsOnlyDeliveredWhileWaitingAndOnlyDirectRequiresWifiOn() {
         val app = RuntimeEnvironment.getApplication()
         val wifi = app.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val adapter = AndroidHeadUnitNetworkAdapter(app, hasManualHotspot = { true })
+        val adapter = AndroidHeadUnitNetworkAdapter(app, hasManualHotspot = { true }, locationEnabled = { true })
         shadowOf(wifi).setWifiState(WifiManager.WIFI_STATE_DISABLED)
         assertEquals(HeadUnitNetworkReadiness.WIFI_DISABLED, adapter.readiness(HeadUnitNetworkMode.WIFI_DIRECT))
         assertEquals(HeadUnitNetworkReadiness.READY, adapter.readiness(HeadUnitNetworkMode.MANUAL_HOTSPOT))
@@ -36,6 +37,18 @@ class HeadUnitWifiStateTest {
         app.sendBroadcast(Intent(WifiManager.WIFI_STATE_CHANGED_ACTION))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf(HeadUnitNetworkReadiness.READY), states)
+    }
+
+    @Test
+    fun localOnlyHotspotChecksSystemLocationBeforeAndroid33() {
+        val app = RuntimeEnvironment.getApplication()
+        var location = false
+        val adapter = AndroidHeadUnitNetworkAdapter(app, hasManualHotspot = { true }, locationEnabled = { location })
+        val expected = if (Build.VERSION.SDK_INT < 33) HeadUnitNetworkReadiness.LOCATION_DISABLED else HeadUnitNetworkReadiness.READY
+        assertEquals(expected, adapter.readiness(HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT))
+        assertEquals(HeadUnitNetworkReadiness.READY, adapter.readiness(HeadUnitNetworkMode.MANUAL_HOTSPOT))
+        location = true
+        assertEquals(HeadUnitNetworkReadiness.READY, adapter.readiness(HeadUnitNetworkMode.LOCAL_ONLY_HOTSPOT))
     }
 
     @Test

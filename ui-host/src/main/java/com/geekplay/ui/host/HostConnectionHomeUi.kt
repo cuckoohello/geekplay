@@ -149,7 +149,7 @@ class HostConnectionHomeUi(
         text = diagnosticsLabel
         visibility = View.GONE
     }
-    private val continueAfterHotspot = actionButton(primary = false) { onRetryConnection() }.apply {
+    private val continueAfterSetup = actionButton(primary = false) { onRetryConnection() }.apply {
         text = context.getString(R.string.host_ui_hotspot_continue)
         contentDescription = text
         visibility = View.GONE
@@ -228,7 +228,7 @@ class HostConnectionHomeUi(
         idleButtons.addView(pairButton, buttonLayout())
         idleButtons.addView(primaryButton, buttonLayout())
         sessionActions.addView(failureDiagnostics, buttonLayout())
-        sessionActions.addView(continueAfterHotspot, buttonLayout())
+        sessionActions.addView(continueAfterSetup, buttonLayout())
         sessionActions.addView(disconnectButton, buttonLayout())
         view.addView(content, matchParent())
         updateLayout(context.resources.displayMetrics.widthPixels, context.resources.displayMetrics.heightPixels)
@@ -257,7 +257,7 @@ class HostConnectionHomeUi(
         }
         toolbar.visibility = visible(displayRecovery == null)
         displayProgress.visibility = visible(displayRecovery != null && displayRecovery != HostDisplayRecoveryStage.FAILED)
-        continueAfterHotspot.visibility = visible(pendingSetup == HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS)
+        continueAfterSetup.visibility = visible(pendingSetup?.requiresConfirmation == true)
         failureDiagnostics.visibility = visible(onOpenHeadUnitCheck != null && phase == HostConnectionPhase.FAILED && !showToolbarDiagnostics)
         updateButton.text = context.getString(if (state.appUpdate.status in setOf(
             HostAppUpdateStatus.READY_TO_INSTALL, HostAppUpdateStatus.INSTALL_PERMISSION_REQUIRED,
@@ -597,7 +597,7 @@ class HostConnectionHomeUi(
         sessionActionWidth = minOf(actionWidth, ((width - horizontal * 2 - context.dp(16)) / 2).coerceAtLeast(1))
         actionHeight = context.dp((widthDp * .043f).roundToInt().coerceIn(44, 72))
         sessionActions.minimumHeight = actionHeight
-        listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterHotspot).forEach {
+        listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterSetup).forEach {
             it.textSize = (widthDp * .016f).coerceIn(15f, 28f)
             it.minimumHeight = actionHeight
         }
@@ -662,7 +662,7 @@ class HostConnectionHomeUi(
         diagnosticsEntry.setOnClickListener(null)
         diagnosticsIcon.setOnClickListener(null)
         failureDiagnostics.setOnClickListener(null)
-        continueAfterHotspot.setOnClickListener(null)
+        continueAfterSetup.setOnClickListener(null)
         primaryButton.setOnClickListener(null)
         disconnectButton.setOnClickListener(null)
         pairButton.setOnClickListener(null)

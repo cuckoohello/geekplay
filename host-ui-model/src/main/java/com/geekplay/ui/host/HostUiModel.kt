@@ -108,6 +108,10 @@ enum class HostConnectionSetupAction {
     OPEN_BLUETOOTH_SETTINGS,
     OPEN_WIFI_SETTINGS,
     OPEN_HOTSPOT_SETTINGS,
+    OPEN_LOCATION_SETTINGS;
+
+    val requiresConfirmation: Boolean
+        get() = this == OPEN_HOTSPOT_SETTINGS || this == OPEN_LOCATION_SETTINGS
 }
 
 data class HostConnectionCapability(
@@ -473,6 +477,7 @@ sealed interface HostMaintenanceCommand : HostUiCommand {
     data object OpenBluetoothSettings : HostMaintenanceCommand
     data object OpenWifiSettings : HostMaintenanceCommand
     data object OpenHotspotSettings : HostMaintenanceCommand
+    data object OpenLocationSettings : HostMaintenanceCommand
 
     data object OpenApplicationSettings : HostMaintenanceCommand
     data object EnableMicrophone : HostMaintenanceCommand

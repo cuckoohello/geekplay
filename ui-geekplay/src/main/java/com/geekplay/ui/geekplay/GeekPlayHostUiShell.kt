@@ -92,6 +92,8 @@ class GeekPlayHostUiShell(
                     callbacks.commands.maintenance(HostMaintenanceCommand.OpenWifiSettings)
                 HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS ->
                     callbacks.commands.maintenance(HostMaintenanceCommand.OpenHotspotSettings)
+                HostConnectionSetupAction.OPEN_LOCATION_SETTINGS ->
+                    callbacks.commands.maintenance(HostMaintenanceCommand.OpenLocationSettings)
             }
         },
     ) },

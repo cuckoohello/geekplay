@@ -58,7 +58,13 @@ class RetainedHeadUnitNetworkOwner internal constructor(
             }
             releaseRetained()
         }
-        return Borrowed(request, adapter.acquire(request, deadline)).also { active = it }
+        val physical = try {
+            adapter.acquire(request, deadline)
+        } catch (error: HeadUnitNetworkException) {
+            if (error.reason == HeadUnitNetworkFailureReason.RELEASE_FAILED) releaseFailure = error
+            throw error
+        }
+        return Borrowed(request, physical).also { active = it }
     }
 
     /** Invalidates the controller's handle. No listener, media or protocol session is retained. */

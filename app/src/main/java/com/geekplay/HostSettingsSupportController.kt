@@ -242,6 +242,8 @@ internal class HostSettingsSupportController(
                     onExternalActivityFailure,
                 )
             HostMaintenanceCommand.OpenWifiSettings -> openWifiSettings(onExternalActivityFailure)
+            HostMaintenanceCommand.OpenLocationSettings ->
+                openActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), onExternalActivityFailure, inCurrentTask = true)
             HostMaintenanceCommand.OpenHotspotSettings -> {
                 openActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS), inCurrentTask = true, onFailure = { error ->
                     if (error is ActivityNotFoundException) {

@@ -1354,8 +1354,8 @@ internal class CarPlayProtocolCoordinator(
     private fun retryConnection() {
         val state = connectionPresenter.state
         val retryDisplay = activity.hostStore.displayRecoveryFailed
-        val checkingHotspot = state.requiredSetupAction == com.geekplay.ui.host.HostConnectionSetupAction.OPEN_HOTSPOT_SETTINGS
-        if ((!state.retryAvailable && !checkingHotspot && !retryDisplay) || menuOpen || sessionController.stopping ||
+        val checkingSetup = state.requiredSetupAction?.requiresConfirmation == true
+        if ((!state.retryAvailable && !checkingSetup && !retryDisplay) || menuOpen || sessionController.stopping ||
             !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
         ) {
             return

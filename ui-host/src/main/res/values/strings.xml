@@ -225,6 +225,8 @@
     <string name="host_ui_open_wifi_settings">Open Wi-Fi settings</string>
     <string name="host_ui_wifi_direct_prerequisite_help">The connection resumes when Wi-Fi is on. No router is needed.</string>
     <string name="host_ui_open_hotspot_settings">Open hotspot settings</string>
+    <string name="host_ui_open_location_settings">Open location settings</string>
+    <string name="host_ui_local_hotspot_location_help">This Android version requires system location services to start a local-only hotspot. You can leave location sharing off in GeekPlay.</string>
     <string name="host_ui_manual_hotspot_prerequisite_help">No usable hotspot was found. Turn it on in system hotspot and tethering settings, then return to continue.</string>
     <string name="host_ui_attention_help">Review the status above. Automatic recovery remains active in the background.</string>
     <string name="host_ui_manual_retry_help">Complete the action above, then retry the connection.</string>
