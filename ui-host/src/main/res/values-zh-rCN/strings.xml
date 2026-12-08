@@ -162,6 +162,9 @@
     <string name="host_settings_about_tagline">面向 Android 车机的手机投屏。</string>
     <string name="host_settings_usage_statistics">共享使用统计</string>
     <string name="host_settings_usage_statistics_note">帮助改进车机兼容性和投屏体验。</string>
+    <string name="host_settings_feedback_contact">问题反馈</string>
+    <string name="host_settings_feedback_copy">复制</string>
+    <string name="host_settings_feedback_copied">已复制邮箱</string>
     <string name="host_settings_about_body">%1$s 为车机提供手机投屏。</string>
     <string name="host_settings_acknowledgements">鸣谢与许可证</string>
     <string name="host_settings_acknowledgements_view">查看鸣谢与许可证及使用统计设置</string>
@@ -504,7 +507,7 @@
     <string name="host_report_collapse_log">收起</string>
     <string name="host_report_submit">提交报告</string>
     <string name="host_report_sending">提交中…</string>
-    <string name="host_report_failed">提交失败。可重试，或返回导出日志。</string>
+    <string name="host_report_failed">提交失败。可重试，或返回导出日志，发送到 %1$s。</string>
     <string name="host_report_sent">报告已提交</string>
     <string name="host_report_number">报告编号：%1$s</string>
     <string name="host_check_close">关闭</string>

@@ -162,6 +162,10 @@
     <string name="host_settings_about_tagline">Phone projection for Android head units.</string>
     <string name="host_settings_usage_statistics">Share usage statistics</string>
     <string name="host_settings_usage_statistics_note">Help improve head-unit compatibility and projection.</string>
+    <string name="host_feedback_email" translatable="false">feedback@889121.xyz</string>
+    <string name="host_settings_feedback_contact">Feedback</string>
+    <string name="host_settings_feedback_copy">Copy</string>
+    <string name="host_settings_feedback_copied">Email address copied</string>
     <string name="host_settings_about_body">%1$s provides phone projection on the head unit.</string>
     <string name="host_settings_acknowledgements">Acknowledgements and licenses</string>
     <string name="host_settings_acknowledgements_view">View acknowledgements, licenses, and usage statistics settings</string>
@@ -504,7 +508,7 @@
     <string name="host_report_collapse_log">Hide</string>
     <string name="host_report_submit">Submit report</string>
     <string name="host_report_sending">Submitting…</string>
-    <string name="host_report_failed">Could not submit the report. Retry or go back to export the logs.</string>
+    <string name="host_report_failed">Could not submit the report. Retry, or go back to export the logs and send them to %1$s.</string>
     <string name="host_report_sent">Report submitted</string>
     <string name="host_report_number">Report number: %1$s</string>
     <string name="host_check_close">Close</string>

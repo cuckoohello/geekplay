@@ -1606,9 +1606,37 @@ class HostSettingsPages(
                         contentDescription = context.getString(R.string.host_settings_acknowledgements_view)
                     },
                 ))
+                val feedbackAddress = context.getString(R.string.host_feedback_email)
+                addView(controls.settingRow(
+                    label = context.getString(R.string.host_settings_feedback_contact),
+                    description = feedbackAddress,
+                    control = controls.action(
+                        context.getString(R.string.host_settings_feedback_copy),
+                        onClick = { copyFeedbackAddress(feedbackAddress) },
+                    ),
+                ))
             },
         )
         if (includeExit) addExit(parent)
+    }
+
+    /** Head units usually have no mail client, so the address is copied instead of opened. */
+    private fun copyFeedbackAddress(address: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        clipboard?.setPrimaryClip(
+            android.content.ClipData.newPlainText(
+                context.getString(R.string.host_settings_feedback_contact),
+                address,
+            ),
+        )
+        // Android 13 and later shows its own copy confirmation.
+        if (Build.VERSION.SDK_INT < 33) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.host_settings_feedback_copied),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     private fun showLicenseDialog() {

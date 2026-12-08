@@ -106,7 +106,11 @@ fun showHostDiagnosticReport(
         }, row(top = 6))
         if (logPreview != null) addView(logPreview, row(top = 6).apply { height = context.dp(132) })
 
-        val error = controls.text(strings.getString(R.string.host_report_failed), 14f, palette.danger).apply {
+        val error = controls.text(
+            strings.getString(R.string.host_report_failed, strings.getString(R.string.host_feedback_email)),
+            14f,
+            palette.danger,
+        ).apply {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
