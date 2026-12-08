@@ -39,6 +39,12 @@ private val CarLifeAudioConfig.androidEncoding: Int
         )
     }
 
+internal fun CarLifeAudioConfig.outputChannelCount(downmixToMono: Boolean): Int =
+    if (downmixToMono && channelCount == 2) 1 else channelCount
+
+internal fun CarLifeAudioConfig.outputBytesPerFrame(downmixToMono: Boolean): Int =
+    bytesPerFrame / channelCount * outputChannelCount(downmixToMono)
+
 private val CarLifeAudioConfig.bytesPerFrame: Int
     get() = channelCount * when (androidEncoding) {
         AudioFormat.ENCODING_PCM_8BIT -> 1
@@ -50,10 +56,10 @@ internal fun carLifeAudioPrebufferBytes(
     config: CarLifeAudioConfig,
     trackBufferBytes: Int,
     durationMs: Int = AUDIO_PREBUFFER_MILLIS.toInt(),
+    frameBytes: Int = config.bytesPerFrame,
 ): Int {
     require(trackBufferBytes > 0)
     require(durationMs > 0)
-    val frameBytes = config.bytesPerFrame
     val target =
         config.sampleRate.toLong() * frameBytes * durationMs / 1_000L
     val bounded = minOf(target, trackBufferBytes.toLong() * 3L / 4L)
@@ -67,10 +73,11 @@ internal fun carLifeAudioTrackBufferBytes(
     config: CarLifeAudioConfig,
     minimumBufferBytes: Int,
     durationMs: Int,
+    frameBytes: Int = config.bytesPerFrame,
 ): Int {
     require(minimumBufferBytes > 0)
     require(durationMs > 0)
-    val target = config.sampleRate.toLong() * config.bytesPerFrame * durationMs / 1_000L
+    val target = config.sampleRate.toLong() * frameBytes * durationMs / 1_000L
     val capacityForPrebuffer = (target * 4L + 2L) / 3L
     return maxOf(
         minimumBufferBytes.toLong() * 2L,
@@ -284,7 +291,7 @@ internal class AndroidCarLifeAudioRenderer(
 
     @Synchronized
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings) {
-        require(audioOutputs.hasSameChannels(settings)) { "Audio route changes need a new renderer" }
+        require(audioOutputs.hasSameOutputFormat(settings)) { "Audio route changes need a new renderer" }
         audioOutputs = settings
         outputs[CarLifeAudioStream.TTS]?.updateFocus(resolvedNavigationPlan(navigationAudioOutputPlan).focusGain?.platformValue)
         outputs[CarLifeAudioStream.VOICE_RECOGNITION]?.updateFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT.takeIf { settings.assistant.requestFocus })
@@ -305,13 +312,18 @@ internal class AndroidCarLifeAudioRenderer(
             },
             focusGain = carLifeAudioFocusGain(stream, resolvedNavigationPlan(navigationAudioOutputPlan), audioOutputs.assistant.requestFocus),
             config = config,
+            downmixRequested = audioOutputs.downmixToMono,
             prebufferDurationMs =
                 if (stream == CarLifeAudioStream.MEDIA) {
                     mainMediaAudioBufferDurationMs
                 } else {
                     AUDIO_PREBUFFER_MILLIS.toInt()
                 },
-            metrics = if (stream == CarLifeAudioStream.MEDIA) AudioTrackMetrics(config.sampleRate, config.bytesPerFrame) else null,
+            metrics = if (stream == CarLifeAudioStream.MEDIA) {
+                AudioTrackMetrics(config.sampleRate, config.outputBytesPerFrame(downmixToMono = audioOutputs.downmixToMono))
+            } else {
+                null
+            },
             monitor = if (stream == CarLifeAudioStream.MEDIA) mediaMetricsMonitor else null,
         )
         outputs.put(stream, output)?.close()
@@ -345,6 +357,7 @@ internal class AndroidCarLifeAudioRenderer(
         private val streamType: Int,
         private var focusGain: Int?,
         config: CarLifeAudioConfig,
+        downmixRequested: Boolean,
         prebufferDurationMs: Int,
         private val metrics: AudioTrackMetrics?,
         monitor: MediaMetricsMonitor?,
@@ -361,6 +374,11 @@ internal class AndroidCarLifeAudioRenderer(
         private val track: AudioTrack
         private val trackBufferBytes: Int
         private val prebufferBytes: Int
+        private val downmixToMono = downmixRequested && config.channelCount == 2
+        private val outputBytesPerFrame = config.outputBytesPerFrame(downmixToMono)
+        private val inputBytesPerFrame = config.bytesPerFrame
+        private val inputIsPcm16 = config.androidEncoding == AudioFormat.ENCODING_PCM_16BIT
+        private var downmixCarry = ByteArray(0)
         private val queue: CarLifePcmQueue
         private val droppedChunks = AtomicInteger()
         private val worker: Thread
@@ -377,7 +395,7 @@ internal class AndroidCarLifeAudioRenderer(
         }
 
         init {
-            val channelMask = if (config.channelCount == 1) {
+            val channelMask = if (config.outputChannelCount(downmixToMono) == 1) {
                 AudioFormat.CHANNEL_OUT_MONO
             } else {
                 AudioFormat.CHANNEL_OUT_STEREO
@@ -395,6 +413,7 @@ internal class AndroidCarLifeAudioRenderer(
                 config = config,
                 minimumBufferBytes = minimum,
                 durationMs = prebufferDurationMs,
+                frameBytes = outputBytesPerFrame,
             )
             track = AudioTrack(
                 streamType,
@@ -410,7 +429,7 @@ internal class AndroidCarLifeAudioRenderer(
             trackBufferBytes =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     runCatching {
-                        track.bufferSizeInFrames * config.bytesPerFrame
+                        track.bufferSizeInFrames * outputBytesPerFrame
                     }.getOrDefault(requestedTrackBufferBytes)
                 } else {
                     requestedTrackBufferBytes
@@ -419,6 +438,7 @@ internal class AndroidCarLifeAudioRenderer(
                 config = config,
                 trackBufferBytes = trackBufferBytes,
                 durationMs = prebufferDurationMs,
+                frameBytes = outputBytesPerFrame,
             )
             queue = CarLifePcmQueue(
                 maximumChunks = MAX_QUEUED_CHUNKS,
@@ -435,7 +455,7 @@ internal class AndroidCarLifeAudioRenderer(
 
         fun submit(pcm: ByteArray) {
             observed = true
-            val dropped = queue.submit(pcm)
+            val dropped = queue.submit(if (downmixToMono) downmix(pcm) else pcm)
             if (dropped > 0) {
                 val total = droppedChunks.addAndGet(dropped)
                 if (total == dropped || total / DROP_LOG_INTERVAL !=
@@ -458,6 +478,40 @@ internal class AndroidCarLifeAudioRenderer(
             paused.set(false)
             if (playbackReady.get()) runCatching { track.play() }
         }
+
+        /** Averages interleaved stereo into mono; a trailing partial frame is carried to the next chunk. */
+        private fun downmix(pcm: ByteArray): ByteArray {
+            val input = if (downmixCarry.isEmpty()) {
+                pcm
+            } else {
+                ByteArray(downmixCarry.size + pcm.size).also {
+                    downmixCarry.copyInto(it)
+                    pcm.copyInto(it, downmixCarry.size)
+                }
+            }
+            downmixCarry = ByteArray(0)
+            val frameBytes = inputBytesPerFrame
+            val frames = input.size / frameBytes
+            val consumed = frames * frameBytes
+            if (consumed < input.size) downmixCarry = input.copyOfRange(consumed, input.size)
+            val output = ByteArray(frames * outputBytesPerFrame)
+            val wide = inputIsPcm16
+            for (frame in 0 until frames) {
+                val source = frame * frameBytes
+                val target = frame * outputBytesPerFrame
+                if (wide) {
+                    val mixed = (pcm16(input, source) + pcm16(input, source + 2)) / 2
+                    output[target] = mixed.toByte()
+                    output[target + 1] = (mixed shr 8).toByte()
+                } else {
+                    output[target] = (((input[source].toInt() and 0xff) + (input[source + 1].toInt() and 0xff)) / 2).toByte()
+                }
+            }
+            return output
+        }
+
+        private fun pcm16(bytes: ByteArray, offset: Int): Int =
+            (bytes[offset].toInt() and 0xff) or (bytes[offset + 1].toInt() shl 8)
 
         override fun close() {
             if (!running.compareAndSet(true, false)) return

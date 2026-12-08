@@ -27,12 +27,12 @@ fun evaluateSettingsChange(
                 before.location != after.location ||
                 before.performance != after.performance ||
                 before.audio.microphoneGainPercent != after.audio.microphoneGainPercent ||
-                !before.audio.outputs.hasSameChannels(after.audio.outputs) ||
+                !before.audio.outputs.hasSameOutputFormat(after.audio.outputs) ||
                 previousMode != nextMode ||
                 nextMode == WirelessHotspotMode.HEAD_UNIT_HOTSPOT && before.manualHotspot != after.manualHotspot ||
                 after.projection.selectedProtocol in changedProtocolSettings,
         updateNavigationAudio = before.audio.navigationAudioPolicy != after.audio.navigationAudioPolicy,
-        updateAudioFocus = before.audio.outputs != after.audio.outputs && before.audio.outputs.hasSameChannels(after.audio.outputs),
+        updateAudioFocus = before.audio.outputs != after.audio.outputs && before.audio.outputs.hasSameOutputFormat(after.audio.outputs),
     )
 }
 

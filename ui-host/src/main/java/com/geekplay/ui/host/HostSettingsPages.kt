@@ -45,6 +45,7 @@ enum class HostSettingsDynamicView {
     NAVIGATION_DUCKING,
     NAVIGATION_DUCKING_DESCRIPTION,
     NAVIGATION_MIXING_READBACK,
+    AUDIO_DOWNMIX,
     HUD_ENABLED,
     MEDIA_METRICS,
     DEBUG_LOGS,
@@ -1333,6 +1334,22 @@ class HostSettingsPages(
                     }.apply { tag = AudioFocusTag(role) })
                 }
             }
+            addView(
+                controls.toggle(
+                    context.getString(R.string.host_audio_downmix),
+                    context.getString(R.string.host_audio_downmix_note),
+                    state().draft.audio.outputs.downmixToMono,
+                ) { enabled ->
+                    onAudioChanged(
+                        state().draft.audio.copy(
+                            outputs = state().draft.audio.outputs.copy(downmixToMono = enabled),
+                        ),
+                    )
+                }.apply {
+                    tag = HostSettingsDynamicView.AUDIO_DOWNMIX
+                    if (connectionSelectionLocked()) disableSettingControls()
+                },
+            )
             addView(controls.text(context.getString(R.string.host_audio_focus_duck_dependency), controls.metrics.noteSizeSp, controls.palette.secondaryText))
         })
     }

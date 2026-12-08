@@ -114,6 +114,7 @@ internal data class HeadUnitProfileSchema(
         val navigation: AudioRoute = AudioRoute(requestFocus = true),
         val assistant: AudioRoute = AudioRoute(),
         val phone: AudioRoute = AudioRoute(),
+        val downmixToMono: Boolean = false,
     )
 
     data class AudioRoute(val channel: Int? = null, val requestFocus: Boolean = false)
@@ -362,7 +363,7 @@ internal object HeadUnitProfileSchemaParser {
 
     private fun parseAudio(value: JsonValue, path: String): HeadUnitProfileSchema.Audio {
         val node = value.objectValue(path)
-        node.requireOnly(path, "media", "navigation", "assistant", "phone")
+        node.requireOnly(path, "media", "navigation", "assistant", "phone", "downmixToMono")
         fun route(name: String, focusDefault: Boolean): HeadUnitProfileSchema.AudioRoute {
             val fields = node[name]?.objectValue("$path.$name") ?: emptyMap()
             fields.requireOnly("$path.$name", "channel", "requestFocus")
@@ -376,7 +377,13 @@ internal object HeadUnitProfileSchemaParser {
                 if (it !in 0..19) throw GradleException("$path.media.channel must be in 0..19")
             }
         }
-        return HeadUnitProfileSchema.Audio(media, route("navigation", true), route("assistant", false), route("phone", false))
+        return HeadUnitProfileSchema.Audio(
+            media = media,
+            navigation = route("navigation", true),
+            assistant = route("assistant", false),
+            phone = route("phone", false),
+            downmixToMono = node.optionalBoolean("downmixToMono", path) ?: false,
+        )
     }
 
     private fun parseDisplay(
@@ -647,7 +654,7 @@ internal object HeadUnitProfileSchemaParser {
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
 
-    private const val CURRENT_SCHEMA_VERSION = 6
+    private const val CURRENT_SCHEMA_VERSION = 7
     private val ID = Regex("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?")
     private val PROFILE_ID = Regex("[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?")
     private val ORIENTATIONS = setOf("ADAPTIVE", "FIXED_LANDSCAPE", "FIXED_PORTRAIT")
@@ -884,6 +891,9 @@ internal object HeadUnitProfileKotlinGenerator {
             appendLine("${indent}            media = ${audio.media},")
             listOf("navigation" to audio.navigation, "assistant" to audio.assistant, "phone" to audio.phone).forEach { (role, route) ->
                 appendLine("${indent}            $role = AudioOutputRoute(channel = ${route.channel}, requestFocus = ${route.requestFocus}),")
+            }
+            if (audio.downmixToMono) {
+                appendLine("${indent}            downmixToMono = true,")
             }
             appendLine("${indent}        ),")
             appendLine("${indent}    ),")

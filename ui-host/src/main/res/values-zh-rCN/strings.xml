@@ -457,6 +457,8 @@
     <string name="host_audio_focus_role">%1$s音频焦点</string>
     <string name="host_audio_focus_navigation_note">允许按当前车机的导航混音策略申请焦点</string>
     <string name="host_audio_focus_speech_note">音频活动期间申请临时焦点，结束时释放</string>
+    <string name="host_audio_downmix">单声道输出</string>
+    <string name="host_audio_downmix_note">把左右声道混合成一个单声道输出；适用于只输出左声道的车机，例如 E01。</string>
     <string name="host_audio_focus_duck_dependency">关闭导航焦点后，压低音乐可能不生效；标准 Android 依赖压低焦点，原车平台使用自己的混音开关</string>
     <string name="host_settings_microphone_gain">麦克风增益</string>
     <string name="host_settings_microphone_test">测试麦克风</string>

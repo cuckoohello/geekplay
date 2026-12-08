@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "manufacturers": [
     {
       "id": "geely",
@@ -76,7 +76,8 @@
           "assistant": {
             "channel": 9,
             "requestFocus": true
-          }
+          },
+          "downmixToMono": true
         },
         "capabilities": [
           "PLATFORM_VOICE_INPUT_SOURCE",

@@ -25,6 +25,7 @@ class ShippedHeadUnitProfilesTest {
         assertTrue(profile.declaredCapabilities.isEmpty())
         assertNull(profile.video.hevcEnabledByDefault)
         assertNull(profile.audio.media)
+        assertEquals(false, profile.audio.downmixToMono)
     }
 
     @Test
@@ -81,6 +82,7 @@ class ShippedHeadUnitProfilesTest {
         assertTrue(profile.audio.assistant.requestFocus)
         assertEquals(10, profile.audio.navigation.channel)
         assertEquals(true, profile.audio.navigation.requestFocus)
+        assertTrue(profile.audio.downmixToMono)
         assertTrue(HeadUnitCapability.HUD_NAVIGATION in profile.declaredCapabilities)
         assertTrue(HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE in profile.declaredCapabilities)
         assertTrue(profile.vehicle != null)

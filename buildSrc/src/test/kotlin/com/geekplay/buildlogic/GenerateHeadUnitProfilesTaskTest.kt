@@ -75,7 +75,7 @@ class GenerateHeadUnitProfilesTaskTest {
             schema = schema,
         )
 
-        assertEquals(6, schema.schemaVersion)
+        assertEquals(7, schema.schemaVersion)
         assertEquals("maker", schema.manufacturers.single().id)
         assertTrue(generated.contains("internal object GeneratedProfiles"))
         assertTrue(generated.contains("HeadUnitProfileId(\"maker.model.firmware\")"))
@@ -136,8 +136,8 @@ class GenerateHeadUnitProfilesTaskTest {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(
                 VALID_SCHEMA.replace(
-                    "\"schemaVersion\": 6,",
-                    "\"schemaVersion\": 6, \"unexpectedAlias\": true,",
+                    "\"schemaVersion\": 7,",
+                    "\"schemaVersion\": 7, \"unexpectedAlias\": true,",
                 ),
             )
         }
@@ -248,7 +248,7 @@ class GenerateHeadUnitProfilesTaskTest {
 
         val VALID_SCHEMA = """
             {
-              "schemaVersion": 6,
+              "schemaVersion": 7,
               "manufacturers": [
                 {
                   "id": "maker",

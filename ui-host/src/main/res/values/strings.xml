@@ -457,6 +457,8 @@
     <string name="host_audio_focus_role">%1$s audio focus</string>
     <string name="host_audio_focus_navigation_note">Allow focus requests according to this head unit\'s navigation mixing policy.</string>
     <string name="host_audio_focus_speech_note">Request temporary focus while this audio stream is active; release it when the stream ends.</string>
+    <string name="host_audio_downmix">Mono output</string>
+    <string name="host_audio_downmix_note">Mix left and right into one mono track. Use it when the head unit only outputs the left channel, for example E01.</string>
     <string name="host_audio_focus_duck_dependency">Without navigation focus, volume ducking may not take effect. Standard Android needs ducking focus; OEM head units use their own mixing controls.</string>
     <string name="host_settings_microphone_gain">Microphone gain</string>
     <string name="host_settings_microphone_test">Test microphone</string>

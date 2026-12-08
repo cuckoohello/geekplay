@@ -12,6 +12,7 @@ object AudioOutputSettingsCodec {
     val schema = SettingsSchema.ObjectValue(mapOf(
         "media" to SettingsSchema.ObjectValue(mapOf("channel" to channel)),
         "navigation" to route, "assistant" to route, "phone" to route,
+        "downmixToMono" to SettingsSchema.BooleanValue,
     ))
 
     fun decode(values: Map<String, *>, defaults: AudioOutputSettings): AudioOutputSettings {
@@ -31,13 +32,17 @@ object AudioOutputSettingsCodec {
             navigation = speech("navigation", defaults.navigation),
             assistant = speech("assistant", defaults.assistant),
             phone = speech("phone", defaults.phone),
+            downmixToMono = accepted["downmixToMono"] as? Boolean ?: defaults.downmixToMono,
         )
     }
 
-    fun encode(value: AudioOutputSettings): Map<String, Any> = AudioOutputRole.entries.associate { role ->
-        role.name.lowercase(java.util.Locale.ROOT) to buildMap<String, Any> {
-            value[role]?.let { put("channel", it) }
-            if (role != AudioOutputRole.MEDIA) put("requestFocus", value.requestsFocus(role))
+    fun encode(value: AudioOutputSettings): Map<String, Any> = buildMap {
+        AudioOutputRole.entries.forEach { role ->
+            put(role.name.lowercase(java.util.Locale.ROOT), buildMap<String, Any> {
+                value[role]?.let { put("channel", it) }
+                if (role != AudioOutputRole.MEDIA) put("requestFocus", value.requestsFocus(role))
+            })
         }
+        put("downmixToMono", value.downmixToMono)
     }
 }

@@ -402,6 +402,7 @@ class AndroidMediaSink(
                 else -> null
             },
             advancedAudioChannelMapping = advancedAudioChannelMapping,
+            downmixToMono = audioOutputs.downmixToMono,
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
             mediaMetricsMonitor = mediaMetricsMonitor,
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
@@ -422,7 +423,7 @@ class AndroidMediaSink(
 
     @Synchronized
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings) {
-        require(audioOutputs.hasSameChannels(settings)) { "Audio route changes need a new renderer" }
+        require(audioOutputs.hasSameOutputFormat(settings)) { "Audio route changes need a new renderer" }
         audioOutputs = settings
         speechFocus.update(settings)
         updateNavigationFocus()
@@ -1385,6 +1386,7 @@ private class AudioRenderer(
     val role: AudioStreamRole,
     private val legacyStreamType: Int?,
     private val advancedAudioChannelMapping: Boolean,
+    private val downmixToMono: Boolean,
     private val mainMediaAudioBufferDurationMs: Int,
     mediaMetricsMonitor: MediaMetricsMonitor?,
     diagnosticLoggingEnabled: Boolean,
@@ -1427,7 +1429,13 @@ private class AudioRenderer(
     private var inputDropped = 0
     private var outputBuffers = 0
     private var firstPcmLogged = false
-    private val frameBytes = if (format.channels >= 2) 4 else 2
+    private val outputChannelCount = when {
+        format.channels < 2 -> 1
+        downmixToMono -> 1
+        else -> 2
+    }
+    private val frameBytes = outputChannelCount * BYTES_PER_PCM_16_SAMPLE
+    private var monoDownmixScratch = ByteArray(0)
     private val bufferedMainMedia = role == AudioStreamRole.MAIN_MEDIA
     private var bufferProgress = AudioBufferProgress(frameBytes)
     private var underrunsAtPlaybackStart = 0
@@ -1654,7 +1662,7 @@ private class AudioRenderer(
 
     private fun createTrack() {
         val encoding = AndroidAudioFormat.ENCODING_PCM_16BIT
-        val trackChannelCount = if (format.channels >= 2) 2 else 1
+        val trackChannelCount = outputChannelCount
         val channelMask = if (trackChannelCount == 2) AndroidAudioFormat.CHANNEL_OUT_STEREO
         else AndroidAudioFormat.CHANNEL_OUT_MONO
         val minBuffer = AudioTrack.getMinBufferSize(format.sampleRate, channelMask, encoding)
@@ -1698,6 +1706,7 @@ private class AudioRenderer(
                 "audioType=${format.audioType} " +
                 "codec=${format.codec} " +
                 "rate=${format.sampleRate} channels=${format.channels} " +
+                "outputChannels=$trackChannelCount downmixToMono=$downmixToMono " +
                 "bufferBytes=$bufferBytes" +
                 if (bufferedMainMedia) {
                     " startBytes=$startThresholdBytes" +
@@ -1729,6 +1738,13 @@ private class AudioRenderer(
         } else {
             AudioTrack(attributes, audioFormat, bufferBytes, AudioTrack.MODE_STREAM, 0)
         }
+    }
+
+    private fun monoDownmix(source: ByteBuffer): ByteBuffer {
+        val needed = Pcm16MonoDownmix.outputBytes(source.remaining())
+        if (monoDownmixScratch.size < needed) monoDownmixScratch = ByteArray(needed)
+        Pcm16MonoDownmix.convert(source, monoDownmixScratch, needed)
+        return ByteBuffer.wrap(monoDownmixScratch, 0, needed)
     }
 
     private fun aacAudioSpecificConfig(): ByteArray {
@@ -1940,11 +1956,10 @@ private class AudioRenderer(
 
     private fun writePcm(source: ByteBuffer) {
         val track = track ?: return
-        var data = if (!fadeApplied) {
+        var data = if (downmixToMono && format.channels >= 2) monoDownmix(source) else source
+        if (!fadeApplied) {
             fadeApplied = true
-            Pcm16Buffer.fadeIn(source, maxOf(1, format.sampleRate / 100))
-        } else {
-            source
+            data = Pcm16Buffer.fadeIn(data, maxOf(1, format.sampleRate / 100))
         }
         val length = data.remaining()
         if (bufferedMainMedia && length > 0) {

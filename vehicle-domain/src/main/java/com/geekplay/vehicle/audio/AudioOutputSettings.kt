@@ -15,6 +15,11 @@ data class AudioOutputSettings(
     val navigation: AudioOutputRoute = AudioOutputRoute(requestFocus = true),
     val assistant: AudioOutputRoute = AudioOutputRoute(),
     val phone: AudioOutputRoute = AudioOutputRoute(),
+    /**
+     * Averages left and right into one mono track. Required on head units whose Codec output only
+     * carries the left channel, so right-channel speech and media content stay audible.
+     */
+    val downmixToMono: Boolean = false,
 ) {
     init { require(media == null || media in MIN_AUDIO_OUTPUT_CHANNEL..MAX_AUDIO_OUTPUT_CHANNEL) }
 
@@ -47,4 +52,8 @@ data class AudioOutputSettings(
     }
 
     fun hasSameChannels(other: AudioOutputSettings): Boolean = AudioOutputRole.entries.all { this[it] == other[it] }
+
+    /** Mono downmix changes the AudioTrack format, so it needs the same restart as a channel change. */
+    fun hasSameOutputFormat(other: AudioOutputSettings): Boolean =
+        hasSameChannels(other) && downmixToMono == other.downmixToMono
 }

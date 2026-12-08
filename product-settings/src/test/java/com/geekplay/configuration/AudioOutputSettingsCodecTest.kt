@@ -36,6 +36,28 @@ class AudioOutputSettingsCodecTest {
     }
 
     @Test
+    fun monoDownmixRoundTripsAndInheritsTheProfileDefault() {
+        assertEquals(true, AudioOutputSettingsCodec.decode(emptyMap<String, Any>(), defaults.copy(downmixToMono = true)).downmixToMono)
+        assertEquals(false, AudioOutputSettingsCodec.decode(emptyMap<String, Any>(), defaults).downmixToMono)
+        val enabled = defaults.copy(downmixToMono = true)
+        val encoded = AudioOutputSettingsCodec.encode(enabled)
+        assertTrue(AudioOutputSettingsCodec.schema.accepts(encoded))
+        assertEquals(enabled, AudioOutputSettingsCodec.decode(encoded, defaults))
+        assertEquals(
+            false,
+            AudioOutputSettingsCodec.decode(mapOf("downmixToMono" to false), enabled).downmixToMono,
+        )
+        assertFalse(AudioOutputSettingsCodec.schema.accepts(mapOf("downmixToMono" to "true")))
+    }
+
+    @Test
+    fun downmixChangeNeedsANewOutputTrackButChannelOnlyChangeDoesNot() {
+        assertTrue(defaults.hasSameOutputFormat(defaults.copy(navigation = defaults.navigation.copy(requestFocus = false))))
+        assertFalse(defaults.hasSameOutputFormat(defaults.copy(downmixToMono = true)))
+        assertFalse(defaults.hasSameOutputFormat(defaults.with(com.geekplay.vehicle.audio.AudioOutputRole.MEDIA, 5)))
+    }
+
+    @Test
     fun schemaRejectsUnsupportedChannelsAndSpeechFocusOnMedia() {
         for (invalid in listOf(-1, 20, 21, 1.5, "10")) {
             for (role in listOf("media", "navigation", "assistant", "phone")) {
