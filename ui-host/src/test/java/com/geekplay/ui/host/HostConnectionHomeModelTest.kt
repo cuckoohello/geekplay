@@ -46,6 +46,31 @@ class HostConnectionHomeModelTest {
     private val usbDisabledDescription = "USB disabled"
 
     @Test
+    fun controllerRepairProblemOffersItsOwnPrimaryActionAndHelp() {
+        val model = requireNotNull(resolve(
+            state(
+                requiresAttention = true,
+                retryAvailable = true,
+                problem = ProjectionProblem(
+                    protocolId = ProtocolId("carplay"),
+                    category = ProjectionProblemCategory.PLATFORM,
+                    diagnosticCode = "protocol.iap2-ready",
+                    requiredAction = RequiredUserAction.REPAIR_PROJECTION_CONTROLLER,
+                    retryable = true,
+                ),
+            ),
+        ))
+
+        assertEquals(HostConnectionPrimaryAction.REPAIR_CONTROLLER, model.primaryAction)
+        assertEquals(R.string.host_ui_repair_controller, model.primaryLabelResource)
+        assertEquals(
+            HostConnectionText.Resource(R.string.host_ui_action_repair_controller),
+            model.help,
+        )
+        assertTrue(model.primaryEnabled)
+    }
+
+    @Test
     fun typedProblemMakesNextActionPrimaryWithoutParsingStageText() {
         val model = requireNotNull(resolve(
             state(

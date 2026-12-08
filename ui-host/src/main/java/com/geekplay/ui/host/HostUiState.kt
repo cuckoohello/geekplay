@@ -22,6 +22,8 @@ private fun RequiredUserAction.helpResource(): Int =
         RequiredUserAction.SELECT_DEVICE -> R.string.host_ui_select_device_description
         RequiredUserAction.RETRY -> R.string.host_ui_manual_retry_help
         RequiredUserAction.RESTART_APP -> R.string.host_ui_action_restart_app
+        RequiredUserAction.REPAIR_PROJECTION_CONTROLLER ->
+            R.string.host_ui_action_repair_controller
     }
 
 data class HostUiVisibility(

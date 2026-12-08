@@ -129,6 +129,11 @@ class HostConnectionHomeUi(
     private val sessionIdentity = text("", secondary = true)
     private val sessionTitle = text("", bold = true)
     private val sessionHelp = text("", secondary = true).apply { minLines = 2 }
+    private val repairChip = text("", secondary = true).apply {
+        visibility = View.GONE
+        typeface = android.graphics.Typeface.MONOSPACE
+        textSize = 12f
+    }
     private val stageHost = FrameLayout(context).apply { minimumHeight = context.dp(32) }
     private val displayProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
         isIndeterminate = true
@@ -136,7 +141,7 @@ class HostConnectionHomeUi(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE
     }
-    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp).apply {
+    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp, repairChip).apply {
         addView(stageHost, matchWidth(top = 18))
         addView(displayProgress, LinearLayout.LayoutParams(context.dp(88), context.dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -186,6 +191,7 @@ class HostConnectionHomeUi(
     private var stageLabelSize = 14f
     private var externalStageMaxWidth = Int.MAX_VALUE
     private var renderedStep: HostConnectionStep? = null
+    private var renderedRepair: HostRepairProgressUiState? = null
     private var renderedAttention = false
     private var protocolDropdownBinding: ProtocolDropdownBinding? = null
     private var protocolDropdownWidth = 0
@@ -276,6 +282,7 @@ class HostConnectionHomeUi(
             pairButton.visibility = View.GONE
             disconnectButton.visibility = View.GONE
             sessionActions.visibility = View.GONE
+            repairChip.visibility = View.GONE
             renderStages(null, false)
             return
         }
@@ -396,7 +403,30 @@ class HostConnectionHomeUi(
                 phase == HostConnectionPhase.CONNECTED -> context.getString(R.string.host_ui_projection_keeps_running)
                 else -> context.getString(R.string.host_ui_connection_waiting_help)
             }
-            renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null || displayRecovery != null }, model.needsAttention)
+            val repair = state.connection.repair
+            repairChip.visibility = visible(repair != null)
+            if (repair != null) {
+                repairChip.text = if (repair.stageCode.isBlank()) {
+                    repair.stageLabel
+                } else {
+                    "${repair.stageCode} · ${repair.stageLabel}"
+                }
+                repairChip.setTextColor(
+                    if (repair.state == HostRepairStageState.FAILED) palette.danger else palette.secondaryText,
+                )
+            }
+            if (repair != null) {
+                sessionHelp.text = context.getString(
+                    if (repair.state == HostRepairStageState.FAILED) {
+                        R.string.host_ui_repair_failed_help
+                    } else {
+                        R.string.host_ui_repairing_help
+                    },
+                )
+                renderRepairStages(repair)
+            } else {
+                renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null || displayRecovery != null }, model.needsAttention)
+            }
         }
         placeActions(idle, onlyUsb, onlyWireless)
     }
@@ -538,7 +568,20 @@ class HostConnectionHomeUi(
         settingsButton.contentDescription = context.getString(if (compactUpdate) R.string.host_update_view else R.string.host_ui_open_connection_settings)
     }
 
+    private fun renderRepairStages(repair: HostRepairProgressUiState) {
+        stageHost.visibility = View.VISIBLE
+        if (renderedRepair == repair && stageHost.childCount > 0) return
+        renderedRepair = repair
+        renderedStep = null
+        stageHost.removeAllViews()
+        stageHost.addView(hostConnectionStageBlock(context, palette,
+            hostRepairStages(context, repair), stageLabelSize,
+            compactAnchor = repair.stepIndex.coerceIn(0, 5)),
+            FrameLayout.LayoutParams(stageWidth, -2, Gravity.CENTER))
+    }
+
     private fun renderStages(step: HostConnectionStep?, attention: Boolean) {
+        renderedRepair = null
         stageHost.visibility = when {
             step != null -> View.VISIBLE
             latestState?.connection?.phase == HostConnectionPhase.STOPPING -> View.INVISIBLE
@@ -636,6 +679,8 @@ class HostConnectionHomeUi(
         if (!model.primaryEnabled || latestState?.connection?.phase == HostConnectionPhase.STOPPING) return
         when (model.primaryAction) {
             HostConnectionPrimaryAction.RETRY -> onRetryConnection()
+            HostConnectionPrimaryAction.REPAIR_CONTROLLER ->
+                onConnectionCommand(HostConnectionCommand.RepairProjectionController(model.methodKey))
             HostConnectionPrimaryAction.RETURN_TO_PROJECTION -> onConnectionCommand(HostConnectionCommand.ReturnToProjection)
             HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE,
             HostConnectionPrimaryAction.START_HOTSPOT_WAIT -> onConnectionCommand(HostConnectionCommand.Start(model.methodKey, model.selectedCandidateId))

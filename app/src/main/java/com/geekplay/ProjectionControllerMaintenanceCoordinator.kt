@@ -14,6 +14,10 @@ internal data class ProjectionControllerMaintenanceState(
     val supported: Boolean = false,
     val loading: Boolean = false,
     val failureType: String? = null,
+    /** Backend detail for [failureType]; carries the failing firmware stage when one is known. */
+    val failureDetail: String? = null,
+    /** Last repair milestone reported by the backend; kept on failure to name the failing step. */
+    val progressStage: com.geekplay.recovery.ProjectionControllerRepairStage? = null,
     val snapshot: ProjectionControllerMaintenanceSnapshot? = null,
 )
 
@@ -54,6 +58,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
                 ProjectionControllerMaintenanceState(
                     supported = true,
                     failureType = result.failure.code,
+                    failureDetail = result.failure.detail,
                 )
         }
     }
@@ -69,23 +74,64 @@ internal class ProjectionControllerMaintenanceCoordinator(
                 ProjectionControllerMaintenanceState(
                     supported = true,
                     failureType = result.failure.code,
+                    failureDetail = result.failure.detail,
                 )
         }
     }
 
-    fun repair(sourceMethod: ConnectionMethodKey): Boolean = startOperation { provider ->
-        when (val result = provider.repairController(sourceMethod)) {
-            is ProjectionControllerRepairResult.Repaired ->
-                ProjectionControllerMaintenanceState(
-                    supported = true,
-                    snapshot = result.snapshot,
-                )
-            is ProjectionControllerRepairResult.Failed ->
-                ProjectionControllerMaintenanceState(
-                    supported = true,
-                    failureType = result.failure.code,
-                )
+    fun repair(sourceMethod: ConnectionMethodKey): Boolean {
+        val provider = backend ?: return false
+        synchronized(lock) {
+            if (state.loading) return false
+            state = state.copy(
+                loading = true,
+                failureType = null,
+                failureDetail = null,
+                progressStage = null,
+            )
         }
+        publish()
+        worker.execute {
+            val result = try {
+                when (val repaired = provider.repairController(sourceMethod) { publishProgress(it) }) {
+                    is ProjectionControllerRepairResult.Repaired ->
+                        ProjectionControllerMaintenanceState(
+                            supported = true,
+                            snapshot = repaired.snapshot,
+                        )
+                    is ProjectionControllerRepairResult.Failed ->
+                        ProjectionControllerMaintenanceState(
+                            supported = true,
+                            failureType = repaired.failure.code,
+                            failureDetail = repaired.failure.detail,
+                        )
+                }
+            } catch (error: Throwable) {
+                ProjectionControllerMaintenanceState(
+                    supported = true,
+                    failureType = error.javaClass.simpleName,
+                    failureDetail = error.message,
+                )
+            }
+            synchronized(lock) {
+                // Keep the last milestone so a failed repair can name the step it stopped at.
+                state = result.copy(progressStage = state.progressStage)
+            }
+            publish()
+        }
+        return true
+    }
+
+    private fun publishProgress(stage: com.geekplay.recovery.ProjectionControllerRepairStage) {
+        val changed = synchronized(lock) {
+            if (!state.loading || state.progressStage == stage) {
+                false
+            } else {
+                state = state.copy(progressStage = stage)
+                true
+            }
+        }
+        if (changed) publish()
     }
 
     fun canRepairProjectionController(projectionPhase: ProjectionPhase): Boolean {
@@ -124,7 +170,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
         val provider = backend ?: return false
         synchronized(lock) {
             if (state.loading) return false
-            state = state.copy(loading = true, failureType = null)
+            state = state.copy(loading = true, failureType = null, failureDetail = null)
         }
         publish()
         worker.execute {
@@ -132,6 +178,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
                 ProjectionControllerMaintenanceState(
                     supported = true,
                     failureType = error.javaClass.simpleName,
+                    failureDetail = error.message,
                 )
             }
             synchronized(lock) { state = next }

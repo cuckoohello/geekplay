@@ -38,6 +38,8 @@ internal fun carPlayFailureMessageResource(failure: CarPlayFailure): Int =
         failure.kind == CarPlayFailureKind.PERMISSION_DENIED ||
             failure.kind == CarPlayFailureKind.PERMISSION_TIMEOUT ->
             R.string.carplay_failure_permission
+        failure.kind == CarPlayFailureKind.IAP2_READY ->
+            R.string.carplay_failure_bluetooth_no_answer
         failure.stage == CarPlayFailureStage.MFI_AUTHENTICATION ->
             R.string.carplay_failure_authentication
         failure.stage == CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT ||

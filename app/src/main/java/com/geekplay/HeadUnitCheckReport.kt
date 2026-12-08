@@ -294,5 +294,6 @@ private fun nextCheckAction(context: Context, action: RequiredUserAction?): Stri
     RequiredUserAction.OPEN_PHONE_APP -> HostR.string.host_ui_action_open_phone_app
     RequiredUserAction.ACCEPT_ON_PHONE -> HostR.string.host_ui_action_accept_on_phone
     RequiredUserAction.RESTART_APP -> HostR.string.host_ui_action_restart_app
+    RequiredUserAction.REPAIR_PROJECTION_CONTROLLER -> HostR.string.host_ui_action_repair_controller
     else -> HostR.string.host_ui_manual_retry_help
 })

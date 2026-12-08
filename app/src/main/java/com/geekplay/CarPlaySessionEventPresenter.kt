@@ -33,6 +33,7 @@ internal class CarPlaySessionEventPresenter(
     private val onSessionActiveAccepted: () -> Unit,
     private val onStartupVideo: () -> Unit = updateDebugOverlays,
     private val startupVideoFailed: () -> Boolean = { false },
+    private val onConnectionFailure: (CarPlayFailure) -> Unit = {},
 ) : CarPlaySessionControllerObserver {
     override fun onSessionActive() {
         onSessionActiveAccepted()
@@ -66,6 +67,7 @@ internal class CarPlaySessionEventPresenter(
             requiresAttention = true,
             problem = failure.toProjectionProblem(),
         )
+        onConnectionFailure(failure)
         log(
             "CarPlay transport error: ${failure.detail}; protocol recovery scheduled",
         )
@@ -76,6 +78,7 @@ internal class CarPlaySessionEventPresenter(
         val failure = status as? CarPlayStatus.Failed
         if (failure != null) {
             log("CarPlay connection failed: ${failure.failure.detail}")
+            onConnectionFailure(failure.failure)
         }
         updateConnection(
             message = statusPresenter.present(status),

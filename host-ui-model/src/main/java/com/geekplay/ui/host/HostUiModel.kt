@@ -104,6 +104,22 @@ enum class HostConnectionStep {
     STARTING,
 }
 
+enum class HostRepairStageState { RUNNING, FAILED }
+
+/**
+ * One milestone of an in-flight head-unit controller repair.
+ *
+ * [stageCode] is the backend's stable wire value, shown verbatim so screenshots and logs line up;
+ * [stageLabel] is the localized explanation.
+ */
+data class HostRepairProgressUiState(
+    val stageCode: String,
+    val stageLabel: String,
+    /** Zero-based ladder position; -1 means the backend has not reached the first step yet. */
+    val stepIndex: Int,
+    val state: HostRepairStageState = HostRepairStageState.RUNNING,
+)
+
 enum class HostConnectionSetupAction {
     OPEN_BLUETOOTH_SETTINGS,
     OPEN_WIFI_SETTINGS,
@@ -266,6 +282,8 @@ data class HostConnectionUiState(
     val originalHotspot: Map<com.geekplay.projection.ConnectionMethodKey, HostOriginalHotspot> = emptyMap(),
     val requiredSetupAction: HostConnectionSetupAction? = null,
     val displayRecovery: HostDisplayRecoveryStage? = null,
+    /** Non-null only while a controller repair is running or has just failed. */
+    val repair: HostRepairProgressUiState? = null,
 ) {
     val registeredProtocolChoices: List<HostProtocolChoice> =
         capabilities.toHostProtocolChoices()
@@ -439,6 +457,16 @@ sealed interface HostConnectionCommand : HostUiCommand {
     ) : HostConnectionCommand
 
     data class RefreshCandidates(
+        val methodKey: com.geekplay.projection.ConnectionMethodKey,
+    ) : HostConnectionCommand
+
+    /**
+     * Repairs the head unit's own projection controller, then reconnects.
+     *
+     * The host only offers this after a protocol failure that the controller-maintenance backend
+     * can explain; hosts without such a backend never emit it.
+     */
+    data class RepairProjectionController(
         val methodKey: com.geekplay.projection.ConnectionMethodKey,
     ) : HostConnectionCommand
 }

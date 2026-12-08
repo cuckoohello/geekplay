@@ -116,8 +116,36 @@ class ProjectionControllerMaintenanceCoordinatorTest {
         assertEquals(listOf("inspect", "repair"), backend.calls)
     }
 
+    @Test
+    fun aFailedRepairKeepsTheMilestoneItStoppedAt() {
+        val worker = ManualExecutor()
+        val backend = FakeBackend(repairFails = true)
+        val coordinator = ProjectionControllerMaintenanceCoordinator(
+            backend = backend,
+            worker = worker,
+            callbackExecutor = Executor(Runnable::run),
+        )
+        var latest = ProjectionControllerMaintenanceState()
+        coordinator.observe { latest = it }
+        val method = ConnectionMethodKey(
+            ProtocolId("carplay"),
+            ConnectionMethodId("wireless"),
+        )
+
+        assertTrue(coordinator.repair(method))
+        worker.runNext()
+
+        assertEquals("install-failed", latest.failureType)
+        assertEquals("installed-spp-listener-timeout", latest.failureDetail)
+        assertEquals(
+            com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE,
+            latest.progressStage,
+        )
+    }
+
     private class FakeBackend(
         private val restoreFails: Boolean = false,
+        private val repairFails: Boolean = false,
     ) : ProjectionControllerMaintenanceBackend {
         override val backendId = "test"
         val calls = mutableListOf<String>()
@@ -129,8 +157,19 @@ class ProjectionControllerMaintenanceCoordinatorTest {
 
         override fun repairController(
             sourceMethod: ConnectionMethodKey,
+            onProgress: (com.geekplay.recovery.ProjectionControllerRepairStage) -> Unit,
         ): ProjectionControllerRepairResult {
             calls += "repair"
+            onProgress(com.geekplay.recovery.ProjectionControllerRepairStage.PREPARING)
+            onProgress(com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE)
+            if (repairFails) {
+                return ProjectionControllerRepairResult.Failed(
+                    com.geekplay.recovery.ProjectionControllerMaintenanceFailure(
+                        code = "install-failed",
+                        detail = "installed-spp-listener-timeout",
+                    ),
+                )
+            }
             return ProjectionControllerRepairResult.Repaired(snapshot())
         }
 

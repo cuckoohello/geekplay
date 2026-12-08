@@ -407,11 +407,12 @@ class Iap2UsbSession internal constructor(
         checkOpen()
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
         if (data.isEmpty()) return@synchronized
-        val transferred = connection.bulkTransfer(outEndpoint, data, data.size, timeoutMillis)
+        val transferred = writeUsbMuxBulk(data.size, timeoutMillis, Build.VERSION.SDK_INT) { offset, length, remainingMillis ->
+            checkOpen()
+            connection.bulkTransfer(outEndpoint, data, offset, length, remainingMillis)
+        }
         if (transferred != data.size) {
-            throw IphoneUsbException.DeviceUnavailable(
-                "USBMUX write transferred $transferred of ${data.size} bytes",
-            )
+            throw failSession("USBMUX write transferred $transferred of ${data.size} bytes")
         }
     }
 
@@ -604,6 +605,32 @@ internal fun usbMuxReadChunkBytes(sdkInt: Int): Int =
  */
 internal fun usesSynchronousUsbMuxRead(sdkInt: Int): Boolean =
     sdkInt in Build.VERSION_CODES.O..Build.VERSION_CODES.O_MR1
+
+internal fun writeUsbMuxBulk(
+    byteCount: Int,
+    timeoutMillis: Int,
+    sdkInt: Int,
+    nowNanos: () -> Long = System::nanoTime,
+    transfer: (offset: Int, length: Int, timeoutMillis: Int) -> Int,
+): Int {
+    if (byteCount == 0) return 0
+    if (sdkInt >= Build.VERSION_CODES.P) return transfer(0, byteCount, timeoutMillis)
+
+    // Before Android 9, bulkTransfer truncates requests larger than 16 KiB.
+    val startedAt = nowNanos()
+    val budgetNanos = timeoutMillis * 1_000_000L
+    var written = 0
+    while (written < byteCount) {
+        val remainingNanos = budgetNanos - (nowNanos() - startedAt)
+        if (remainingNanos <= 0) break
+        val remainingMillis = ((remainingNanos + 999_999L) / 1_000_000L).toInt()
+        val chunkSize = minOf(byteCount - written, 16 * 1024)
+        val transferred = transfer(written, chunkSize, remainingMillis)
+        if (transferred !in 1..chunkSize) break
+        written += transferred
+    }
+    return written
+}
 
 /** USB bring-up failures that precede iAP2 and are distinct from MFi I2C failures. */
 sealed class IphoneUsbException(message: String, cause: Throwable? = null) : IOException(message, cause) {

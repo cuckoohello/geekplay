@@ -739,6 +739,8 @@ internal class CarLifeProtocolCoordinator(
                     render()
                 }
             }
+            // CarLife never offers controller repair; the command exists for the shared model.
+            is HostConnectionCommand.RepairProjectionController -> Unit
             is HostConnectionCommand.RefreshCandidates -> {
                 if (!buildConnectionUiState().connectEnabled) return
                 activity.hostStore.refreshCandidatesFromUser(command.methodKey, ::render)

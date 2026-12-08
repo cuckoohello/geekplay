@@ -1843,7 +1843,19 @@ internal class CarPlayController(
                         connection.stream,
                         traceContext = "wireless-bluetooth",
                         onTrace = iap2Trace,
-                    )
+                    ).also { csm = it }.also { opened ->
+                        // A writable RFCOMM socket proves nothing: the iPhone must still start iAP2.
+                        // Without this bound wait an unresponsive phone (for example a head unit
+                        // whose Bluetooth daemon never forwards the SPP channel) only surfaces
+                        // after the five-minute control bring-up budget.
+                        if (!opened.awaitReady(WIRELESS_IAP2_READY_TIMEOUT_MILLIS)) {
+                            throw IOException(
+                                "iPhone did not start iAP2 over Bluetooth within " +
+                                    "${WIRELESS_IAP2_READY_TIMEOUT_MILLIS}ms",
+                            )
+                        }
+                        debugLog("wireless iAP2 link ready address=${device.address}")
+                    }
                 } catch (error: Throwable) {
                     if (error is Error) throw error
                     throw CarPlayFailureException(
@@ -1858,7 +1870,7 @@ internal class CarPlayController(
                         ),
                         cause = error,
                     )
-                }.also { csm = it }
+                }
                 bluetoothDevice = device
                 debugLog("wireless iAP2 CSM channel opened address=${device.address}")
                 return WirelessBluetoothBootstrap(
@@ -2241,6 +2253,9 @@ internal class CarPlayController(
         private const val PAIR_TIMEOUT_MILLIS = 5 * 60_000L
         private const val VPN_CONNECT_TIMEOUT_MILLIS = 10_000L
         private const val CONTROL_BRING_UP_TIMEOUT_MILLIS = 5 * 60_000L
+
+        /** Bounded wait for the phone to start iAP2 on RFCOMM before any network work counts. */
+        private const val WIRELESS_IAP2_READY_TIMEOUT_MILLIS = 10_000L
         private const val PERMISSION_POLL_TIMEOUT_MILLIS = 120_000L
         private const val DEVICE_AVAILABILITY_POLL_INTERVAL_MILLIS = 2_000L
         private const val WIRELESS_PREREQUISITE_RECHECK_MILLIS = 5_000L

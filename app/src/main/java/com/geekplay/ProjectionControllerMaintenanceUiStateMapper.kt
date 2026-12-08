@@ -15,6 +15,7 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
         projectionPhase: ProjectionPhase,
         loading: Boolean,
         failure: String?,
+        failureDetail: String? = null,
         snapshot: ProjectionControllerMaintenanceSnapshot?,
     ): HostProjectionControllerMaintenanceUiState {
         if (!supported) return HostProjectionControllerMaintenanceUiState()
@@ -31,8 +32,15 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
                     else -> R.string.projection_controller_maintenance_ready
                 },
             ).let { status ->
-                if (failure == null) status
-                else "$status (${failure.take(80)})"
+                if (failure == null) {
+                    status
+                } else {
+                    // Keep the backend detail: it names the failing firmware stage.
+                    val reason = failureDetail?.trim().orEmpty().let {
+                        if (it.isEmpty() || it == failure) failure else "$failure: $it"
+                    }
+                    "$status (${reason.take(160)})"
+                }
             },
             rows = snapshot?.let { value ->
                 listOf(

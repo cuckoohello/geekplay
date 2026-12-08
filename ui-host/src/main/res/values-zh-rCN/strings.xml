@@ -203,6 +203,12 @@
     <string name="host_ui_media_muted">媒体声音已静音</string>
     <string name="host_ui_media_muted_description">投屏音频正在通过 Android 媒体通道播放，请调高媒体音量后收听。</string>
     <string name="host_ui_media_muted_message">%1$s\n%2$s</string>
+    <string name="host_repair_step_verify">校验</string>
+    <string name="host_repair_step_backup">备份</string>
+    <string name="host_repair_step_stop">停止服务</string>
+    <string name="host_repair_step_write">写入固件</string>
+    <string name="host_repair_step_check">校验文件</string>
+    <string name="host_repair_step_start">启动服务</string>
     <string name="host_ui_step_device">设备</string>
     <string name="host_ui_step_network">网络</string>
     <string name="host_ui_step_authentication">认证</string>
@@ -234,6 +240,13 @@
     <string name="host_ui_action_enable_bluetooth">打开手机和车机的蓝牙。</string>
     <string name="host_ui_action_enable_wifi">打开手机和车机的 Wi-Fi。</string>
     <string name="host_ui_action_grant_permission">授予所请求的权限后继续。</string>
+    <string name="host_ui_action_repair_controller">点击修复会自动替换车机投屏控制器，完成后自动重试连接。</string>
+    <string name="host_ui_repairing_help">通常需要 10–30 秒，期间请勿关闭车机电源；如果长时间停在同一步，可导出诊断日志反馈。</string>
+    <string name="host_ui_repair_failed_help">控制器没有替换成功，可重试修复；反复失败时请导出诊断日志。</string>
+    <string name="host_ui_repair_failed">修复失败：%1$s</string>
+    <string name="host_ui_repairing_controller">正在修复车机固件…</string>
+    <string name="host_ui_repair_offer_stage">蓝牙已连接，但 iPhone 没有响应，车机投屏控制器可能尚未替换。</string>
+    <string name="host_ui_repair_controller">一键修复车机固件</string>
     <string name="host_ui_action_restart_app">请彻底退出并重新打开 GeekPlay。如果仍有问题，请重启车机。</string>
     <string name="host_ui_action_connect_cable">使用 USB 数据线连接已解锁的手机。</string>
     <string name="host_ui_action_open_phone_app">在手机上打开投屏应用以继续。</string>

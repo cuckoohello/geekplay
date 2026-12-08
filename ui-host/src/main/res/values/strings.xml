@@ -203,6 +203,12 @@
     <string name="host_ui_media_muted">Media sound is muted</string>
     <string name="host_ui_media_muted_description">Projection audio is playing through Android media. Raise the media volume to hear it.</string>
     <string name="host_ui_media_muted_message">%1$s\n%2$s</string>
+    <string name="host_repair_step_verify">Verify</string>
+    <string name="host_repair_step_backup">Backup</string>
+    <string name="host_repair_step_stop">Stop service</string>
+    <string name="host_repair_step_write">Write</string>
+    <string name="host_repair_step_check">Check file</string>
+    <string name="host_repair_step_start">Start service</string>
     <string name="host_ui_step_device">Device</string>
     <string name="host_ui_step_network">Network</string>
     <string name="host_ui_step_authentication">Verify</string>
@@ -234,6 +240,13 @@
     <string name="host_ui_action_enable_bluetooth">Turn on Bluetooth on the phone and head unit.</string>
     <string name="host_ui_action_enable_wifi">Turn on Wi-Fi on the phone and head unit.</string>
     <string name="host_ui_action_grant_permission">Grant the requested permission, then continue.</string>
+    <string name="host_ui_action_repair_controller">Tap repair to replace the head-unit projection controller automatically; the connection retries as soon as it finishes.</string>
+    <string name="host_ui_repairing_help">Usually 10–30 seconds. Keep the head unit powered; if it stays on one step, export the diagnostics log.</string>
+    <string name="host_ui_repair_failed_help">The controller was not replaced. Retry the repair, or export the diagnostics log if it keeps failing.</string>
+    <string name="host_ui_repair_failed">Repair failed: %1$s</string>
+    <string name="host_ui_repairing_controller">Repairing head-unit firmware…</string>
+    <string name="host_ui_repair_offer_stage">Bluetooth is connected but the iPhone is not answering; the head-unit projection controller may not be replaced yet.</string>
+    <string name="host_ui_repair_controller">Repair head-unit firmware</string>
     <string name="host_ui_action_restart_app">Fully quit and reopen GeekPlay. If the problem persists, restart the head unit.</string>
     <string name="host_ui_action_connect_cable">Connect an unlocked phone with a USB data cable.</string>
     <string name="host_ui_action_open_phone_app">Open the projection app on the phone to continue.</string>

@@ -33,6 +33,7 @@ internal data class HostProtocolConnectionSnapshot(
     val problem: ProjectionProblem? = null,
     val requiredSetupAction: HostConnectionSetupAction? = null,
     val videoStartupFailed: Boolean = false,
+    val repair: com.geekplay.ui.host.HostRepairProgressUiState? = null,
 )
 
 internal fun HostProtocolConnectionSnapshot.toUiState(
@@ -74,5 +75,6 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
         returnToProjectionEnabled = screenStreamActive && !stopInProgress,
         discovery = discovery,
         requiredSetupAction = requiredSetupAction.takeIf { phase == HostConnectionPhase.CONNECTING },
+        repair = repair,
     )
 }

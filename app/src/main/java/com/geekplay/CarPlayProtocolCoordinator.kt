@@ -53,6 +53,7 @@ import com.geekplay.media.VideoCodec
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
 import com.geekplay.media.host.HostPointerFrame
 import com.geekplay.media.host.HostProtocolPresentationMountController
+import com.geekplay.orchestration.CarPlayFailure
 import com.geekplay.orchestration.CarPlayFailureKind
 import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.recovery.ProjectionRecoveryState
@@ -261,6 +262,15 @@ internal class CarPlayProtocolCoordinator(
             },
             onReconnect = { maybeStartCarPlay() },
         )
+    private var controllerMaintenanceHandle: java.io.Closeable? = null
+    private var awaitingRepairOffer = false
+    private var awaitingRepairResult = false
+    private var repairStage: com.geekplay.recovery.ProjectionControllerRepairStage? = null
+    private var repairStageFailed = false
+    private val controllerMaintenanceObserver =
+        ProjectionControllerMaintenanceObserver { state ->
+            runOnUiThread { onControllerMaintenanceChanged(state) }
+        }
     private val sessionEventPresenter = CarPlaySessionEventPresenter(
         context = this,
         statusPresenter = statusPresenter,
@@ -282,6 +292,7 @@ internal class CarPlayProtocolCoordinator(
         onSessionActiveAccepted = ::syncAirPlayDarkMode,
         onStartupVideo = ::onStartupVideoChanged,
         startupVideoFailed = { sessionController.startupVideo == CarPlayStartupVideo.FAILED },
+        onConnectionFailure = ::maybeOfferControllerRepair,
     )
     private val sessionControllerDelegate = lazy {
         CarPlaySessionController(
@@ -370,6 +381,8 @@ internal class CarPlayProtocolCoordinator(
 
     override fun onCreate(intent: Intent) {
         hostLogger.initialize()
+        controllerMaintenanceHandle =
+            activity.hostStore.projectionControllerMaintenance.observe(controllerMaintenanceObserver)
         connectionPresenter.update(getString(R.string.carplay_status_preparing))
         darkMode = isDarkMode(resources.configuration.uiMode)
         activity.hostStore.observeProductState(
@@ -609,6 +622,8 @@ internal class CarPlayProtocolCoordinator(
     }
 
     override fun close() {
+        controllerMaintenanceHandle?.close()
+        controllerMaintenanceHandle = null
         smoothnessHint.hide()
         discardSmoothness()
         recoveryUiController.close()
@@ -628,7 +643,7 @@ internal class CarPlayProtocolCoordinator(
             callbacks = HostUiCallbacks(
                 onTouch = ::onHostTouch,
                 onOpenSettings = ::openSettingsMenu,
-                onRetryConnection = ::retryConnection,
+                onRetryConnection = { retryConnection() },
                 onLayoutSizeChanged = { width, height ->
                     scheduleDisplaySize(width, height)
                 },
@@ -709,6 +724,7 @@ internal class CarPlayProtocolCoordinator(
                 step = if (video == CarPlayStartupVideo.RETRYING_H264) com.geekplay.ui.host.HostConnectionStep.STARTING else presentation.step,
                 requiredSetupAction = presentation.requiredSetupAction,
                 videoStartupFailed = video == CarPlayStartupVideo.FAILED,
+                repair = repairProgressUiState(),
             ),
         )
     }
@@ -829,7 +845,183 @@ internal class CarPlayProtocolCoordinator(
                 if (!buildConnectionUiState().connectEnabled) return
                 activity.hostStore.refreshCandidatesFromUser(command.methodKey, ::renderHostUi)
             }
+            is HostConnectionCommand.RepairProjectionController -> repairProjectionController()
         }
+    }
+
+    /**
+     * Runs the registered controller repair, then reconnects with the same method.
+     *
+     * The maintenance backend stays the only owner of firmware writes; this coordinator only
+     * forwards the user's decision and waits for the published snapshot.
+     */
+    private fun repairProjectionController() {
+        val maintenance = activity.hostStore.projectionControllerMaintenance
+        if (!maintenance.canRepairProjectionController(projectionApplication.phase)) {
+            hostLogger.append("Controller repair rejected: not allowed in the current state")
+            return
+        }
+        if (!maintenance.repair(effectiveCarPlayMethod())) {
+            hostLogger.append("Controller repair rejected: maintenance backend is busy")
+            return
+        }
+        awaitingRepairResult = true
+        repairStage = null
+        repairStageFailed = false
+        hostLogger.append("Controller repair started; reconnecting after it completes")
+        // Keep the failure problem so the repair entry survives a failed repair and stays visible.
+        val current = connectionPresenter.state
+        connectionPresenter.update(
+            stage = getString(com.geekplay.ui.host.R.string.host_ui_repairing_controller),
+            step = current.step,
+            requiresAttention = true,
+            retryAvailable = true,
+            problem = current.problem,
+            requiredSetupAction = current.requiredSetupAction,
+        )
+    }
+
+    /** Ladder facts for the home screen; null when no repair is running or has just failed. */
+    private fun repairProgressUiState(): com.geekplay.ui.host.HostRepairProgressUiState? {
+        val stage = repairStage ?: return null
+        return com.geekplay.ui.host.HostRepairProgressUiState(
+            stageCode = stage.wireCode(),
+            stageLabel = getString(stage.labelResource()),
+            stepIndex = stage.ladderIndex(),
+            state = if (repairStageFailed) {
+                com.geekplay.ui.host.HostRepairStageState.FAILED
+            } else {
+                com.geekplay.ui.host.HostRepairStageState.RUNNING
+            },
+        )
+    }
+
+    private fun com.geekplay.recovery.ProjectionControllerRepairStage.wireCode(): String =
+        when (this) {
+            com.geekplay.recovery.ProjectionControllerRepairStage.PREPARING -> "preparing"
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING -> "validating"
+            com.geekplay.recovery.ProjectionControllerRepairStage.BACKING_UP -> "backing-up"
+            com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE -> "stopping-service"
+            com.geekplay.recovery.ProjectionControllerRepairStage.WRITING_FIRMWARE -> "copying-target"
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING_FIRMWARE -> "verifying-target"
+            com.geekplay.recovery.ProjectionControllerRepairStage.STARTING_SERVICE -> "starting-service"
+            com.geekplay.recovery.ProjectionControllerRepairStage.COMPLETED -> "completed"
+        }
+
+    private fun com.geekplay.recovery.ProjectionControllerRepairStage.ladderIndex(): Int =
+        when (this) {
+            com.geekplay.recovery.ProjectionControllerRepairStage.PREPARING -> -1
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING -> 0
+            com.geekplay.recovery.ProjectionControllerRepairStage.BACKING_UP -> 1
+            com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE -> 2
+            com.geekplay.recovery.ProjectionControllerRepairStage.WRITING_FIRMWARE -> 3
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING_FIRMWARE -> 4
+            com.geekplay.recovery.ProjectionControllerRepairStage.STARTING_SERVICE -> 5
+            com.geekplay.recovery.ProjectionControllerRepairStage.COMPLETED -> 6
+        }
+
+    private fun com.geekplay.recovery.ProjectionControllerRepairStage.labelResource(): Int =
+        when (this) {
+            com.geekplay.recovery.ProjectionControllerRepairStage.PREPARING -> R.string.carplay_repair_stage_preparing
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING -> R.string.carplay_repair_stage_verifying
+            com.geekplay.recovery.ProjectionControllerRepairStage.BACKING_UP -> R.string.carplay_repair_stage_backing_up
+            com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE -> R.string.carplay_repair_stage_stopping_service
+            com.geekplay.recovery.ProjectionControllerRepairStage.WRITING_FIRMWARE -> R.string.carplay_repair_stage_writing_firmware
+            com.geekplay.recovery.ProjectionControllerRepairStage.VERIFYING_FIRMWARE -> R.string.carplay_repair_stage_verifying_firmware
+            com.geekplay.recovery.ProjectionControllerRepairStage.STARTING_SERVICE -> R.string.carplay_repair_stage_starting_service
+            com.geekplay.recovery.ProjectionControllerRepairStage.COMPLETED -> R.string.carplay_repair_stage_completed
+        }
+
+    /** `code: detail` so the failing firmware stage survives into the UI and the log. */
+    private fun repairFailureReason(state: ProjectionControllerMaintenanceState): String {
+        val code = state.failureType ?: "unverified-firmware"
+        val detail = state.failureDetail?.trim().orEmpty()
+        return if (detail.isEmpty() || detail == code) code else "$code: $detail"
+    }
+
+    /** Offers the repair action only when the current snapshot explains an iAP2-ready failure. */
+    private fun maybeOfferControllerRepair(failure: CarPlayFailure) {
+        if (failure.kind != CarPlayFailureKind.IAP2_READY) {
+            // Any other failure ends the repair story; do not leave a stale ladder on screen.
+            repairStage = null
+            repairStageFailed = false
+            return
+        }
+        val maintenance = activity.hostStore.projectionControllerMaintenance
+        if (!maintenance.snapshot().supported) return
+        awaitingRepairOffer = true
+        maintenance.inspect()
+    }
+
+    private fun onControllerMaintenanceChanged(
+        state: ProjectionControllerMaintenanceState,
+    ) {
+        if (state.loading) {
+            // Only our own repair may drive the ladder; an unrelated inspect shares this state.
+            if (awaitingRepairResult) {
+                repairStage = state.progressStage ?: repairStage
+                renderHostUi()
+            }
+            return
+        }
+        if (awaitingRepairResult) {
+            awaitingRepairResult = false
+            if (state.failureType == null && CarPlayControllerRepairPolicy.isRepaired(state.snapshot)) {
+                hostLogger.append("Controller repair completed; retrying the connection")
+                if (!retryConnection()) {
+                    hostLogger.append("Controller repair finished but the connection did not restart")
+                    renderHostUi()
+                }
+            } else {
+                repairStage = state.progressStage ?: repairStage
+                repairStageFailed = true
+                val reason = repairFailureReason(state)
+                hostLogger.append("Controller repair failed: $reason")
+                val current = connectionPresenter.state
+                connectionPresenter.update(
+                    stage = getString(
+                        com.geekplay.ui.host.R.string.host_ui_repair_failed,
+                        reason,
+                    ),
+                    step = current.step,
+                    requiresAttention = true,
+                    retryAvailable = true,
+                    problem = current.problem,
+                    requiredSetupAction = current.requiredSetupAction,
+                )
+            }
+            return
+        }
+        if (!awaitingRepairOffer) return
+        awaitingRepairOffer = false
+        if (!CarPlayControllerRepairPolicy.shouldOfferRepair(
+                failureKind = CarPlayFailureKind.IAP2_READY,
+                snapshot = state.snapshot,
+            )
+        ) {
+            return
+        }
+        val current = connectionPresenter.state
+        val problem = current.problem ?: return
+        repairStage = null
+        repairStageFailed = false
+        // A newer attempt may already own the presentation; only annotate the failure we saw.
+        if (!current.requiresAttention || problem.diagnosticCode != IAP2_READY_DIAGNOSTIC_CODE) {
+            return
+        }
+        hostLogger.append("Controller repair offered for the iAP2-ready failure")
+        connectionPresenter.update(
+            // Repair-capable hosts explain the controller, not the phone; hosts without a
+            // maintenance backend keep the generic "iPhone did not answer" message.
+            stage = getString(com.geekplay.ui.host.R.string.host_ui_repair_offer_stage),
+            step = current.step,
+            requiresAttention = true,
+            retryAvailable = true,
+            problem = problem.copy(
+                requiredAction = com.geekplay.projection.RequiredUserAction.REPAIR_PROJECTION_CONTROLLER,
+            ),
+            requiredSetupAction = current.requiredSetupAction,
+        )
     }
 
     private fun onProtocolCommand(command: HostProtocolCommand) {
@@ -901,6 +1093,8 @@ internal class CarPlayProtocolCoordinator(
 
     private fun startProjectionFromHome(intent: HostConnectionCommand.Start) {
         if (sessionController.stopping || projectionApplication.phase != ProjectionPhase.IDLE) return
+        repairStage = null
+        repairStageFailed = false
         val prepared = activity.hostStore.prepareConnectionStart(
             intent = intent,
             state = buildConnectionUiState(),
@@ -1370,29 +1564,32 @@ internal class CarPlayProtocolCoordinator(
         }
     }
 
-    private fun retryConnection() {
+    private fun retryConnection(): Boolean {
+        repairStage = null
+        repairStageFailed = false
         val state = connectionPresenter.state
         val retryDisplay = activity.hostStore.displayRecoveryFailed
         val checkingSetup = state.requiredSetupAction?.requiresConfirmation == true
         if ((!buildConnectionUiState().retryAvailable && !checkingSetup && !retryDisplay) || menuOpen || sessionController.stopping ||
             !projectionSettings.isMethodEnabled(effectiveCarPlayMethod())
         ) {
-            return
+            return false
         }
-        if (!projectionApplication.allowExplicitConnection()) return
+        if (!projectionApplication.allowExplicitConnection()) return false
         if (retryDisplay) activity.hostStore.retryDisplayRecovery()
         connectionStart.retry(effectiveCarPlayMethodKind())
         if (!sessionController.hasConnection) {
             setConnectionStage(getString(R.string.carplay_status_retrying))
             if (retryDisplay) renderHostUi()
             requestStartupPrerequisites()
-            return
+            return true
         }
         reconcileCarPlay(
             reason = "Manual connection retry requested",
             stageMessage = getString(R.string.carplay_status_retrying),
         )
         if (retryDisplay) renderHostUi()
+        return true
     }
 
     private fun openSettingsMenu() {
@@ -1841,6 +2038,9 @@ internal class CarPlayProtocolCoordinator(
     private companion object {
         const val TAG = "geekplay-carplay"
         const val CONTROLLER_CLOSE_TIMEOUT_MILLIS = 4_000L
+
+        /** `CarPlayFailureKind.IAP2_READY` maps to this protocol problem code. */
+        const val IAP2_READY_DIAGNOSTIC_CODE = "protocol.iap2-ready"
     }
 
 }

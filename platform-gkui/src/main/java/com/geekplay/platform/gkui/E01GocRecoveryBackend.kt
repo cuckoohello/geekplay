@@ -15,6 +15,7 @@ import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
 import com.geekplay.recovery.ProjectionControllerMaintenanceFailure
 import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
 import com.geekplay.recovery.ProjectionControllerRepairResult
+import com.geekplay.recovery.ProjectionControllerRepairStage
 import com.geekplay.recovery.ProjectionControllerRestoreResult
 import com.geekplay.recovery.ProjectionControllerServiceState
 import com.geekplay.recovery.ProjectionRecoveryFailure
@@ -290,7 +291,21 @@ internal class E01GocRecoveryBackend(
     @Synchronized
     override fun repairController(
         sourceMethod: com.geekplay.projection.ConnectionMethodKey,
+        onProgress: (ProjectionControllerRepairStage) -> Unit,
     ): ProjectionControllerRepairResult {
+        val progress = FirmwareProgressReporter(onProgress)
+        return try {
+            repairControllerLocked(sourceMethod, progress)
+        } finally {
+            progress.close()
+        }
+    }
+
+    private fun repairControllerLocked(
+        sourceMethod: com.geekplay.projection.ConnectionMethodKey,
+        progress: FirmwareProgressReporter,
+    ): ProjectionControllerRepairResult {
+        progress.report(ProjectionControllerRepairStage.PREPARING)
         if (!recoveryAvailable()) {
             return repairFailure(
                 code = "platform-unsupported",
@@ -303,6 +318,10 @@ internal class E01GocRecoveryBackend(
                 detail = error.message ?: error.javaClass.simpleName,
             )
         }
+        // A previous attempt leaves its last step behind; without this the ladder would jump
+        // straight to that step before this run writes its own first milestone.
+        runCatching { paths.firmwareState.delete() }
+        progress.watch(paths.firmwareState, ::e01FirmwareRepairStage)
         val beforeResult = inspect(paths, rootBridgeFactory(paths.directory))
         val before = (beforeResult as? InspectResult.Ready)?.snapshot
             ?: return repairFailure(
@@ -416,6 +435,7 @@ internal class E01GocRecoveryBackend(
             )
         }
         release(plan, ProjectionRecoveryReleaseOutcome.COMPLETED)
+        progress.report(ProjectionControllerRepairStage.COMPLETED)
         return ProjectionControllerRepairResult.Repaired(repaired)
     }
 
@@ -1301,6 +1321,55 @@ internal class E01GocRecoveryBackend(
         close()
     }
 
+    /**
+     * Publishes repair milestones while the blocking firmware script runs.
+     *
+     * The script rewrites `firmware-state` atomically after every step, so a short poll keeps the
+     * host ladder current without changing the script or the root bridge.
+     */
+    private class FirmwareProgressReporter(
+        private val onProgress: (ProjectionControllerRepairStage) -> Unit,
+    ) : java.io.Closeable {
+        private val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        @Volatile private var stateFile: File? = null
+        @Volatile private var reader: ((File) -> ProjectionControllerRepairStage?)? = null
+        @Volatile private var lastReported: ProjectionControllerRepairStage? = null
+        private val worker = Thread(::poll, "e01-firmware-progress").apply { isDaemon = true }
+
+        fun watch(file: File, reader: (File) -> ProjectionControllerRepairStage?) {
+            if (stateFile != null) return
+            this.reader = reader
+            stateFile = file
+            runCatching { worker.start() }
+        }
+
+        @Synchronized
+        fun report(stage: ProjectionControllerRepairStage) {
+            if (lastReported == stage) return
+            lastReported = stage
+            runCatching { onProgress(stage) }
+        }
+
+        private fun poll() {
+            while (running.get()) {
+                val file = stateFile
+                val read = reader
+                if (file != null && read != null) read(file)?.let(::report)
+                try {
+                    Thread.sleep(PROGRESS_POLL_MILLIS)
+                } catch (_: InterruptedException) {
+                    return
+                }
+            }
+        }
+
+        override fun close() {
+            running.set(false)
+            worker.interrupt()
+        }
+    }
+
+    /** Maps one firmware script step onto the neutral repair milestone the host renders. */
     internal companion object {
         const val BACKEND_ID = "e01-goc"
         const val CANDIDATE_SHA256 =
@@ -1317,6 +1386,7 @@ internal class E01GocRecoveryBackend(
         private const val TEMPORARY_HANDOFF = "temporary-handoff"
         private const val TEMPORARY_INSTALL_CLAIM = "temporary-install-claim"
         private const val FIRMWARE_STATE = "firmware-state"
+        private const val PROGRESS_POLL_MILLIS = 400L
         private const val OPERATION_STATE = "recovery-state"
         private const val PHONE_LOOKUP_TIMEOUT_MILLIS = 3_000L
         private const val TEMPORARY_READY_TIMEOUT_MILLIS = 25_000L
@@ -1365,5 +1435,36 @@ internal class E01GocRecoveryBackend(
 
         private fun String?.normalizedSha(): String? =
             this?.trim()?.lowercase(Locale.US)?.takeIf(SHA_256::matches)
+    }
+}
+
+/**
+ * Maps one E01 firmware script step onto the neutral repair milestone the host renders.
+ *
+ * A failed step keeps the last completed milestone, which is what the UI needs to mark the step
+ * that stopped the repair.
+ */
+internal fun e01FirmwareRepairStage(file: File): ProjectionControllerRepairStage? {
+    if (!file.isFile) return null
+    val values = runCatching {
+        file.readLines()
+            .mapNotNull { line ->
+                val index = line.indexOf('=')
+                if (index <= 0) null else line.substring(0, index) to line.substring(index + 1)
+            }
+            .toMap()
+    }.getOrNull() ?: return null
+    return when (values["last_stage"] ?: values["stage"]) {
+        "validating", "preparing-rollback", "remounting-rw" ->
+            ProjectionControllerRepairStage.VERIFYING
+        "backing-up" -> ProjectionControllerRepairStage.BACKING_UP
+        "stopping-service", "remounting-ro" ->
+            ProjectionControllerRepairStage.STOPPING_SERVICE
+        "copying-target" -> ProjectionControllerRepairStage.WRITING_FIRMWARE
+        "verifying-target" -> ProjectionControllerRepairStage.VERIFYING_FIRMWARE
+        "starting-service", "verifying-service" ->
+            ProjectionControllerRepairStage.STARTING_SERVICE
+        "completed" -> ProjectionControllerRepairStage.COMPLETED
+        else -> null
     }
 }

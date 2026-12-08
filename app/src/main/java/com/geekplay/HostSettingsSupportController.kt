@@ -101,6 +101,7 @@ internal class HostSettingsSupportController(
                     projectionPhase = projectionPhase(),
                     loading = maintenanceState.loading,
                     failure = maintenanceState.failureType,
+                    failureDetail = maintenanceState.failureDetail,
                     snapshot = maintenanceState.snapshot,
                 ),
             audioChannelSample = audioChannelSample,

@@ -53,6 +53,14 @@ fun CarPlayFailure.toProjectionProblem(): ProjectionProblem =
                 RequiredUserAction.ENABLE_WIFI,
                 retryable = true,
             )
+        kind == CarPlayFailureKind.IAP2_READY ->
+            ProjectionProblem(
+                CARPLAY_PROTOCOL_ID,
+                ProjectionProblemCategory.PROTOCOL,
+                "protocol.iap2-ready",
+                RequiredUserAction.RETRY,
+                retryable = true,
+            )
         kind == CarPlayFailureKind.NETWORK_RELEASE ->
             ProjectionProblem(
                 CARPLAY_PROTOCOL_ID,

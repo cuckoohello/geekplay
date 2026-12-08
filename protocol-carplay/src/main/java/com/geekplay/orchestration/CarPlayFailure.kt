@@ -72,6 +72,9 @@ data class CarPlayFailure(
             kind == CarPlayFailureKind.DEVICE_DISCOVERY -> true
             kind == CarPlayFailureKind.PERMISSION_DENIED -> true
             kind == CarPlayFailureKind.PERMISSION_TIMEOUT -> true
+            // The phone accepted the Bluetooth channel but never started iAP2. That is actionable
+            // on every head unit: retry, or repair the controller when one is registered.
+            kind == CarPlayFailureKind.IAP2_READY -> true
             else -> false
         }
 

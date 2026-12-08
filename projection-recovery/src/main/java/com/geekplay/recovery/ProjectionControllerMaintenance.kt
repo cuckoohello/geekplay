@@ -9,6 +9,23 @@ enum class ProjectionControllerFirmwareKind {
     UNREADABLE,
 }
 
+/**
+ * Neutral repair milestones a maintenance backend can report while it runs.
+ *
+ * Backends map their own script or protocol stages onto these values so hosts can render progress
+ * without learning vendor vocabulary.
+ */
+enum class ProjectionControllerRepairStage {
+    PREPARING,
+    VERIFYING,
+    BACKING_UP,
+    STOPPING_SERVICE,
+    WRITING_FIRMWARE,
+    VERIFYING_FIRMWARE,
+    STARTING_SERVICE,
+    COMPLETED,
+}
+
 enum class ProjectionControllerServiceState {
     RUNNING,
     STOPPED,
@@ -75,7 +92,10 @@ interface ProjectionControllerMaintenanceBackend {
 
     fun inspectController(): ProjectionControllerInspectionResult
 
-    fun repairController(sourceMethod: ConnectionMethodKey): ProjectionControllerRepairResult =
+    fun repairController(
+        sourceMethod: ConnectionMethodKey,
+        onProgress: (ProjectionControllerRepairStage) -> Unit = {},
+    ): ProjectionControllerRepairResult =
         ProjectionControllerRepairResult.Failed(
             ProjectionControllerMaintenanceFailure(
                 code = "repair-unsupported",

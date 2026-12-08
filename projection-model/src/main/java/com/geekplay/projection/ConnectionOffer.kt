@@ -89,6 +89,12 @@ enum class RequiredUserAction {
     SELECT_DEVICE,
     RETRY,
     RESTART_APP,
+
+    /**
+     * The head unit's own projection controller needs repair before this connection can work.
+     * Hosts that register no controller-maintenance backend never surface this action.
+     */
+    REPAIR_PROJECTION_CONTROLLER,
 }
 
 enum class ProjectionProblemCategory {

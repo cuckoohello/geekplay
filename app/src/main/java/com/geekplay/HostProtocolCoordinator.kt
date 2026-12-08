@@ -115,11 +115,13 @@ internal class HostStore(
     }
     private val wirelessAutoConnectDevices = composition.wirelessAutoConnectDevices
         ?: WirelessAutoConnectDeviceStore(composition.settingsStore)
+    internal val projectionControllerMaintenance =
+        composition.projectionControllerMaintenanceCoordinator
     private val settingsSupportControllerDelegate = lazy {
         HostSettingsSupportController(
             context = activity,
             daytimeRunningLight = composition.daytimeRunningLightCoordinator,
-            maintenance = composition.projectionControllerMaintenanceCoordinator,
+            maintenance = projectionControllerMaintenance,
             projectionPhase = projectionApplication::phase,
             locationSource = vehicleLocationSource,
             locationReporting = composition.locationReporting,

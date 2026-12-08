@@ -17,6 +17,12 @@ fun hostConnectionStageBlock(
     palette: HostSettingsPalette,
     stages: List<HostConnectionStage>,
     labelSizeSp: Float,
+    /**
+     * Row that owns the compact single-row fallback when the ladder does not fit.
+     * Defaults to the first ACTIVE/FAILED row; repairs pass their milestone explicitly because
+     * "preparing" and "completed" have no active row but still must collapse on narrow screens.
+     */
+    compactAnchor: Int? = null,
 ): View = object : LinearLayout(context) {
     init {
         gravity = Gravity.CENTER
@@ -54,7 +60,7 @@ fun hostConnectionStageBlock(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val selected = stages.indexOfFirst {
+        val selected = compactAnchor ?: stages.indexOfFirst {
             it.state == HostConnectionStage.State.ACTIVE || it.state == HostConnectionStage.State.FAILED
         }
         val available = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
@@ -73,6 +79,33 @@ fun hostConnectionStageBlock(
             if (label.text != target) label.text = target
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
+/**
+ * Ladder for a controller repair. Six fixed milestones mirror the firmware script; the backend
+ * reports which one is active, so the labels stay host-owned and vendor-neutral.
+ */
+fun hostRepairStages(
+    context: Context,
+    repair: HostRepairProgressUiState,
+): List<HostConnectionStage> {
+    val labels = listOf(
+        context.getString(R.string.host_repair_step_verify),
+        context.getString(R.string.host_repair_step_backup),
+        context.getString(R.string.host_repair_step_stop),
+        context.getString(R.string.host_repair_step_write),
+        context.getString(R.string.host_repair_step_check),
+        context.getString(R.string.host_repair_step_start),
+    )
+    return labels.mapIndexed { index, label ->
+        HostConnectionStage(label, when {
+            repair.state == HostRepairStageState.FAILED && index == repair.stepIndex ->
+                HostConnectionStage.State.FAILED
+            index < repair.stepIndex -> HostConnectionStage.State.DONE
+            index == repair.stepIndex -> HostConnectionStage.State.ACTIVE
+            else -> HostConnectionStage.State.PENDING
+        })
     }
 }
 

@@ -207,6 +207,14 @@
     <string name="carplay_status_hotspot_ready">Hotspot ready: %1$s, %2$s, %3$s, channel %4$s</string>
     <string name="carplay_status_channel_auto">auto</string>
     <string name="carplay_status_waiting_paired_iphone">Waiting for paired iPhone</string>
+    <string name="carplay_repair_stage_preparing">Preparing the repair</string>
+    <string name="carplay_repair_stage_verifying">Verifying firmware</string>
+    <string name="carplay_repair_stage_backing_up">Backing up the original</string>
+    <string name="carplay_repair_stage_stopping_service">Stopping the Bluetooth service</string>
+    <string name="carplay_repair_stage_writing_firmware">Writing firmware</string>
+    <string name="carplay_repair_stage_verifying_firmware">Verifying the written file</string>
+    <string name="carplay_repair_stage_starting_service">Starting the Bluetooth service</string>
+    <string name="carplay_repair_stage_completed">Repair complete</string>
     <string name="carplay_status_connecting_bluetooth">Connecting Bluetooth</string>
     <string name="carplay_status_running_wireless">Wireless CarPlay control running</string>
     <string name="carplay_status_wireless_active">Wireless CarPlay active</string>
@@ -232,6 +240,7 @@
     <string name="carplay_failure_no_paired_iphone">No paired iPhone was found. Pair the iPhone in Android Bluetooth settings, then retry.</string>
     <string name="carplay_failure_permission">A required Bluetooth, Wi-Fi or USB permission is missing. Open Settings, grant access, then retry.</string>
     <string name="carplay_failure_authentication">CarPlay authentication could not start. Reinstall the complete GeekPlay package or check the bundled identity files.</string>
+    <string name="carplay_failure_bluetooth_no_answer">Bluetooth is connected but the iPhone is not answering. Unlock the iPhone, make sure CarPlay is enabled for this head unit, then retry.</string>
     <string name="carplay_failure_wireless_phone_link">The wireless link to the iPhone failed. Keep Bluetooth and Wi-Fi on, unlock the iPhone, then retry.</string>
     <string name="carplay_failure_airplay_timeout">The iPhone did not connect to AirPlay. Check the wireless network and try again.</string>
     <string name="carplay_failure_airplay_ipv4">Wireless AirPlay could not connect using IPv4. Check the wireless network and try again.</string>

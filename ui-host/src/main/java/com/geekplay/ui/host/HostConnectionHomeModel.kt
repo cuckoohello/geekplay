@@ -14,6 +14,7 @@ enum class HostConnectionPrimaryAction {
     OPEN_SETUP,
     UNAVAILABLE,
     RETRY,
+    REPAIR_CONTROLLER,
     RETURN_TO_PROJECTION,
     WAIT,
 }
@@ -125,6 +126,9 @@ object HostConnectionHomeResolver {
             state.connection.returnToProjectionEnabled ->
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION
             pendingSetup != null -> HostConnectionPrimaryAction.OPEN_SETUP
+            state.connection.problem?.requiredAction ==
+                com.geekplay.projection.RequiredUserAction.REPAIR_PROJECTION_CONTROLLER ->
+                HostConnectionPrimaryAction.REPAIR_CONTROLLER
             state.projection.isMethodEnabled(method.methodKey) &&
                 (state.connection.problem?.retryable == true || state.connection.retryAvailable) ->
                 HostConnectionPrimaryAction.RETRY
@@ -241,6 +245,8 @@ object HostConnectionHomeResolver {
                 HostConnectionPrimaryAction.UNAVAILABLE ->
                     R.string.host_settings_connection_unavailable
                 HostConnectionPrimaryAction.RETRY -> R.string.host_ui_retry_connection
+                HostConnectionPrimaryAction.REPAIR_CONTROLLER ->
+                    R.string.host_ui_repair_controller
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION ->
                     R.string.host_ui_return_to_projection
                 HostConnectionPrimaryAction.WAIT -> when {
@@ -260,6 +266,7 @@ object HostConnectionHomeResolver {
                 HostConnectionPrimaryAction.OPEN_SETUP -> pendingSetup != null || state.connection.connectEnabled
                 HostConnectionPrimaryAction.UNAVAILABLE -> false
                 HostConnectionPrimaryAction.RETRY -> true
+                HostConnectionPrimaryAction.REPAIR_CONTROLLER -> true
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION -> true
                 HostConnectionPrimaryAction.WAIT -> false
             },
