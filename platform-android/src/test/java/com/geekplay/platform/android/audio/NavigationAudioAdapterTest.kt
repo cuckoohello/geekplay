@@ -19,7 +19,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [25])
+@Config(sdk = [26])
 class NavigationAudioAdapterTest {
     @Test
     fun publicFocusSwitchAllowsStrategyFocusButDoesNotCreateFocusForMixing() {

@@ -23,7 +23,7 @@ import org.robolectric.shadows.ShadowWifiP2pManager
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [25], shadows = [WifiP2pGroupReleaseTest.ReleaseShadow::class])
+@Config(sdk = [26], shadows = [WifiP2pGroupReleaseTest.ReleaseShadow::class])
 class WifiP2pGroupReleaseTest {
     @Test
     fun missingRemovalCallbackIsSuccessWhenSystemConfirmsGroupIsGone() {
