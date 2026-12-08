@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.7",
+      "releaseNotes": {
+        "en": "- E01 head units only output the left channel, so audio is downmixed to mono by default; right-channel speech and media are no longer lost. It can be turned off in audio settings.\n- Wired CarPlay on Android 9 and older writes USBMUX in 16 KiB chunks so large packets are no longer truncated.\n- Wireless CarPlay waits up to 10 seconds for the phone to start iAP2. When the head-unit controller can be repaired, the home screen offers a one-tap firmware repair with six visible steps.\n- The About page shows a feedback email that can be copied, and a failed diagnostic submission points to the same address.\n- Software updates download from Cloudflare first, then fall back to Gitee and GitHub.",
+        "zh-CN": "- E01 车机只输出左声道，音频默认下混为单声道，避免右声道的人声和媒体内容丢失；可在音频设置中关闭。\n- 有线 CarPlay 在 Android 9 以下按 16 KiB 分块写入 USBMUX，避免大包被截断导致连接中断。\n- 无线 CarPlay 在蓝牙通道打开后最多等 10 秒手机启动 iAP2；车机控制器可修复时首页直接提供「一键修复车机固件」，并按六步显示修复进度。\n- 「关于」页新增问题反馈邮箱，点击即可复制；诊断报告提交失败时也会给出该地址。\n- 软件更新优先从 Cloudflare 下载，失败时依次回退 Gitee、GitHub。"
+      }
+    },
+    {
       "versionName": "0.9.6",
       "releaseNotes": {
         "en": "- After the first CarPlay picture appears, a brief prompt offers optional smoothness testing. Testing starts only after you confirm the vehicle is parked.\n- If H.265 decoding fails before the first frame, CarPlay retries once with H.264. It saves HEVC as off only after H.264 displays a picture, without changing frame rate or resolution.\n- Rotation reuses an available USB or wireless connection and shortens the wait for the picture.\n- Local-only hotspot setup explains when Android location must be enabled and correctly cleans up canceled requests.",
