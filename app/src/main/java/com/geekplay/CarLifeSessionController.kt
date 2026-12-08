@@ -18,10 +18,7 @@ import com.geekplay.protocol.carlife.CarLifeStatus
 import com.geekplay.protocol.carlife.StartCarLifeResult
 import com.geekplay.protocol.carlife.attachCarLife
 import com.geekplay.protocol.carlife.startCarLife
-import com.geekplay.protocol.carlife.startRecoveryCarLife
 import com.geekplay.protocol.carlife.stopCarLife
-import com.geekplay.recovery.ProjectionRecoveryCaseId
-import com.geekplay.recovery.sourceMethodOrNull
 import com.geekplay.vehicle.DisplaySize
 import java.io.Closeable
 import java.util.concurrent.Executor
@@ -34,7 +31,6 @@ internal sealed interface CarLifeSessionStartOutcome {
 
 internal enum class CarLifeSessionEndDisposition {
     STOPPED,
-    RECOVERY_HANDOFF,
 }
 
 internal interface CarLifeSessionControllerObserver {
@@ -110,9 +106,7 @@ internal class CarLifeSessionController(
                     CarLifeSessionStartOutcome.Unavailable
                 }
             }
-            ProjectionPhase.STOPPING,
-            ProjectionPhase.RECOVERING,
-            -> {
+            ProjectionPhase.STOPPING -> {
                 request.closeUnusedEndpoint()
                 return CarLifeSessionStartOutcome.Unavailable
             }
@@ -159,42 +153,6 @@ internal class CarLifeSessionController(
             }
             is AttachCarLifeResult.Attached ->
                 attach(result.connection, generation)
-        }
-    }
-
-    fun startRecovery(
-        caseId: ProjectionRecoveryCaseId,
-        request: CarLifeLaunchRequest,
-    ): CarLifeSessionStartOutcome {
-        if (closed || stopInProgress || connection != null) {
-            request.closeUnusedEndpoint()
-            return CarLifeSessionStartOutcome.Unavailable
-        }
-        val generation = beginObserverGeneration()
-        return when (
-            val result = application.startRecoveryCarLife(
-                caseId = caseId,
-                request = request,
-                observer = sessionObserver(generation),
-            )
-        ) {
-            StartCarLifeResult.Busy -> {
-                invalidateObserver(generation)
-                request.closeUnusedEndpoint()
-                CarLifeSessionStartOutcome.Unavailable
-            }
-            is StartCarLifeResult.Failed -> {
-                invalidateObserver(generation)
-                request.closeUnusedEndpoint()
-                CarLifeSessionStartOutcome.Failed(result.error)
-            }
-            is StartCarLifeResult.Started -> {
-                if (attach(result.connection, generation)) {
-                    CarLifeSessionStartOutcome.Attached
-                } else {
-                    CarLifeSessionStartOutcome.Unavailable
-                }
-            }
         }
     }
 
@@ -293,21 +251,11 @@ internal class CarLifeSessionController(
                 postIfCurrent(generation) {
                     screenStreamActiveState = false
                     observer.onScreenStreamChanged(false)
-                    if (
-                        application.recoveryState.sourceMethodOrNull() ==
-                        com.geekplay.protocol.carlife.CarLifeConnectionMethods.WIFI_DIRECT
-                    ) {
-                        detach()
+                    stop { result ->
+                        (result as? StopProjectionResult.Stopped)?.cleanupFailure?.let(::reportCleanupFailure)
                         observer.onSessionEnded(
-                            CarLifeSessionEndDisposition.RECOVERY_HANDOFF,
+                            CarLifeSessionEndDisposition.STOPPED,
                         )
-                    } else {
-                        stop { result ->
-                            (result as? StopProjectionResult.Stopped)?.cleanupFailure?.let(::reportCleanupFailure)
-                            observer.onSessionEnded(
-                                CarLifeSessionEndDisposition.STOPPED,
-                            )
-                        }
                     }
                 }
             }

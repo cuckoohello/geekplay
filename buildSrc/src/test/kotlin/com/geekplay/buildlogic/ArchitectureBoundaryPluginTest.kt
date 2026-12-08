@@ -20,11 +20,11 @@ class ArchitectureBoundaryPluginTest {
                     ":projection-application" to
                         setOf(
                             ":projection-model",
-                            ":projection-recovery",
+                            ":projection-maintenance",
                             ":projection-runtime",
                             ":vehicle-domain",
                         ),
-                    ":projection-recovery" to setOf(":projection-model"),
+                    ":projection-maintenance" to setOf(":projection-model"),
                     ":vehicle-domain" to emptySet(),
                     ":vehicle-profiles" to setOf(":vehicle-profiles", ":vehicle-domain", ":platform-host"),
                     ":platform-host" to setOf(":vehicle-domain", ":platform-android"),
@@ -51,7 +51,7 @@ class ArchitectureBoundaryPluginTest {
                 ":projection-runtime" to setOf(":protocol-carlife"),
                 ":host-ui-model" to setOf(":ui-host"),
                 ":projection-application" to setOf(":protocol-carplay"),
-                ":projection-recovery" to setOf(":platform-android"),
+                ":projection-maintenance" to setOf(":platform-android"),
                 ":vehicle-domain" to setOf(":platform-android"),
                 ":vehicle-profiles" to setOf(":platform-gkui"),
                 ":platform-android" to setOf(":core"),
@@ -71,7 +71,7 @@ class ArchitectureBoundaryPluginTest {
         assertTrue(violations.any { it.startsWith(":projection-runtime") })
         assertTrue(violations.any { it.startsWith(":host-ui-model") })
         assertTrue(violations.any { it.startsWith(":projection-application") })
-        assertTrue(violations.any { it.startsWith(":projection-recovery") })
+        assertTrue(violations.any { it.startsWith(":projection-maintenance") })
         assertTrue(violations.any { it.startsWith(":vehicle-domain") })
         assertTrue(violations.any { it.startsWith(":vehicle-profiles") && ":platform-gkui" in it })
         assertTrue(violations.any { it.startsWith(":platform-android") })

@@ -71,6 +71,34 @@ class HostConnectionHomeModelTest {
     }
 
     @Test
+    fun aRunningControllerRepairHidesTheRepairButton() {
+        val model = requireNotNull(resolve(
+            state(
+                requiresAttention = true,
+                problem = ProjectionProblem(
+                    protocolId = ProtocolId("carplay"),
+                    category = ProjectionProblemCategory.PLATFORM,
+                    diagnosticCode = "protocol.iap2-ready",
+                    requiredAction = RequiredUserAction.REPAIR_PROJECTION_CONTROLLER,
+                    retryable = true,
+                ),
+                connection = HostConnectionUiState(
+                    capabilities = defaultCapabilities(),
+                    repair = HostRepairProgressUiState(
+                        stageCode = "waiting-phone",
+                        stageLabel = "Waiting for phone",
+                        stepIndex = 0,
+                        state = HostRepairStageState.RUNNING,
+                    ),
+                ),
+            ),
+        ))
+
+        assertEquals(HostConnectionPrimaryAction.WAIT, model.primaryAction)
+        assertFalse(model.primaryEnabled)
+    }
+
+    @Test
     fun typedProblemMakesNextActionPrimaryWithoutParsingStageText() {
         val model = requireNotNull(resolve(
             state(

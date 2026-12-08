@@ -49,6 +49,7 @@ fun CarLifeFailure.toProjectionProblem(): ProjectionProblem =
                 retryable,
             )
         CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
+        CarLifeFailureKind.WIRELESS_BOOTSTRAP_TIMEOUT,
         CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT,
         CarLifeFailureKind.WIRELESS_CHANNEL_UNAVAILABLE,
         -> ProjectionProblem(

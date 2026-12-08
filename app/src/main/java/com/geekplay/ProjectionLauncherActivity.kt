@@ -13,7 +13,6 @@ class ProjectionLauncherActivity : Activity() {
             activeProjectionReturnTarget(
                 phase = app.projectionApplication.phase,
                 activeMethod = app.projectionApplication.activeMethod,
-                recoveryState = app.projectionApplication.recoveryState,
             ) ?: try {
                 ProjectionDestinationResolver.launcher(
                     settings.projection,

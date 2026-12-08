@@ -7,9 +7,8 @@ import com.geekplay.platform.android.navigation.AmapStandardBroadcastNavigationG
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.gkui.input.E01CenterKeyInputSource
 import com.geekplay.platform.gkui.input.GeelyVoiceInputSource
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionRecoveryBackend
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.ResolvedHeadUnitProfile
 import com.geekplay.vehicle.input.VehicleInputSource
@@ -30,7 +29,6 @@ data class GkuiPlatformAdapters(
     val vehicleProfile: VehicleProfile?,
     val vehicleStatusSourceFactory: VehicleStatusSourceFactory?,
     val daytimeRunningLightController: DaytimeRunningLightController?,
-    val recoveryBackend: ProjectionRecoveryBackend?,
     val projectionControllerMaintenanceBackend: ProjectionControllerMaintenanceBackend?,
     val vehicleInputSources: List<VehicleInputSource>,
 )
@@ -40,8 +38,8 @@ object GkuiPlatformAdapterFactory {
         context: Context,
         resolved: ResolvedHeadUnitProfile,
         enabledCapabilities: Set<HeadUnitCapability>,
-        recoverySupports: ProjectionRecoveryProtocolSupportCatalog =
-            ProjectionRecoveryProtocolSupportCatalog.EMPTY,
+        maintenanceSupports: ProjectionControllerProtocolSupportCatalog =
+            ProjectionControllerProtocolSupportCatalog.EMPTY,
     ): GkuiPlatformAdapters {
         val profile = resolved.profile
         require(GkuiAdapterSupport.owns(profile)) {
@@ -51,12 +49,12 @@ object GkuiPlatformAdapterFactory {
             "GKUI adapter plan contains undeclared capabilities"
         }
 
-        val recovery = if (
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in enabledCapabilities
+        val maintenance = if (
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE in enabledCapabilities
         ) {
-            E01GocRecoveryBackendFactory.create(
+            E01GocMaintenanceBackendFactory.create(
                 context = context,
-                protocolSupports = recoverySupports,
+                protocolSupports = maintenanceSupports,
             )
         } else {
             null
@@ -98,8 +96,7 @@ object GkuiPlatformAdapterFactory {
                 } else {
                     null
                 },
-            recoveryBackend = recovery?.recoveryBackend,
-            projectionControllerMaintenanceBackend = recovery?.maintenanceBackend,
+            projectionControllerMaintenanceBackend = maintenance?.maintenanceBackend,
             vehicleInputSources = buildList {
                 if (
                     HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE in

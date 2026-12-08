@@ -33,6 +33,7 @@ import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ConnectionMethodKind
+import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.media.host.AndroidHostPointerFrameMapper
 import com.geekplay.media.host.HostProtocolPresentationMountController
@@ -40,8 +41,7 @@ import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.CarLifeStatus
-import com.geekplay.recovery.ProjectionRecoveryState
-import com.geekplay.recovery.sourceMethodOrNull
+import com.geekplay.protocol.carlife.toProjectionProblem
 import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostCommandCallbacks
@@ -100,6 +100,27 @@ internal class CarLifeProtocolCoordinator(
     private val hostLogger: HostSessionLogger
         get() = hostLoggerDelegate.value
 
+    private val repairControllerDelegate = lazy {
+        ProtocolControllerRepairController(
+            context = this,
+            maintenance = activity.hostStore.projectionControllerMaintenance,
+            runOnUiThread = { task -> runOnUiThread(task) },
+            render = ::render,
+            log = ::appendLog,
+            currentProblem = {
+                connectionPresenter.state.problem.takeIf {
+                    connectionPresenter.state.requiresAttention
+                }
+            },
+            onRepairOffered = ::onControllerRepairOffered,
+            onRepairing = ::onControllerRepairing,
+            onRepairFailed = ::onControllerRepairFailed,
+            retryConnection = ::retryConnection,
+        )
+    }
+    private val repairController: ProtocolControllerRepairController
+        get() = repairControllerDelegate.value
+
 
     private val productSettings
         get() = settingsController.draftProduct
@@ -141,7 +162,6 @@ internal class CarLifeProtocolCoordinator(
             displayController.attach(displaySize)
             activity.hostStore.attachMediaMetrics()
         },
-        onRecoveryHandoff = ::render,
         shouldPresentStoppedSession = {
             !isDestroyed && !switchingProtocol
         },
@@ -178,29 +198,6 @@ internal class CarLifeProtocolCoordinator(
         )
     private val switchingProtocol: Boolean
         get() = stopTransactionController.switchingProtocol
-    private val recoveryUiController =
-        ProjectionRecoveryUiController(
-            context = this,
-            acceptsMethod = { method ->
-                method == CarLifeConnectionMethods.WIFI_DIRECT
-            },
-            application = projectionApplication,
-            warningTimeoutMillis = SESSION_CLOSE_TIMEOUT_MILLIS,
-            confirmationTitleResource = R.string.carlife_recovery_confirm_title,
-            confirmationMessageResource = R.string.carlife_recovery_confirm_message,
-            confirmationActionResource = R.string.projection_recovery_confirm_action,
-            confirmationCancelResource = R.string.settings_cancel,
-            stoppingMessageResource = R.string.carlife_recovery_stopping,
-            reconnectingMessageResource = R.string.carlife_recovery_reconnecting,
-            postToUi = ::runOnUiThread,
-            canPresent = { !isFinishing && !isDestroyed },
-            onStage = { message, attention ->
-                setStage(message, attention = attention)
-            },
-            onReconnect = { recovery ->
-                recovery?.let(::maybeStartRecoveryReconnect)
-            },
-        )
     private val touchController = CarLifeTouchController()
     private val displayController = CarLifeDisplayController(
         settingsOpen = { settingsOpen },
@@ -291,6 +288,7 @@ internal class CarLifeProtocolCoordinator(
 
     override fun onCreate(intent: Intent) {
         hostLogger.initialize()
+        repairController.observe()
         systemDarkMode =
             resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
@@ -314,10 +312,6 @@ internal class CarLifeProtocolCoordinator(
                 if (!isFinishing && !isDestroyed) render()
             },
         )
-        val resumingCarLifeRecovery =
-            projectionApplication.phase == ProjectionPhase.RECOVERING &&
-                projectionApplication.recoveryState.sourceMethodOrNull() ==
-                CarLifeConnectionMethods.WIFI_DIRECT
         val launchTarget = intent.projectionLaunchTargetFor(
             protocolId,
             ProjectionLaunchTrigger.USER_OPEN,
@@ -325,14 +319,12 @@ internal class CarLifeProtocolCoordinator(
             ProjectionLaunchTrigger.USER_START,
             ProjectionLaunchTrigger.WIRELESS_AUTO_START,
             ProjectionLaunchTrigger.USB_ATTACH,
-            ProjectionLaunchTrigger.RECOVERY_RESUME,
             ProjectionLaunchTrigger.USER_RETURN,
         )
         launchTarget?.let(::adoptLaunchTarget)
         if (
             projectionSettings.selectedProtocol != protocolId &&
-            !connectionStart.usbLaunch &&
-            !resumingCarLifeRecovery
+            !connectionStart.usbLaunch
         ) {
             finish()
             return
@@ -345,7 +337,6 @@ internal class CarLifeProtocolCoordinator(
         usbHost.register()
         activity.hostStore.applySystemBars()
         setContentView(buildContentView())
-        recoveryUiController.start()
         onBackPressedDispatcher.addCallback(
             activity,
             object : OnBackPressedCallback(true) {
@@ -393,8 +384,7 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun requestStartupPrerequisites() {
-        if (projectionApplication.userDisconnected || (!connectionStart.startRequested &&
-            projectionApplication.phase != ProjectionPhase.RECOVERING)) return
+        if (projectionApplication.userDisconnected || !connectionStart.startRequested) return
         if (effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS) {
             activity.hostStore.requestConnectionPermissions(effectiveCarLifeMethod()) { granted ->
                 if (isDestroyed || projectionApplication.userDisconnected || !connectionStart.startRequested) return@requestConnectionPermissions
@@ -551,8 +541,8 @@ internal class CarLifeProtocolCoordinator(
     }
 
     override fun close() {
+        if (repairControllerDelegate.isInitialized()) repairController.close()
         usbHost.close()
-        recoveryUiController.close()
         stopTransactionController.close()
         releaseSurface()
         if (sessionControllerDelegate.isInitialized()) sessionController.close()
@@ -654,6 +644,7 @@ internal class CarLifeProtocolCoordinator(
                 problem = connectionPresenter.state.problem,
                 retryAvailable = connectionPresenter.state.retryAvailable,
                 step = connectionPresenter.state.step,
+                repair = repairController.progress(),
             ),
         )
 
@@ -739,8 +730,8 @@ internal class CarLifeProtocolCoordinator(
                     render()
                 }
             }
-            // CarLife never offers controller repair; the command exists for the shared model.
-            is HostConnectionCommand.RepairProjectionController -> Unit
+            is HostConnectionCommand.RepairProjectionController ->
+                repairProjectionController(command.methodKey)
             is HostConnectionCommand.RefreshCandidates -> {
                 if (!buildConnectionUiState().connectEnabled) return
                 activity.hostStore.refreshCandidatesFromUser(command.methodKey, ::render)
@@ -825,6 +816,7 @@ internal class CarLifeProtocolCoordinator(
         ) {
             return
         }
+        repairController.reset()
         val prepared = activity.hostStore.prepareConnectionStart(
             intent = intent,
             state = buildConnectionUiState(),
@@ -1053,15 +1045,6 @@ internal class CarLifeProtocolCoordinator(
         if (projectionApplication.userDisconnected) return
         if (projectionApplication.phase == ProjectionPhase.IDLE && !connectionStart.startRequested) return
         if (!projectionSettings.isMethodEnabled(effectiveCarLifeMethod())) return
-        val recovery = projectionApplication.recoveryState
-        if (
-            recovery is ProjectionRecoveryState.Reconnect &&
-            recovery.plan.sourceMethod == CarLifeConnectionMethods.WIFI_DIRECT
-        ) {
-            maybeStartRecoveryReconnect(recovery)
-            return
-        }
-        if (projectionApplication.phase == ProjectionPhase.RECOVERING) return
         if (effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS) {
             if (!connectionStart.wirelessStartRequested) return
             startWirelessSession()
@@ -1202,6 +1185,59 @@ internal class CarLifeProtocolCoordinator(
             retryAvailable = presentation.problem.retryable,
             problem = presentation.problem,
         )
+        maybeOfferControllerRepair(presentation.failure)
+    }
+
+    /** Offers repair only for the CarLife failures that the controller can explain. */
+    private fun maybeOfferControllerRepair(failure: CarLifeFailure) {
+        repairController.onProtocolFailure(
+            eligible = CarLifeControllerRepairPolicy.isRepairableFailure(failure.kind),
+            expectedProblem = failure.toProjectionProblem(),
+        )
+    }
+
+    private fun repairProjectionController(sourceMethod: ConnectionMethodKey) {
+        repairController.requestRepair(
+            projectionPhase = { projectionApplication.phase },
+            sourceMethod = sourceMethod,
+            stopProjection = { onStopped -> sessionController.stop { onStopped() } },
+        )
+    }
+
+    private fun onControllerRepairOffered() {
+        val current = connectionPresenter.state
+        val problem = current.problem ?: return
+        appendLog("Controller repair offered for the CarLife bootstrap failure")
+        setStage(
+            getString(R.string.carlife_repair_offer_stage),
+            attention = true,
+            retryAvailable = true,
+            problem = problem.copy(
+                requiredAction =
+                    com.geekplay.projection.RequiredUserAction.REPAIR_PROJECTION_CONTROLLER,
+            ),
+        )
+    }
+
+    private fun onControllerRepairing() {
+        // Keep the failure problem so the repair entry survives a failed repair and stays visible.
+        val current = connectionPresenter.state
+        setStage(
+            getString(com.geekplay.ui.host.R.string.host_ui_repairing_controller),
+            attention = true,
+            retryAvailable = true,
+            problem = current.problem,
+        )
+    }
+
+    private fun onControllerRepairFailed(reason: String) {
+        val current = connectionPresenter.state
+        setStage(
+            getString(com.geekplay.ui.host.R.string.host_ui_repair_failed, reason),
+            attention = true,
+            retryAvailable = true,
+            problem = current.problem,
+        )
     }
 
     private fun setStage(
@@ -1222,34 +1258,8 @@ internal class CarLifeProtocolCoordinator(
         render()
     }
 
-    private fun maybeStartRecoveryReconnect(
-        recovery: ProjectionRecoveryState.Reconnect,
-    ) {
-        if (
-            recovery.plan.sourceMethod != CarLifeConnectionMethods.WIFI_DIRECT ||
-            switchingProtocol ||
-            settingsOpen ||
-            displayController.size == null ||
-            !activity.hostStore.connectionPermissionsGranted(effectiveCarLifeMethod()) ||
-            sessionController.hasConnection
-        ) {
-            return
-        }
-        val request = createWirelessLaunchRequest() ?: return
-        when (
-            val outcome = sessionController.startRecovery(
-                caseId = recovery.caseId,
-                request = request,
-            )
-        ) {
-            CarLifeSessionStartOutcome.Attached,
-            CarLifeSessionStartOutcome.Unavailable,
-            -> Unit
-            is CarLifeSessionStartOutcome.Failed -> showFailure(outcome.error)
-        }
-    }
-
-    private fun retryConnection() {
+    private fun retryConnection(): Boolean {
+        repairController.reset()
         val retryDisplay = activity.hostStore.displayRecoveryFailed
         if (
             (!connectionPresenter.state.retryAvailable && !retryDisplay) ||
@@ -1258,19 +1268,20 @@ internal class CarLifeProtocolCoordinator(
             sessionController.stopInProgress ||
             !projectionSettings.isMethodEnabled(effectiveCarLifeMethod())
         ) {
-            return
+            return false
         }
-        if (!projectionApplication.allowExplicitConnection()) return
+        if (!projectionApplication.allowExplicitConnection()) return false
         if (retryDisplay) {
             activity.hostStore.retryDisplayRecovery()
             if (sessionController.hasConnection) {
                 restartCarLife(clearVideoGeometry = true)
-                return
+                return true
             }
         }
         connectionStart.retry(effectiveCarLifeMethodKind())
         setStage(getString(R.string.carlife_status_retrying))
         requestStartupPrerequisites()
+        return true
     }
 
     private fun render() {

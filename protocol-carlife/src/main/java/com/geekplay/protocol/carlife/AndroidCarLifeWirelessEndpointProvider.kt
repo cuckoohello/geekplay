@@ -225,7 +225,7 @@ class AndroidCarLifeWirelessEndpointProvider(
         throw CarLifeConnectionException(
             when {
                 error is SocketTimeoutException ->
-                    CarLifeFailureKind.WIRELESS_DISCOVERY_TIMEOUT
+                    CarLifeFailureKind.WIRELESS_BOOTSTRAP_TIMEOUT
                 error is WirelessBluetoothConnectException &&
                     error.kind == WirelessBluetoothFailureKind.DEVICE_NOT_CONNECTED ->
                     CarLifeFailureKind.WIRELESS_DEVICE_REQUIRED

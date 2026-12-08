@@ -122,7 +122,7 @@ enum class HeadUnitCapability(val runtimeGated: Boolean) {
     PLATFORM_MEDIA_INPUT_SOURCE(false),
     VEHICLE_STATUS(true),
     DAYTIME_RUNNING_LIGHT_CONTROL(true),
-    EXTERNAL_PROJECTION_CONTROLLER_RECOVERY(true),
+    EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE(true),
 }
 
 /**

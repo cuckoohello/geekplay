@@ -44,9 +44,6 @@ class HostConnectionUiStateMapperTest {
         assertEquals(method, state.activeMethod)
         assertFalse(state.connectEnabled)
         assertTrue(state.disconnectEnabled)
-        val recovering = failed.copy(applicationPhase = ProjectionPhase.RECOVERING)
-            .toUiState(snapshot().capabilities, HostConnectionDiscoveryUiState())
-        assertEquals(HostConnectionPhase.CONNECTING, recovering.phase)
     }
 
     @Test

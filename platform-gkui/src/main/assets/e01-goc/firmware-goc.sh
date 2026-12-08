@@ -147,6 +147,7 @@ reboot_after_listener_timeout() {
   STOPPED=0
   ROLLBACK_SOURCE=
   rm -f "$ROLLBACK" "$ROLLBACK.new"
+  rm -f "$BASE/maintenance-state"
   sync
   trap - 0 1 2 15
   if [ -x /system/bin/reboot ]; then
@@ -208,10 +209,10 @@ cleanup() {
         fi
       fi
       if [ "$RW" -eq 1 ]; then
-        if cp "$ROLLBACK_SOURCE" "$TARGET.recover" >/dev/null 2>&1 &&
-          chown 0:0 "$TARGET.recover" >/dev/null 2>&1 &&
-          chmod 700 "$TARGET.recover" >/dev/null 2>&1 &&
-          mv -f "$TARGET.recover" "$TARGET" >/dev/null 2>&1; then
+        if cp "$ROLLBACK_SOURCE" "$TARGET.rollback" >/dev/null 2>&1 &&
+          chown 0:0 "$TARGET.rollback" >/dev/null 2>&1 &&
+          chmod 700 "$TARGET.rollback" >/dev/null 2>&1 &&
+          mv -f "$TARGET.rollback" "$TARGET" >/dev/null 2>&1; then
           sync
           if [ "$(hash_file "$TARGET")" != "$CURRENT_SHA" ]; then
             ERROR=rollback-final-hash-mismatch
@@ -227,7 +228,7 @@ cleanup() {
     fi
   fi
   if [ "$RW" -eq 1 ]; then
-    rm -f "$TARGET.new" "$TARGET.recover" "$BACKUP.new"
+    rm -f "$TARGET.new" "$TARGET.rollback" "$BACKUP.new"
     if ! remount_ro; then
       ERROR=cleanup-remount-ro-failed
       FAILED_STAGE=remounting-ro

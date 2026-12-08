@@ -77,7 +77,6 @@ class ProjectionHostActivity : ComponentActivity() {
         val returnTarget = activeProjectionReturnTarget(
             phase = hostStore.projectionApplication.phase,
             activeMethod = hostStore.projectionApplication.activeMethod,
-            recoveryState = hostStore.projectionApplication.recoveryState,
         )
         if (returnTarget != null) {
             hostStore.onNewIntent(

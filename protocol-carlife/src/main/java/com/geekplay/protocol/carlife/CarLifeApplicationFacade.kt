@@ -100,25 +100,6 @@ fun ProjectionApplication.attachCarLife(
         -> AttachCarLifeResult.NoSession
     }
 
-fun ProjectionApplication.startRecoveryCarLife(
-    caseId: com.geekplay.recovery.ProjectionRecoveryCaseId,
-    request: CarLifeLaunchRequest,
-    observer: CarLifeSessionObserver,
-): StartCarLifeResult =
-    when (
-        val result = startRecoveryPrepared(
-            caseId = caseId,
-            key = CARLIFE_RUNTIME_KEY,
-            request = CarLifeProjectionStartRequest(request),
-            prepare = prepareConnection(observer),
-        )
-    ) {
-        is PreparedProjectionStartResult.Started ->
-            StartCarLifeResult.Started(result.value.connection(result.handle))
-        PreparedProjectionStartResult.Busy -> StartCarLifeResult.Busy
-        is PreparedProjectionStartResult.Failed -> StartCarLifeResult.Failed(result.error)
-    }
-
 fun ProjectionApplication.stopCarLife(
     expected: CarLifeConnection? = null,
     warningTimeoutMillis: Long,

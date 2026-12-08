@@ -18,7 +18,6 @@ android {
 
 dependencies {
     implementation(project(":projection-model"))
-    implementation(project(":projection-recovery"))
     implementation(project(":projection-runtime"))
     implementation(project(":vehicle-domain"))
     testImplementation(libs.junit)

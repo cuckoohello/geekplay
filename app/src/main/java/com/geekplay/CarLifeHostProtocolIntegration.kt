@@ -18,7 +18,7 @@ import com.geekplay.protocol.carlife.CarLifeConnectionMethods
 import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeIntegrationDescriptor
 import com.geekplay.protocol.carlife.CarLifeSessionFactory
-import com.geekplay.protocol.carlife.CarLifeProjectionRecoverySupport
+import com.geekplay.protocol.carlife.CarLifeControllerMaintenanceSupport
 import com.geekplay.protocol.carlife.CarLifeUsbInterfaceIdentity
 import com.geekplay.protocol.carlife.CarLifeWirelessDeviceStore
 import com.geekplay.protocol.carlife.carLifeRuntimeRegistration
@@ -212,17 +212,17 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
             )
         }
     }
-    val recovery = object : HostProtocolRecoverySupportFactory {
+    val maintenance = object : HostProtocolMaintenanceSupportFactory {
         override val protocolId = registration.protocolId
 
         override fun create(context: Context) =
-            CarLifeProjectionRecoverySupport
+            CarLifeControllerMaintenanceSupport
     }
     return HostProtocolIntegration(
         host = registration,
         runtime = runtime,
         freshInstallMethod = CarLifeConnectionMethods.WIFI_DIRECT.method,
         autoStart = autoStart,
-        recovery = recovery,
+        maintenance = maintenance,
     )
 }

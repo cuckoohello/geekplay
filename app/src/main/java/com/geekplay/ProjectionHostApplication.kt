@@ -77,8 +77,8 @@ class ProjectionHostApplication : Application() {
             ))
         }
     }
-    private val protocolRecoverySupports by lazy {
-        protocolRegistrations.recoverySupportCatalog(applicationContext)
+    private val protocolMaintenanceSupports by lazy {
+        protocolRegistrations.maintenanceSupportCatalog(applicationContext)
     }
     private val headUnitPlatform: HeadUnitPlatformComposition by lazy {
         resolvedHeadUnitRegistration.registration?.materialize(
@@ -87,7 +87,7 @@ class ProjectionHostApplication : Application() {
                 resolvedHeadUnitProfile,
                 resolvedHeadUnitRegistration.registration,
             ),
-            protocolRecoverySupports,
+            protocolMaintenanceSupports,
         ) ?: standardHeadUnitPlatformComposition(
             compileHeadUnitPlatformPlan(resolvedHeadUnitProfile),
         )
@@ -159,6 +159,7 @@ class ProjectionHostApplication : Application() {
             devices = wirelessAutoConnectDevices,
             callbackExecutor = Executor { mainHandler.post(it) },
             reloadDiscovery = { method -> connectionDiscoveryController.reloadCached(method) },
+            maintenanceActive = { projectionControllerMaintenanceCoordinator.isBusy() },
             worker = Executors.newSingleThreadExecutor { task ->
                 Thread(task, "projection-auto-start").apply { isDaemon = true }
             },
@@ -239,11 +240,8 @@ class ProjectionHostApplication : Application() {
         )
         ProjectionApplication(
             runtimeCatalog = runtimeCatalog,
-            recoveryBackend = headUnitPlatform.projection.recoveryBackend,
             releaseIdleProjectionResources = networkOwner::releaseRetained,
-        ).also { application ->
-            application.resumePendingRecovery()
-        }
+        )
     }
 
     override fun onCreate() {

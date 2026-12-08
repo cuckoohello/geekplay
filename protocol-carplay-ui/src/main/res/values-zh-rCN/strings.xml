@@ -2,7 +2,6 @@
 <resources>
     <string name="host_settings_left_hand_drive">左舵</string>
     <string name="host_settings_right_hand_drive">右舵</string>
-    <string name="host_settings_display_description">配置 CarPlay 协商画布和物理屏幕参考尺寸。</string>
     <string name="host_settings_display_scale">分辨率比例</string>
     <string name="host_settings_carplay_dock">程序栏位置</string>
     <string name="host_settings_carplay_dock_automatic">自动</string>
@@ -18,7 +17,6 @@
     <string name="host_settings_hevc_software">HEVC 软件解码器</string>
     <string name="host_settings_hevc_software_description">Android 10 及以上版本使用兼容性解码器。</string>
     <string name="host_settings_display_preview">画布预览</string>
-    <string name="host_settings_multiplier">%1$.1f×</string>
     <string name="host_settings_millimeters">%1$d 毫米</string>
     <string name="host_settings_safe_area_current">当前区域</string>
     <string name="host_settings_safe_area_set">调整投屏区域</string>
@@ -40,7 +38,6 @@
     <string name="host_settings_audio_capture_description">将诊断音频包写入应用私有会话日志目录。</string>
     <string name="host_settings_advanced">高级</string>
     <string name="host_settings_advanced_description">影响下次 CarPlay 会话的兼容性选项。</string>
-    <string name="host_settings_no_advanced_options">此设备没有可用的其他兼容性选项。</string>
     <string name="image_crop_cancel">取消</string>
     <string name="image_crop_loading">正在加载图片</string>
     <string name="image_crop_save_square">使用图片</string>
@@ -49,7 +46,6 @@
     <string name="image_crop_not_ready">图片尚未准备好</string>
     <string name="image_crop_encode_failed">无法编码图片</string>
     <string name="image_crop_save_failed">无法保存图片</string>
-    <string name="host_settings_car_bluetooth_audio">CarPlay 使用原车蓝牙出声（实验性）</string>
     <string name="host_settings_car_bluetooth_audio_description">画面通过投屏，声音通过原车蓝牙播放\n请连接手机与原车蓝牙，并切换到蓝牙音源</string>
     <string name="host_settings_audio_output_mode">音频播放方式</string>
     <string name="host_settings_audio_output_projection">投屏音频</string>

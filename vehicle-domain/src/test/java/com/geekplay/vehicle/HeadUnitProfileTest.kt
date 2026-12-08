@@ -16,7 +16,7 @@ class HeadUnitProfileTest {
         assertEquals(null, profile.presentation.defaultVehicleName)
         assertFalse(HeadUnitCapability.PLATFORM_VOICE_INPUT_SOURCE in profile.declaredCapabilities)
         assertFalse(
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE in
                 profile.declaredCapabilities,
         )
     }

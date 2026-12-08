@@ -80,6 +80,7 @@ data class HostProjectionControllerMaintenanceUiState(
     val rows: List<HostDiagnosticRow> = emptyList(),
     val canRepair: Boolean = false,
     val canRestoreOriginal: Boolean = false,
+    val repair: HostRepairProgressUiState? = null,
 )
 
 enum class HostConnectionPhase {

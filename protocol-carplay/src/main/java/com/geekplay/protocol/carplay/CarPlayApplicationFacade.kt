@@ -130,25 +130,6 @@ fun ProjectionApplication.reconcileCarPlay(
         ProjectionSessionAccessResult.NotOwner -> ReconcileCarPlayResult.NotOwner
     }
 
-fun ProjectionApplication.startRecoveryCarPlay(
-    caseId: com.geekplay.recovery.ProjectionRecoveryCaseId,
-    request: CarPlayLaunchRequest,
-    observer: CarPlaySessionObserver,
-): StartCarPlayResult =
-    when (
-        val result = startRecoveryPrepared(
-            caseId = caseId,
-            key = CARPLAY_RUNTIME_KEY,
-            request = CarPlayProjectionStartRequest(request),
-            prepare = prepareConnection(observer, reusedAirPlayService = false),
-        )
-    ) {
-        is PreparedProjectionStartResult.Started ->
-            StartCarPlayResult.Started(result.value.connection(result.handle))
-        PreparedProjectionStartResult.Busy -> StartCarPlayResult.Busy
-        is PreparedProjectionStartResult.Failed -> StartCarPlayResult.Failed(result.error)
-    }
-
 fun ProjectionApplication.stop(
     expected: CarPlayConnection? = null,
     warningTimeoutMillis: Long,

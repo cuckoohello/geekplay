@@ -42,7 +42,7 @@ class GkuiPlatformAdapterFactoryTest {
         val platform = GkuiHeadUnitPlatformRegistration.materialize(
             RuntimeEnvironment.getApplication(),
             plan,
-            com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog.EMPTY,
+            com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog.EMPTY,
         )
         assertNotNull(platform.vehicle.statusSourceFactory)
         assertNotNull(platform.vehicle.daytimeRunningLightController)
@@ -78,7 +78,6 @@ class GkuiPlatformAdapterFactoryTest {
         assertNull(adapters.navigationGuidanceSink)
         assertNull(adapters.vehicleStatusSourceFactory)
         assertNull(adapters.daytimeRunningLightController)
-        assertNull(adapters.recoveryBackend)
         assertTrue(adapters.vehicleInputSources.single() is
             com.geekplay.platform.gkui.input.GeelyVoiceInputSource)
     }
@@ -102,7 +101,6 @@ class GkuiPlatformAdapterFactoryTest {
         assertNull(adapters.vehicleProfile)
         assertNull(adapters.vehicleStatusSourceFactory)
         assertNull(adapters.daytimeRunningLightController)
-        assertNull(adapters.recoveryBackend)
         assertTrue(adapters.vehicleInputSources.size == 2)
     }
 
@@ -122,7 +120,6 @@ class GkuiPlatformAdapterFactoryTest {
         assertNotNull(adapters.vehicleProfile)
         assertNotNull(adapters.vehicleStatusSourceFactory)
         assertNotNull(adapters.daytimeRunningLightController)
-        assertNotNull(adapters.recoveryBackend)
         assertNotNull(adapters.projectionControllerMaintenanceBackend)
         assertTrue(
             adapters.vehicleInputSources.any {

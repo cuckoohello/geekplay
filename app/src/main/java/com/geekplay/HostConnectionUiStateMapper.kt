@@ -42,16 +42,14 @@ internal fun HostProtocolConnectionSnapshot.toUiState(
 ): HostConnectionUiState {
     val runtimeOwned = hasSession || (startPending && !requiresAttention) ||
         applicationPhase == ProjectionPhase.RUNNING ||
-        applicationPhase == ProjectionPhase.STOPPING ||
-        applicationPhase == ProjectionPhase.RECOVERING
+        applicationPhase == ProjectionPhase.STOPPING
     val phase = when {
         stopInProgress || applicationPhase == ProjectionPhase.STOPPING ->
             HostConnectionPhase.STOPPING
         videoStartupFailed && requiresAttention -> HostConnectionPhase.FAILED
         screenStreamActive ->
             HostConnectionPhase.CONNECTED
-        requiresAttention && retryAvailable && problem?.category == ProjectionProblemCategory.NETWORK &&
-            applicationPhase != ProjectionPhase.RECOVERING ->
+        requiresAttention && retryAvailable && problem?.category == ProjectionProblemCategory.NETWORK ->
             HostConnectionPhase.FAILED
         runtimeOwned ->
             HostConnectionPhase.CONNECTING

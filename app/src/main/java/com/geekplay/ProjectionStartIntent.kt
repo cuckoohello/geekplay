@@ -8,8 +8,6 @@ import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
-import com.geekplay.recovery.ProjectionRecoveryState
-import com.geekplay.recovery.sourceMethodOrNull
 
 internal enum class ProjectionLaunchTrigger {
     USER_OPEN,
@@ -18,7 +16,6 @@ internal enum class ProjectionLaunchTrigger {
     USER_START,
     USB_ATTACH,
     WIRELESS_AUTO_START,
-    RECOVERY_RESUME,
 }
 
 internal data class ProjectionLaunchTarget(
@@ -29,16 +26,11 @@ internal data class ProjectionLaunchTarget(
 internal fun activeProjectionReturnTarget(
     phase: ProjectionPhase,
     activeMethod: ConnectionMethodKey?,
-    recoveryState: ProjectionRecoveryState = ProjectionRecoveryState.Idle,
 ): ProjectionLaunchTarget? =
     when (phase) {
         ProjectionPhase.RUNNING ->
             activeMethod?.let {
                 ProjectionLaunchTarget(it, ProjectionLaunchTrigger.USER_RETURN)
-            }
-        ProjectionPhase.RECOVERING ->
-            recoveryState.sourceMethodOrNull()?.let {
-                ProjectionLaunchTarget(it, ProjectionLaunchTrigger.RECOVERY_RESUME)
             }
         ProjectionPhase.IDLE,
         ProjectionPhase.STOPPING,

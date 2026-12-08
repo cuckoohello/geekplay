@@ -13,7 +13,7 @@ import com.geekplay.protocol.carplay.CarPlayConnectionMethods
 import com.geekplay.protocol.carplay.CarPlayIntegrationDescriptor
 import com.geekplay.protocol.carplay.CarPlaySessionFactory
 import com.geekplay.protocol.carplay.CarPlayWirelessDeviceStore
-import com.geekplay.protocol.carplay.CarPlayProjectionRecoverySupport
+import com.geekplay.protocol.carplay.CarPlayControllerMaintenanceSupport
 import com.geekplay.protocol.carplay.carPlayRuntimeRegistration
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.settings.CarPlaySettingsRegistration
@@ -155,11 +155,11 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
             )
         }
     }
-    val recovery = object : HostProtocolRecoverySupportFactory {
+    val maintenance = object : HostProtocolMaintenanceSupportFactory {
         override val protocolId = registration.protocolId
 
         override fun create(context: Context) =
-            CarPlayProjectionRecoverySupport(context)
+            CarPlayControllerMaintenanceSupport(context)
     }
     return HostProtocolIntegration(
         host = registration,
@@ -167,7 +167,7 @@ internal fun carPlayHostProtocolIntegration(): HostProtocolIntegration {
         freshInstallMethod = CarPlayConnectionMethods.WIRELESS.method,
         freshInstallDefault = true,
         autoStart = autoStart,
-        recovery = recovery,
+        maintenance = maintenance,
         settings = CarPlaySettingsRegistration,
         settingsUi = CarPlayProtocolSettingsContribution(),
     )

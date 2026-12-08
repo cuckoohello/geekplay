@@ -7,14 +7,12 @@ import com.geekplay.protocol.carplay.StartCarPlayResult
 import com.geekplay.protocol.carplay.attachCarPlay
 import com.geekplay.protocol.carplay.reconcileCarPlay
 import com.geekplay.protocol.carplay.startCarPlaySession
-import com.geekplay.protocol.carplay.startRecoveryCarPlay
 import com.geekplay.protocol.carplay.stop
 import com.geekplay.protocol.carlife.AttachCarLifeResult
 import com.geekplay.protocol.carlife.CarLifeConnection
 import com.geekplay.protocol.carlife.StartCarLifeResult
 import com.geekplay.protocol.carlife.attachCarLife
 import com.geekplay.protocol.carlife.startCarLifeSession
-import com.geekplay.protocol.carlife.startRecoveryCarLife
 import com.geekplay.protocol.carlife.stopCarLife
 
 import com.geekplay.projection.ConnectionMethodKey
@@ -24,16 +22,9 @@ import com.geekplay.airplay.AirPlayContact
 import com.geekplay.airplay.AirPlayIcon
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.media.MediaMetricsMonitor
-import com.geekplay.network.WirelessBluetoothBackendType
-import com.geekplay.orchestration.CarPlayFailure
-import com.geekplay.orchestration.CarPlayFailureKind
-import com.geekplay.orchestration.CarPlayFailureStage
 import com.geekplay.orchestration.CarPlayStatus
 import com.geekplay.protocol.carlife.CarLifeCloseResult
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
-import com.geekplay.protocol.carlife.CarLifeConnectionException
-import com.geekplay.protocol.carlife.CarLifeFailure
-import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.CarLifePresentation
 import com.geekplay.protocol.carlife.CarLifeSession
@@ -47,19 +38,6 @@ import com.geekplay.protocol.carplay.CarPlayPlatformCapabilities
 import com.geekplay.protocol.carplay.CarPlayPresentation
 import com.geekplay.protocol.carplay.CarPlaySession
 import com.geekplay.protocol.carplay.CarPlaySessionObserver
-import com.geekplay.recovery.ProjectionRecoveryActionResult
-import com.geekplay.recovery.ProjectionRecoveryBackend
-import com.geekplay.recovery.ProjectionRecoveryCaseId
-import com.geekplay.projection.ProjectionControllerFailure
-import com.geekplay.recovery.ProjectionRecoveryEligibility
-import com.geekplay.recovery.ProjectionRecoveryInstallResult
-import com.geekplay.recovery.ProjectionRecoveryIneligibility
-import com.geekplay.recovery.ProjectionRecoveryPlan
-import com.geekplay.recovery.ProjectionRecoveryPreflightResult
-import com.geekplay.recovery.ProjectionRecoveryReleaseOutcome
-import com.geekplay.recovery.ProjectionRecoveryState
-import com.geekplay.recovery.ProjectionRecoveryTarget
-import com.geekplay.recovery.ProjectionRecoveryTrigger
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputRouter
@@ -397,407 +375,9 @@ class ProjectionApplicationTest {
         assertTrue(secondSession.reconcileRequests.isEmpty())
     }
 
-    @Test
-    fun eligibleFailureWaitsForConfirmationBeforeStoppingProjection() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val session = FakeSession()
-        application.start(session)
-
-        session.observer.onStatus(recoverableFailure())
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.AwaitConfirmation)
-        assertEquals(listOf("preflight"), backend.calls)
-        assertEquals(0, session.closeCalls)
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-    }
-
-    @Test
-    fun confirmedRecoveryOwnsResourcesUntilReconnectCompletes() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val session = FakeSession()
-        application.start(session)
-        session.observer.onStatus(recoverableFailure())
-        val caseId =
-            (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-
-        val confirmed = application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-
-        assertEquals(ConfirmProjectionRecoveryResult.Accepted, confirmed)
-        assertEquals(
-            listOf("preflight", "temporary-test", "handoff", "install"),
-            backend.calls,
-        )
-        assertEquals(1, session.closeCalls)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Reconnect)
-        assertEquals(ProjectionPhase.RECOVERING, application.phase)
-        assertEquals(StartCarPlayResult.Busy, application.start(FakeSession()))
-        assertEquals(StartCarLifeResult.Busy, application.start(FakeCarLifeSession()))
-    }
-
-    @Test
-    fun recoveryReconnectTransfersOwnershipOnlyAfterSessionBecomesActive() {
-        val backend = FakeRecoveryBackend()
-        val reconnecting = FakeSession()
-        val application = testApplication(
-            recoveryBackend = backend,
-            createCarPlaySession = { reconnecting },
-        )
-        val failed = FakeSession()
-        application.start(failed)
-        failed.observer.onStatus(recoverableFailure())
-        val caseId =
-            (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-        application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-
-        val result = application.startRecoveryCarPlay(
-            caseId = caseId,
-            request = launchRequest(),
-            observer = observer,
-        )
-
-        assertTrue(result is StartCarPlayResult.Started)
-        assertEquals(ProjectionPhase.RECOVERING, application.phase)
-        assertEquals(null, application.activeMethod)
-
-        reconnecting.observer.onSessionActive()
-
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-        assertEquals(CarPlayConnectionMethods.WIRELESS, application.activeMethod)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Complete)
-        assertEquals("release-COMPLETED", backend.calls.last())
-
-        reconnecting.observer.onStatus(recoverableFailure())
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.AwaitConfirmation)
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-    }
-
-    @Test
-    fun explicitDisconnectAtRecoveryReconnectRollsBackWithoutOpeningAnotherSession() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val failed = FakeSession()
-        application.start(failed)
-        failed.observer.onStatus(recoverableFailure())
-        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
-        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 4_000)
-        assertEquals(ProjectionPhase.RECOVERING, application.phase)
-
-        application.disconnectByUser()
-
-        assertTrue(application.userDisconnected)
-        assertEquals(ProjectionPhase.IDLE, application.phase)
-        assertTrue(backend.calls.contains("rollback"))
-        assertEquals(StartCarPlayResult.Busy, application.startRecoveryCarPlay(awaiting.caseId, launchRequest(), observer))
-        assertTrue(application.allowExplicitConnection())
-    }
-
-    @Test
-    fun recoveryCannotInstallASecondSessionWhileTheFirstFailureIsWaitingForRollback() {
-        val pending = ManualExecutor()
-        var defer = false
-        var created = 0
-        val reconnecting = FakeSession()
-        val application = testApplication(
-            recoveryBackend = FakeRecoveryBackend(),
-            recoveryExecutor = Executor { if (defer) pending.execute(it) else it.run() },
-            createCarPlaySession = { created++; reconnecting },
-        )
-        val failed = FakeSession()
-        application.start(failed)
-        failed.observer.onStatus(recoverableFailure())
-        val caseId = (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-        application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-        assertTrue(application.startRecoveryCarPlay(caseId, launchRequest(), observer) is StartCarPlayResult.Started)
-
-        defer = true
-        reconnecting.observer.onSessionEnded()
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Reconnect)
-        assertEquals(StartCarPlayResult.Busy, application.startRecoveryCarPlay(caseId, launchRequest(), observer))
-        assertEquals(1, created)
-        defer = false
-        pending.runNext()
-        assertEquals(ProjectionPhase.IDLE, application.phase)
-    }
-
-    @Test
-    fun failedRecoveryReconnectClosesProjectionBeforeFirmwareRollback() {
-        val events = mutableListOf<String>()
-        val backend = FakeRecoveryBackend(
-            onRollback = { events += "rollback" },
-        )
-        val reconnecting = FakeSession().apply {
-            onClose = { events += "close-projection" }
-        }
-        val application = testApplication(
-            recoveryBackend = backend,
-            createCarPlaySession = { reconnecting },
-        )
-        val failed = FakeSession()
-        application.start(failed)
-        failed.observer.onStatus(recoverableFailure())
-        val caseId =
-            (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-        application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-        application.startRecoveryCarPlay(caseId, launchRequest(), observer)
-
-        reconnecting.observer.onStatus(
-            CarPlayStatus.Failed(
-                CarPlayFailure(
-                    stage = CarPlayFailureStage.WIRELESS_IAP2_READY,
-                    kind = CarPlayFailureKind.IAP2_READY,
-                    detail = "post-install reconnect failed",
-                    wirelessBackend = WirelessBluetoothBackendType.PLATFORM_SPP,
-                ),
-            ),
-        )
-
-        assertEquals(listOf("close-projection", "rollback"), events)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Failed)
-        assertEquals(ProjectionPhase.IDLE, application.phase)
-        assertEquals("release-ROLLED_BACK", backend.calls.last())
-    }
-
-    @Test
-    fun incompleteProjectionStopBlocksRecoveryAndBothProtocolsUntilCompletion() {
-        val stopExecutor = ManualExecutor()
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(
-            stopCompletionExecutor = stopExecutor,
-            recoveryBackend = backend,
-        )
-        val session = FakeSession(
-            closeResult = CarPlayCloseResult(
-                completed = false,
-                exceededWarningTimeout = true,
-            ),
-        )
-        application.start(session)
-        session.observer.onStatus(recoverableFailure())
-        val caseId =
-            (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-
-        application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-
-        assertEquals(ProjectionPhase.STOPPING, application.phase)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.StoppingProjection)
-        assertEquals(listOf("preflight"), backend.calls)
-        assertEquals(StartCarPlayResult.Busy, application.start(FakeSession()))
-        assertEquals(StartCarLifeResult.Busy, application.start(FakeCarLifeSession()))
-
-        session.closeResult = CarPlayCloseResult(
-            completed = true,
-            exceededWarningTimeout = false,
-        )
-        stopExecutor.runNext()
-
-        assertEquals(ProjectionPhase.RECOVERING, application.phase)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Reconnect)
-        assertEquals(
-            listOf("preflight", "temporary-test", "handoff", "install"),
-            backend.calls,
-        )
-    }
-
-    @Test
-    fun recoveryDoesNotStartIfTheCarLifeSessionStoppedButWifiDidNotRestore() {
-        val backend = FakeRecoveryBackend()
-        val stopExecutor = ManualExecutor()
-        val application = testApplication(recoveryBackend = backend, stopCompletionExecutor = stopExecutor)
-        val failed = FakeCarLifeSession(CarLifeCloseResult(false, true))
-        application.start(failed)
-        failed.observer.onStatus(recoverableCarLifeFailure())
-        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
-        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 0)
-        assertEquals(ProjectionPhase.STOPPING, application.phase)
-
-        failed.closeResult = CarLifeCloseResult(true, false, restoreFailure())
-        stopExecutor.runNext()
-
-        val state = application.recoveryState as ProjectionRecoveryState.Failed
-        assertEquals("projection-stop-failed", state.failure.code)
-        assertEquals("Wi-Fi stayed off", state.failure.detail)
-        assertFalse("temporary-test" in backend.calls)
-        assertFalse("install" in backend.calls)
-        assertEquals(listOf("preflight", "release-DECLINED"), backend.calls)
-        assertEquals(ProjectionPhase.IDLE, application.phase)
-    }
-
-    @Test
-    fun failedCarLifeRecoveryReconnectPreservesRestoreFailureAndStillRollsBack() {
-        val backend = FakeRecoveryBackend()
-        val reconnecting = FakeCarLifeSession(CarLifeCloseResult(true, false, restoreFailure()))
-        val application = testApplication(recoveryBackend = backend, createCarLifeSession = { reconnecting })
-        val failed = FakeCarLifeSession()
-        application.start(failed)
-        failed.observer.onStatus(recoverableCarLifeFailure())
-        val awaiting = application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
-        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 0)
-        assertTrue(application.startRecoveryCarLife(awaiting.caseId, carLifeLaunchRequest(), carLifeObserver) is StartCarLifeResult.Started)
-
-        reconnecting.observer.onSessionEnded()
-
-        val state = application.recoveryState as ProjectionRecoveryState.Failed
-        assertTrue(state.failure.detail.contains("Wi-Fi stayed off"))
-        assertTrue("rollback" in backend.calls)
-        assertEquals(ProjectionPhase.IDLE, application.phase)
-    }
-
-    private fun recoverableCarLifeFailure() = CarLifeStatus.Failed(CarLifeFailure(
-        CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
-        wirelessBackend = WirelessBluetoothBackendType.PLATFORM_SPP,
-    ))
-
-    private fun restoreFailure() =
-        CarLifeConnectionException(CarLifeFailureKind.NETWORK_RELEASE_FAILED, "Wi-Fi stayed off")
-
-    @Test
-    fun platformSppCarLifeFailureRecoversAndReconnectsCarLifeOnly() {
-        val backend = FakeRecoveryBackend()
-        val reconnecting = FakeCarLifeSession()
-        val application = testApplication(
-            recoveryBackend = backend,
-            createCarLifeSession = { reconnecting },
-        )
-        val failed = FakeCarLifeSession()
-        application.start(failed)
-
-        failed.observer.onStatus(
-            CarLifeStatus.Failed(
-                CarLifeFailure(
-                    kind = CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
-                    detail = "typed platform SPP failure",
-                    wirelessBackend = WirelessBluetoothBackendType.PLATFORM_SPP,
-                ),
-            ),
-        )
-        val awaiting =
-            application.recoveryState as ProjectionRecoveryState.AwaitConfirmation
-        assertEquals(
-            CarLifeConnectionMethods.WIFI_DIRECT,
-            awaiting.plan.sourceMethod,
-        )
-
-        application.confirmRecovery(awaiting.caseId, warningTimeoutMillis = 4_000)
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Reconnect)
-        assertEquals(
-            StartCarPlayResult.Busy,
-            application.startRecoveryCarPlay(
-                awaiting.caseId,
-                launchRequest(),
-                observer,
-            ),
-        )
-        val request = carLifeLaunchRequest()
-        val result = application.startRecoveryCarLife(
-            awaiting.caseId,
-            request,
-            carLifeObserver,
-        )
-        assertTrue(result is StartCarLifeResult.Started)
-        reconnecting.observer.onSessionActive()
-
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-        assertEquals(CarLifeConnectionMethods.WIFI_DIRECT, application.activeMethod)
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Complete)
-        assertEquals("release-COMPLETED", backend.calls.last())
-    }
-
-    @Test
-    fun androidRfcommCarLifeFailureNeverOffersControllerRecovery() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val session = FakeCarLifeSession()
-        application.start(session)
-
-        session.observer.onStatus(
-            CarLifeStatus.Failed(
-                CarLifeFailure(
-                    kind = CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
-                    wirelessBackend = WirelessBluetoothBackendType.ANDROID_RFCOMM,
-                ),
-            ),
-        )
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Ineligible)
-        assertTrue(backend.calls.isEmpty())
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-    }
-
-    @Test
-    fun staleRecoveryCaseCannotStopANewerProjectionSession() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val firstSession = FakeSession()
-        val first =
-            (application.start(firstSession) as StartCarPlayResult.Started).connection
-        firstSession.observer.onStatus(recoverableFailure())
-        val caseId =
-            (application.recoveryState as ProjectionRecoveryState.AwaitConfirmation).caseId
-        assertTrue(application.stop(first, 4_000) is StopProjectionResult.Stopped)
-        val secondSession = FakeSession()
-        application.start(secondSession)
-
-        val result = application.confirmRecovery(caseId, warningTimeoutMillis = 4_000)
-
-        assertEquals(ConfirmProjectionRecoveryResult.SourceSessionChanged, result)
-        assertEquals(0, secondSession.closeCalls)
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-    }
-
-    @Test
-    fun backendUnsupportedFailureNeverRunsRecoveryPreflight() {
-        val backend = FakeRecoveryBackend()
-        val application = testApplication(recoveryBackend = backend)
-        val session = FakeSession()
-        application.start(session)
-        val observedStates = mutableListOf<ProjectionRecoveryState>()
-        application.observeRecovery { observedStates += it }
-
-        session.observer.onStatus(
-            CarPlayStatus.Failed(
-                recoverableFailure().failure.copy(
-                    wirelessBackend = WirelessBluetoothBackendType.ANDROID_RFCOMM,
-                ),
-            ),
-        )
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.Ineligible)
-        assertFalse(observedStates.any { it is ProjectionRecoveryState.Classifying })
-        assertTrue(backend.calls.isEmpty())
-        assertEquals(0, session.closeCalls)
-        assertEquals(ProjectionPhase.RUNNING, application.phase)
-    }
-
-    @Test
-    fun backendCanAcceptAnotherTransportWithoutApplicationChanges() {
-        val backend = FakeRecoveryBackend(
-            classifier = { ProjectionRecoveryEligibility.Eligible },
-        )
-        val application = testApplication(recoveryBackend = backend)
-        val session = FakeCarLifeSession()
-        application.start(session)
-
-        session.observer.onStatus(
-            CarLifeStatus.Failed(
-                CarLifeFailure(
-                    kind = CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED,
-                    wirelessBackend = WirelessBluetoothBackendType.ANDROID_RFCOMM,
-                ),
-            ),
-        )
-
-        assertTrue(application.recoveryState is ProjectionRecoveryState.AwaitConfirmation)
-        assertEquals(listOf("preflight"), backend.calls)
-    }
 
     private fun testApplication(
         stopCompletionExecutor: Executor = Executor(Runnable::run),
-        recoveryBackend: ProjectionRecoveryBackend = FakeRecoveryBackend(reject = true),
-        recoveryExecutor: Executor = Executor(Runnable::run),
         createCarPlaySession: (CarPlayLaunchRequest) -> CarPlaySession = {
             error("Public CarPlay factory is not used by these tests")
         },
@@ -812,8 +392,6 @@ class ProjectionApplicationTest {
                 createCarLifeSession,
             ),
             stopCompletionExecutor = stopCompletionExecutor,
-            recoveryBackend = recoveryBackend,
-            recoveryExecutor = recoveryExecutor,
             vehicleInputRouter = vehicleInputRouter,
         )
 
@@ -829,16 +407,6 @@ class ProjectionApplicationTest {
     private val observer: CarPlaySessionObserver = Observer
     private object CarLifeObserver : CarLifeSessionObserver
     private val carLifeObserver: CarLifeSessionObserver = CarLifeObserver
-
-    private fun recoverableFailure(): CarPlayStatus.Failed =
-        CarPlayStatus.Failed(
-            CarPlayFailure(
-                stage = CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT,
-                kind = CarPlayFailureKind.TRANSPORT_CONNECT,
-                detail = "typed GOC transport failure",
-                wirelessBackend = WirelessBluetoothBackendType.PLATFORM_SPP,
-            ),
-        )
 
     private fun launchRequest(): CarPlayLaunchRequest =
         CarPlayLaunchRequest(
@@ -980,120 +548,6 @@ class ProjectionApplicationTest {
         override fun close() = Unit
     }
 
-    private class FakeRecoveryBackend(
-        private val reject: Boolean = false,
-        private val onRollback: () -> Unit = {},
-        private val classifier: (ProjectionControllerFailure) -> ProjectionRecoveryEligibility =
-            { failure ->
-                when {
-                    failure.runtimeBackendId != WirelessBluetoothBackendType.PLATFORM_SPP.runtimeId ->
-                        ProjectionRecoveryEligibility.Ineligible(
-                            ProjectionRecoveryIneligibility.BACKEND_UNSUPPORTED,
-                            "backend unsupported",
-                        )
-                    failure.point ==
-                        com.geekplay.projection
-                            .ProjectionControllerFailurePoint.OTHER ->
-                        ProjectionRecoveryEligibility.Ineligible(
-                            ProjectionRecoveryIneligibility.FAILURE_POINT_NOT_RECOVERABLE,
-                            "failure point unsupported",
-                        )
-                    else -> ProjectionRecoveryEligibility.Eligible
-                }
-            },
-    ) : ProjectionRecoveryBackend {
-        override val backendId = "test-backend"
-        val calls = mutableListOf<String>()
-
-        override fun classify(
-            failure: ProjectionControllerFailure,
-        ): ProjectionRecoveryEligibility =
-            if (reject) {
-                ProjectionRecoveryEligibility.Ineligible(
-                    ProjectionRecoveryIneligibility.PLATFORM_UNSUPPORTED,
-                    "unsupported",
-                )
-            } else {
-                classifier(failure)
-            }
-
-        override fun preflight(
-            caseId: ProjectionRecoveryCaseId,
-            trigger: ProjectionRecoveryTrigger,
-        ): ProjectionRecoveryPreflightResult {
-            calls += "preflight"
-            return if (reject) {
-                ProjectionRecoveryPreflightResult.Rejected(
-                    ProjectionRecoveryIneligibility.PLATFORM_UNSUPPORTED,
-                    "unsupported",
-                )
-            } else {
-                    ProjectionRecoveryPreflightResult.Ready(
-                        plan(trigger.failure.connectionMethod),
-                    )
-            }
-        }
-
-        override fun startTemporaryTest(
-            plan: ProjectionRecoveryPlan,
-        ): ProjectionRecoveryActionResult {
-            calls += "temporary-test"
-            return ProjectionRecoveryActionResult.Succeeded
-        }
-
-        override fun requestHandoff(
-            plan: ProjectionRecoveryPlan,
-        ): ProjectionRecoveryActionResult {
-            calls += "handoff"
-            return ProjectionRecoveryActionResult.Succeeded
-        }
-
-        override fun install(
-            plan: ProjectionRecoveryPlan,
-        ): ProjectionRecoveryInstallResult {
-            calls += "install"
-            return ProjectionRecoveryInstallResult.Installed
-        }
-
-        override fun rollback(
-            plan: ProjectionRecoveryPlan,
-        ): ProjectionRecoveryActionResult {
-            calls += "rollback"
-            onRollback()
-            return ProjectionRecoveryActionResult.Succeeded
-        }
-
-        override fun pendingResume(): ProjectionRecoveryPlan? = null
-
-        override fun resume(
-            plan: ProjectionRecoveryPlan,
-        ): ProjectionRecoveryActionResult {
-            calls += "resume"
-            return ProjectionRecoveryActionResult.Succeeded
-        }
-
-        override fun release(
-            plan: ProjectionRecoveryPlan,
-            outcome: ProjectionRecoveryReleaseOutcome,
-        ) {
-            calls += "release-${outcome.name}"
-        }
-
-        private fun plan(
-            method: ConnectionMethodKey = CarPlayConnectionMethods.WIRELESS,
-        ): ProjectionRecoveryPlan =
-            ProjectionRecoveryPlan(
-                operationId = "test-operation",
-                backendId = backendId,
-                candidateSha256 = "a".repeat(64),
-                target =
-                    ProjectionRecoveryTarget(
-                        stableId = "AA:BB:CC:DD:EE:01",
-                        label = "Driver",
-                    ),
-                sourceMethod = method,
-            )
-    }
 
     private class ManualExecutor : Executor {
         private val commands = ArrayDeque<Runnable>()

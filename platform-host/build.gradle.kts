@@ -22,7 +22,7 @@ android {
 
 dependencies {
     api(project(":platform-android"))
-    api(project(":projection-recovery"))
+    api(project(":projection-maintenance"))
     api(project(":vehicle-domain"))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")

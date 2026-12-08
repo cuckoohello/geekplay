@@ -2,7 +2,6 @@ package com.geekplay.projection.runtime
 
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
-import com.geekplay.projection.ProjectionControllerFailure
 import com.geekplay.vehicle.input.VehicleInputSink
 import java.util.Collections
 
@@ -20,7 +19,6 @@ interface ProjectionSessionLifecycleObserver {
     fun onEnded() = Unit
     fun onPhysicalTransportDisconnected() = Unit
     fun onFailure(error: Throwable) = Unit
-    fun onControllerFailure(failure: ProjectionControllerFailure) = Unit
 }
 
 /**

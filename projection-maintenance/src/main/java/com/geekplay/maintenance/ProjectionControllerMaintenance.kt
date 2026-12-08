@@ -1,4 +1,4 @@
-package com.geekplay.recovery
+package com.geekplay.maintenance
 
 import com.geekplay.projection.ConnectionMethodKey
 
@@ -17,6 +17,7 @@ enum class ProjectionControllerFirmwareKind {
  */
 enum class ProjectionControllerRepairStage {
     PREPARING,
+    WAITING_FOR_PHONE,
     VERIFYING,
     BACKING_UP,
     STOPPING_SERVICE,
@@ -43,7 +44,7 @@ data class ProjectionControllerMaintenanceSnapshot(
     val systemSha256: String?,
     val backupSha256: String?,
     val candidateSha256: String?,
-    val recoveryOperationPending: Boolean,
+    val operationPending: Boolean,
     val canRestoreOriginal: Boolean,
 )
 

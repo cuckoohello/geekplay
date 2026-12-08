@@ -253,6 +253,47 @@ class HostHomeToolbarTest {
     }
 
     @Test
+    fun aRunningControllerRepairHidesTheRepairAndDiagnosticsButtons() {
+        val waiting = home(1920, 720)
+        val base = state()
+        waiting.render(
+            base.copy(
+                connection = base.connection.copy(
+                    phase = HostConnectionPhase.FAILED,
+                    problem = ProjectionProblem(
+                        protocolId = ProtocolId("carplay"),
+                        category = ProjectionProblemCategory.PLATFORM,
+                        diagnosticCode = "protocol.iap2-ready",
+                        requiredAction = RequiredUserAction.REPAIR_PROJECTION_CONTROLLER,
+                        retryable = true,
+                    ),
+                    retryAvailable = true,
+                    repair = HostRepairProgressUiState(
+                        stageCode = "waiting-phone",
+                        stageLabel = "Waiting for phone",
+                        stepIndex = 0,
+                        state = HostRepairStageState.RUNNING,
+                    ),
+                ),
+            ),
+        )
+        waiting.view.layoutAt(1920, 720)
+        val visibleLabels = waiting.view.descendants()
+            .filter { it.effectivelyVisible() }
+            .mapNotNull { (it as? TextView)?.text?.toString() }
+
+        assertTrue(
+            "repair action must disappear while the ladder is running",
+            context.getString(R.string.host_ui_repair_controller) !in visibleLabels,
+        )
+        assertTrue(
+            "diagnostics must only appear after the repair fails",
+            context.getString(R.string.host_check_view_diagnostics) !in visibleLabels,
+        )
+        waiting.close()
+    }
+
+    @Test
     fun aPhoneLandscapePutsBothPathsSideBySideAndKeepsTheActionOnScreen() {
         for ((width, height, density) in listOf(Triple(640, 360, 160), Triple(1793, 1080, 480))) {
             val waiting = home(width, height, densityDpi = density)

@@ -73,7 +73,7 @@ class GkuiRuntimeVerifierTest {
             )
             assertFalse(
                 resolved.isAvailable(
-                    HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+                    HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE,
                 ),
             )
         }
@@ -146,12 +146,12 @@ class GkuiRuntimeVerifierTest {
 
         assertFalse(
             unavailable.isAvailable(
-                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE,
             ),
         )
         assertTrue(
             supported.isAvailable(
-                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE,
             ),
         )
     }

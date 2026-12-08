@@ -20,7 +20,7 @@ class HeadUnitCapabilityModelTest {
         assertTrue(HeadUnitCapability.EXTERNAL_WIRELESS_BLUETOOTH in profile.declaredCapabilities)
         assertTrue(HeadUnitCapability.VEHICLE_STATUS in profile.declaredCapabilities)
         assertFalse(
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE in
                 profile.declaredCapabilities,
         )
     }

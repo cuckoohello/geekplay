@@ -686,8 +686,7 @@ internal class HostStore(
             } else null,
             status = failureDetail ?: connection.status,
             detail = failureDetail.orEmpty(),
-            retryAvailable = displayRecoveryFailed && connection.phase != HostConnectionPhase.STOPPING &&
-                projectionApplication.phase != ProjectionPhase.RECOVERING,
+            retryAvailable = displayRecoveryFailed && connection.phase != HostConnectionPhase.STOPPING,
             connectEnabled = connection.connectEnabled && displayRecoveryFailed,
             disconnectEnabled = true,
             step = null,

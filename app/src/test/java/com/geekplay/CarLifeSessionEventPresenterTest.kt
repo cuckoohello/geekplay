@@ -28,7 +28,6 @@ class CarLifeSessionEventPresenterTest {
     private val activities = mutableListOf<Intent>()
     private val geometries = mutableListOf<HostVideoGeometry>()
     private val stages = mutableListOf<Triple<String, Boolean, HostConnectionStep?>>()
-    private var recoveryHandoffs = 0
     private var renders = 0
     private var presentStopped = true
 
@@ -64,11 +63,9 @@ class CarLifeSessionEventPresenterTest {
         val failure = CarLifeFailure(CarLifeFailureKind.INTERNAL, "failed")
 
         presenter.onStatus(CarLifeStatus.Failed(failure))
-        presenter.onSessionEnded(CarLifeSessionEndDisposition.RECOVERY_HANDOFF)
         presenter.onSessionEnded(CarLifeSessionEndDisposition.STOPPED)
 
         assertEquals(listOf(failure), failures)
-        assertEquals(1, recoveryHandoffs)
         assertEquals(
             context.getString(R.string.carlife_status_session_ended),
             stages.single().first,
@@ -124,7 +121,6 @@ class CarLifeSessionEventPresenterTest {
         statusPresenter = CarLifeStatusPresenter(context),
         connectionPresenter = connection,
         onSessionAttachedAccepted = attached::add,
-        onRecoveryHandoff = { recoveryHandoffs += 1 },
         shouldPresentStoppedSession = { presentStopped },
         onFailure = failures::add,
         log = logs::add,

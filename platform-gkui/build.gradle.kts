@@ -25,7 +25,7 @@ dependencies {
     implementation(project(":transport-runtime"))
     implementation(project(":platform-android"))
     implementation(project(":platform-host"))
-    implementation(project(":projection-recovery"))
+    implementation(project(":projection-maintenance"))
     implementation(project(":vehicle-domain"))
     implementation(libs.androidx.core)
     testImplementation(project(":vehicle-profiles"))

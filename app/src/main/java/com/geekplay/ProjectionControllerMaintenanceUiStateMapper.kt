@@ -2,9 +2,10 @@ package com.geekplay
 
 import android.content.Context
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerServiceState
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerRepairStage
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerServiceState
 import com.geekplay.ui.host.HostDiagnosticRow
 import com.geekplay.ui.host.HostProjectionControllerMaintenanceUiState
 
@@ -17,6 +18,7 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
         failure: String?,
         failureDetail: String? = null,
         snapshot: ProjectionControllerMaintenanceSnapshot?,
+        progressStage: ProjectionControllerRepairStage? = null,
     ): HostProjectionControllerMaintenanceUiState {
         if (!supported) return HostProjectionControllerMaintenanceUiState()
         val idle = projectionPhase == ProjectionPhase.IDLE
@@ -69,17 +71,24 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
                 )
             }.orEmpty(),
             canRepair =
-                idle &&
-                    !loading &&
-                    snapshot?.rootAvailable == true &&
-                    snapshot.candidateSha256 != null &&
-                    snapshot.firmwareKind != ProjectionControllerFirmwareKind.MANAGED &&
-                    !snapshot.recoveryOperationPending,
+                canRepairProjectionController(
+                    projectionPhase = projectionPhase,
+                    loading = loading,
+                    snapshot = snapshot,
+                ),
             canRestoreOriginal =
-                idle &&
-                    !loading &&
-                    snapshot?.canRestoreOriginal == true &&
-                    !snapshot.recoveryOperationPending,
+                canRestoreOriginalProjectionController(
+                    projectionPhase = projectionPhase,
+                    loading = loading,
+                    snapshot = snapshot,
+                ),
+            repair = progressStage?.let { stage ->
+                ProjectionControllerRepairUiMapper.progress(
+                    context = context,
+                    stage = stage,
+                    failed = failure != null,
+                )
+            },
         )
     }
 

@@ -158,7 +158,7 @@ class HeadUnitPlatformRouterTest {
         override fun materialize(
             application: Application,
             plan: HeadUnitPlatformPlan,
-            recoverySupports: com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog,
+            maintenanceSupports: com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog,
         ): HeadUnitPlatformComposition = error("not materialized")
     }
 

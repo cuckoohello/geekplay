@@ -2,9 +2,6 @@ package com.geekplay.protocol.carlife
 
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
-import com.geekplay.projection.ConnectionMethodKey
-import com.geekplay.projection.ProjectionControllerFailure
-import com.geekplay.projection.ProjectionControllerFailurePoint
 
 enum class CarLifeFailureKind(
     val code: String,
@@ -20,6 +17,7 @@ enum class CarLifeFailureKind(
     WIRELESS_DISCOVERY_TIMEOUT("CL-113", true),
     WIRELESS_CHANNEL_UNAVAILABLE("CL-114", true),
     NETWORK_RELEASE_FAILED("CL-115", false),
+    WIRELESS_BOOTSTRAP_TIMEOUT("CL-116", true),
     PROTOCOL_TIMEOUT("CL-201", true),
     VERSION_UNSUPPORTED("CL-202", false),
     AUTHENTICATION_FAILED("CL-203", false),
@@ -44,19 +42,6 @@ data class CarLifeFailure(
     val retryable: Boolean
         get() = kind.retryable
 
-    fun toProjectionControllerFailure(
-        connectionMethod: ConnectionMethodKey,
-    ): ProjectionControllerFailure =
-        ProjectionControllerFailure(
-            connectionMethod = connectionMethod,
-            point = when (kind) {
-                CarLifeFailureKind.WIRELESS_BOOTSTRAP_FAILED ->
-                    ProjectionControllerFailurePoint.TRANSPORT_CONNECT
-                else -> ProjectionControllerFailurePoint.OTHER
-            },
-            runtimeBackendId = wirelessBackend?.runtimeId,
-            code = kind.code,
-        )
 }
 
 class CarLifeConnectionException(

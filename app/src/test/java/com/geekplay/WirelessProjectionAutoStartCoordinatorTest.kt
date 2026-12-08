@@ -81,6 +81,16 @@ class WirelessProjectionAutoStartCoordinatorTest {
         assertTrue(rig.launches.isEmpty())
     }
 
+    @Test fun controllerMaintenanceSuppressesBluetoothAutoStart() {
+        val rig = Rig(maintenanceActive = { true })
+        rig.store.rememberEstablishedSession(CarPlayConnectionMethods.WIRELESS, rig.address, "Known iPhone")
+        rig.connected = true
+
+        rig.coordinator.onTrustedBluetoothConnected()
+
+        assertTrue(rig.launches.isEmpty())
+    }
+
     @Test fun openingTheAppDoesNotStartCarlifeOrClearAManualDisconnect() {
         val rig = Rig()
         rig.connected = true
@@ -195,6 +205,7 @@ class WirelessProjectionAutoStartCoordinatorTest {
     private class Rig(
         callbacks: Executor = Executor(Runnable::run),
         worker: Executor = Executor(Runnable::run),
+        private val maintenanceActive: () -> Boolean = { false },
     ) {
         val address = "AA:BB:CC:DD:EE:01"
         val launches = mutableListOf<Intent>()
@@ -212,6 +223,7 @@ class WirelessProjectionAutoStartCoordinatorTest {
         val coordinator = WirelessProjectionAutoStartCoordinator(context, application,
             settings = { persistence.value.product }, registrations = HostProtocolCatalog.registrations,
             devices = store, worker = worker, callbackExecutor = callbacks,
+            maintenanceActive = maintenanceActive,
             bluetoothFactory = WirelessBluetoothAdapterFactory {
                 object : WirelessBluetoothAdapter {
                     override val backend = WirelessBluetoothBackendType.ANDROID_RFCOMM

@@ -2,9 +2,6 @@ package com.geekplay.orchestration
 
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.platform.android.network.HeadUnitNetworkFailureReason
-import com.geekplay.projection.ConnectionMethodKey
-import com.geekplay.projection.ProjectionControllerFailure
-import com.geekplay.projection.ProjectionControllerFailurePoint
 import java.io.IOException
 
 enum class CarPlayFailureStage {
@@ -78,23 +75,6 @@ data class CarPlayFailure(
             else -> false
         }
 
-    fun toProjectionControllerFailure(
-        connectionMethod: ConnectionMethodKey,
-    ): ProjectionControllerFailure =
-        ProjectionControllerFailure(
-            connectionMethod = connectionMethod,
-            point = when {
-                stage == CarPlayFailureStage.WIRELESS_BLUETOOTH_TRANSPORT &&
-                    kind == CarPlayFailureKind.TRANSPORT_CONNECT ->
-                    ProjectionControllerFailurePoint.TRANSPORT_CONNECT
-                stage == CarPlayFailureStage.WIRELESS_IAP2_READY &&
-                    kind == CarPlayFailureKind.IAP2_READY ->
-                    ProjectionControllerFailurePoint.PROTOCOL_READY
-                else -> ProjectionControllerFailurePoint.OTHER
-            },
-            runtimeBackendId = wirelessBackend?.runtimeId,
-            code = kind.name,
-        )
 }
 
 internal class CarPlayFailureException(

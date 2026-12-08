@@ -5,12 +5,12 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerInspectionResult
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerRestoreResult
-import com.geekplay.recovery.ProjectionControllerServiceState
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerInspectionResult
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerRestoreResult
+import com.geekplay.maintenance.ProjectionControllerServiceState
 import com.geekplay.ui.host.HostDaytimeRunningLightStatus
 import com.geekplay.ui.host.HostMaintenanceCommand
 import java.util.concurrent.Executor
@@ -235,7 +235,7 @@ class HostSettingsSupportControllerTest {
             systemSha256 = "a".repeat(64),
             backupSha256 = "b".repeat(64),
             candidateSha256 = "c".repeat(64),
-            recoveryOperationPending = false,
+            operationPending = false,
             canRestoreOriginal = true,
         )
     }

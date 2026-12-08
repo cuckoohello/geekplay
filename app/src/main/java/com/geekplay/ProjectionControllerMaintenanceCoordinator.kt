@@ -2,11 +2,12 @@ package com.geekplay
 
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.projection.ConnectionMethodKey
-import com.geekplay.recovery.ProjectionControllerInspectionResult
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerRepairResult
-import com.geekplay.recovery.ProjectionControllerRestoreResult
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerInspectionResult
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerRepairResult
+import com.geekplay.maintenance.ProjectionControllerRestoreResult
 import java.io.Closeable
 import java.util.concurrent.Executor
 
@@ -17,7 +18,7 @@ internal data class ProjectionControllerMaintenanceState(
     /** Backend detail for [failureType]; carries the failing firmware stage when one is known. */
     val failureDetail: String? = null,
     /** Last repair milestone reported by the backend; kept on failure to name the failing step. */
-    val progressStage: com.geekplay.recovery.ProjectionControllerRepairStage? = null,
+    val progressStage: com.geekplay.maintenance.ProjectionControllerRepairStage? = null,
     val snapshot: ProjectionControllerMaintenanceSnapshot? = null,
 )
 
@@ -35,6 +36,9 @@ internal class ProjectionControllerMaintenanceCoordinator(
     private var state = ProjectionControllerMaintenanceState(supported = backend != null)
 
     fun snapshot(): ProjectionControllerMaintenanceState = synchronized(lock) { state }
+
+    /** True while inspection or a controller repair owns the maintenance backend. */
+    fun isBusy(): Boolean = snapshot().loading
 
     fun observe(observer: ProjectionControllerMaintenanceObserver): Closeable {
         val current = synchronized(lock) {
@@ -122,7 +126,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
         return true
     }
 
-    private fun publishProgress(stage: com.geekplay.recovery.ProjectionControllerRepairStage) {
+    private fun publishProgress(stage: com.geekplay.maintenance.ProjectionControllerRepairStage) {
         val changed = synchronized(lock) {
             if (!state.loading || state.progressStage == stage) {
                 false
@@ -136,11 +140,11 @@ internal class ProjectionControllerMaintenanceCoordinator(
 
     fun canRepairProjectionController(projectionPhase: ProjectionPhase): Boolean {
         val current = snapshot()
-        return projectionPhase == ProjectionPhase.IDLE &&
-            !current.loading &&
-            current.snapshot?.rootAvailable == true &&
-            current.snapshot.candidateSha256 != null &&
-            !current.snapshot.recoveryOperationPending
+        return canRepairProjectionController(
+            projectionPhase = projectionPhase,
+            loading = current.loading,
+            snapshot = current.snapshot,
+        )
     }
 
     fun repairIfAllowed(
@@ -153,13 +157,12 @@ internal class ProjectionControllerMaintenanceCoordinator(
 
     fun restoreOriginalIfAllowed(projectionPhase: ProjectionPhase): Boolean {
         val current = snapshot()
-        if (
-            projectionPhase != ProjectionPhase.IDLE ||
-            current.loading ||
-            current.snapshot?.canRestoreOriginal != true
-        ) {
-            return false
-        }
+        val allowed = canRestoreOriginalProjectionController(
+            projectionPhase = projectionPhase,
+            loading = current.loading,
+            snapshot = current.snapshot,
+        )
+        if (!allowed) return false
         return restoreOriginal()
     }
 
@@ -196,3 +199,31 @@ internal class ProjectionControllerMaintenanceCoordinator(
         }
     }
 }
+
+/** Single eligibility rule shared by the home action, settings button and command gate. */
+internal fun canRepairProjectionController(
+    projectionPhase: ProjectionPhase,
+    loading: Boolean,
+    snapshot: ProjectionControllerMaintenanceSnapshot?,
+): Boolean =
+    projectionPhase == ProjectionPhase.IDLE &&
+        !loading &&
+        snapshot?.rootAvailable == true &&
+        snapshot.candidateSha256 != null &&
+        snapshot.firmwareKind != ProjectionControllerFirmwareKind.MANAGED &&
+        !snapshot.operationPending
+
+/**
+ * Single restore eligibility rule shared by the settings page and command gate.
+ *
+ * Restore stays available while an operation is pending: it is the safe way to clear a stale
+ * operation whose firmware is no longer in a stable read-only/running state.
+ */
+internal fun canRestoreOriginalProjectionController(
+    projectionPhase: ProjectionPhase,
+    loading: Boolean,
+    snapshot: ProjectionControllerMaintenanceSnapshot?,
+): Boolean =
+    projectionPhase == ProjectionPhase.IDLE &&
+        !loading &&
+        snapshot?.canRestoreOriginal == true

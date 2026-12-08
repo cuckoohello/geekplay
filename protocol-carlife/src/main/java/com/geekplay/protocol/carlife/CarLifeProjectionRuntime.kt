@@ -74,8 +74,10 @@ class CarLifeProjectionSession(
                 override fun onStatus(status: CarLifeStatus) {
                     observer.onStatus(status)
                     if (status is CarLifeStatus.Failed) {
-                        lifecycleObserver.onControllerFailure(
-                            status.error.toProjectionControllerFailure(connectionMethod),
+                        lifecycleObserver.onFailure(
+                            IllegalStateException(
+                                status.error.detail ?: "CarLife status failed",
+                            ),
                         )
                     }
                 }

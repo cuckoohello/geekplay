@@ -36,6 +36,7 @@ internal class WirelessProjectionAutoStartCoordinator(
     private val worker: Executor,
     private val callbackExecutor: Executor = Executor { it.run() },
     private val reloadDiscovery: (ConnectionMethodKey) -> Unit = {},
+    private val maintenanceActive: () -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
     private val launchLock = Any()
@@ -104,6 +105,7 @@ internal class WirelessProjectionAutoStartCoordinator(
         val foreground = canStartInForeground != null
         if (foreground && (projectionApplication.phase != ProjectionPhase.IDLE ||
                 projectionApplication.userDisconnected)) return
+        if (maintenanceActive()) return
         val currentSettings = settings()
         val remembered = devices.devices()
         if (foreground && remembered.none {
@@ -136,7 +138,7 @@ internal class WirelessProjectionAutoStartCoordinator(
         if (foreground && !policy.startOnHostOpen) return
         callbackExecutor.execute {
             if (devices.devices().none { it == device } || projectionApplication.phase != ProjectionPhase.IDLE ||
-                !settings().projection.isMethodEnabled(device.method)) return@execute
+                !settings().projection.isMethodEnabled(device.method) || maintenanceActive()) return@execute
             if (foreground && (projectionApplication.userDisconnected || canStartInForeground?.invoke(device.method) != true)) return@execute
             val canLaunch = synchronized(launchLock) {
                 if (userDisconnectGeneration != disconnectGeneration) return@synchronized false

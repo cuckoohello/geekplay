@@ -126,6 +126,8 @@ object HostConnectionHomeResolver {
             state.connection.returnToProjectionEnabled ->
                 HostConnectionPrimaryAction.RETURN_TO_PROJECTION
             pendingSetup != null -> HostConnectionPrimaryAction.OPEN_SETUP
+            state.connection.repair?.state == HostRepairStageState.RUNNING ->
+                HostConnectionPrimaryAction.WAIT
             state.connection.problem?.requiredAction ==
                 com.geekplay.projection.RequiredUserAction.REPAIR_PROJECTION_CONTROLLER ->
                 HostConnectionPrimaryAction.REPAIR_CONTROLLER

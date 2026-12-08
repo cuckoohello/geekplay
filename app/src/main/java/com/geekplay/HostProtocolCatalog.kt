@@ -29,8 +29,8 @@ import com.geekplay.ui.host.R as HostUiR
 import com.geekplay.projection.runtime.ProjectionRuntimeCatalog
 import com.geekplay.projection.runtime.ProjectionRuntimeRegistration
 import com.geekplay.projection.ProtocolSettingsSnapshot
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupport
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
+import com.geekplay.maintenance.ProjectionControllerProtocolSupport
+import com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitProfile
 import java.util.Collections
 
@@ -105,10 +105,10 @@ internal interface HostProtocolRuntimeFactory {
     ): ProjectionRuntimeRegistration
 }
 
-internal interface HostProtocolRecoverySupportFactory {
+internal interface HostProtocolMaintenanceSupportFactory {
     val protocolId: ProtocolId
 
-    fun create(context: Context): ProjectionRecoveryProtocolSupport
+    fun create(context: Context): ProjectionControllerProtocolSupport
 }
 
 internal interface HostProtocolRegistration {
@@ -269,7 +269,7 @@ internal class HostProtocolIntegration(
         },
     val freshInstallDefault: Boolean = false,
     val autoStart: HostWirelessAutoStartPolicy? = null,
-    val recovery: HostProtocolRecoverySupportFactory? = null,
+    val maintenance: HostProtocolMaintenanceSupportFactory? = null,
     val settings: ProtocolSettingsRegistration<*>? = null,
     val settingsUi: HostProtocolSettingsContribution? = null,
 ) {
@@ -282,7 +282,7 @@ internal class HostProtocolIntegration(
         listOfNotNull(
             runtime.protocolId,
             autoStart?.protocolId,
-            recovery?.protocolId,
+            maintenance?.protocolId,
             settings?.protocolId,
             settingsUi?.protocolId,
         ).forEach { owner ->
@@ -405,14 +405,14 @@ internal class HostProtocolRegistrationCatalog(
             },
         )
 
-    fun recoverySupportCatalog(
+    fun maintenanceSupportCatalog(
         context: Context,
-    ): ProjectionRecoveryProtocolSupportCatalog =
-        ProjectionRecoveryProtocolSupportCatalog(
+    ): ProjectionControllerProtocolSupportCatalog =
+        ProjectionControllerProtocolSupportCatalog(
             integrations.mapNotNull { integration ->
-                integration.recovery?.create(context)?.also { support ->
+                integration.maintenance?.create(context)?.also { support ->
                     require(support.protocolId == integration.protocolId) {
-                        "Recovery support does not match ${integration.protocolId.value}"
+                        "Maintenance support does not match ${integration.protocolId.value}"
                     }
                 }
             },

@@ -1,6 +1,6 @@
 package com.geekplay.platform.gkui
 
-import com.geekplay.recovery.ProjectionControllerRepairStage
+import com.geekplay.maintenance.ProjectionControllerRepairStage
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals

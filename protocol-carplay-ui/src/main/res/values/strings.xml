@@ -2,7 +2,6 @@
 <resources>
     <string name="host_settings_left_hand_drive">Left-hand drive</string>
     <string name="host_settings_right_hand_drive">Right-hand drive</string>
-    <string name="host_settings_display_description">Configure the negotiated CarPlay canvas and the physical display reference.</string>
     <string name="host_settings_display_scale">Resolution scale</string>
     <string name="host_settings_carplay_dock">App bar position</string>
     <string name="host_settings_carplay_dock_automatic">Automatic</string>
@@ -18,7 +17,6 @@
     <string name="host_settings_hevc_software">HEVC software decoder</string>
     <string name="host_settings_hevc_software_description">Use the compatibility decoder on Android 10 and newer.</string>
     <string name="host_settings_display_preview">Canvas preview</string>
-    <string name="host_settings_multiplier">%1$.1f×</string>
     <string name="host_settings_millimeters">%1$d mm</string>
     <string name="host_settings_safe_area_current">Current area</string>
     <string name="host_settings_safe_area_set">Adjust projection area</string>
@@ -40,7 +38,6 @@
     <string name="host_settings_audio_capture_description">Write diagnostic audio packets to the private session log directory.</string>
     <string name="host_settings_advanced">Advanced</string>
     <string name="host_settings_advanced_description">Compatibility options that affect the next CarPlay session.</string>
-    <string name="host_settings_no_advanced_options">No additional compatibility option is available on this device.</string>
     <string name="image_crop_cancel">Cancel</string>
     <string name="image_crop_loading">Loading image</string>
     <string name="image_crop_save_square">Use image</string>
@@ -49,7 +46,6 @@
     <string name="image_crop_not_ready">Image is not ready</string>
     <string name="image_crop_encode_failed">Could not encode image</string>
     <string name="image_crop_save_failed">Could not save image</string>
-    <string name="host_settings_car_bluetooth_audio">CarPlay audio over the car Bluetooth (experimental)</string>
     <string name="host_settings_car_bluetooth_audio_description">Video uses projection; sound uses the car Bluetooth connection.\nPair your phone with the car and select the Bluetooth audio source.</string>
     <string name="host_settings_audio_output_mode">Audio playback method</string>
     <string name="host_settings_audio_output_projection">Projection audio</string>

@@ -129,10 +129,8 @@ class HostConnectionHomeUi(
     private val sessionIdentity = text("", secondary = true)
     private val sessionTitle = text("", bold = true)
     private val sessionHelp = text("", secondary = true).apply { minLines = 2 }
-    private val repairChip = text("", secondary = true).apply {
+    private val repairStage = text("", bold = true).apply {
         visibility = View.GONE
-        typeface = android.graphics.Typeface.MONOSPACE
-        textSize = 12f
     }
     private val stageHost = FrameLayout(context).apply { minimumHeight = context.dp(32) }
     private val displayProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -141,7 +139,7 @@ class HostConnectionHomeUi(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE
     }
-    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp, repairChip).apply {
+    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp, repairStage).apply {
         addView(stageHost, matchWidth(top = 18))
         addView(displayProgress, LinearLayout.LayoutParams(context.dp(88), context.dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -264,7 +262,13 @@ class HostConnectionHomeUi(
         toolbar.visibility = visible(displayRecovery == null)
         displayProgress.visibility = visible(displayRecovery != null && displayRecovery != HostDisplayRecoveryStage.FAILED)
         continueAfterSetup.visibility = visible(pendingSetup?.requiresConfirmation == true)
-        failureDiagnostics.visibility = visible(onOpenHeadUnitCheck != null && phase == HostConnectionPhase.FAILED && !showToolbarDiagnostics)
+        val repairRunning = state.connection.repair?.state == HostRepairStageState.RUNNING
+        failureDiagnostics.visibility = visible(
+            onOpenHeadUnitCheck != null &&
+                phase == HostConnectionPhase.FAILED &&
+                !showToolbarDiagnostics &&
+                !repairRunning,
+        )
         updateButton.text = context.getString(if (state.appUpdate.status in setOf(
             HostAppUpdateStatus.READY_TO_INSTALL, HostAppUpdateStatus.INSTALL_PERMISSION_REQUIRED,
         )) R.string.host_update_home_pending_install else R.string.host_update_home_available)
@@ -282,7 +286,7 @@ class HostConnectionHomeUi(
             pairButton.visibility = View.GONE
             disconnectButton.visibility = View.GONE
             sessionActions.visibility = View.GONE
-            repairChip.visibility = View.GONE
+            repairStage.visibility = View.GONE
             renderStages(null, false)
             return
         }
@@ -404,15 +408,11 @@ class HostConnectionHomeUi(
                 else -> context.getString(R.string.host_ui_connection_waiting_help)
             }
             val repair = state.connection.repair
-            repairChip.visibility = visible(repair != null)
+            repairStage.visibility = visible(repair != null)
             if (repair != null) {
-                repairChip.text = if (repair.stageCode.isBlank()) {
-                    repair.stageLabel
-                } else {
-                    "${repair.stageCode} · ${repair.stageLabel}"
-                }
-                repairChip.setTextColor(
-                    if (repair.state == HostRepairStageState.FAILED) palette.danger else palette.secondaryText,
+                repairStage.text = repair.stageLabel.ifBlank { repair.stageCode }
+                repairStage.setTextColor(
+                    if (repair.state == HostRepairStageState.FAILED) palette.danger else palette.accent,
                 )
             }
             if (repair != null) {
@@ -627,7 +627,7 @@ class HostConnectionHomeUi(
         val caption = (widthDp * .013f).coerceIn(13f, 22f)
         listOf(wirelessTitle, usbTitle, sessionTitle).forEach { it.textSize = heading }
         sessionTitle.minHeight = (sessionTitle.textSize * 1.35f).roundToInt()
-        listOf(wirelessHelp, usbHelp, sessionHelp).forEach { it.textSize = bodySize }
+        listOf(wirelessHelp, usbHelp, sessionHelp, repairStage).forEach { it.textSize = bodySize }
         listOf(phoneCaption, usbCaption, sessionIdentity, usbHint).forEach { it.textSize = caption }
         listOf(wirelessHeader, usbHeader).forEach { header ->
             (header.getChildAt(1) as TextView).textSize = (widthDp * .0165f).coerceIn(15f, 28f)
@@ -647,7 +647,7 @@ class HostConnectionHomeUi(
         usbHint.minimumHeight = actionHeight
         usbActions.layoutParams = matchWidth()
         stageWidth = minOf(width - horizontal * 2, context.dp(640))
-        stageLabelSize = (widthDp * .0135f).coerceIn(12f, 24f)
+        stageLabelSize = (widthDp * .015f).coerceIn(14f, 26f)
         val stageLineHeight = TextView(context).apply { textSize = stageLabelSize; includeFontPadding = false }.lineHeight
         stageHost.minimumHeight = maxOf(context.dp(32), stageLineHeight)
         renderedStep = null
@@ -670,7 +670,7 @@ class HostConnectionHomeUi(
 
     private fun applyCopyWidth(contentWidth: Int) {
         val maximum = minOf(externalStageMaxWidth, contentWidth, context.dp(1040))
-        listOf(sessionTitle, sessionHelp, sessionIdentity).forEach { it.maxWidth = maximum }
+        listOf(sessionTitle, sessionHelp, sessionIdentity, repairStage).forEach { it.maxWidth = maximum }
         stageHost.layoutParams = matchWidth(top = 18)
     }
 

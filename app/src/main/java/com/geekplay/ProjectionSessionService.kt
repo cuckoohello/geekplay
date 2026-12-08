@@ -215,4 +215,4 @@ internal fun shouldKeepProjectionSessionService(
         !observedProjectionOwnership && !startupDeadlineReached
 
 private fun com.geekplay.application.ProjectionApplication.canDisconnectFromNotification(): Boolean =
-    !userDisconnected && phase in setOf(ProjectionPhase.RUNNING, ProjectionPhase.RECOVERING)
+    !userDisconnected && phase == ProjectionPhase.RUNNING

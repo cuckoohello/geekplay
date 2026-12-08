@@ -21,7 +21,7 @@ class SessionLogRetentionTest {
         gate.configure(ConnectionMethodKind.USB, ProjectionLaunchTrigger.USER_OPEN)
         gate.configure(ConnectionMethodKind.USB, ProjectionLaunchTrigger.USB_ATTACH)
         gate.startFromHome(ConnectionMethodKind.WIRELESS, startsOwnedProtocol = true)
-        gate.configure(ConnectionMethodKind.WIRELESS, ProjectionLaunchTrigger.RECOVERY_RESUME)
+        gate.configure(ConnectionMethodKind.WIRELESS, ProjectionLaunchTrigger.USER_OPEN)
         gate.configure(ConnectionMethodKind.WIRELESS, ProjectionLaunchTrigger.USER_RETURN)
         gate.retry(ConnectionMethodKind.WIRELESS)
         assertEquals(listOf(ConnectionMethodKind.USB, ConnectionMethodKind.WIRELESS, ConnectionMethodKind.WIRELESS), attempts)

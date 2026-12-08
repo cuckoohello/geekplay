@@ -1,13 +1,13 @@
 package com.geekplay
 
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerInspectionResult
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerRepairResult
-import com.geekplay.recovery.ProjectionControllerRestoreResult
-import com.geekplay.recovery.ProjectionControllerServiceState
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerInspectionResult
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerRepairResult
+import com.geekplay.maintenance.ProjectionControllerRestoreResult
+import com.geekplay.maintenance.ProjectionControllerServiceState
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
@@ -93,9 +93,30 @@ class ProjectionControllerMaintenanceCoordinatorTest {
     }
 
     @Test
+    fun restoreStaysAvailableWhileAnOperationIsPending() {
+        val worker = ManualExecutor()
+        val backend = FakeBackend(pendingOperation = true)
+        val coordinator = ProjectionControllerMaintenanceCoordinator(
+            backend = backend,
+            worker = worker,
+            callbackExecutor = Executor(Runnable::run),
+        )
+
+        assertTrue(coordinator.inspect())
+        worker.runNext()
+
+        assertTrue(coordinator.restoreOriginalIfAllowed(ProjectionPhase.IDLE))
+        worker.runNext()
+
+        assertEquals(listOf("inspect", "restore"), backend.calls)
+    }
+
+    @Test
     fun guardedRepairRequiresIdleProjectionAndAnInspectedCandidate() {
         val worker = ManualExecutor()
-        val backend = FakeBackend()
+        val backend = FakeBackend(
+            firmwareKind = ProjectionControllerFirmwareKind.ORIGINAL,
+        )
         val coordinator = ProjectionControllerMaintenanceCoordinator(
             backend = backend,
             worker = worker,
@@ -138,7 +159,7 @@ class ProjectionControllerMaintenanceCoordinatorTest {
         assertEquals("install-failed", latest.failureType)
         assertEquals("installed-spp-listener-timeout", latest.failureDetail)
         assertEquals(
-            com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE,
+            com.geekplay.maintenance.ProjectionControllerRepairStage.STOPPING_SERVICE,
             latest.progressStage,
         )
     }
@@ -146,44 +167,53 @@ class ProjectionControllerMaintenanceCoordinatorTest {
     private class FakeBackend(
         private val restoreFails: Boolean = false,
         private val repairFails: Boolean = false,
+        private val firmwareKind: ProjectionControllerFirmwareKind =
+            ProjectionControllerFirmwareKind.MANAGED,
+        private val pendingOperation: Boolean = false,
     ) : ProjectionControllerMaintenanceBackend {
         override val backendId = "test"
         val calls = mutableListOf<String>()
 
         override fun inspectController(): ProjectionControllerInspectionResult {
             calls += "inspect"
-            return ProjectionControllerInspectionResult.Ready(snapshot())
+            return ProjectionControllerInspectionResult.Ready(
+                snapshot(firmwareKind, pendingOperation),
+            )
         }
 
         override fun repairController(
             sourceMethod: ConnectionMethodKey,
-            onProgress: (com.geekplay.recovery.ProjectionControllerRepairStage) -> Unit,
+            onProgress: (com.geekplay.maintenance.ProjectionControllerRepairStage) -> Unit,
         ): ProjectionControllerRepairResult {
             calls += "repair"
-            onProgress(com.geekplay.recovery.ProjectionControllerRepairStage.PREPARING)
-            onProgress(com.geekplay.recovery.ProjectionControllerRepairStage.STOPPING_SERVICE)
+            onProgress(com.geekplay.maintenance.ProjectionControllerRepairStage.PREPARING)
+            onProgress(com.geekplay.maintenance.ProjectionControllerRepairStage.STOPPING_SERVICE)
             if (repairFails) {
                 return ProjectionControllerRepairResult.Failed(
-                    com.geekplay.recovery.ProjectionControllerMaintenanceFailure(
+                    com.geekplay.maintenance.ProjectionControllerMaintenanceFailure(
                         code = "install-failed",
                         detail = "installed-spp-listener-timeout",
                     ),
                 )
             }
-            return ProjectionControllerRepairResult.Repaired(snapshot())
+            return ProjectionControllerRepairResult.Repaired(
+                snapshot(firmwareKind, pendingOperation),
+            )
         }
 
         override fun restoreOriginalController(): ProjectionControllerRestoreResult {
             calls += "restore"
             return if (restoreFails) {
                 ProjectionControllerRestoreResult.Failed(
-                    com.geekplay.recovery.ProjectionControllerMaintenanceFailure(
+                    com.geekplay.maintenance.ProjectionControllerMaintenanceFailure(
                         code = "restore-rejected",
                         detail = "sensitive implementation detail",
                     ),
                 )
             } else {
-                ProjectionControllerRestoreResult.Restored(snapshot())
+                ProjectionControllerRestoreResult.Restored(
+                    snapshot(firmwareKind, pendingOperation),
+                )
             }
         }
     }
@@ -197,18 +227,22 @@ class ProjectionControllerMaintenanceCoordinatorTest {
     }
 
     private companion object {
-        fun snapshot() = ProjectionControllerMaintenanceSnapshot(
+        fun snapshot(
+            firmwareKind: ProjectionControllerFirmwareKind =
+                ProjectionControllerFirmwareKind.MANAGED,
+            pendingOperation: Boolean = false,
+        ) = ProjectionControllerMaintenanceSnapshot(
             backendId = "test",
             rootAvailable = true,
             systemMountReadOnly = true,
             serviceState = ProjectionControllerServiceState.RUNNING,
             transportListenerAvailable = true,
-            firmwareKind = ProjectionControllerFirmwareKind.MANAGED,
+            firmwareKind = firmwareKind,
             backupKind = ProjectionControllerFirmwareKind.ORIGINAL,
             systemSha256 = "a".repeat(64),
             backupSha256 = "b".repeat(64),
             candidateSha256 = "c".repeat(64),
-            recoveryOperationPending = false,
+            operationPending = pendingOperation,
             canRestoreOriginal = true,
         )
     }

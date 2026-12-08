@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.geekplay.recovery"
+    namespace = "com.geekplay.maintenance"
     compileSdk = 37
 
     defaultConfig {

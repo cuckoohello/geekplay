@@ -31,7 +31,7 @@ dependencies {
     implementation(project(":platform-android"))
     implementation(project(":projection-application"))
     implementation(project(":projection-model"))
-    implementation(project(":projection-recovery"))
+    implementation(project(":projection-maintenance"))
     implementation(project(":projection-runtime"))
     implementation(project(":transport-runtime"))
     implementation(project(":vehicle-domain"))

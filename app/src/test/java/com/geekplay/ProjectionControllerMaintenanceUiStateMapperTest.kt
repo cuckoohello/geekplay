@@ -1,9 +1,12 @@
 package com.geekplay
 
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerServiceState
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerRepairStage
+import com.geekplay.maintenance.ProjectionControllerServiceState
+import com.geekplay.ui.host.HostRepairStageState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,6 +63,37 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
         )
     }
 
+    @Test
+    fun exposesTheRepairLadderForTheSettingsPage() {
+        val running = ProjectionControllerMaintenanceUiStateMapper.map(
+            context = context,
+            supported = true,
+            projectionPhase = ProjectionPhase.IDLE,
+            loading = true,
+            failure = null,
+            snapshot = snapshot(canRestore = false),
+            progressStage = ProjectionControllerRepairStage.WAITING_FOR_PHONE,
+        )
+
+        assertEquals("waiting-phone", running.repair?.stageCode)
+        assertEquals(0, running.repair?.stepIndex)
+        assertEquals(HostRepairStageState.RUNNING, running.repair?.state)
+        assertTrue(running.repair?.stageLabel?.isNotBlank() == true)
+
+        val failed = ProjectionControllerMaintenanceUiStateMapper.map(
+            context = context,
+            supported = true,
+            projectionPhase = ProjectionPhase.IDLE,
+            loading = false,
+            failure = "iap2-ready-timeout",
+            snapshot = snapshot(canRestore = false),
+            progressStage = ProjectionControllerRepairStage.VERIFYING,
+        )
+
+        assertEquals("validating", failed.repair?.stageCode)
+        assertEquals(HostRepairStageState.FAILED, failed.repair?.state)
+    }
+
     private fun snapshot(
         canRestore: Boolean,
         firmwareKind: ProjectionControllerFirmwareKind =
@@ -76,7 +110,7 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
             systemSha256 = "a".repeat(64),
             backupSha256 = "b".repeat(64),
             candidateSha256 = "c".repeat(64),
-            recoveryOperationPending = false,
+            operationPending = false,
             canRestoreOriginal = canRestore,
         )
 }

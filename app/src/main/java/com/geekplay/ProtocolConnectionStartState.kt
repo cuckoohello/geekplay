@@ -59,7 +59,7 @@ internal class ProtocolConnectionStartState(
     ) {
         startRequested = trigger in setOf(
             ProjectionLaunchTrigger.USER_START, ProjectionLaunchTrigger.USB_ATTACH,
-            ProjectionLaunchTrigger.WIRELESS_AUTO_START, ProjectionLaunchTrigger.RECOVERY_RESUME,
+            ProjectionLaunchTrigger.WIRELESS_AUTO_START,
         )
         gate = when {
             waitsForExplicitUserStart(kind, trigger) -> StartGate.PAUSED
@@ -67,7 +67,7 @@ internal class ProtocolConnectionStartState(
                 StartGate.WIRELESS_REQUESTED
             else -> StartGate.READY
         }
-        if (startRequested && trigger != ProjectionLaunchTrigger.RECOVERY_RESUME) onNewAttempt(kind)
+        if (startRequested) onNewAttempt(kind)
     }
 
     fun pause() {
@@ -133,7 +133,6 @@ internal fun waitsForExplicitUserStart(
             ProjectionLaunchTrigger.USER_START,
             ProjectionLaunchTrigger.WIRELESS_AUTO_START,
             ProjectionLaunchTrigger.USB_ATTACH,
-            ProjectionLaunchTrigger.RECOVERY_RESUME,
             ProjectionLaunchTrigger.USER_RETURN,
         )
 

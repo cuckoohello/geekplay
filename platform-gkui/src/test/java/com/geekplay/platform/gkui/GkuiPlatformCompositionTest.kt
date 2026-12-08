@@ -50,7 +50,7 @@ class GkuiPlatformCompositionTest {
                     HeadUnitCapability.OEM_NAVIGATION_MIXING,
                     HeadUnitCapability.VEHICLE_STATUS,
                     HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
-                    HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+                    HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE,
                 ),
             ),
             GkuiHeadUnitPlatformRegistration,

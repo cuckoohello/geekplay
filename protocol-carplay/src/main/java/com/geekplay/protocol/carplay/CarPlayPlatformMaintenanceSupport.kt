@@ -3,9 +3,9 @@ package com.geekplay.protocol.carplay
 import android.content.Context
 import com.geekplay.iap2.session.Iap2Session
 import com.geekplay.mfi.LocalMfiAuthenticationClient
-import com.geekplay.recovery.ProjectionRecoveryChannels
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupport
-import com.geekplay.recovery.ProjectionRecoveryValidationFailure
+import com.geekplay.maintenance.ProjectionControllerChannels
+import com.geekplay.maintenance.ProjectionControllerProtocolSupport
+import com.geekplay.maintenance.ProjectionControllerValidationFailure
 import com.geekplay.transport.BlockingDuplexByteStream
 
 data class CarPlayLinkValidationFailure(
@@ -20,7 +20,7 @@ data class CarPlayLinkValidationFailure(
  * implementations. The platform still owns firmware, root and transport operations; the CarPlay
  * vertical owns all Apple protocol interpretation.
  */
-object CarPlayPlatformRecoverySupport {
+object CarPlayPlatformMaintenanceSupport {
     fun verifyBundledMfiCredentials(
         context: Context,
         certificateAssetPath: String,
@@ -63,15 +63,15 @@ object CarPlayPlatformRecoverySupport {
     }
 }
 
-class CarPlayProjectionRecoverySupport(
+class CarPlayControllerMaintenanceSupport(
     private val context: Context,
-) : ProjectionRecoveryProtocolSupport {
+) : ProjectionControllerProtocolSupport {
     override val protocolId = CARPLAY_PROTOCOL_ID
-    override val channel = ProjectionRecoveryChannels.ACCESSORY_CONTROL
+    override val channel = ProjectionControllerChannels.ACCESSORY_CONTROL
 
-    override fun preflight(): ProjectionRecoveryValidationFailure? =
+    override fun preflight(): ProjectionControllerValidationFailure? =
         runCatching {
-            CarPlayPlatformRecoverySupport.verifyBundledMfiCredentials(
+            CarPlayPlatformMaintenanceSupport.verifyBundledMfiCredentials(
                 context = context,
                 certificateAssetPath = MFI_CERTIFICATE_ASSET,
                 privateKeyAssetPath = MFI_PRIVATE_KEY_ASSET,
@@ -80,7 +80,7 @@ class CarPlayProjectionRecoverySupport(
             onSuccess = { null },
             onFailure = { error ->
                 if (error is Error) throw error
-                ProjectionRecoveryValidationFailure(
+                ProjectionControllerValidationFailure(
                     code = "mfi-preflight-failed",
                     detail = error.message ?: error.javaClass.simpleName,
                 )
@@ -89,13 +89,13 @@ class CarPlayProjectionRecoverySupport(
 
     override fun validateCandidateLink(
         stream: BlockingDuplexByteStream,
-    ): ProjectionRecoveryValidationFailure? =
-        CarPlayPlatformRecoverySupport.validateIap2Link(
+    ): ProjectionControllerValidationFailure? =
+        CarPlayPlatformMaintenanceSupport.validateIap2Link(
             stream = stream,
             readyTimeoutMillis = IAP2_READY_TIMEOUT_MILLIS,
             traceContext = "projection-controller-recovery-validation",
         )?.let { failure ->
-            ProjectionRecoveryValidationFailure(
+            ProjectionControllerValidationFailure(
                 code = failure.code,
                 detail = failure.detail,
             )

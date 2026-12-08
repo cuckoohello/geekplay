@@ -1,24 +1,24 @@
-package com.geekplay.recovery
+package com.geekplay.maintenance
 
 import com.geekplay.projection.ProtocolId
 import com.geekplay.transport.BlockingDuplexByteStream
 import java.util.Collections
 
 @JvmInline
-value class ProjectionRecoveryChannelId(val value: String) {
+value class ProjectionControllerChannelId(val value: String) {
     init {
         require(value.matches(Regex("[a-z][a-z0-9-]*"))) {
-            "Invalid projection recovery channel ID"
+            "Invalid projection controller channel ID"
         }
     }
 }
 
-object ProjectionRecoveryChannels {
-    val ACCESSORY_CONTROL = ProjectionRecoveryChannelId("accessory-control")
-    val SERIAL_PORT = ProjectionRecoveryChannelId("serial-port")
+object ProjectionControllerChannels {
+    val ACCESSORY_CONTROL = ProjectionControllerChannelId("accessory-control")
+    val SERIAL_PORT = ProjectionControllerChannelId("serial-port")
 }
 
-data class ProjectionRecoveryValidationFailure(
+data class ProjectionControllerValidationFailure(
     val code: String,
     val detail: String,
 ) {
@@ -29,18 +29,18 @@ data class ProjectionRecoveryValidationFailure(
 }
 
 /**
- * Protocol-owned hooks required by a physical projection-controller recovery backend.
+ * Protocol-owned hooks required by a physical projection-controller maintenance backend.
  *
  * The platform backend owns firmware replacement, privileged services and physical transport. A
  * protocol vertical owns any credentials and wire handshake needed to prove that the replacement
  * controller can carry that protocol. New protocols therefore register support without adding a
  * protocol branch to the OEM platform module.
  */
-interface ProjectionRecoveryProtocolSupport {
+interface ProjectionControllerProtocolSupport {
     val protocolId: ProtocolId
-    val channel: ProjectionRecoveryChannelId
+    val channel: ProjectionControllerChannelId
 
-    fun preflight(): ProjectionRecoveryValidationFailure? = null
+    fun preflight(): ProjectionControllerValidationFailure? = null
 
     /**
      * Validates one platform-owned temporary stream.
@@ -50,31 +50,31 @@ interface ProjectionRecoveryProtocolSupport {
      */
     fun validateCandidateLink(
         stream: BlockingDuplexByteStream,
-    ): ProjectionRecoveryValidationFailure?
+    ): ProjectionControllerValidationFailure?
 }
 
-class ProjectionRecoveryProtocolSupportCatalog(
-    supports: List<ProjectionRecoveryProtocolSupport>,
+class ProjectionControllerProtocolSupportCatalog(
+    supports: List<ProjectionControllerProtocolSupport>,
 ) {
-    val supports: List<ProjectionRecoveryProtocolSupport> =
+    val supports: List<ProjectionControllerProtocolSupport> =
         Collections.unmodifiableList(ArrayList(supports))
     private val byProtocol = this.supports.associateBy { it.protocolId }
 
     init {
         require(byProtocol.size == this.supports.size) {
-            "Duplicate projection recovery protocol support"
+            "Duplicate projection controller protocol support"
         }
     }
 
-    fun find(protocolId: ProtocolId): ProjectionRecoveryProtocolSupport? =
+    fun find(protocolId: ProtocolId): ProjectionControllerProtocolSupport? =
         byProtocol[protocolId]
 
-    fun require(protocolId: ProtocolId): ProjectionRecoveryProtocolSupport =
+    fun require(protocolId: ProtocolId): ProjectionControllerProtocolSupport =
         requireNotNull(find(protocolId)) {
-            "No recovery support is registered for ${protocolId.value}"
+            "No controller maintenance support is registered for ${protocolId.value}"
         }
 
     companion object {
-        val EMPTY = ProjectionRecoveryProtocolSupportCatalog(emptyList())
+        val EMPTY = ProjectionControllerProtocolSupportCatalog(emptyList())
     }
 }

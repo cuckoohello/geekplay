@@ -41,8 +41,8 @@ capabilities. Profile matching and capability proof are separate:
 ### Composition Root
 
 The App Composition Root converts the resolved head unit into concrete Bluetooth, network,
-recovery, media, and vehicle-input Adapters. This is the only place where platform implementation
-types are selected.
+controller-maintenance, media, and vehicle-input Adapters. This is the only place where platform
+implementation types are selected.
 
 Profiles describe facts. They never select Adapters.
 

@@ -6,7 +6,7 @@ import com.geekplay.platform.host.HeadUnitPlatformPlan
 import com.geekplay.platform.host.HeadUnitPlatformRegistration
 import com.geekplay.platform.host.HeadUnitPlatformRouteKey
 import com.geekplay.platform.host.standardHeadUnitPlatformComposition
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
+import com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitRuntimeEvidence
@@ -37,7 +37,7 @@ object BydHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
     override fun materialize(
         application: Application,
         plan: HeadUnitPlatformPlan,
-        recoverySupports: ProjectionRecoveryProtocolSupportCatalog,
+        maintenanceSupports: ProjectionControllerProtocolSupportCatalog,
     ): HeadUnitPlatformComposition =
         standardHeadUnitPlatformComposition(plan)
 }

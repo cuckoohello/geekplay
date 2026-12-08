@@ -1,4 +1,4 @@
-package com.geekplay.recovery
+package com.geekplay.maintenance
 
 import com.geekplay.projection.ProtocolId
 import com.geekplay.transport.BlockingDuplexByteStream
@@ -7,13 +7,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-class ProjectionRecoveryProtocolSupportCatalogTest {
+class ProjectionControllerProtocolSupportCatalogTest {
     @Test
     fun openProtocolIdsResolveWithoutCentralEnumeration() {
         val supports = (0 until 50).map { index ->
             FakeSupport(ProtocolId("protocol-$index"))
         }
-        val catalog = ProjectionRecoveryProtocolSupportCatalog(supports)
+        val catalog = ProjectionControllerProtocolSupportCatalog(supports)
 
         assertEquals(supports, catalog.supports)
         supports.forEach { support ->
@@ -27,17 +27,17 @@ class ProjectionRecoveryProtocolSupportCatalogTest {
         val support = FakeSupport(ProtocolId("duplicate"))
 
         assertThrows(IllegalArgumentException::class.java) {
-            ProjectionRecoveryProtocolSupportCatalog(listOf(support, support))
+            ProjectionControllerProtocolSupportCatalog(listOf(support, support))
         }
     }
 
     private class FakeSupport(
         override val protocolId: ProtocolId,
-    ) : ProjectionRecoveryProtocolSupport {
-        override val channel = ProjectionRecoveryChannels.SERIAL_PORT
+    ) : ProjectionControllerProtocolSupport {
+        override val channel = ProjectionControllerChannels.SERIAL_PORT
 
         override fun validateCandidateLink(
             stream: BlockingDuplexByteStream,
-        ): ProjectionRecoveryValidationFailure? = null
+        ): ProjectionControllerValidationFailure? = null
     }
 }

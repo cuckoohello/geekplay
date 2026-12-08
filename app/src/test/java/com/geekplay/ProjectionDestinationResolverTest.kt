@@ -11,10 +11,6 @@ import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProtocolId
 import com.geekplay.protocol.carlife.CarLifeUsbInterfaceIdentity
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.recovery.ProjectionRecoveryCaseId
-import com.geekplay.recovery.ProjectionRecoveryPlan
-import com.geekplay.recovery.ProjectionRecoveryState
-import com.geekplay.recovery.ProjectionRecoveryTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -184,34 +180,6 @@ class ProjectionDestinationResolverTest {
                 phase = ProjectionPhase.STOPPING,
                 activeMethod = null,
             ),
-        )
-    }
-
-    @Test
-    fun launcherResumesRecoveryFromItsExactSourceMethod() {
-        val source = CarLifeConnectionMethods.WIFI_DIRECT
-        val plan = ProjectionRecoveryPlan(
-            operationId = "test-operation",
-            backendId = "test-backend",
-            candidateSha256 = "a".repeat(64),
-            target = ProjectionRecoveryTarget(
-                stableId = "controller",
-                label = null,
-            ),
-            sourceMethod = source,
-        )
-        val target = activeProjectionReturnTarget(
-            phase = ProjectionPhase.RECOVERING,
-            activeMethod = null,
-            recoveryState = ProjectionRecoveryState.Reconnect(
-                caseId = ProjectionRecoveryCaseId(1L),
-                plan = plan,
-            ),
-        )
-
-        assertEquals(
-            ProjectionLaunchTarget(source, ProjectionLaunchTrigger.RECOVERY_RESUME),
-            target,
         )
     }
 

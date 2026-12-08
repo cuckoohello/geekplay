@@ -82,10 +82,10 @@ object GkuiRuntimeVerifier {
             }
             if (
                 evidence.extraUtilsServiceAvailable &&
-                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY in
+                HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE in
                 profile.declaredCapabilities
             ) {
-                add(HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY)
+                add(HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE)
             }
         }
         return HeadUnitRuntimeEvidence(availableCapabilities)

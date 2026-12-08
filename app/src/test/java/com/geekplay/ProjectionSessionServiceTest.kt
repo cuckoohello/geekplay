@@ -25,11 +25,10 @@ class ProjectionSessionServiceTest {
     }
 
     @Test
-    fun runningStoppingAndRecoveryOwnershipAlwaysKeepTheService() {
+    fun runningAndStoppingOwnershipAlwaysKeepTheService() {
         listOf(
             ProjectionPhase.RUNNING,
             ProjectionPhase.STOPPING,
-            ProjectionPhase.RECOVERING,
         ).forEach { phase ->
             assertTrue(
                 shouldKeepProjectionSessionService(

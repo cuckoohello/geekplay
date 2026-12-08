@@ -101,12 +101,12 @@ The application now has a protocol-neutral runtime ownership seam:
 - A synthetic third protocol verifies start, input binding, stale-handle rejection and asynchronous
   teardown without adding an application protocol enum branch.
 - The runtime catalog, session port, identity/lifecycle results and `SingleSessionOwner` have one
-  implementation in `projection-runtime`; product recovery orchestration imports those primitives
+  implementation in `projection-runtime`; product application orchestration imports those primitives
   instead of maintaining a second owner implementation. Conformance lives with the product
-  runtime/recovery orchestration that consumes these primitives.
+  runtime orchestration that consumes these primitives.
 - `ProjectionApplication` no longer owns an Android-context factory or secretly composes CarPlay
   and CarLife. The app composition root must supply the explicit runtime catalog and protocol
-  resources; recovery orchestration cannot manufacture protocol sessions on its own.
+  resources; application orchestration cannot manufacture protocol sessions on its own.
 - The `projection-application` production dependency graph is protocol-free. CarPlay and CarLife
   own their typed start/attach/reconcile/recovery facades, while the app composition root owns the
   shipped runtime-catalog assembly.
@@ -114,8 +114,8 @@ The application now has a protocol-neutral runtime ownership seam:
 CarPlay and CarLife ordinary starts and recovery reconnects both create their sessions through the
 typed runtime catalog. Their typed presentation and reconcile facades remain protocol-specific by
 design; multi-touch/display renegotiation and coordinate-touch presentation ports are not collapsed
-into a universal adapter. Product recovery consumes only the protocol-neutral controller-failure
-signal compiled by each vertical.
+into a universal adapter. Controller maintenance consumes only the protocol-owned failure kinds
+and maintenance hooks registered by each vertical.
 
 The Android host presentation boundary now lives in `projection-presentation-android`. `HostPointerFrame` captures an
 immutable content-local pointer snapshot, so no `MotionEvent` instance crosses that boundary.
@@ -210,7 +210,7 @@ The canonical Activity also owns the only UI mount controller, presentation moun
 vehicle-key adapter, settings transaction session and current product-settings controller for its
 lifecycle. Coordinators derive typed settings from one immutable `ProductSettings` snapshot and
 retain only protocol runtime state and protocol asset sidecars. Protocol registrations do not carry
-an Activity class: launcher, USB, wireless auto-start and recovery always target
+an Activity class: launcher, USB and wireless auto-start always target
 `ProjectionHostActivity`, then resolve the registered coordinator by `ProtocolId`.
 
 Connection discovery and selected-target ownership now live in the application-scoped
@@ -237,14 +237,16 @@ or `carlife/usb` targets; wireless auto-start only accepts the explicitly regist
 wireless method and never treats a passive hotspot as a dialable device. There is no central
 projection-destination enum or protocol-name extra.
 
-Recovery failure and plan sources use the same open `ProtocolId`. A platform recovery adapter
-persists
-the stable lowercase protocol ID and rejects missing, malformed or unsupported IDs instead of
-guessing CarPlay. Boot resume resolves that ID through the explicit host protocol registration
-catalog. The shipped E01 GKUI adapter is enabled only for the exact vehicle Profile plus a live
-`ExtraUtilsService` root bridge. It verifies the fixed-hash bundled GOC payload, runs a temporary
-protocol validation and handoff before installation, preserves an original backup, verifies
-read-only remount/service recovery, and exposes a separately confirmed original-firmware restore.
+Controller-maintenance plans use the same open `ProtocolId` and exact `ConnectionMethodKey`. A
+platform maintenance backend persists the stable lowercase protocol ID and method while an
+operation is in flight and rejects missing, malformed or unsupported values instead of guessing
+CarPlay. There is no boot-time resume: inspecting a stable controller (read-only system, running
+service) clears any stale operation state, and the restore path stays available while an
+operation is pending. The shipped E01 GKUI adapter is enabled only for the exact vehicle Profile
+plus a live `ExtraUtilsService` root bridge. It verifies the
+fixed-hash bundled GOC payload, runs a temporary protocol validation and handoff before
+installation, preserves an original backup, verifies read-only remount/service recovery, and
+exposes a separately confirmed original-firmware restore.
 
 Active wireless commands and candidate selection are method-scoped, not merely protocol-scoped.
 `HostConnectionCommand.Start` carries an exact `ConnectionMethodKey`; its target is accepted only
@@ -264,7 +266,7 @@ An extensible identity type does not make any of those protocols available.
 Standard and OEM Bluetooth adapters consume a `WirelessBluetoothEndpoint` containing the
 protocol-owned RFCOMM UUID and required peer evidence. They no longer switch on a central
 CarPlay/CarLife service enum. The endpoint contract, public Android RFCOMM adapter and socket byte
-stream now live in `platform-android`, so product, recovery and CarLife code no longer depend on the
+stream now live in `platform-android`, so product, maintenance and CarLife code no longer depend on the
 Apple-heavy `core` module for Android Bluetooth. The GKUI adapter maps only its two proven endpoint
 UUIDs to GOC services and rejects an unknown endpoint with a typed transport failure instead of
 silently falling back.
@@ -391,7 +393,7 @@ saved home preference and a USB session's transient destination. An idle home pr
 remounts its host without starting projection. The protocol contribution remains the typed source
 of settings that only its runtime understands; generic UI pages do not import CarPlay settings.
 
-Connecting, stopping, and controller recovery lock settings edits both visually and at the command
+Connecting, stopping, and controller maintenance lock settings edits both visually and at the command
 boundary. Disconnect and read-only status remain available. With projection active, ordinary host
 appearance and navigation mixing can change; transport, calibration, and negotiated media settings
 are edited while idle. Navigation mixing updates active media focus rather than tearing down the
@@ -462,9 +464,9 @@ protocol coordinator as the product-level state owner.
 Cross-protocol selection is resolved by `HostProtocolRegistrationCatalog.resolveSwitch`. A
 protocol coordinator provides only its own ID plus the selected projection settings; it never
 names a peer protocol or constructs that peer's launch target.
-Shared hotspot validation and projection-controller recovery copy are product semantics and use
+Shared hotspot validation and projection-controller maintenance copy are product semantics and use
 protocol-neutral resource names; protocol coordinators do not import another protocol's settings
-or recovery vocabulary.
+or maintenance vocabulary.
 The same store now owns the one `HostSettingsController`, so Save/Cancel transaction ownership is no
 longer an Activity field or a protocol-coordinator concern.
 It also owns the single product/protocol settings controller, projection application reference, vehicle
@@ -505,15 +507,13 @@ without the UI casting to a shipped protocol type.
 Manual-hotspot validation copy is one product-settings concern shared by every protocol and is
 mapped by `ManualHotspotErrorPresenter`. This is an intentional shared abstraction over the same
 typed network model, not a base protocol coordinator or generic protocol status presenter.
-Projection-controller recovery phases are likewise product-wide semantics and are mapped by
-`ProjectionRecoveryPresenter`. Protocol coordinators supply only protocol-specific stopping and
-reconnecting copy, retain confirmation dialogs and issue their own typed reconnect command.
-The product-wide confirmation dialog lifetime and duplicate-case suppression are owned by
-`ProjectionRecoveryConfirmationController`; protocol coordinators provide localized copy and
-typed confirm/decline callbacks.
-The destructive repair and “restore original projection controller” confirmations are similarly
-owned by `ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
-product-level maintenance coordinator when the user confirms.
+Projection-controller repair is owned by the product-level
+`ProjectionControllerMaintenanceCoordinator` and the platform
+`ProjectionControllerMaintenanceBackend`. The host connection UI renders the six-step repair
+ladder; the settings maintenance page submits the same coordinator commands. The destructive
+repair and “restore original projection controller” confirmations are owned by
+`ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
+maintenance coordinator when the user confirms.
 Vehicle-lighting settings and controller-maintenance UI snapshots are observed and
 mapped once by the store-owned `HostSettingsSupportController`. Protocol coordinators receive the
 same product support state and submit narrow commands without duplicating product-level observers.
@@ -614,10 +614,10 @@ protocol; progress and restoration of audio, video and input must be visible.
 
 Explicit disconnect from the home, settings or notification routes through `ProjectionApplication`.
 The process suppresses automatic starts until a new explicit connection or USB attach. It cancels
-pending reconnects and lets a controller recovery complete the necessary safe cleanup at a recovery
-boundary, rather than interrupting a firmware write. Runtime permission prompts are scoped to an
-explicit discovery or connection action. Optional microphone and notification controls are
-requested separately from Settings, not as prerequisites for opening the home screen.
+pending reconnects and lets an in-flight controller maintenance operation finish rather than
+interrupting a firmware write. Runtime permission prompts are scoped to an explicit discovery or
+connection action. Optional microphone and notification controls are requested separately from
+Settings, not as prerequisites for opening the home screen.
 
 ### Channel ownership and close order
 
@@ -657,7 +657,7 @@ On first run the app uses defaults; it does not import pre-release preference na
 calibration files. Loading a settings JSON document preserves fields whose names, types and
 constraints match the current schema. Incompatible fields fall back individually, and unknown
 protocol/method IDs repair only their own preferences. An invalid document is preserved before a
-repair. Device discoveries, pairings, detected display maxima, recovery journals and artwork
+repair. Device discoveries, pairings, detected display maxima and artwork
 remain under their own owners. Live OEM navigation state is read by the settings entry point,
 not by the document store.
 

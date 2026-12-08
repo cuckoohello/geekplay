@@ -18,7 +18,6 @@ internal class CarLifeSessionEventPresenter(
     private val statusPresenter: CarLifeStatusPresenter,
     private val connectionPresenter: CarLifeConnectionPresenter,
     private val onSessionAttachedAccepted: (DisplaySize) -> Unit,
-    private val onRecoveryHandoff: () -> Unit,
     private val shouldPresentStoppedSession: () -> Boolean,
     private val onFailure: (CarLifeFailure) -> Unit,
     private val log: (String) -> Unit,
@@ -33,7 +32,6 @@ internal class CarLifeSessionEventPresenter(
 
     override fun onSessionEnded(disposition: CarLifeSessionEndDisposition) {
         when (disposition) {
-            CarLifeSessionEndDisposition.RECOVERY_HANDOFF -> onRecoveryHandoff()
             CarLifeSessionEndDisposition.STOPPED -> {
                 if (!shouldPresentStoppedSession()) return
                 if (connectionPresenter.state.problem != null) {

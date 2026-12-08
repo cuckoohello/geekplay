@@ -8,10 +8,8 @@ import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.platform.android.network.AndroidHeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionRecoveryBackend
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
-import com.geekplay.recovery.UnavailableProjectionRecoveryBackend
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitProfiles
@@ -35,7 +33,6 @@ data class ProjectionPlatformPorts(
     val networkFactory: HeadUnitNetworkAdapterFactory,
     val navigationAudioAdapter: NavigationAudioAdapter,
     val navigationGuidanceSink: NavigationGuidanceSink? = null,
-    val recoveryBackend: ProjectionRecoveryBackend,
     val controllerMaintenanceBackend: ProjectionControllerMaintenanceBackend?,
     val headUnitHotspotMode: HeadUnitNetworkMode = HeadUnitNetworkMode.MANUAL_HOTSPOT,
 )
@@ -73,7 +70,7 @@ interface HeadUnitPlatformRegistration {
     fun materialize(
         application: Application,
         plan: HeadUnitPlatformPlan,
-        recoverySupports: ProjectionRecoveryProtocolSupportCatalog,
+        maintenanceSupports: ProjectionControllerProtocolSupportCatalog,
     ): HeadUnitPlatformComposition
 
     fun observe(
@@ -182,7 +179,6 @@ fun standardHeadUnitPlatformComposition(
         wirelessBluetoothFactory = AndroidWirelessBluetoothAdapterFactory,
         networkFactory = AndroidHeadUnitNetworkAdapterFactory,
         navigationAudioAdapter = StandardAndroidNavigationAudioAdapter,
-        recoveryBackend = UnavailableProjectionRecoveryBackend,
         controllerMaintenanceBackend = null,
     ),
     vehicle = VehiclePlatformPorts(

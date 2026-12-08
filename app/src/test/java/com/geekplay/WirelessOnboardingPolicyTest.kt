@@ -22,7 +22,6 @@ class WirelessOnboardingPolicyTest {
             ProjectionLaunchTrigger.USER_START,
             ProjectionLaunchTrigger.WIRELESS_AUTO_START,
             ProjectionLaunchTrigger.USB_ATTACH,
-            ProjectionLaunchTrigger.RECOVERY_RESUME,
             ProjectionLaunchTrigger.USER_RETURN,
         ).forEach { trigger ->
             assertFalse(
@@ -57,7 +56,6 @@ class WirelessOnboardingPolicyTest {
             null,
             ProjectionLaunchTrigger.USER_OPEN,
             ProjectionLaunchTrigger.USB_ATTACH,
-            ProjectionLaunchTrigger.RECOVERY_RESUME,
             ProjectionLaunchTrigger.USER_RETURN,
         ).forEach { trigger ->
             assertFalse(

@@ -34,7 +34,7 @@ import com.geekplay.projection.runtime.ProjectionSessionCloseResult
 import com.geekplay.projection.runtime.ProjectionSessionIdentity
 import com.geekplay.projection.runtime.ProjectionSessionLifecycleObserver
 import com.geekplay.projection.runtime.ProjectionStartRequest
-import com.geekplay.recovery.ProjectionRecoveryChannels
+import com.geekplay.maintenance.ProjectionControllerChannels
 import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitProfiles
@@ -193,8 +193,8 @@ class HostProtocolCatalogTest {
     }
 
     @Test
-    fun shippedRecoverySupportComposesFromTheSameProtocolAggregates() {
-        val catalog = HostProtocolCatalog.registrations.recoverySupportCatalog(
+    fun shippedMaintenanceSupportComposesFromTheSameProtocolAggregates() {
+        val catalog = HostProtocolCatalog.registrations.maintenanceSupportCatalog(
             RuntimeEnvironment.getApplication(),
         )
 
@@ -203,11 +203,11 @@ class HostProtocolCatalogTest {
             catalog.supports.map { it.protocolId }.toSet(),
         )
         assertEquals(
-            ProjectionRecoveryChannels.ACCESSORY_CONTROL,
+            ProjectionControllerChannels.ACCESSORY_CONTROL,
             catalog.require(ProtocolId("carplay")).channel,
         )
         assertEquals(
-            ProjectionRecoveryChannels.SERIAL_PORT,
+            ProjectionControllerChannels.SERIAL_PORT,
             catalog.require(ProtocolId("carlife")).channel,
         )
         assertNull(catalog.find(ProtocolId("hicar")))

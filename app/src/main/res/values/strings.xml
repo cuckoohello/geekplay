@@ -6,23 +6,7 @@
     <string name="projection_background_channel">Phone projection</string>
     <string name="projection_background_active">Projection is active</string>
     <string name="projection_background_disconnect">Disconnect</string>
-    <string name="settings_host_ui">Host UI</string>
-    <string name="settings_ui_geekplay" translatable="false">GeekPlay</string>
-    <string name="settings_ui_xcertplay" translatable="false">XcertPlay</string>
-    <string name="settings_projection_title">Projection settings</string>
-    <string name="settings_category_general">General</string>
-    <string name="settings_category_connection">Connection</string>
-    <string name="settings_save">Save</string>
     <string name="settings_cancel">Cancel</string>
-    <string name="carplay_settings_title">CarPlay settings</string>
-    <string name="carplay_settings_category_connection">Connection</string>
-    <string name="carplay_settings_category_location">Location</string>
-    <string name="carplay_settings_category_startup">Startup</string>
-    <string name="carplay_settings_category_audio">Audio</string>
-    <string name="carplay_settings_category_identity">Identity &amp; appearance</string>
-    <string name="carplay_settings_category_display">Display &amp; video</string>
-    <string name="carplay_settings_category_window">Window</string>
-    <string name="carplay_settings_category_diagnostics">Diagnostics</string>
     <string name="projection_controller_maintenance_not_inspected">Controller status has not been inspected.</string>
     <string name="projection_controller_maintenance_loading">Inspecting the projection controller…</string>
     <string name="projection_controller_maintenance_ready">Verified controller status</string>
@@ -44,83 +28,11 @@
     <string name="projection_controller_repair_confirm_title">Repair projection controller?</string>
     <string name="projection_controller_repair_confirm_message">This will stop projection, temporarily validate the bundled controller with the connected phone, back up the original controller, install the verified replacement, and restore the original automatically if installation fails.</string>
     <string name="projection_controller_repair_confirm_action">Start repair</string>
-    <string name="carplay_settings_wireless_carplay">Wireless CarPlay</string>
-    <string name="carplay_settings_wireless_carplay_description">Wireless CarPlay transport</string>
-    <string name="carplay_settings_hotspot_status">Hotspot status</string>
-    <string name="carplay_settings_auto_start">Auto-start on boot</string>
-    <string name="carplay_settings_auto_start_description">Start CarPlay automatically after device boot</string>
-    <string name="carplay_settings_main_media_audio_buffer">Main media audio buffer</string>
-    <string name="carplay_settings_advanced_audio_mapping">Advanced audio channel mapping</string>
-    <string name="carplay_settings_advanced_audio_mapping_description">Route Android Automotive audio buses by CarPlay audio type</string>
-    <string name="carplay_settings_resolution">Resolution</string>
-    <string name="carplay_settings_scale_min" translatable="false">0.3x</string>
-    <string name="carplay_settings_scale_max" translatable="false">1.0x</string>
-    <string name="carplay_settings_frame_rate">Frame rate</string>
-    <string name="carplay_settings_physical_size_basis">Physical size basis</string>
-    <string name="carplay_settings_physical_size_widest_width">Widest width</string>
-    <string name="carplay_settings_physical_size_longest_height">Longest height</string>
-    <string name="carplay_settings_physical_length">Physical length</string>
-    <string name="carplay_settings_hevc" translatable="false">HEVC (H.265)</string>
-    <string name="carplay_settings_hevc_description">HEVC H.265 video transport</string>
-    <string name="carplay_settings_hevc_software_decoder">HEVC software decoder</string>
-    <string name="carplay_settings_hevc_software_decoder_description">Use the software HEVC decoder</string>
-    <string name="carplay_settings_open_bluetooth">Open system Bluetooth settings</string>
-    <string name="carplay_settings_exit_application">Exit application</string>
     <string name="exit_application_confirm_title">Exit GeekPlay?</string>
     <string name="exit_application_confirm_message">The current projection session will end and GeekPlay will stop completely.</string>
     <string name="exit_application_confirm_action">Exit</string>
     <string name="exit_application_keep_running">Keep running</string>
-    <string name="carplay_settings_close_symbol" translatable="false">X</string>
-    <string name="carplay_settings_close_description">Discard changes and close settings</string>
-    <string name="carplay_settings_manufacturer">Manufacturer</string>
-    <string name="carplay_settings_model">Model</string>
-    <string name="carplay_settings_oem_label">OEM label</string>
-    <string name="carplay_settings_location_reporting">Report location to iPhone</string>
-    <string name="carplay_settings_location_reporting_description">Report precise Android location to the iPhone</string>
-    <string name="carplay_settings_location_reporting_explanation">Sends precise Android location as CarPlay GPS data when the iPhone requests it.</string>
-    <string name="carplay_settings_debug_logs">Debug logs</string>
-    <string name="carplay_settings_debug_logs_description">Show on-screen debug logs</string>
-    <string name="carplay_settings_media_latency">Media latency monitor</string>
-    <string name="carplay_settings_media_latency_description">Show live video latency, frame rate, and audio latency</string>
-    <string name="carplay_settings_audio_capture">Audio diagnostic capture</string>
-    <string name="carplay_settings_audio_capture_description">Capture encrypted UDP and decrypted RTP audio packets for diagnostics</string>
-    <string name="carplay_settings_bluetooth_unavailable">System Bluetooth settings are unavailable</string>
-    <string name="carplay_settings_bluetooth_forbidden">Cannot open system Bluetooth settings</string>
-    <string name="carplay_settings_airplay_icon">AirPlay icon</string>
-    <string name="carplay_settings_choose_image">Choose image</string>
-    <string name="carplay_settings_default_icon">Default icon</string>
-    <string name="carplay_settings_custom_icon_status">Custom 1:1 icon</string>
-    <string name="carplay_settings_default_icon_status">Default placeholder icon</string>
-    <string name="carplay_settings_driving_side">Driving side</string>
-    <string name="carplay_settings_left_hand_drive">Left-hand drive</string>
-    <string name="carplay_settings_right_hand_drive">Right-hand drive</string>
-    <string name="carplay_settings_fullscreen">Fullscreen</string>
-    <string name="carplay_settings_hide_top_bar">Hide top bar</string>
-    <string name="carplay_settings_hide_top_bar_description">Hide the status bar</string>
-    <string name="carplay_settings_hide_bottom_bar">Hide bottom bar</string>
-    <string name="carplay_settings_hide_bottom_bar_description">Hide the navigation bar</string>
-    <string name="carplay_settings_safe_area">Safe area</string>
-    <string name="carplay_settings_safe_area_set">Set</string>
-    <string name="carplay_settings_safe_area_reset">Reset</string>
-    <string name="carplay_settings_safe_area_draw_outside">Draw outside safe area</string>
-    <string name="carplay_settings_safe_area_draw_outside_description">Allow the CarPlay UI outside the safe area</string>
-    <string name="carplay_settings_wifi_session">Wi-Fi session</string>
-    <string name="carplay_settings_wifi_p2p_5ghz">Wi-Fi P2P (5 GHz)</string>
-    <string name="carplay_settings_wifi_p2p_system_band">Wi-Fi P2P (system-selected band)</string>
-    <string name="carplay_settings_local_only_hotspot" translatable="false">LocalOnlyHotspot</string>
-    <string name="carplay_settings_manual_hotspot">Manual hotspot</string>
-    <string name="carplay_settings_hotspot_ssid">Hotspot SSID</string>
-    <string name="carplay_settings_band">Band</string>
     <string name="carplay_settings_band_auto">Auto</string>
-    <string name="carplay_settings_band_2_4ghz" translatable="false">2.4 GHz</string>
-    <string name="carplay_settings_band_5ghz" translatable="false">5 GHz</string>
-    <string name="carplay_settings_channel">Channel (0 = auto)</string>
-    <string name="carplay_settings_hotspot_password">Hotspot password</string>
-    <string name="carplay_settings_security">Security</string>
-    <string name="carplay_settings_security_open">Open</string>
-    <string name="carplay_settings_security_wpa2" translatable="false">WPA2</string>
-    <string name="carplay_settings_security_wpa3_transition">WPA3 transition</string>
-    <string name="carplay_settings_security_wpa3" translatable="false">WPA3</string>
     <string name="projection_settings_error_ssid_required">Hotspot SSID is required</string>
     <string name="projection_settings_hotspot_draft_not_saved">Invalid hotspot changes were not saved. Other settings were kept.</string>
     <string name="projection_settings_error_ssid_too_long">Hotspot SSID must be at most 32 UTF-8 bytes</string>
@@ -148,42 +60,10 @@
     <string name="carplay_settings_hotspot_backend_value">Backend: %1$s</string>
     <string name="carplay_settings_hotspot_band_value">Band: %1$s</string>
     <string name="carplay_settings_hotspot_channel_value">Channel: %1$s</string>
-    <string name="carplay_settings_value_milliseconds">%1$d ms</string>
-    <string name="carplay_settings_value_multiplier">%1$.1fx</string>
-    <string name="carplay_settings_value_percent">%1$d%%</string>
-    <string name="carplay_settings_value_fps">%1$d fps</string>
-    <string name="carplay_settings_value_millimeters">%1$d mm</string>
-    <string name="carplay_settings_preview_handshake_waiting">Handshake resolution: waiting for display</string>
-    <string name="carplay_settings_preview_handshake_dimensions">Handshake resolution: %1$d × %2$d → %3$d × %4$d</string>
-    <string name="carplay_settings_video_h264" translatable="false">H.264</string>
-    <string name="carplay_settings_video_hevc">HEVC (H.265, %1$s)</string>
-    <string name="carplay_settings_decoder_software">software</string>
-    <string name="carplay_settings_decoder_hardware">hardware</string>
-    <string name="carplay_settings_preview_top_hidden">top hidden</string>
-    <string name="carplay_settings_preview_top_shown">top shown</string>
-    <string name="carplay_settings_preview_bottom_hidden">bottom hidden</string>
-    <string name="carplay_settings_preview_bottom_shown">bottom shown</string>
-    <string name="carplay_settings_preview_identity">Identity: %1$s / %2$s</string>
-    <string name="carplay_settings_preview_oem_label">OEM label: %1$s</string>
-    <string name="carplay_settings_empty_value">(empty)</string>
-    <string name="carplay_settings_preview_frame_rate">Frame rate: %1$d fps</string>
-    <string name="carplay_settings_preview_detected_maximum">Detected maximum: %1$d × %2$d px</string>
-    <string name="carplay_settings_preview_physical_reference">Physical reference: %1$s = %2$d mm</string>
-    <string name="carplay_settings_preview_physical_size">CarPlay physical size: %1$d × %2$d mm</string>
-    <string name="carplay_settings_preview_driving_side">Driving side: %1$s</string>
-    <string name="carplay_settings_preview_fullscreen">Fullscreen: %1$s, %2$s</string>
-    <string name="carplay_settings_preview_video_transport">Video transport: %1$s</string>
-    <string name="carplay_settings_preview_location_reporting">Location reporting: %1$s</string>
-    <string name="carplay_settings_preview_audio_mapping">Audio channel mapping: %1$s</string>
-    <string name="carplay_settings_state_enabled">enabled</string>
-    <string name="carplay_settings_state_disabled">disabled</string>
-    <string name="carplay_settings_audio_mapping_aaos">Android Automotive buses</string>
-    <string name="carplay_settings_audio_mapping_mobile">Mobile compatible</string>
     <string name="carplay_settings_safe_area_waiting">Safe area: waiting for activity size</string>
     <string name="carplay_settings_safe_area_full">Safe area: full screen at %1$d × %2$d</string>
     <string name="carplay_settings_safe_area_custom">Safe area: %1$d × %2$d at (%3$d, %4$d) in %5$d × %6$d</string>
     <string name="carlife_status_waiting_device">Waiting for Android phone</string>
-    <string name="carlife_settings_title">CarLife settings</string>
     <string name="carlife_settings_wired_usb">Wired USB</string>
     <string name="carlife_status_requesting_usb_permission">Allow USB access to prepare CarLife</string>
     <string name="carlife_status_switching_aoa">Preparing the phone for CarLife</string>
@@ -208,6 +88,7 @@
     <string name="carplay_status_channel_auto">auto</string>
     <string name="carplay_status_waiting_paired_iphone">Waiting for paired iPhone</string>
     <string name="carplay_repair_stage_preparing">Preparing the repair</string>
+    <string name="carplay_repair_stage_waiting_phone">Waiting for the phone to reconnect</string>
     <string name="carplay_repair_stage_verifying">Verifying firmware</string>
     <string name="carplay_repair_stage_backing_up">Backing up the original</string>
     <string name="carplay_repair_stage_stopping_service">Stopping the Bluetooth service</string>
@@ -215,6 +96,8 @@
     <string name="carplay_repair_stage_verifying_firmware">Verifying the written file</string>
     <string name="carplay_repair_stage_starting_service">Starting the Bluetooth service</string>
     <string name="carplay_repair_stage_completed">Repair complete</string>
+    <string name="carlife_repair_offer_stage">Bluetooth is connected but CarLife is not answering; the head-unit projection controller may not be replaced yet.</string>
+    <string name="carplay_repair_offer_stage">Bluetooth is connected but the iPhone is not answering; the head-unit projection controller may not be replaced yet.</string>
     <string name="carplay_status_connecting_bluetooth">Connecting Bluetooth</string>
     <string name="carplay_status_running_wireless">Wireless CarPlay control running</string>
     <string name="carplay_status_wireless_active">Wireless CarPlay active</string>
@@ -246,7 +129,6 @@
     <string name="carplay_failure_airplay_ipv4">Wireless AirPlay could not connect using IPv4. Check the wireless network and try again.</string>
     <string name="carplay_failure_wired_usb">The USB connection failed. Unlock the iPhone, reconnect a data-capable cable and approve USB access.</string>
     <string name="carplay_status_session_ended">CarPlay session ended; recovering</string>
-    <string name="carplay_status_transport_error">Transport error; recovering</string>
     <string name="carplay_status_service_running">CarPlay service already running</string>
     <string name="carplay_status_session_running">CarPlay session already running</string>
     <string name="carplay_status_reconfiguring">Applying updated CarPlay configuration</string>
@@ -263,20 +145,6 @@
     <string name="carlife_status_waiting_wireless_phone">Waiting for wireless CarLife phone</string>
     <string name="carlife_status_connecting_wireless_channels">Connecting CarLife data channels</string>
     <string name="carplay_status_vpn_denied">VPN consent was denied</string>
-    <string name="carplay_recovery_confirm_title">Repair wireless CarPlay?</string>
-    <string name="carplay_recovery_confirm_message">GeekPlay will temporarily test the verified projection-controller candidate before replacing the system projection controller. The head unit may reboot. Keep the vehicle powered on and do not close the app.</string>
-    <string name="projection_recovery_confirm_action">Repair</string>
-    <string name="projection_recovery_preparing">Checking projection-controller recovery requirements</string>
-    <string name="carplay_recovery_stopping">Stopping CarPlay safely</string>
-    <string name="projection_recovery_testing">Testing the temporary projection-controller candidate</string>
-    <string name="projection_recovery_installing">Installing and verifying the projection controller</string>
-    <string name="projection_recovery_rebooting">Waiting for the head unit to restart</string>
-    <string name="carplay_recovery_reconnecting">Reconnecting wireless CarPlay</string>
-    <string name="projection_recovery_failed">projection-controller recovery failed: %1$s</string>
-    <string name="carlife_recovery_confirm_title">Repair wireless CarLife?</string>
-    <string name="carlife_recovery_confirm_message">GeekPlay will temporarily test the verified projection-controller candidate before replacing the system projection controller. The head unit may reboot. Keep the vehicle powered on and do not close the app.</string>
-    <string name="carlife_recovery_stopping">Stopping CarLife safely</string>
-    <string name="carlife_recovery_reconnecting">Reconnecting wireless CarLife</string>
     <string name="carplay_settings_preview_connection_waiting">Waiting for connection</string>
     <string name="carplay_settings_preview_requested_canvas">Requested canvas: %1$d × %2$d</string>
     <string name="head_unit_check_carlife_usb_advice">Unlock the Android phone, reconnect the data cable, then open Baidu CarLife and follow the prompts.</string>

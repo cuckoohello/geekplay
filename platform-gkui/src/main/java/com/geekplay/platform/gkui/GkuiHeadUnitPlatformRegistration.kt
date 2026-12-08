@@ -11,7 +11,6 @@ import com.geekplay.platform.host.HeadUnitPlatformRegistration
 import com.geekplay.platform.host.HeadUnitPlatformRouteKey
 import com.geekplay.platform.host.ProjectionPlatformPorts
 import com.geekplay.platform.host.VehiclePlatformPorts
-import com.geekplay.recovery.UnavailableProjectionRecoveryBackend
 import com.geekplay.vehicle.HeadUnitCapability
 import com.geekplay.vehicle.HeadUnitProfile
 import com.geekplay.vehicle.HeadUnitRuntimeEvidence
@@ -49,7 +48,7 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
             HeadUnitCapability.PLATFORM_MEDIA_INPUT_SOURCE,
             HeadUnitCapability.VEHICLE_STATUS,
             HeadUnitCapability.DAYTIME_RUNNING_LIGHT_CONTROL,
-            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_RECOVERY,
+            HeadUnitCapability.EXTERNAL_PROJECTION_CONTROLLER_MAINTENANCE,
             -> e01
         }
     }
@@ -57,13 +56,13 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
     override fun materialize(
         application: Application,
         plan: HeadUnitPlatformPlan,
-        recoverySupports: com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog,
+        maintenanceSupports: com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog,
     ): HeadUnitPlatformComposition {
         val adapters = GkuiPlatformAdapterFactory.create(
             context = application,
             resolved = plan.resolvedProfile,
             enabledCapabilities = plan.enabledCapabilities,
-            recoverySupports = recoverySupports,
+            maintenanceSupports = maintenanceSupports,
         )
         return HeadUnitPlatformComposition(
             resolvedProfile = plan.resolvedProfile,
@@ -80,8 +79,6 @@ object GkuiHeadUnitPlatformRegistration : HeadUnitPlatformRegistration {
                     adapters.navigationAudioAdapter
                         ?: StandardAndroidNavigationAudioAdapter,
                 navigationGuidanceSink = adapters.navigationGuidanceSink,
-                recoveryBackend =
-                    adapters.recoveryBackend ?: UnavailableProjectionRecoveryBackend,
                 controllerMaintenanceBackend =
                     adapters.projectionControllerMaintenanceBackend,
             ),

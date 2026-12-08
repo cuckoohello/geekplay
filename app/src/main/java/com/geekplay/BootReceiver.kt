@@ -4,21 +4,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.geekplay.application.ProjectionPhase
-import com.geekplay.projection.ConnectionMethodKey
-import com.geekplay.recovery.sourceMethodOrNull
-
 internal sealed interface BootLaunchTarget {
     data object None : BootLaunchTarget
     data object ProjectionLauncher : BootLaunchTarget
-    data class Recovery(val methodKey: ConnectionMethodKey) : BootLaunchTarget
 }
 
 internal fun bootLaunchTarget(
-    recoveryMethod: ConnectionMethodKey?,
     autoStartEnabled: Boolean,
 ): BootLaunchTarget = when {
-    recoveryMethod != null -> BootLaunchTarget.Recovery(recoveryMethod)
     autoStartEnabled -> BootLaunchTarget.ProjectionLauncher
     else -> BootLaunchTarget.None
 }
@@ -27,18 +20,9 @@ internal fun bootLaunchTarget(
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        val projectionApplication =
-            (context.applicationContext as? ProjectionHostApplication)?.projectionApplication
         val hostApplication =
             context.applicationContext as? ProjectionHostApplication ?: return
-        val recoveryMethod =
-            if (projectionApplication?.phase == ProjectionPhase.RECOVERING) {
-                projectionApplication.recoveryState.sourceMethodOrNull()
-            } else {
-                null
-            }
         val target = bootLaunchTarget(
-            recoveryMethod = recoveryMethod,
             autoStartEnabled = hostApplication.settingsStore
                 .load().product
                 .host
@@ -48,21 +32,6 @@ class BootReceiver : BroadcastReceiver() {
             BootLaunchTarget.None -> return
             BootLaunchTarget.ProjectionLauncher ->
                 Intent(context, ProjectionLauncherActivity::class.java)
-            is BootLaunchTarget.Recovery -> {
-                if (
-                    hostApplication.protocolRegistrations
-                        .registration(target.methodKey.protocol) == null
-                ) {
-                    return
-                }
-                Intent(context, ProjectionHostActivity::class.java)
-                    .putProjectionLaunchTarget(
-                        ProjectionLaunchTarget(
-                            target.methodKey,
-                            ProjectionLaunchTrigger.RECOVERY_RESUME,
-                        ),
-                    )
-            }
         }.apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or

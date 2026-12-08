@@ -284,27 +284,31 @@ class HostWindowConfigurationTest {
         val catalogSource = projectFile(
             "app/src/main/java/com/geekplay/HostProtocolCatalog.kt",
         ).readText()
-        val routes = listOf(
+        val hostRoutes = listOf(
             "ProjectionLauncherActivity.kt",
             "UsbProjectionRouterActivity.kt",
             "WirelessProjectionAutoStartCoordinator.kt",
-            "BootReceiver.kt",
         ).map {
             projectFile("app/src/main/java/com/geekplay/$it").readText()
         }
+        val bootRoute = projectFile(
+            "app/src/main/java/com/geekplay/BootReceiver.kt",
+        ).readText()
 
         assertTrue(!catalogSource.contains("activityClass"))
-        routes.forEach { route ->
+        hostRoutes.forEach { route ->
             assertTrue(route.contains("ProjectionHostActivity::class.java"))
             assertTrue(!route.contains(".activityClass"))
         }
+        assertTrue(bootRoute.contains("ProjectionLauncherActivity::class.java"))
+        assertTrue(!bootRoute.contains(".activityClass"))
     }
 
     @Test
-    fun genericModulesDoNotNameVendorRecoveryImplementations() {
+    fun genericModulesDoNotNameVendorImplementations() {
         listOf(
             "platform-host/src/main/java",
-            "projection-recovery/src/main/java",
+            "projection-maintenance/src/main/java",
             "projection-application/src/main/java",
             "projection-model/src/main/java",
             "projection-presentation-android/src/main/java",
@@ -621,51 +625,6 @@ class HostWindowConfigurationTest {
             carLifeDeclarations.map { it.substringBeforeLast(":") }.distinct(),
         )
         assertEquals(1, carLifeDeclarations.size)
-    }
-
-    @Test
-    fun protocolCoordinatorsDelegateOnlySharedRecoveryUiLifetime() {
-        val sourceDirectory = projectRoot().resolve("app/src/main/java/com/geekplay")
-        val controller = sourceDirectory.resolve("ProjectionRecoveryUiController.kt").readText()
-        val coordinators = listOf(
-            sourceDirectory.resolve("CarPlayProtocolCoordinator.kt").readText(),
-            sourceDirectory.resolve("CarLifeProtocolCoordinator.kt").readText(),
-        )
-
-        assertTrue(
-            "shared controller must own application recovery observation",
-            "ProjectionRecoveryObserver(::onRecoveryStateChanged)" in controller,
-        )
-        assertTrue(
-            "shared controller must own recovery confirmation lifetime",
-            "ProjectionRecoveryConfirmationController(" in controller,
-        )
-        coordinators.forEach { coordinator ->
-            assertTrue(
-                "protocol coordinator must compose the shared recovery UI controller",
-                "ProjectionRecoveryUiController(" in coordinator,
-            )
-            listOf(
-                "ProjectionRecoveryObserver",
-                "ProjectionRecoveryConfirmationController",
-                "onRecoveryStateChanged",
-            ).forEach { sharedUiDetail ->
-                assertTrue(
-                    "protocol coordinator still owns shared recovery UI detail $sharedUiDetail",
-                    sharedUiDetail !in coordinator,
-                )
-            }
-        }
-        assertTrue(
-            "CarPlay must retain its concrete recovery reconnect policy",
-            "maybeStartRecoveryReconnect(" in coordinators[0] &&
-                "CarPlaySessionController(" in coordinators[0],
-        )
-        assertTrue(
-            "CarLife must retain its concrete recovery reconnect policy",
-            "maybeStartRecoveryReconnect(" in coordinators[1] &&
-                "CarLifeSessionController(" in coordinators[1],
-        )
     }
 
     @Test

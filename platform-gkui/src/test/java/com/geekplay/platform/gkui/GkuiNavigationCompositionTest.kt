@@ -70,6 +70,6 @@ class GkuiNavigationCompositionTest {
                 ),
                 registration = GkuiHeadUnitPlatformRegistration,
             ),
-            recoverySupports = com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog.EMPTY,
+            maintenanceSupports = com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog.EMPTY,
         )
 }

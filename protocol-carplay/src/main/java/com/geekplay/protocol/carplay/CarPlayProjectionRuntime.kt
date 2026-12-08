@@ -75,8 +75,10 @@ class CarPlayProjectionSession(
                 override fun onStatus(status: CarPlayStatus) {
                     observer.onStatus(status)
                     if (status is CarPlayStatus.Failed) {
-                        lifecycleObserver.onControllerFailure(
-                            status.failure.toProjectionControllerFailure(connectionMethod),
+                        lifecycleObserver.onFailure(
+                            IllegalStateException(
+                                status.failure.detail ?: "CarPlay status failed",
+                            ),
                         )
                     }
                 }

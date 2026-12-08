@@ -103,6 +103,7 @@ internal class HostSettingsSupportController(
                     failure = maintenanceState.failureType,
                     failureDetail = maintenanceState.failureDetail,
                     snapshot = maintenanceState.snapshot,
+                    progressStage = maintenanceState.progressStage,
                 ),
             audioChannelSample = audioChannelSample,
         )
@@ -211,9 +212,11 @@ internal class HostSettingsSupportController(
 
     fun canRestoreOriginalProjectionController(): Boolean {
         val state = maintenance.snapshot()
-        return projectionPhase() == ProjectionPhase.IDLE &&
-            !state.loading &&
-            state.snapshot?.canRestoreOriginal == true
+        return canRestoreOriginalProjectionController(
+            projectionPhase = projectionPhase(),
+            loading = state.loading,
+            snapshot = state.snapshot,
+        )
     }
 
     fun canRepairProjectionController(): Boolean =

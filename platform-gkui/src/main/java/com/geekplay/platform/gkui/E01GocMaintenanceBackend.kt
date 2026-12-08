@@ -4,64 +4,57 @@ import android.content.Context
 import android.os.Process
 import com.geekplay.network.WirelessBluetoothDevice
 import com.geekplay.network.normalizeWirelessBluetoothAddress
-import com.geekplay.recovery.ProjectionRecoveryActionResult
-import com.geekplay.recovery.ProjectionRecoveryBackend
-import com.geekplay.recovery.ProjectionRecoveryCaseId
-import com.geekplay.recovery.ProjectionRecoveryChannelId
-import com.geekplay.recovery.ProjectionRecoveryChannels
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerInspectionResult
-import com.geekplay.recovery.ProjectionControllerMaintenanceBackend
-import com.geekplay.recovery.ProjectionControllerMaintenanceFailure
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
-import com.geekplay.recovery.ProjectionControllerRepairResult
-import com.geekplay.recovery.ProjectionControllerRepairStage
-import com.geekplay.recovery.ProjectionControllerRestoreResult
-import com.geekplay.recovery.ProjectionControllerServiceState
-import com.geekplay.recovery.ProjectionRecoveryFailure
-import com.geekplay.recovery.ProjectionRecoveryFailureDisposition
-import com.geekplay.recovery.ProjectionRecoveryIneligibility
-import com.geekplay.recovery.ProjectionRecoveryInstallResult
-import com.geekplay.recovery.ProjectionRecoveryPlan
-import com.geekplay.recovery.ProjectionRecoveryPreflightResult
-import com.geekplay.recovery.ProjectionRecoveryReleaseOutcome
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupport
-import com.geekplay.recovery.ProjectionRecoveryProtocolSupportCatalog
-import com.geekplay.recovery.ProjectionRecoveryTarget
-import com.geekplay.recovery.ProjectionRecoveryTrigger
-import com.geekplay.recovery.ProjectionRecoveryValidationFailure
+import com.geekplay.maintenance.ProjectionControllerOperationActionResult
+import com.geekplay.maintenance.ProjectionControllerChannelId
+import com.geekplay.maintenance.ProjectionControllerChannels
+import com.geekplay.maintenance.ProjectionControllerFirmwareKind
+import com.geekplay.maintenance.ProjectionControllerInspectionResult
+import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
+import com.geekplay.maintenance.ProjectionControllerMaintenanceFailure
+import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
+import com.geekplay.maintenance.ProjectionControllerRepairResult
+import com.geekplay.maintenance.ProjectionControllerRepairStage
+import com.geekplay.maintenance.ProjectionControllerRestoreResult
+import com.geekplay.maintenance.ProjectionControllerServiceState
+import com.geekplay.maintenance.ProjectionControllerOperationFailure
+import com.geekplay.maintenance.ProjectionControllerOperationFailureDisposition
+import com.geekplay.maintenance.ProjectionControllerOperationInstallResult
+import com.geekplay.maintenance.ProjectionControllerOperationPlan
+import com.geekplay.maintenance.ProjectionControllerProtocolSupport
+import com.geekplay.maintenance.ProjectionControllerProtocolSupportCatalog
+import com.geekplay.maintenance.ProjectionControllerOperationTarget
+import com.geekplay.maintenance.ProjectionControllerValidationFailure
 import com.geekplay.projection.ProtocolId
 import com.geekplay.transport.BlockingDuplexByteStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
-data class E01GocRecoveryServices(
-    val recoveryBackend: ProjectionRecoveryBackend,
+data class E01GocMaintenanceServices(
     val maintenanceBackend: ProjectionControllerMaintenanceBackend,
 )
 
-object E01GocRecoveryBackendFactory {
+object E01GocMaintenanceBackendFactory {
     fun create(
         context: Context,
-        protocolSupports: ProjectionRecoveryProtocolSupportCatalog,
-    ): E01GocRecoveryServices {
-        val backend = E01GocRecoveryBackend(
+        protocolSupports: ProjectionControllerProtocolSupportCatalog,
+    ): E01GocMaintenanceServices {
+        val backend = E01GocMaintenanceBackend(
             context = context.applicationContext,
             protocolSupports = protocolSupports,
         )
-        return E01GocRecoveryServices(
-            recoveryBackend = backend,
+        return E01GocMaintenanceServices(
             maintenanceBackend = backend,
         )
     }
 }
 
-internal class E01GocRecoveryBackend(
+internal class E01GocMaintenanceBackend(
     context: Context,
-    private val protocolSupports: ProjectionRecoveryProtocolSupportCatalog,
-    private val recoveryAvailable: () -> Boolean = E01RootBridge::serviceAvailable,
+    private val protocolSupports: ProjectionControllerProtocolSupportCatalog,
+    private val maintenanceAvailable: () -> Boolean = E01RootBridge::serviceAvailable,
     private val rootBridgeFactory: (File) -> E01RootCommandPort = { directory ->
         E01RootBridge(directory)
     },
@@ -69,127 +62,30 @@ internal class E01GocRecoveryBackend(
         EcarxConnectedPhoneLookup(context.applicationContext)
     },
     private val connectChannel: (
-        ProjectionRecoveryChannelId,
+        ProjectionControllerChannelId,
         String,
     ) -> BlockingDuplexByteStream = { channel, address ->
         val service = when (channel) {
-            ProjectionRecoveryChannels.ACCESSORY_CONTROL -> GocRfcommService.IAP2
-            ProjectionRecoveryChannels.SERIAL_PORT -> GocRfcommService.SERIAL_PORT
-            else -> error("GOC SPP does not support recovery channel ${channel.value}")
+            ProjectionControllerChannels.ACCESSORY_CONTROL -> GocRfcommService.IAP2
+            ProjectionControllerChannels.SERIAL_PORT -> GocRfcommService.SERIAL_PORT
+            else -> error("GOC SPP does not support maintenance channel ${channel.value}")
         }
         GocSppTransport.connect(address, service)
     },
     private val candidateLinkValidator: ((
-        ProjectionRecoveryProtocolSupport,
+        ProjectionControllerProtocolSupport,
         String,
-    ) -> ProjectionRecoveryValidationFailure?)? = null,
+    ) -> ProjectionControllerValidationFailure?)? = null,
     private val sleeper: (Long) -> Unit = Thread::sleep,
-) : ProjectionRecoveryBackend, ProjectionControllerMaintenanceBackend {
+    private val nanoTime: () -> Long = System::nanoTime,
+) : ProjectionControllerMaintenanceBackend {
     private val appContext = context.applicationContext
 
     override val backendId = BACKEND_ID
 
-    override fun classify(
-        failure: com.geekplay.projection.ProjectionControllerFailure,
-    ): com.geekplay.recovery.ProjectionRecoveryEligibility {
-        if (protocolSupports.find(failure.protocol) == null) {
-            return com.geekplay.recovery.ProjectionRecoveryEligibility.Ineligible(
-                ProjectionRecoveryIneligibility.BACKEND_UNSUPPORTED,
-                "E01 recovery has no registered support for ${failure.protocol.value}",
-            )
-        }
-        if (failure.runtimeBackendId !=
-            com.geekplay.network.WirelessBluetoothBackendType.PLATFORM_SPP.runtimeId
-        ) {
-            return com.geekplay.recovery.ProjectionRecoveryEligibility.Ineligible(
-                ProjectionRecoveryIneligibility.BACKEND_UNSUPPORTED,
-                "E01 recovery requires the platform SPP backend",
-            )
-        }
-        return when (failure.point) {
-            com.geekplay.projection.ProjectionControllerFailurePoint.TRANSPORT_CONNECT,
-            com.geekplay.projection.ProjectionControllerFailurePoint.PROTOCOL_READY,
-            -> com.geekplay.recovery.ProjectionRecoveryEligibility.Eligible
-            com.geekplay.projection.ProjectionControllerFailurePoint.OTHER ->
-                com.geekplay.recovery.ProjectionRecoveryEligibility.Ineligible(
-                    ProjectionRecoveryIneligibility.FAILURE_POINT_NOT_RECOVERABLE,
-                    "E01 recovery only handles transport-connect or protocol-ready failures",
-                )
-        }
-    }
-
-    @Synchronized
-    override fun preflight(
-        caseId: ProjectionRecoveryCaseId,
-        trigger: ProjectionRecoveryTrigger,
-    ): ProjectionRecoveryPreflightResult {
-        if (protocolSupports.find(trigger.failure.protocol) == null) {
-            return rejected(
-                "No E01 recovery support is registered for ${trigger.failure.protocol.value}",
-            )
-        }
-        if (!recoveryAvailable()) {
-            return rejected("E01 GOC recovery capability is unavailable")
-        }
-        val paths = runCatching { preparePayloads() }.getOrElse { error ->
-            return rejected("payload:${error.message ?: error.javaClass.simpleName}")
-        }
-        val bridge = rootBridgeFactory(paths.directory)
-        when (val probe = bridge.probeRoot()) {
-            is E01RootBridge.Result.Success -> {
-                if (ROOT_ID.find(probe.output)?.groupValues?.get(1) != "0") {
-                    return rejected("ExtraUtilsService did not execute as root")
-                }
-            }
-            else -> return rejected("root:${rootFailure(probe)}")
-        }
-        val snapshot = when (val result = inspect(paths, bridge)) {
-            is InspectResult.Ready -> result.snapshot
-            is InspectResult.Failed -> return rejected(result.detail)
-        }
-        validatePreflight(snapshot)?.let { return rejected(it) }
-        val devices = runCatching {
-            phoneLookupFactory().useLookup {
-                connectedDevices(
-                    PHONE_LOOKUP_TIMEOUT_MILLIS,
-                    GkuiConnectedPhoneRequirement.ALL_AUDIO_PROFILES,
-                )
-            }
-        }.getOrElse { error ->
-            return rejected("phone-lookup:${error.message ?: error.javaClass.simpleName}")
-        }
-        if (devices.size != 1) {
-            return rejected("Exactly one HFP+A2DP phone is required; found ${devices.size}")
-        }
-        val target = devices.single()
-        val normalizedAddress = normalizeWirelessBluetoothAddress(target.address)
-            ?: return rejected("Connected phone has an invalid Bluetooth address")
-        val operation = OperationRecord(
-            operationId = UUID.randomUUID().toString().lowercase(Locale.US),
-            targetAddress = normalizedAddress,
-            expectedSystemSha256 = requireNotNull(snapshot.systemSha256),
-            stage = OperationStage.PREFLIGHT,
-            reconnectPending = false,
-            sourceMethod = trigger.failure.connectionMethod,
-        )
-        writeOperation(paths.operationState, operation)
-        return ProjectionRecoveryPreflightResult.Ready(
-            ProjectionRecoveryPlan(
-                operationId = operation.operationId,
-                backendId = backendId,
-                candidateSha256 = CANDIDATE_SHA256,
-                target = ProjectionRecoveryTarget(
-                    stableId = normalizedAddress,
-                    label = target.name.ifBlank { null },
-                ),
-                sourceMethod = operation.sourceMethod,
-            ),
-        )
-    }
-
     @Synchronized
     override fun inspectController(): ProjectionControllerInspectionResult {
-        if (!recoveryAvailable()) {
+        if (!maintenanceAvailable()) {
             return maintenanceInspectionFailure(
                 code = "platform-unsupported",
                 detail = "E01 GOC maintenance capability is unavailable",
@@ -202,12 +98,14 @@ internal class E01GocRecoveryBackend(
             )
         }
         return when (val result = inspect(paths, rootBridgeFactory(paths.directory))) {
-            is InspectResult.Ready ->
+            is InspectResult.Ready -> {
+                clearStaleOperationIfStable(paths, result.snapshot)
                 ProjectionControllerInspectionResult.Ready(
                     result.snapshot.toMaintenanceSnapshot(
-                        recoveryOperationPending = readOperation(paths.operationState) != null,
+                        operationPending = readOperation(paths.operationState) != null,
                     ),
                 )
+            }
             is InspectResult.Failed ->
                 maintenanceInspectionFailure(
                     code = "inspection-failed",
@@ -218,7 +116,7 @@ internal class E01GocRecoveryBackend(
 
     @Synchronized
     override fun restoreOriginalController(): ProjectionControllerRestoreResult {
-        if (!recoveryAvailable()) {
+        if (!maintenanceAvailable()) {
             return maintenanceRestoreFailure(
                 code = "platform-unsupported",
                 detail = "E01 GOC maintenance capability is unavailable",
@@ -269,7 +167,7 @@ internal class E01GocRecoveryBackend(
                 code = "restore-verification-inspection-failed",
                 detail = (afterResult as InspectResult.Failed).detail,
             )
-        val restored = after.toMaintenanceSnapshot(recoveryOperationPending = false)
+        val restored = after.toMaintenanceSnapshot(operationPending = false)
         val verified =
             after.systemSha256 == expectedOriginalSha &&
                 after.systemMountReadOnly == true &&
@@ -306,7 +204,7 @@ internal class E01GocRecoveryBackend(
         progress: FirmwareProgressReporter,
     ): ProjectionControllerRepairResult {
         progress.report(ProjectionControllerRepairStage.PREPARING)
-        if (!recoveryAvailable()) {
+        if (!maintenanceAvailable()) {
             return repairFailure(
                 code = "platform-unsupported",
                 detail = "E01 GOC maintenance capability is unavailable",
@@ -329,12 +227,12 @@ internal class E01GocRecoveryBackend(
                 detail = (beforeResult as InspectResult.Failed).detail,
             )
         val maintenance = before.toMaintenanceSnapshot(
-            recoveryOperationPending = readOperation(paths.operationState) != null,
+            operationPending = readOperation(paths.operationState) != null,
         )
         if (
             !maintenance.rootAvailable ||
             maintenance.candidateSha256 != CANDIDATE_SHA256 ||
-            maintenance.recoveryOperationPending ||
+            maintenance.operationPending ||
             maintenance.firmwareKind == ProjectionControllerFirmwareKind.MANAGED
         ) {
             return repairFailure(
@@ -342,13 +240,14 @@ internal class E01GocRecoveryBackend(
                 detail =
                     "kind=${maintenance.firmwareKind} " +
                         "candidate=${maintenance.candidateSha256 != null} " +
-                        "operationPending=${maintenance.recoveryOperationPending}",
+                        "operationPending=${maintenance.operationPending}",
             )
         }
         val protocolSupport = protocolSupports.find(sourceMethod.protocol)
             ?: return repairFailure(
                 code = "protocol-unsupported",
-                detail = "No E01 recovery support is registered for ${sourceMethod.protocol.value}",
+                detail =
+                    "No E01 maintenance support is registered for ${sourceMethod.protocol.value}",
             )
         protocolSupport.preflight()?.let { failure ->
             return repairFailure(failure.code, failure.detail)
@@ -375,11 +274,11 @@ internal class E01GocRecoveryBackend(
         val target = devices.single()
         val normalizedAddress = normalizeWirelessBluetoothAddress(target.address)
             ?: return repairFailure("phone-address", "Connected phone address is invalid")
-        val plan = ProjectionRecoveryPlan(
+        val plan = ProjectionControllerOperationPlan(
             operationId = UUID.randomUUID().toString().lowercase(Locale.US),
             backendId = backendId,
             candidateSha256 = CANDIDATE_SHA256,
-            target = ProjectionRecoveryTarget(normalizedAddress, target.name.ifBlank { null }),
+            target = ProjectionControllerOperationTarget(normalizedAddress, target.name.ifBlank { null }),
             sourceMethod = sourceMethod,
         )
         writeOperation(
@@ -389,30 +288,29 @@ internal class E01GocRecoveryBackend(
                 targetAddress = normalizedAddress,
                 expectedSystemSha256 = requireNotNull(before.systemSha256),
                 stage = OperationStage.PREFLIGHT,
-                reconnectPending = false,
                 sourceMethod = sourceMethod,
             ),
         )
-        val stages = listOf(
-            ::startTemporaryTest,
-            ::requestHandoff,
+        val stages = listOf<() -> ProjectionControllerOperationActionResult>(
+            { startTemporaryTest(plan, progress::report) },
+            { requestHandoff(plan) },
         )
         for (stage in stages) {
-            when (val result = stage(plan)) {
-                ProjectionRecoveryActionResult.Succeeded -> Unit
-                is ProjectionRecoveryActionResult.Failed ->
-                    return repairFailureAfterRecoveryFailure(plan, result.failure)
+            when (val result = stage()) {
+                ProjectionControllerOperationActionResult.Succeeded -> Unit
+                is ProjectionControllerOperationActionResult.Failed ->
+                    return repairFailureAfterOperationFailure(plan, result.failure)
             }
         }
         when (val result = install(plan)) {
-            ProjectionRecoveryInstallResult.Installed -> Unit
-            is ProjectionRecoveryInstallResult.RebootRequired ->
+            ProjectionControllerOperationInstallResult.Installed -> Unit
+            is ProjectionControllerOperationInstallResult.RebootRequired ->
                 return repairFailure(
                     "reboot-required",
                     "Repair installed successfully; restart the head unit to complete it",
                 )
-            is ProjectionRecoveryInstallResult.Failed ->
-                return repairFailureAfterRecoveryFailure(plan, result.failure)
+            is ProjectionControllerOperationInstallResult.Failed ->
+                return repairFailureAfterOperationFailure(plan, result.failure)
         }
         val afterResult = inspect(paths, rootBridgeFactory(paths.directory))
         val after = (afterResult as? InspectResult.Ready)?.snapshot
@@ -420,7 +318,7 @@ internal class E01GocRecoveryBackend(
                 code = "repair-verification-inspection-failed",
                 detail = (afterResult as InspectResult.Failed).detail,
             )
-        val repaired = after.toMaintenanceSnapshot(recoveryOperationPending = false)
+        val repaired = after.toMaintenanceSnapshot(operationPending = false)
         if (
             after.systemSha256 != CANDIDATE_SHA256 ||
             after.systemMountReadOnly != true ||
@@ -434,25 +332,26 @@ internal class E01GocRecoveryBackend(
                         "service=${after.serviceState}",
             )
         }
-        release(plan, ProjectionRecoveryReleaseOutcome.COMPLETED)
+        release(plan)
         progress.report(ProjectionControllerRepairStage.COMPLETED)
         return ProjectionControllerRepairResult.Repaired(repaired)
     }
 
     @Synchronized
-    override fun startTemporaryTest(
-        plan: ProjectionRecoveryPlan,
-    ): ProjectionRecoveryActionResult {
+    private fun startTemporaryTest(
+        plan: ProjectionControllerOperationPlan,
+        onStage: (ProjectionControllerRepairStage) -> Unit,
+    ): ProjectionControllerOperationActionResult {
         val prepared = prepareOperation(plan)
             ?: return noRollbackFailure(
                 "operation-state-invalid",
-                "Recovery operation does not match persisted preflight",
+                "Maintenance operation does not match persisted preflight",
             )
         val (paths, operation) = prepared
         val protocolSupport = protocolSupports.find(operation.sourceMethod.protocol)
             ?: return noRollbackFailure(
                 "protocol-unsupported",
-                "E01 recovery has no registered support for " +
+                "E01 maintenance has no registered support for " +
                     operation.sourceMethod.protocol.value,
             )
         protocolSupport.preflight()?.let { failure ->
@@ -487,6 +386,15 @@ internal class E01GocRecoveryBackend(
             is TemporaryWait.Failed ->
                 return automaticRollbackFailure("temporary-not-ready", ready.detail)
         }
+        onStage(ProjectionControllerRepairStage.WAITING_FOR_PHONE)
+        val phoneReconnected = awaitPhoneReconnected(
+            targetAddress = operation.targetAddress,
+            timeoutMillis = PHONE_RECONNECT_TIMEOUT_MILLIS,
+        )
+        if (phoneReconnected != null) {
+            return automaticRollbackFailure(phoneReconnected.code, phoneReconnected.detail)
+        }
+        onStage(ProjectionControllerRepairStage.VERIFYING)
 
         val validation =
             if (candidateLinkValidator != null) {
@@ -501,17 +409,17 @@ internal class E01GocRecoveryBackend(
             paths.operationState,
             operation.copy(stage = OperationStage.TEMPORARY_TESTED),
         )
-        return ProjectionRecoveryActionResult.Succeeded
+        return ProjectionControllerOperationActionResult.Succeeded
     }
 
     @Synchronized
-    override fun requestHandoff(
-        plan: ProjectionRecoveryPlan,
-    ): ProjectionRecoveryActionResult {
+    private fun requestHandoff(
+        plan: ProjectionControllerOperationPlan,
+    ): ProjectionControllerOperationActionResult {
         val prepared = prepareOperation(plan)
             ?: return noRollbackFailure(
                 "operation-state-invalid",
-                "Recovery operation does not match persisted temporary test",
+                "Maintenance operation does not match persisted temporary test",
             )
         val (paths, operation) = prepared
         if (operation.stage != OperationStage.TEMPORARY_TESTED) {
@@ -542,7 +450,7 @@ internal class E01GocRecoveryBackend(
                     paths.operationState,
                     operation.copy(stage = OperationStage.HANDOFF_READY),
                 )
-                ProjectionRecoveryActionResult.Succeeded
+                ProjectionControllerOperationActionResult.Succeeded
             }
             is TemporaryWait.Failed ->
                 automaticRollbackFailure("handoff-failed", handoff.detail)
@@ -550,35 +458,30 @@ internal class E01GocRecoveryBackend(
     }
 
     @Synchronized
-    override fun install(
-        plan: ProjectionRecoveryPlan,
-    ): ProjectionRecoveryInstallResult {
+    private fun install(
+        plan: ProjectionControllerOperationPlan,
+    ): ProjectionControllerOperationInstallResult {
         val prepared = prepareOperation(plan)
             ?: return installFailure(
                 "operation-state-invalid",
-                "Recovery operation does not match persisted handoff",
-                ProjectionRecoveryFailureDisposition.NO_ROLLBACK,
+                "Maintenance operation does not match persisted handoff",
+                ProjectionControllerOperationFailureDisposition.NO_ROLLBACK,
             )
         val (paths, operation) = prepared
         if (operation.stage != OperationStage.HANDOFF_READY) {
             return installFailure(
                 "handoff-missing",
                 "Candidate handoff was not completed",
-                ProjectionRecoveryFailureDisposition.AUTOMATIC_ROLLBACK,
+                ProjectionControllerOperationFailureDisposition.AUTOMATIC_ROLLBACK,
             )
         }
-        val pending = operation.copy(
-            stage = OperationStage.RECONNECT_PENDING,
-            reconnectPending = true,
-        )
-        writeOperation(paths.operationState, pending)
         writeKeyValues(
             paths.firmwareState,
             mapOf(
                 "action" to "install",
                 "stage" to "validating",
                 "last_stage" to "validating",
-                "detail" to "recovery-handoff",
+                "detail" to "maintenance-handoff",
             ),
         )
         val bridgeResult = rootBridgeFactory(paths.directory).executeScript(
@@ -588,13 +491,18 @@ internal class E01GocRecoveryBackend(
         val firmware = readFirmwareState(paths.firmwareState)
         if (firmware.stage == FirmwareStage.COMPLETED) {
             return when (firmware.detail) {
-                "installed-rebooting" ->
-                    ProjectionRecoveryInstallResult.RebootRequired(operation.operationId)
-                "installed" -> ProjectionRecoveryInstallResult.Installed
+                "installed-rebooting" -> {
+                    // The script reboots the head unit right after this marker. Nothing can
+                    // resume the host-side operation after the reboot, so drop it instead of
+                    // leaving a pending flag that would disable repair and restore forever.
+                    paths.operationState.delete()
+                    ProjectionControllerOperationInstallResult.RebootRequired
+                }
+                "installed" -> ProjectionControllerOperationInstallResult.Installed
                 else -> installFailure(
                     "install-state-invalid",
                     "Unexpected completed firmware detail: ${firmware.detail.orEmpty()}",
-                    ProjectionRecoveryFailureDisposition.MANUAL_RECOVERY_REQUIRED,
+                    ProjectionControllerOperationFailureDisposition.MANUAL_INTERVENTION_REQUIRED,
                 )
             }
         }
@@ -604,22 +512,22 @@ internal class E01GocRecoveryBackend(
             code = "install-failed",
             detail = detail,
             disposition =
-                if (detail in MANUAL_RECOVERY_CODES) {
-                    ProjectionRecoveryFailureDisposition.MANUAL_RECOVERY_REQUIRED
+                if (detail in MANUAL_INTERVENTION_CODES) {
+                    ProjectionControllerOperationFailureDisposition.MANUAL_INTERVENTION_REQUIRED
                 } else {
-                    ProjectionRecoveryFailureDisposition.AUTOMATIC_ROLLBACK
+                    ProjectionControllerOperationFailureDisposition.AUTOMATIC_ROLLBACK
                 },
         )
     }
 
     @Synchronized
-    override fun rollback(
-        plan: ProjectionRecoveryPlan,
-    ): ProjectionRecoveryActionResult {
+    private fun rollback(
+        plan: ProjectionControllerOperationPlan,
+    ): ProjectionControllerOperationActionResult {
         val prepared = prepareOperation(plan)
-            ?: return manualRecoveryFailure(
+            ?: return manualInterventionFailure(
                 "rollback-state-missing",
-                "Persisted recovery operation is unavailable",
+                "Persisted maintenance operation is unavailable",
             )
         val (paths, operation) = prepared
         val temporary = readTemporaryState(paths.temporaryState)
@@ -639,7 +547,7 @@ internal class E01GocRecoveryBackend(
             ) {
                 is TemporaryWait.Reached -> Unit
                 is TemporaryWait.Failed ->
-                    return manualRecoveryFailure("temporary-rollback-failed", stopped.detail)
+                    return manualInterventionFailure("temporary-rollback-failed", stopped.detail)
             }
         }
         var inspection = inspect(paths, rootBridgeFactory(paths.directory))
@@ -655,7 +563,7 @@ internal class E01GocRecoveryBackend(
                 firmware.stage != FirmwareStage.COMPLETED ||
                 firmware.detail != "restored"
             ) {
-                return manualRecoveryFailure(
+                return manualInterventionFailure(
                     "firmware-restore-failed",
                     firmware.detail ?: rootFailure(restore),
                 )
@@ -663,7 +571,7 @@ internal class E01GocRecoveryBackend(
             inspection = inspect(paths, rootBridgeFactory(paths.directory))
         }
         val snapshot = (inspection as? InspectResult.Ready)?.snapshot
-            ?: return manualRecoveryFailure(
+            ?: return manualInterventionFailure(
                 "rollback-inspection-failed",
                 (inspection as InspectResult.Failed).detail,
             )
@@ -671,75 +579,18 @@ internal class E01GocRecoveryBackend(
             snapshot.systemMountReadOnly == true &&
             snapshot.serviceState == "running"
         if (!safe) {
-            return manualRecoveryFailure(
+            return manualInterventionFailure(
                 "rollback-verification-failed",
                 "system=${snapshot.systemSha256.orEmpty()} " +
                     "mountRo=${snapshot.systemMountReadOnly} service=${snapshot.serviceState}",
             )
         }
         paths.operationState.delete()
-        return ProjectionRecoveryActionResult.Succeeded
+        return ProjectionControllerOperationActionResult.Succeeded
     }
 
     @Synchronized
-    override fun pendingResume(): ProjectionRecoveryPlan? {
-        if (!recoveryAvailable()) return null
-        val paths = runCatching { preparePayloads() }.getOrNull() ?: return null
-        val operation = readOperation(paths.operationState) ?: return null
-        if (!operation.reconnectPending ||
-            operation.stage != OperationStage.RECONNECT_PENDING
-        ) {
-            return null
-        }
-        return operation.plan(resumeToken = operation.operationId)
-    }
-
-    @Synchronized
-    override fun resume(
-        plan: ProjectionRecoveryPlan,
-    ): ProjectionRecoveryActionResult {
-        val prepared = prepareOperation(plan)
-            ?: return manualRecoveryFailure(
-                "resume-state-invalid",
-                "Persisted reboot continuation is unavailable",
-            )
-        val (paths, operation) = prepared
-        if (!operation.reconnectPending ||
-            operation.stage != OperationStage.RECONNECT_PENDING ||
-            plan.resumeToken != operation.operationId
-        ) {
-            return manualRecoveryFailure(
-                "resume-token-invalid",
-                "Reboot continuation token does not match the pending operation",
-            )
-        }
-        val inspection = inspect(paths, rootBridgeFactory(paths.directory))
-        val snapshot = (inspection as? InspectResult.Ready)?.snapshot
-            ?: return manualRecoveryFailure(
-                "resume-inspection-failed",
-                (inspection as InspectResult.Failed).detail,
-            )
-        val ready = snapshot.systemSha256 == CANDIDATE_SHA256 &&
-            snapshot.systemMountReadOnly == true &&
-            snapshot.serviceState == "running" &&
-            snapshot.sppListener
-        return if (ready) {
-            ProjectionRecoveryActionResult.Succeeded
-        } else {
-            manualRecoveryFailure(
-                "resume-verification-failed",
-                "system=${snapshot.systemSha256.orEmpty()} " +
-                    "mountRo=${snapshot.systemMountReadOnly} " +
-                    "service=${snapshot.serviceState} listener=${snapshot.sppListener}",
-            )
-        }
-    }
-
-    @Synchronized
-    override fun release(
-        plan: ProjectionRecoveryPlan,
-        outcome: ProjectionRecoveryReleaseOutcome,
-    ) {
+    private fun release(plan: ProjectionControllerOperationPlan) {
         val paths = runCatching { preparePayloads() }.getOrNull() ?: return
         val operation = readOperation(paths.operationState) ?: return
         if (operation.operationId == plan.operationId) {
@@ -748,14 +599,14 @@ internal class E01GocRecoveryBackend(
     }
 
     private fun validateCandidateLink(
-        support: ProjectionRecoveryProtocolSupport,
+        support: ProjectionControllerProtocolSupport,
         address: String,
-    ): ProjectionRecoveryValidationFailure? {
+    ): ProjectionControllerValidationFailure? {
         val stream = try {
             connectChannel(support.channel, address)
         } catch (error: Throwable) {
             if (error is Error) throw error
-            return ProjectionRecoveryValidationFailure(
+            return ProjectionControllerValidationFailure(
                 code = "goc-validation-failed",
                 detail = error.message ?: error.javaClass.simpleName,
             )
@@ -764,7 +615,7 @@ internal class E01GocRecoveryBackend(
             support.validateCandidateLink(stream)
         } catch (error: Throwable) {
             if (error is Error) throw error
-            ProjectionRecoveryValidationFailure(
+            ProjectionControllerValidationFailure(
                 code = "protocol-validation-failed",
                 detail = error.message ?: error.javaClass.simpleName,
             )
@@ -773,20 +624,51 @@ internal class E01GocRecoveryBackend(
         }
     }
 
-    private fun validatePreflight(snapshot: FirmwareSnapshot): String? = when {
-        !snapshot.rootAvailable -> "Root execution was not observed"
-        snapshot.systemMountCount != 1 -> "Expected exactly one /system mount entry"
-        snapshot.systemMountSource?.startsWith("/dev/") != true ->
-            "System mount source is not a device path"
-        snapshot.systemMountReadOnly != true -> "System partition is not read-only"
-        snapshot.systemSha256 == null -> "System gocsdk SHA-256 is unreadable"
-        snapshot.candidateSha256 != CANDIDATE_SHA256 -> "Candidate GOC hash mismatch"
-        snapshot.systemSha256 == CANDIDATE_SHA256 -> "Candidate GOC is already installed"
-        snapshot.backupExists && snapshot.backupSha256 == null ->
-            "Existing original GOC backup is unreadable"
-        snapshot.backupSha256 == CANDIDATE_SHA256 ->
-            "Original GOC backup unexpectedly matches the candidate"
-        else -> null
+    /**
+     * Waits for the phone to rejoin HFP and A2DP after the temporary GOC replaces the system
+     * Bluetooth stack. The GOC daemon retries the last phone after 30 seconds; validating iAP2
+     * before that retry completes always times out.
+     */
+    private fun awaitPhoneReconnected(
+        targetAddress: String,
+        timeoutMillis: Long,
+    ): ProjectionControllerValidationFailure? {
+        val started = nanoTime()
+        val settleDeadline =
+            started + TimeUnit.MILLISECONDS.toNanos(PHONE_RECONNECT_SETTLE_MILLIS)
+        val deadline = started + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        return phoneLookupFactory().useLookup {
+            var failure: ProjectionControllerValidationFailure? = null
+            while (true) {
+                val now = nanoTime()
+                if (now >= settleDeadline) {
+                    val devices = runCatching {
+                        connectedDevices(
+                            PHONE_LOOKUP_TIMEOUT_MILLIS,
+                            GkuiConnectedPhoneRequirement.ALL_AUDIO_PROFILES,
+                        )
+                    }.getOrElse { emptyList() }
+                    if (
+                        devices.any { device ->
+                            normalizeWirelessBluetoothAddress(device.address) == targetAddress
+                        }
+                    ) {
+                        break
+                    }
+                }
+                if (now >= deadline) {
+                    failure = ProjectionControllerValidationFailure(
+                        code = "phone-reconnect-timeout",
+                        detail =
+                            "The paired phone did not reconnect HFP+A2DP within " +
+                                "${timeoutMillis}ms",
+                    )
+                    break
+                }
+                sleeper(POLL_INTERVAL_MILLIS)
+            }
+            failure
+        }
     }
 
     private fun inspect(
@@ -815,8 +697,23 @@ internal class E01GocRecoveryBackend(
         )
     }
 
+    /**
+     * A read-only system with a running service cannot be mid-write, so any operation file left
+     * behind by a killed process or reboot is stale. Clearing it here is what keeps a terminal
+     * operation from disabling repair and restore forever.
+     */
+    private fun clearStaleOperationIfStable(
+        paths: PayloadPaths,
+        snapshot: FirmwareSnapshot,
+    ) {
+        val stable = snapshot.systemMountReadOnly == true &&
+            snapshot.serviceState == "running" &&
+            snapshot.systemSha256 != null
+        if (stable) paths.operationState.delete()
+    }
+
     private fun prepareOperation(
-        plan: ProjectionRecoveryPlan,
+        plan: ProjectionControllerOperationPlan,
     ): Pair<PayloadPaths, OperationRecord>? {
         if (plan.backendId != backendId ||
             plan.candidateSha256 != CANDIDATE_SHA256
@@ -968,7 +865,6 @@ internal class E01GocRecoveryBackend(
             targetAddress = address,
             expectedSystemSha256 = expectedSha,
             stage = stage,
-            reconnectPending = values["reconnect_pending"] == "yes",
             sourceMethod = sourceMethod,
         )
     }
@@ -981,7 +877,6 @@ internal class E01GocRecoveryBackend(
                 "target_address" to operation.targetAddress,
                 "expected_system_sha" to operation.expectedSystemSha256,
                 "stage" to operation.stage.wireValue,
-                "reconnect_pending" to if (operation.reconnectPending) "yes" else "no",
                 "source_protocol" to operation.sourceMethod.protocol.value,
                 "source_method" to operation.sourceMethod.method.value,
             ),
@@ -1000,7 +895,7 @@ internal class E01GocRecoveryBackend(
         staging.writeText(
             values.entries.joinToString(separator = "\n", postfix = "\n") { (key, value) ->
                 require(SAFE_KEY.matches(key) && SAFE_VALUE.matches(value)) {
-                    "Unsafe E01 recovery state"
+                    "Unsafe E01 maintenance state"
                 }
                 "$key=$value"
             },
@@ -1009,22 +904,12 @@ internal class E01GocRecoveryBackend(
             file.delete()
             staging.renameTo(file)
         }) {
-            "Could not persist E01 recovery state"
+            "Could not persist E01 maintenance state"
         }
     }
 
-    private fun OperationRecord.plan(resumeToken: String?): ProjectionRecoveryPlan =
-        ProjectionRecoveryPlan(
-            operationId = operationId,
-            backendId = backendId,
-            candidateSha256 = CANDIDATE_SHA256,
-            target = ProjectionRecoveryTarget(targetAddress, null),
-            sourceMethod = sourceMethod,
-            resumeToken = resumeToken,
-        )
-
     private fun FirmwareSnapshot.toMaintenanceSnapshot(
-        recoveryOperationPending: Boolean,
+        operationPending: Boolean,
     ): ProjectionControllerMaintenanceSnapshot {
         val systemKind = when {
             systemSha256 == null ->
@@ -1061,7 +946,7 @@ internal class E01GocRecoveryBackend(
             systemSha256 = systemSha256,
             backupSha256 = backupSha256,
             candidateSha256 = candidateSha256,
-            recoveryOperationPending = recoveryOperationPending,
+            operationPending = operationPending,
             canRestoreOriginal =
                 rootAvailable &&
                     systemKind in setOf(
@@ -1096,24 +981,24 @@ internal class E01GocRecoveryBackend(
             ProjectionControllerMaintenanceFailure(code, detail),
         )
 
-    private fun repairFailureAfterRecoveryFailure(
-        plan: ProjectionRecoveryPlan,
-        failure: ProjectionRecoveryFailure,
+    private fun repairFailureAfterOperationFailure(
+        plan: ProjectionControllerOperationPlan,
+        failure: ProjectionControllerOperationFailure,
     ): ProjectionControllerRepairResult.Failed =
         when (failure.disposition) {
-            ProjectionRecoveryFailureDisposition.NO_ROLLBACK -> {
-                release(plan, ProjectionRecoveryReleaseOutcome.DECLINED)
+            ProjectionControllerOperationFailureDisposition.NO_ROLLBACK -> {
+                release(plan)
                 repairFailure(failure.code, failure.detail)
             }
-            ProjectionRecoveryFailureDisposition.MANUAL_RECOVERY_REQUIRED ->
+            ProjectionControllerOperationFailureDisposition.MANUAL_INTERVENTION_REQUIRED ->
                 repairFailure(failure.code, failure.detail)
-            ProjectionRecoveryFailureDisposition.AUTOMATIC_ROLLBACK -> {
+            ProjectionControllerOperationFailureDisposition.AUTOMATIC_ROLLBACK -> {
                 val rollbackResult = rollback(plan)
-                if (rollbackResult == ProjectionRecoveryActionResult.Succeeded) {
+                if (rollbackResult == ProjectionControllerOperationActionResult.Succeeded) {
                     repairFailure(failure.code, failure.detail)
                 } else {
                     val rollbackFailure =
-                        (rollbackResult as ProjectionRecoveryActionResult.Failed).failure
+                        (rollbackResult as ProjectionControllerOperationActionResult.Failed).failure
                     repairFailure(
                         code = "repair-rollback-failed",
                         detail =
@@ -1124,58 +1009,52 @@ internal class E01GocRecoveryBackend(
             }
         }
 
-    private fun rejected(detail: String): ProjectionRecoveryPreflightResult.Rejected =
-        ProjectionRecoveryPreflightResult.Rejected(
-            reason = ProjectionRecoveryIneligibility.PREFLIGHT_REJECTED,
-            detail = detail,
-        )
-
     private fun automaticRollbackFailure(
         code: String,
         detail: String,
-    ): ProjectionRecoveryActionResult.Failed =
+    ): ProjectionControllerOperationActionResult.Failed =
         actionFailure(
             code,
             detail,
-            ProjectionRecoveryFailureDisposition.AUTOMATIC_ROLLBACK,
+            ProjectionControllerOperationFailureDisposition.AUTOMATIC_ROLLBACK,
         )
 
     private fun noRollbackFailure(
         code: String,
         detail: String,
-    ): ProjectionRecoveryActionResult.Failed =
+    ): ProjectionControllerOperationActionResult.Failed =
         actionFailure(
             code,
             detail,
-            ProjectionRecoveryFailureDisposition.NO_ROLLBACK,
+            ProjectionControllerOperationFailureDisposition.NO_ROLLBACK,
         )
 
-    private fun manualRecoveryFailure(
+    private fun manualInterventionFailure(
         code: String,
         detail: String,
-    ): ProjectionRecoveryActionResult.Failed =
+    ): ProjectionControllerOperationActionResult.Failed =
         actionFailure(
             code,
             detail,
-            ProjectionRecoveryFailureDisposition.MANUAL_RECOVERY_REQUIRED,
+            ProjectionControllerOperationFailureDisposition.MANUAL_INTERVENTION_REQUIRED,
         )
 
     private fun actionFailure(
         code: String,
         detail: String,
-        disposition: ProjectionRecoveryFailureDisposition,
-    ): ProjectionRecoveryActionResult.Failed =
-        ProjectionRecoveryActionResult.Failed(
-            ProjectionRecoveryFailure(code, detail, disposition),
+        disposition: ProjectionControllerOperationFailureDisposition,
+    ): ProjectionControllerOperationActionResult.Failed =
+        ProjectionControllerOperationActionResult.Failed(
+            ProjectionControllerOperationFailure(code, detail, disposition),
         )
 
     private fun installFailure(
         code: String,
         detail: String,
-        disposition: ProjectionRecoveryFailureDisposition,
-    ): ProjectionRecoveryInstallResult.Failed =
-        ProjectionRecoveryInstallResult.Failed(
-            ProjectionRecoveryFailure(code, detail, disposition),
+        disposition: ProjectionControllerOperationFailureDisposition,
+    ): ProjectionControllerOperationInstallResult.Failed =
+        ProjectionControllerOperationInstallResult.Failed(
+            ProjectionControllerOperationFailure(code, detail, disposition),
         )
 
     private fun rootFailure(result: E01RootBridge.Result): String = when (result) {
@@ -1226,7 +1105,6 @@ internal class E01GocRecoveryBackend(
         val targetAddress: String,
         val expectedSystemSha256: String,
         val stage: OperationStage,
-        val reconnectPending: Boolean,
         val sourceMethod: com.geekplay.projection.ConnectionMethodKey,
     )
 
@@ -1234,7 +1112,6 @@ internal class E01GocRecoveryBackend(
         PREFLIGHT("preflight"),
         TEMPORARY_TESTED("temporary-tested"),
         HANDOFF_READY("handoff-ready"),
-        RECONNECT_PENDING("reconnect-pending"),
         ;
 
         companion object {
@@ -1387,8 +1264,10 @@ internal class E01GocRecoveryBackend(
         private const val TEMPORARY_INSTALL_CLAIM = "temporary-install-claim"
         private const val FIRMWARE_STATE = "firmware-state"
         private const val PROGRESS_POLL_MILLIS = 400L
-        private const val OPERATION_STATE = "recovery-state"
+        private const val OPERATION_STATE = "maintenance-state"
         private const val PHONE_LOOKUP_TIMEOUT_MILLIS = 3_000L
+        private const val PHONE_RECONNECT_SETTLE_MILLIS = 45_000L
+        private const val PHONE_RECONNECT_TIMEOUT_MILLIS = 75_000L
         private const val TEMPORARY_READY_TIMEOUT_MILLIS = 25_000L
         private const val TEMPORARY_STOP_TIMEOUT_MILLIS = 20_000L
         private const val HANDOFF_READY_TIMEOUT_MILLIS = 25_000L
@@ -1405,7 +1284,7 @@ internal class E01GocRecoveryBackend(
             TemporaryState.HANDOFF_READY,
             TemporaryState.RESTORING,
         )
-        private val MANUAL_RECOVERY_CODES = setOf(
+        private val MANUAL_INTERVENTION_CODES = setOf(
             "cleanup-remount-ro-failed",
             "cleanup-system-restart-failed",
             "rollback-remount-rw-failed",

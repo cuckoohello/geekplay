@@ -17,9 +17,7 @@ import com.geekplay.protocol.carplay.StartCarPlayResult
 import com.geekplay.protocol.carplay.attachCarPlay
 import com.geekplay.protocol.carplay.reconcileCarPlay
 import com.geekplay.protocol.carplay.startCarPlay
-import com.geekplay.protocol.carplay.startRecoveryCarPlay
 import com.geekplay.protocol.carplay.stop
-import com.geekplay.recovery.ProjectionRecoveryCaseId
 import com.geekplay.vehicle.DisplaySize
 import java.io.Closeable
 import java.util.concurrent.Executor
@@ -152,34 +150,6 @@ internal class CarPlaySessionController(
                 CarPlaySessionStartOutcome.Busy
             }
             is AttachCarPlayResult.Attached ->
-                CarPlaySessionStartOutcome.Attached(
-                    attach(result.connection, observerGeneration),
-                )
-        }
-    }
-
-    fun startRecovery(
-        caseId: ProjectionRecoveryCaseId,
-        request: CarPlayLaunchRequest,
-    ): CarPlaySessionStartOutcome {
-        val observerGeneration = beginObserverGeneration()
-            ?: return CarPlaySessionStartOutcome.Busy
-        return when (
-            val result = application.startRecoveryCarPlay(
-                caseId = caseId,
-                request = request,
-                observer = sessionObserver(observerGeneration),
-            )
-        ) {
-            StartCarPlayResult.Busy -> {
-                invalidateObserver(observerGeneration)
-                CarPlaySessionStartOutcome.Busy
-            }
-            is StartCarPlayResult.Failed -> {
-                invalidateObserver(observerGeneration)
-                CarPlaySessionStartOutcome.Failed(result.error)
-            }
-            is StartCarPlayResult.Started ->
                 CarPlaySessionStartOutcome.Attached(
                     attach(result.connection, observerGeneration),
                 )

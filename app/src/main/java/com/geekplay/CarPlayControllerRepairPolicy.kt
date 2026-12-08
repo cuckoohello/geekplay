@@ -1,8 +1,6 @@
 package com.geekplay
 
 import com.geekplay.orchestration.CarPlayFailureKind
-import com.geekplay.recovery.ProjectionControllerFirmwareKind
-import com.geekplay.recovery.ProjectionControllerMaintenanceSnapshot
 
 /**
  * Decides whether one CarPlay failure can be explained by the head unit's own projection
@@ -23,27 +21,6 @@ internal object CarPlayControllerRepairPolicy {
      * failed session is still tearing down would silently drop the offer. Writes stay gated by
      * [ProjectionControllerMaintenanceCoordinator.canRepairProjectionController] at click time.
      */
-    fun shouldOfferRepair(
-        failureKind: CarPlayFailureKind?,
-        snapshot: ProjectionControllerMaintenanceSnapshot?,
-    ): Boolean {
-        if (failureKind != CarPlayFailureKind.IAP2_READY) return false
-        val current = snapshot ?: return false
-        // A managed controller is already replaced; the backend refuses to repair it again, so
-        // offering the action would only produce a guaranteed failure.
-        if (current.firmwareKind == ProjectionControllerFirmwareKind.MANAGED) return false
-        return current.rootAvailable &&
-            current.candidateSha256 != null &&
-            !current.recoveryOperationPending &&
-            (
-                current.firmwareKind == ProjectionControllerFirmwareKind.ORIGINAL ||
-                    !current.transportListenerAvailable
-                )
-    }
-
-    /** The repair only counts as finished when the managed controller is live and listening. */
-    fun isRepaired(snapshot: ProjectionControllerMaintenanceSnapshot?): Boolean =
-        snapshot != null &&
-            snapshot.firmwareKind == ProjectionControllerFirmwareKind.MANAGED &&
-            snapshot.transportListenerAvailable
+    fun isRepairableFailure(kind: CarPlayFailureKind): Boolean =
+        kind == CarPlayFailureKind.IAP2_READY
 }

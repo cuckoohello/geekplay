@@ -99,7 +99,7 @@ dependencies {
     implementation(project(":platform-gkui"))
     implementation(project(":platform-host"))
     implementation(project(":projection-application"))
-    implementation(project(":projection-recovery"))
+    implementation(project(":projection-maintenance"))
     implementation(project(":projection-runtime"))
     implementation(project(":protocol-carlife"))
     implementation(project(":protocol-carplay"))
