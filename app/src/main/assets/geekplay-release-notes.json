@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.8",
+      "releaseNotes": {
+        "en": "- Wireless CarLife now offers the same controller repair guidance as CarPlay when the Bluetooth SPP bootstrap fails or times out.\n- The settings repair action no longer requires a phone connection: with projection stopped it replaces the bundled controller directly and restarts the head-unit Bluetooth service.\n- Settings repair and restore now run in a progress dialog that shows the current step and only enables Close when finished.\n- Fixed the home repair button doing nothing: it now stops projection first and then starts maintenance.\n- Fixed the screen jumping back to home and the repair/diagnostics buttons staying visible during maintenance.\n- Fixed the phone reconnect during maintenance triggering auto-connect and interrupting the repair.\n- Fixed a leftover maintenance state after reboot or manual recovery blocking repair and restore permanently.",
+        "zh-CN": "- 无线 CarLife 在蓝牙 SPP 引导失败或超时时，与 CarPlay 一样在首页提供控制器修复引导。\n- 设置页「一键修复控制器」不再要求手机连接：停止投屏后直接替换内置控制器并重启车机蓝牙服务。\n- 设置页修复和恢复改为进度弹窗，实时显示当前步骤，完成后才可关闭。\n- 修复首页点击「一键修复车机固件」无响应：现在会先停止投屏再启动维护。\n- 修复维护过程中界面跳回首页、修复与诊断按钮仍然显示的问题。\n- 修复维护期间手机重连触发自动连接、抢占修复流程的问题。\n- 修复重启或人工恢复后遗留的维护状态导致修复和恢复原厂永久不可用的问题。"
+      }
+    },
+    {
       "versionName": "0.9.7",
       "releaseNotes": {
         "en": "- E01 head units only output the left channel, so audio is downmixed to mono by default; right-channel speech and media are no longer lost. It can be turned off in audio settings.\n- Wired CarPlay on Android 9 and older writes USBMUX in 16 KiB chunks so large packets are no longer truncated.\n- Wireless CarPlay waits up to 10 seconds for the phone to start iAP2. When the head-unit controller can be repaired, the home screen offers a one-tap firmware repair with six visible steps.\n- The About page shows a feedback email that can be copied, and a failed diagnostic submission points to the same address.\n- Software updates download from Cloudflare first, then fall back to Gitee and GitHub.",
