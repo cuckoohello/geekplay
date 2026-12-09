@@ -7,6 +7,7 @@ import com.geekplay.maintenance.ProjectionControllerInspectionResult
 import com.geekplay.maintenance.ProjectionControllerMaintenanceBackend
 import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
 import com.geekplay.maintenance.ProjectionControllerRepairResult
+import com.geekplay.maintenance.ProjectionControllerRepairStage
 import com.geekplay.maintenance.ProjectionControllerRestoreResult
 import java.io.Closeable
 import java.util.concurrent.Executor
@@ -83,7 +84,22 @@ internal class ProjectionControllerMaintenanceCoordinator(
         }
     }
 
-    fun repair(sourceMethod: ConnectionMethodKey): Boolean {
+    fun repair(sourceMethod: ConnectionMethodKey): Boolean =
+        startRepairOperation { provider, onProgress ->
+            provider.repairController(sourceMethod, onProgress)
+        }
+
+    fun replaceDirectly(): Boolean =
+        startRepairOperation { provider, onProgress ->
+            provider.replaceControllerDirectly(onProgress)
+        }
+
+    private fun startRepairOperation(
+        operation: (
+            provider: ProjectionControllerMaintenanceBackend,
+            onProgress: (ProjectionControllerRepairStage) -> Unit,
+        ) -> ProjectionControllerRepairResult,
+    ): Boolean {
         val provider = backend ?: return false
         synchronized(lock) {
             if (state.loading) return false
@@ -97,7 +113,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
         publish()
         worker.execute {
             val result = try {
-                when (val repaired = provider.repairController(sourceMethod) { publishProgress(it) }) {
+                when (val repaired = operation(provider, ::publishProgress)) {
                     is ProjectionControllerRepairResult.Repaired ->
                         ProjectionControllerMaintenanceState(
                             supported = true,
@@ -126,7 +142,7 @@ internal class ProjectionControllerMaintenanceCoordinator(
         return true
     }
 
-    private fun publishProgress(stage: com.geekplay.maintenance.ProjectionControllerRepairStage) {
+    private fun publishProgress(stage: ProjectionControllerRepairStage) {
         val changed = synchronized(lock) {
             if (!state.loading || state.progressStage == stage) {
                 false
@@ -147,12 +163,9 @@ internal class ProjectionControllerMaintenanceCoordinator(
         )
     }
 
-    fun repairIfAllowed(
-        projectionPhase: ProjectionPhase,
-        sourceMethod: ConnectionMethodKey,
-    ): Boolean {
+    fun replaceDirectlyIfAllowed(projectionPhase: ProjectionPhase): Boolean {
         if (!canRepairProjectionController(projectionPhase)) return false
-        return repair(sourceMethod)
+        return replaceDirectly()
     }
 
     fun restoreOriginalIfAllowed(projectionPhase: ProjectionPhase): Boolean {

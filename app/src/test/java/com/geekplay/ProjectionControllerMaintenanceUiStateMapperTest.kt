@@ -5,7 +5,6 @@ import com.geekplay.maintenance.ProjectionControllerFirmwareKind
 import com.geekplay.maintenance.ProjectionControllerMaintenanceSnapshot
 import com.geekplay.maintenance.ProjectionControllerRepairStage
 import com.geekplay.maintenance.ProjectionControllerServiceState
-import com.geekplay.ui.host.HostRepairStageState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -64,7 +63,7 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
     }
 
     @Test
-    fun exposesTheRepairLadderForTheSettingsPage() {
+    fun settingsShowsARepairingStatusWithoutTheHomeLadder() {
         val running = ProjectionControllerMaintenanceUiStateMapper.map(
             context = context,
             supported = true,
@@ -75,23 +74,29 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
             progressStage = ProjectionControllerRepairStage.WAITING_FOR_PHONE,
         )
 
-        assertEquals("waiting-phone", running.repair?.stageCode)
-        assertEquals(0, running.repair?.stepIndex)
-        assertEquals(HostRepairStageState.RUNNING, running.repair?.state)
-        assertTrue(running.repair?.stageLabel?.isNotBlank() == true)
+        assertTrue(
+            running.status.contains(
+                context.getString(R.string.projection_controller_maintenance_repairing),
+            ),
+        )
+        assertEquals(
+            context.getString(R.string.carplay_repair_stage_waiting_phone),
+            running.progressLabel,
+        )
+    }
 
-        val failed = ProjectionControllerMaintenanceUiStateMapper.map(
+    @Test
+    fun progressLabelIsEmptyWhenNoStageIsRunning() {
+        val idle = ProjectionControllerMaintenanceUiStateMapper.map(
             context = context,
             supported = true,
             projectionPhase = ProjectionPhase.IDLE,
             loading = false,
-            failure = "iap2-ready-timeout",
-            snapshot = snapshot(canRestore = false),
-            progressStage = ProjectionControllerRepairStage.VERIFYING,
+            failure = null,
+            snapshot = snapshot(canRestore = true),
         )
 
-        assertEquals("validating", failed.repair?.stageCode)
-        assertEquals(HostRepairStageState.FAILED, failed.repair?.state)
+        assertEquals("", idle.progressLabel)
     }
 
     private fun snapshot(

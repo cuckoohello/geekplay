@@ -9,6 +9,7 @@
     <string name="settings_cancel">取消</string>
     <string name="projection_controller_maintenance_not_inspected">尚未检查控制器状态。</string>
     <string name="projection_controller_maintenance_loading">正在检查投屏控制器…</string>
+    <string name="projection_controller_maintenance_repairing">正在修复投屏控制器…</string>
     <string name="projection_controller_maintenance_ready">经校验的控制器状态</string>
     <string name="projection_controller_maintenance_failed">控制器维护失败</string>
     <string name="projection_controller_maintenance_stop_projection">恢复控制器前请先停止投屏。</string>
@@ -26,8 +27,12 @@
     <string name="projection_controller_restore_confirm_message">投屏必须已停止。GeekPlay 只会使用经校验的原厂备份替换当前控制器，然后重启控制器服务并校验结果。请勿关闭车机电源。</string>
     <string name="projection_controller_restore_confirm_action">恢复原厂</string>
     <string name="projection_controller_repair_confirm_title">修复投屏控制器？</string>
-    <string name="projection_controller_repair_confirm_message">此操作会停止投屏，使用已连接手机临时验证内置控制器，备份原厂控制器并安装已验证版本；安装失败时会自动恢复原厂版本。</string>
+    <string name="projection_controller_repair_confirm_message">投屏必须已停止。将备份当前控制器，替换为内置已验证控制器，重启蓝牙服务并校验结果。此操作不需要手机连接，请勿关闭车机电源。</string>
     <string name="projection_controller_repair_confirm_action">开始修复</string>
+    <string name="projection_controller_repair_progress_title">正在修复投屏控制器…</string>
+    <string name="projection_controller_restore_progress_title">正在恢复原厂控制器…</string>
+    <string name="projection_controller_progress_waiting">请保持车机电源开启，状态会自动更新。</string>
+    <string name="projection_controller_progress_close">关闭</string>
     <string name="exit_application_confirm_title">退出 GeekPlay？</string>
     <string name="exit_application_confirm_message">当前投屏会话将结束，GeekPlay 会完全停止。</string>
     <string name="exit_application_confirm_action">退出</string>

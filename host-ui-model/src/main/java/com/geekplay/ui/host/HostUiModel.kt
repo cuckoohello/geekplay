@@ -80,7 +80,8 @@ data class HostProjectionControllerMaintenanceUiState(
     val rows: List<HostDiagnosticRow> = emptyList(),
     val canRepair: Boolean = false,
     val canRestoreOriginal: Boolean = false,
-    val repair: HostRepairProgressUiState? = null,
+    /** Human-readable current maintenance stage; empty when no stage is running. */
+    val progressLabel: String = "",
 )
 
 enum class HostConnectionPhase {
@@ -110,8 +111,8 @@ enum class HostRepairStageState { RUNNING, FAILED }
 /**
  * One milestone of an in-flight head-unit controller repair.
  *
- * [stageCode] is the backend's stable wire value, shown verbatim so screenshots and logs line up;
- * [stageLabel] is the localized explanation.
+ * [stageCode] is the backend's stable wire value used for logs and fallback copy; [stageLabel] is
+ * the localized explanation shown to the user.
  */
 data class HostRepairProgressUiState(
     val stageCode: String,

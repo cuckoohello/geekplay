@@ -101,24 +101,32 @@ class ControllerMaintenanceFlowGuardTest {
                 "repairProjectionController(command.methodKey)" in carLife,
         )
         assertTrue(
-            "settings repair must submit through the same coordinator",
-            "maintenance.repairIfAllowed(" in settings,
+            "settings repair must use direct replacement without a phone",
+            "maintenance.replaceDirectlyIfAllowed(" in settings,
+        )
+        assertTrue(
+            "settings must not use the phone-validated repair path",
+            "maintenance.repairIfAllowed(" !in settings,
+        )
+        assertTrue(
+            "the phone-validated repair guard must not survive as dead API",
+            "fun repairIfAllowed(" !in repairController,
         )
         assertTrue(
             "settings restore must submit through the same coordinator",
             "maintenance.restoreOriginalIfAllowed(" in settings,
         )
         assertTrue(
-            "settings maintenance UI must render the shared repair ladder",
-            "hostRepairStages(" in settingsPages,
+            "settings maintenance UI must not render the home repair ladder",
+            "hostRepairStages(" !in settingsPages,
         )
         assertTrue(
             "settings maintenance must submit the shared repair command",
             "HostMaintenanceCommand.RepairProjectionController" in settingsPages,
         )
         assertTrue(
-            "settings maintenance must render the shared repair progress",
-            "HostSettingsDynamicView.PROJECTION_CONTROLLER_REPAIR" in settingsPages,
+            "settings maintenance must not render the home repair progress block",
+            "HostSettingsDynamicView.PROJECTION_CONTROLLER_REPAIR" !in settingsPages,
         )
     }
 

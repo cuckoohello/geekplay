@@ -104,5 +104,22 @@ interface ProjectionControllerMaintenanceBackend {
             ),
         )
 
+    /**
+     * Replaces the controller without a phone link validation.
+     *
+     * The settings page uses this when the user only needs the verified bundled controller
+     * installed and the service restarted. The home repair offer keeps using [repairController]
+     * so the candidate is still proven against the connected phone before the write.
+     */
+    fun replaceControllerDirectly(
+        onProgress: (ProjectionControllerRepairStage) -> Unit = {},
+    ): ProjectionControllerRepairResult =
+        ProjectionControllerRepairResult.Failed(
+            ProjectionControllerMaintenanceFailure(
+                code = "direct-replace-unsupported",
+                detail = "Direct controller replacement is unavailable",
+            ),
+        )
+
     fun restoreOriginalController(): ProjectionControllerRestoreResult
 }

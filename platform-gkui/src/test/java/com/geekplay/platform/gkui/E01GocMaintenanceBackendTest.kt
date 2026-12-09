@@ -216,6 +216,38 @@ class E01GocMaintenanceBackendTest {
     }
 
     @Test
+    fun directReplacementDoesNotLookUpThePhone() {
+        val root = FakeRootPort(payloadDirectory)
+        var lookupCreated = false
+        val backend = E01GocMaintenanceBackend(
+            context = context,
+            protocolSupports = protocolSupports(),
+            maintenanceAvailable = { true },
+            rootBridgeFactory = { root },
+            phoneLookupFactory = {
+                lookupCreated = true
+                FakePhoneLookup(emptyList())
+            },
+            candidateLinkValidator = { _, _ ->
+                error("Direct replacement must not validate a phone link")
+            },
+            sleeper = {},
+            nanoTime = { nowNanos },
+        )
+
+        val result = backend.replaceControllerDirectly()
+        val snapshot = (result as ProjectionControllerRepairResult.Repaired).snapshot
+
+        assertFalse(lookupCreated)
+        assertEquals(
+            listOf("install", ORIGINAL_SHA, "standard"),
+            root.lastFirmwareArguments,
+        )
+        assertEquals(ProjectionControllerFirmwareKind.MANAGED, snapshot.firmwareKind)
+        assertFalse(File(payloadDirectory, "maintenance-state").exists())
+    }
+
+    @Test
     fun rebootRequiredInstallClearsThePendingOperationSoMaintenanceStaysAvailable() {
         val root = FakeRootPort(payloadDirectory).apply {
             rebootOnInstall = true

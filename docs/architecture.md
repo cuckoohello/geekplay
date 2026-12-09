@@ -510,10 +510,13 @@ typed network model, not a base protocol coordinator or generic protocol status 
 Projection-controller repair is owned by the product-level
 `ProjectionControllerMaintenanceCoordinator` and the platform
 `ProjectionControllerMaintenanceBackend`. The host connection UI renders the six-step repair
-ladder; the settings maintenance page submits the same coordinator commands. The destructive
+ladder. The home repair offer uses the phone-validated temporary handoff before the write; the
+settings maintenance page uses the direct standard install path, requires only an idle
+projection, and restarts the controller service without a phone link validation. The destructive
 repair and “restore original projection controller” confirmations are owned by
-`ProjectionControllerRestoreConfirmationController`, with eligibility revalidated by the
-maintenance coordinator when the user confirms.
+`ProjectionControllerMaintenanceDialogController`, with eligibility revalidated by the
+maintenance coordinator when the user confirms; the same controller follows the running
+maintenance state in a non-cancelable progress dialog.
 Vehicle-lighting settings and controller-maintenance UI snapshots are observed and
 mapped once by the store-owned `HostSettingsSupportController`. Protocol coordinators receive the
 same product support state and submit narrow commands without duplicating product-level observers.

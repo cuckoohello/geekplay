@@ -176,17 +176,12 @@ internal class HostStore(
         )
     }
     private val projectionControllerConfirmationDelegate = lazy {
-        ProjectionControllerRestoreConfirmationController(
+        ProjectionControllerMaintenanceDialogController(
             context = activity,
             settingsSupport = settingsSupportController,
-            sourceMethod = {
-                settings.draftProduct.projection.methodKeyFor(
-                    settings.draftProduct.projection.selectedProtocol,
-                )
-            },
         )
     }
-    private val projectionControllerConfirmation: ProjectionControllerRestoreConfirmationController
+    private val projectionControllerConfirmation: ProjectionControllerMaintenanceDialogController
         get() = projectionControllerConfirmationDelegate.value
     private val applicationExitConfirmationDelegate = lazy {
         ApplicationExitConfirmationController(
@@ -1148,9 +1143,6 @@ internal class HostStore(
         }
         settingsSupportController.submitMaintenance(
             command = command,
-            selectedMethod = settings.draftProduct.projection.methodKeyFor(
-                settings.draftProduct.projection.selectedProtocol,
-            ),
             onRepairRequested = {
                 projectionControllerConfirmation.showRepair(onUnavailable)
             },

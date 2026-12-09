@@ -112,6 +112,24 @@ class ProjectionControllerMaintenanceCoordinatorTest {
     }
 
     @Test
+    fun directReplacementUsesTheBackendOperationWithoutAPhoneMethod() {
+        val worker = ManualExecutor()
+        val backend = FakeBackend(firmwareKind = ProjectionControllerFirmwareKind.ORIGINAL)
+        val coordinator = ProjectionControllerMaintenanceCoordinator(
+            backend = backend,
+            worker = worker,
+            callbackExecutor = Executor(Runnable::run),
+        )
+
+        assertTrue(coordinator.inspect())
+        worker.runNext()
+        assertTrue(coordinator.replaceDirectlyIfAllowed(ProjectionPhase.IDLE))
+        worker.runNext()
+
+        assertEquals(listOf("inspect", "replace-direct"), backend.calls)
+    }
+
+    @Test
     fun guardedRepairRequiresIdleProjectionAndAnInspectedCandidate() {
         val worker = ManualExecutor()
         val backend = FakeBackend(
@@ -127,11 +145,12 @@ class ProjectionControllerMaintenanceCoordinatorTest {
             ConnectionMethodId("wireless"),
         )
 
-        assertFalse(coordinator.repairIfAllowed(ProjectionPhase.IDLE, method))
+        assertFalse(coordinator.canRepairProjectionController(ProjectionPhase.IDLE))
         assertTrue(coordinator.inspect())
         worker.runNext()
-        assertFalse(coordinator.repairIfAllowed(ProjectionPhase.RUNNING, method))
-        assertTrue(coordinator.repairIfAllowed(ProjectionPhase.IDLE, method))
+        assertFalse(coordinator.canRepairProjectionController(ProjectionPhase.RUNNING))
+        assertTrue(coordinator.canRepairProjectionController(ProjectionPhase.IDLE))
+        assertTrue(coordinator.repair(method))
         worker.runNext()
 
         assertEquals(listOf("inspect", "repair"), backend.calls)
@@ -198,6 +217,16 @@ class ProjectionControllerMaintenanceCoordinatorTest {
             }
             return ProjectionControllerRepairResult.Repaired(
                 snapshot(firmwareKind, pendingOperation),
+            )
+        }
+
+        override fun replaceControllerDirectly(
+            onProgress: (com.geekplay.maintenance.ProjectionControllerRepairStage) -> Unit,
+        ): ProjectionControllerRepairResult {
+            calls += "replace-direct"
+            onProgress(com.geekplay.maintenance.ProjectionControllerRepairStage.PREPARING)
+            return ProjectionControllerRepairResult.Repaired(
+                snapshot(ProjectionControllerFirmwareKind.MANAGED, pendingOperation),
             )
         }
 

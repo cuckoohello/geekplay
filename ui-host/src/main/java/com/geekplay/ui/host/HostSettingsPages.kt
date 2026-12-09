@@ -54,7 +54,6 @@ enum class HostSettingsDynamicView {
     MICROPHONE_TEST,
     DAYTIME_RUNNING_LIGHT,
     PROJECTION_CONTROLLER_STATUS,
-    PROJECTION_CONTROLLER_REPAIR,
     PROJECTION_CONTROLLER_REFRESH,
     PROJECTION_CONTROLLER_RESTORE,
     LOCATION_REPORTING,
@@ -109,7 +108,6 @@ class HostSettingsPages(
     private var licenseDialog: AlertDialog? = null
     private var audioChannelPicker: HostAudioChannelPicker? = null
     private var forgetDeviceDialog: android.app.AlertDialog? = null
-    private var renderedMaintenanceRepair: HostRepairProgressUiState? = null
     private data class AudioChannelValueTag(val role: com.geekplay.vehicle.audio.AudioOutputRole)
     private data class AudioFocusTag(val role: com.geekplay.vehicle.audio.AudioOutputRole)
 
@@ -870,28 +868,6 @@ class HostSettingsPages(
             owner = HostSettingsDynamicView.PROJECTION_CONTROLLER_STATUS,
             rows = maintenance.rows,
         )
-        val repair = maintenance.repair
-        if (repair != renderedMaintenanceRepair) {
-            renderedMaintenanceRepair = repair
-            root.findViewWithTag<LinearLayout>(
-                HostSettingsDynamicView.PROJECTION_CONTROLLER_REPAIR,
-            )?.apply {
-                removeAllViews()
-                visibility = if (repair != null) View.VISIBLE else View.GONE
-                if (repair != null) {
-                    addView(
-                        hostConnectionStageBlock(
-                            context,
-                            controls.palette,
-                            hostRepairStages(context, repair),
-                            controls.metrics.noteSizeSp,
-                            compactAnchor = repair.stepIndex.coerceIn(0, 5),
-                        ),
-                        LinearLayout.LayoutParams(-1, -2),
-                    )
-                }
-            }
-        }
         root.findViewWithTag<android.widget.Button>(
             HostSettingsDynamicView.PROJECTION_CONTROLLER_REFRESH,
         )?.apply {
@@ -1456,26 +1432,6 @@ class HostSettingsPages(
                             row(top = 12),
                         )
                     }
-                    val repair = maintenance.repair
-                    renderedMaintenanceRepair = repair
-                    val repairHost = LinearLayout(context).apply {
-                        tag = HostSettingsDynamicView.PROJECTION_CONTROLLER_REPAIR
-                        orientation = LinearLayout.VERTICAL
-                        visibility = if (repair != null) View.VISIBLE else View.GONE
-                        if (repair != null) {
-                            addView(
-                                hostConnectionStageBlock(
-                                    context,
-                                    controls.palette,
-                                    hostRepairStages(context, repair),
-                                    controls.metrics.noteSizeSp,
-                                    compactAnchor = repair.stepIndex.coerceIn(0, 5),
-                                ),
-                                LinearLayout.LayoutParams(-1, -2),
-                            )
-                        }
-                    }
-                    addView(repairHost, row(top = 12))
                     addView(
                         controls.action(
                             context.getString(

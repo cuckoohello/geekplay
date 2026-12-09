@@ -22,18 +22,28 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
     ): HostProjectionControllerMaintenanceUiState {
         if (!supported) return HostProjectionControllerMaintenanceUiState()
         val idle = projectionPhase == ProjectionPhase.IDLE
+        val stageLabel = progressStage?.let { stage ->
+            ProjectionControllerRepairUiMapper.progress(
+                context = context,
+                stage = stage,
+                failed = false,
+            ).stageLabel
+        }.orEmpty()
+        val baseStatus = when {
+            loading && progressStage != null -> {
+                context.getString(R.string.projection_controller_maintenance_repairing) +
+                    " · " + stageLabel
+            }
+            loading -> context.getString(R.string.projection_controller_maintenance_loading)
+            failure != null -> context.getString(R.string.projection_controller_maintenance_failed)
+            snapshot == null -> context.getString(R.string.projection_controller_maintenance_not_inspected)
+            !idle -> context.getString(R.string.projection_controller_maintenance_stop_projection)
+            else -> context.getString(R.string.projection_controller_maintenance_ready)
+        }
         return HostProjectionControllerMaintenanceUiState(
             supported = true,
             loading = loading,
-            status = context.getString(
-                when {
-                    loading -> R.string.projection_controller_maintenance_loading
-                    failure != null -> R.string.projection_controller_maintenance_failed
-                    snapshot == null -> R.string.projection_controller_maintenance_not_inspected
-                    !idle -> R.string.projection_controller_maintenance_stop_projection
-                    else -> R.string.projection_controller_maintenance_ready
-                },
-            ).let { status ->
+            status = baseStatus.let { status ->
                 if (failure == null) {
                     status
                 } else {
@@ -82,13 +92,7 @@ internal object ProjectionControllerMaintenanceUiStateMapper {
                     loading = loading,
                     snapshot = snapshot,
                 ),
-            repair = progressStage?.let { stage ->
-                ProjectionControllerRepairUiMapper.progress(
-                    context = context,
-                    stage = stage,
-                    failed = failure != null,
-                )
-            },
+            progressLabel = stageLabel.takeIf { loading }.orEmpty(),
         )
     }
 

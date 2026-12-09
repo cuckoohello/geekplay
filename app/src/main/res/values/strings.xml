@@ -9,6 +9,7 @@
     <string name="settings_cancel">Cancel</string>
     <string name="projection_controller_maintenance_not_inspected">Controller status has not been inspected.</string>
     <string name="projection_controller_maintenance_loading">Inspecting the projection controller…</string>
+    <string name="projection_controller_maintenance_repairing">Repairing the projection controller…</string>
     <string name="projection_controller_maintenance_ready">Verified controller status</string>
     <string name="projection_controller_maintenance_failed">Controller maintenance failed</string>
     <string name="projection_controller_maintenance_stop_projection">Stop projection before restoring the controller.</string>
@@ -26,8 +27,12 @@
     <string name="projection_controller_restore_confirm_message">Projection must be stopped. GeekPlay will replace the current controller only with the verified original backup, restart the controller service, and verify the result. Do not turn off the head unit.</string>
     <string name="projection_controller_restore_confirm_action">Restore original</string>
     <string name="projection_controller_repair_confirm_title">Repair projection controller?</string>
-    <string name="projection_controller_repair_confirm_message">This will stop projection, temporarily validate the bundled controller with the connected phone, back up the original controller, install the verified replacement, and restore the original automatically if installation fails.</string>
+    <string name="projection_controller_repair_confirm_message">Projection must be stopped. This will back up the current controller, replace it with the bundled verified controller, restart the Bluetooth service, and verify the result. No phone connection is required. Do not turn off the head unit.</string>
     <string name="projection_controller_repair_confirm_action">Start repair</string>
+    <string name="projection_controller_repair_progress_title">Repairing the projection controller…</string>
+    <string name="projection_controller_restore_progress_title">Restoring the original controller…</string>
+    <string name="projection_controller_progress_waiting">Keep the head unit powered; the status updates automatically.</string>
+    <string name="projection_controller_progress_close">Close</string>
     <string name="exit_application_confirm_title">Exit GeekPlay?</string>
     <string name="exit_application_confirm_message">The current projection session will end and GeekPlay will stop completely.</string>
     <string name="exit_application_confirm_action">Exit</string>

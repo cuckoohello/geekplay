@@ -16,7 +16,6 @@ import com.geekplay.ui.host.HostLocationStatus
 import com.geekplay.ui.host.HostLocationProvider
 import com.geekplay.ui.host.HostLocationSharingStatus
 import com.geekplay.application.ProjectionPhase
-import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.ui.host.HostDaytimeRunningLightUiState
 import com.geekplay.ui.host.HostProjectionControllerMaintenanceUiState
 import com.geekplay.ui.host.HostMaintenanceCommand
@@ -219,18 +218,17 @@ internal class HostSettingsSupportController(
         )
     }
 
-    fun canRepairProjectionController(): Boolean =
+    fun canReplaceProjectionController(): Boolean =
         maintenance.canRepairProjectionController(projectionPhase())
 
-    fun repairProjectionController(sourceMethod: ConnectionMethodKey): Boolean =
-        maintenance.repairIfAllowed(projectionPhase(), sourceMethod)
+    fun replaceProjectionControllerDirectly(): Boolean =
+        maintenance.replaceDirectlyIfAllowed(projectionPhase())
 
     fun restoreOriginalProjectionController(): Boolean =
         maintenance.restoreOriginalIfAllowed(projectionPhase())
 
     fun submitMaintenance(
         command: HostMaintenanceCommand,
-        selectedMethod: ConnectionMethodKey? = null,
         onRepairRequested: () -> Unit = {},
         onRestoreRequested: () -> Unit,
         onExitRequested: () -> Unit,
@@ -266,7 +264,7 @@ internal class HostSettingsSupportController(
             HostMaintenanceCommand.RefreshProjectionControllerMaintenance ->
                 inspectProjectionController()
             HostMaintenanceCommand.RepairProjectionController ->
-                if (selectedMethod != null) onRepairRequested()
+                onRepairRequested()
             HostMaintenanceCommand.RestoreOriginalProjectionController ->
                 onRestoreRequested()
             HostMaintenanceCommand.ExitApplication ->

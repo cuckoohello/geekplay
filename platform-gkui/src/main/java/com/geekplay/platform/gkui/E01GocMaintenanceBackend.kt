@@ -337,6 +337,114 @@ internal class E01GocMaintenanceBackend(
         return ProjectionControllerRepairResult.Repaired(repaired)
     }
 
+    /**
+     * Replaces the controller without a phone link validation.
+     *
+     * This is the settings-page path: the bundled candidate has a fixed hash, the firmware
+     * script backs up the original and rolls back on failure, and gocsdk is restarted by the
+     * script. It intentionally does not require HFP+A2DP or a temporary handoff.
+     */
+    @Synchronized
+    override fun replaceControllerDirectly(
+        onProgress: (ProjectionControllerRepairStage) -> Unit,
+    ): ProjectionControllerRepairResult {
+        val progress = FirmwareProgressReporter(onProgress)
+        return try {
+            replaceControllerDirectlyLocked(progress)
+        } finally {
+            progress.close()
+        }
+    }
+
+    private fun replaceControllerDirectlyLocked(
+        progress: FirmwareProgressReporter,
+    ): ProjectionControllerRepairResult {
+        progress.report(ProjectionControllerRepairStage.PREPARING)
+        if (!maintenanceAvailable()) {
+            return repairFailure(
+                code = "platform-unsupported",
+                detail = "E01 GOC maintenance capability is unavailable",
+            )
+        }
+        val paths = runCatching { preparePayloads() }.getOrElse { error ->
+            return repairFailure(
+                code = "payload-unavailable",
+                detail = error.message ?: error.javaClass.simpleName,
+            )
+        }
+        runCatching { paths.firmwareState.delete() }
+        progress.watch(paths.firmwareState, ::e01FirmwareRepairStage)
+        val beforeResult = inspect(paths, rootBridgeFactory(paths.directory))
+        val before = (beforeResult as? InspectResult.Ready)?.snapshot
+            ?: return repairFailure(
+                code = "inspection-failed",
+                detail = (beforeResult as InspectResult.Failed).detail,
+            )
+        val maintenance = before.toMaintenanceSnapshot(
+            operationPending = readOperation(paths.operationState) != null,
+        )
+        if (
+            !maintenance.rootAvailable ||
+            maintenance.candidateSha256 != CANDIDATE_SHA256 ||
+            maintenance.operationPending ||
+            maintenance.firmwareKind == ProjectionControllerFirmwareKind.MANAGED
+        ) {
+            return repairFailure(
+                code = "replace-preflight-rejected",
+                detail =
+                    "kind=${maintenance.firmwareKind} " +
+                        "candidate=${maintenance.candidateSha256 != null} " +
+                        "operationPending=${maintenance.operationPending}",
+            )
+        }
+        val currentSha = requireNotNull(before.systemSha256)
+        val bridgeResult = rootBridgeFactory(paths.directory).executeScript(
+            script = paths.firmwareScript,
+            arguments = listOf("install", currentSha, "standard"),
+        )
+        val firmware = readFirmwareState(paths.firmwareState)
+        if (firmware.stage != FirmwareStage.COMPLETED) {
+            return repairFailure(
+                code = "install-failed",
+                detail = firmware.detail ?: rootFailure(bridgeResult),
+            )
+        }
+        when (firmware.detail) {
+            "installed" -> Unit
+            "installed-rebooting" ->
+                return repairFailure(
+                    code = "reboot-required",
+                    detail = "Repair installed successfully; restart the head unit to complete it",
+                )
+            else -> return repairFailure(
+                code = "install-state-invalid",
+                detail = "Unexpected completed firmware detail: ${firmware.detail.orEmpty()}",
+            )
+        }
+        val afterResult = inspect(paths, rootBridgeFactory(paths.directory))
+        val after = (afterResult as? InspectResult.Ready)?.snapshot
+            ?: return repairFailure(
+                code = "replace-verification-inspection-failed",
+                detail = (afterResult as InspectResult.Failed).detail,
+            )
+        val replaced = after.toMaintenanceSnapshot(operationPending = false)
+        if (
+            after.systemSha256 != CANDIDATE_SHA256 ||
+            after.systemMountReadOnly != true ||
+            after.serviceState != "running"
+        ) {
+            return repairFailure(
+                code = "replace-verification-failed",
+                detail =
+                    "kind=${replaced.firmwareKind} " +
+                        "mountRo=${after.systemMountReadOnly} " +
+                        "service=${after.serviceState}",
+            )
+        }
+        progress.report(ProjectionControllerRepairStage.COMPLETED)
+        return ProjectionControllerRepairResult.Repaired(replaced)
+    }
+
     @Synchronized
     private fun startTemporaryTest(
         plan: ProjectionControllerOperationPlan,
