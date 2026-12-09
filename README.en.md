@@ -27,6 +27,12 @@ The phone determines which projection protocol to use. The head unit determines 
 
 Download `geekplay-<version>.apk` from a release page and install it on a head unit running **Android 5.0 (API 21) or later**. Open GeekPlay, select the protocol on the home screen and grant the permissions requested for that connection method.
 
+The home, settings and connecting screens:
+
+| <img src="asset/screenshots/en/home.png" width="300" alt="Home"> | <img src="asset/screenshots/en/settings.png" width="300" alt="Settings"> | <img src="asset/screenshots/en/connecting.png" width="300" alt="Connecting"> |
+| --- | --- | --- |
+| Home: choose a protocol and connection method | Settings: connection, driving, display, sound and system | Connecting: waiting for the phone |
+
 | Phone and protocol | USB cable | Wireless |
 | --- | --- | --- |
 | iPhone · CarPlay | Connect an unlocked iPhone with a data cable and follow the prompts on the phone. | Pair the iPhone with the head unit over Bluetooth, select it on the home screen and tap **Connect**. |

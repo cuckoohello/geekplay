@@ -27,6 +27,12 @@
 
 将发布页的 `geekplay-<版本>.apk` 安装到运行 **Android 5.0（API 21）或更高版本**的车机上。打开 GeekPlay，在首页选择协议，首次启动连接时按提示授予所需权限。
 
+首页、设置与连接中的界面：
+
+| <img src="asset/screenshots/zh/home.png" width="300" alt="首页"> | <img src="asset/screenshots/zh/settings.png" width="300" alt="设置"> | <img src="asset/screenshots/zh/connecting.png" width="300" alt="连接中"> |
+| --- | --- | --- |
+| 首页：选择协议与连接方式 | 设置：连接、驾驶、显示、声音与系统 | 连接中：等待手机接入 |
+
 | 手机与协议 | USB 数据线 | 无线连接 |
 | --- | --- | --- |
 | iPhone · CarPlay | 用数据线接入已解锁的 iPhone，按手机提示允许连接。 | 先与车机蓝牙配对，在首页选择 iPhone，点「连接」。 |
