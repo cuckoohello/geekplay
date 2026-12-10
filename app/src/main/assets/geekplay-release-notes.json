@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.9",
+      "releaseNotes": {
+        "en": "- The home, settings and head-unit check screens now use a new blue-and-cyan theme for a more consistent look.\n- If you open settings while connecting, GeekPlay now clearly says that settings are locked. Tapping a grayed-out option explains that you need to disconnect first, and the notice includes a Disconnect button.\n- CarLife now works better with older phones and older CarLife versions, so some connections that used to fail can now complete.\n- Fixed a CarLife wired-connection issue on some Android head units where setup could stall after USB access was granted.",
+        "zh-CN": "- 首页、设置和车机检查换上了新的蓝青色主题，界面看起来更统一。\n- 连接过程中打开设置时，会清楚提示「设置已锁定」；点灰色选项会告诉你要先断开连接，也可以直接点提示里的「断开连接」。\n- CarLife 对旧版手机和旧版 CarLife 更友好，部分之前连不上的手机现在可以正常连接。\n- 修复部分 Android 车机上 CarLife 有线连接在 USB 授权后可能卡住、无法继续的问题。"
+      }
+    },
+    {
       "versionName": "0.9.8",
       "releaseNotes": {
         "en": "- Wireless CarLife now offers the same controller repair guidance as CarPlay when the Bluetooth SPP bootstrap fails or times out.\n- The settings repair action no longer requires a phone connection: with projection stopped it replaces the bundled controller directly and restarts the head-unit Bluetooth service.\n- Settings repair and restore now run in a progress dialog that shows the current step and only enables Close when finished.\n- Fixed the home repair button doing nothing: it now stops projection first and then starts maintenance.\n- Fixed the screen jumping back to home and the repair/diagnostics buttons staying visible during maintenance.\n- Fixed the phone reconnect during maintenance triggering auto-connect and interrupting the repair.\n- Fixed a leftover maintenance state after reboot or manual recovery blocking repair and restore permanently.",
