@@ -118,6 +118,66 @@ class E01GocMaintenanceBackendTest {
     }
 
     @Test
+    fun temporaryTestValidatesAsSoonAsThePhoneIsVisible() {
+        val root = FakeRootPort(payloadDirectory)
+        val lookup = SequencedPhoneLookup(
+            ArrayDeque(
+                listOf(
+                    listOf(WirelessBluetoothDevice(ADDRESS, "Driver", connected = true)),
+                    emptyList(),
+                    listOf(WirelessBluetoothDevice(ADDRESS, "Driver", connected = true)),
+                ),
+            ),
+        )
+        var validationAtMillis = -1L
+        val backend = backend(
+            root = root,
+            lookup = lookup,
+            candidateLinkValidator = { _, _ ->
+                validationAtMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos)
+                null
+            },
+        )
+
+        val result = backend.repairController(method())
+        assertTrue(result.toString(), result is ProjectionControllerRepairResult.Repaired)
+        assertTrue(validationAtMillis in 0..1_000)
+    }
+
+    @Test
+    fun temporaryTestRetriesAnEarlyValidationFailureUntilItSucceeds() {
+        val root = FakeRootPort(payloadDirectory)
+        val lookup = FakePhoneLookup(
+            listOf(WirelessBluetoothDevice(ADDRESS, "Driver", connected = true)),
+        )
+        var attempts = 0
+        var firstAttemptAtMillis = -1L
+        var secondAttemptAtMillis = -1L
+        val backend = backend(
+            root = root,
+            lookup = lookup,
+            candidateLinkValidator = { _, _ ->
+                attempts += 1
+                if (attempts == 1) {
+                    firstAttemptAtMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos)
+                    ProjectionControllerValidationFailure(
+                        code = "early-link-validation",
+                        detail = "the GOC daemon has not retried the phone yet",
+                    )
+                } else {
+                    secondAttemptAtMillis = TimeUnit.NANOSECONDS.toMillis(nowNanos)
+                    null
+                }
+            },
+        )
+
+        assertTrue(backend.repairController(method()) is ProjectionControllerRepairResult.Repaired)
+        assertEquals(2, attempts)
+        assertTrue(firstAttemptAtMillis in 0..1_000)
+        assertTrue(secondAttemptAtMillis >= 5_000)
+    }
+
+    @Test
     fun maintenanceInspectionClassifiesOriginalAndManagedFirmware() {
         val root = FakeRootPort(payloadDirectory)
         val backend = backend(
@@ -367,7 +427,7 @@ class E01GocMaintenanceBackendTest {
 
     private fun backend(
         root: FakeRootPort,
-        lookup: FakePhoneLookup,
+        lookup: GkuiConnectedPhoneLookup,
         supports: ProjectionControllerProtocolSupportCatalog = protocolSupports(),
         candidateLinkValidator: (
             ProjectionControllerProtocolSupport,

@@ -495,21 +495,17 @@ internal class E01GocMaintenanceBackend(
                 return automaticRollbackFailure("temporary-not-ready", ready.detail)
         }
         onStage(ProjectionControllerRepairStage.WAITING_FOR_PHONE)
-        val phoneReconnected = awaitPhoneReconnected(
+        val validation = awaitPhoneReconnected(
             targetAddress = operation.targetAddress,
             timeoutMillis = PHONE_RECONNECT_TIMEOUT_MILLIS,
-        )
-        if (phoneReconnected != null) {
-            return automaticRollbackFailure(phoneReconnected.code, phoneReconnected.detail)
-        }
-        onStage(ProjectionControllerRepairStage.VERIFYING)
-
-        val validation =
+        ) {
+            onStage(ProjectionControllerRepairStage.VERIFYING)
             if (candidateLinkValidator != null) {
                 candidateLinkValidator.invoke(protocolSupport, operation.targetAddress)
             } else {
                 validateCandidateLink(protocolSupport, operation.targetAddress)
             }
+        }
         if (validation != null) {
             return automaticRollbackFailure(validation.code, validation.detail)
         }
@@ -734,38 +730,47 @@ internal class E01GocMaintenanceBackend(
 
     /**
      * Waits for the phone to rejoin HFP and A2DP after the temporary GOC replaces the system
-     * Bluetooth stack. The GOC daemon retries the last phone after 30 seconds; validating iAP2
-     * before that retry completes always times out.
+     * Bluetooth stack, then validates the candidate link as soon as the phone is visible.
+     *
+     * The GOC daemon retries the last phone after roughly 30 seconds, so an early validation can
+     * fail even though the phone is already connected. Failures are therefore retried until the
+     * deadline; the last validation failure is reported only when the deadline expires.
      */
     private fun awaitPhoneReconnected(
         targetAddress: String,
         timeoutMillis: Long,
+        onPhoneConnected: () -> ProjectionControllerValidationFailure?,
     ): ProjectionControllerValidationFailure? {
         val started = nanoTime()
-        val settleDeadline =
-            started + TimeUnit.MILLISECONDS.toNanos(PHONE_RECONNECT_SETTLE_MILLIS)
         val deadline = started + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        var nextValidationAt = started
         return phoneLookupFactory().useLookup {
+            var lastValidationFailure: ProjectionControllerValidationFailure? = null
             var failure: ProjectionControllerValidationFailure? = null
             while (true) {
                 val now = nanoTime()
-                if (now >= settleDeadline) {
-                    val devices = runCatching {
-                        connectedDevices(
-                            PHONE_LOOKUP_TIMEOUT_MILLIS,
-                            GkuiConnectedPhoneRequirement.ALL_AUDIO_PROFILES,
-                        )
-                    }.getOrElse { emptyList() }
-                    if (
-                        devices.any { device ->
-                            normalizeWirelessBluetoothAddress(device.address) == targetAddress
-                        }
-                    ) {
+                val devices = runCatching {
+                    connectedDevices(
+                        PHONE_LOOKUP_TIMEOUT_MILLIS,
+                        GkuiConnectedPhoneRequirement.ALL_AUDIO_PROFILES,
+                    )
+                }.getOrElse { emptyList() }
+                val phoneVisible = devices.any { device ->
+                    normalizeWirelessBluetoothAddress(device.address) == targetAddress
+                }
+                if (phoneVisible && now >= nextValidationAt) {
+                    val validation = onPhoneConnected()
+                    if (validation == null) {
+                        failure = null
                         break
                     }
+                    lastValidationFailure = validation
+                    nextValidationAt = nanoTime() + TimeUnit.MILLISECONDS.toNanos(
+                        PHONE_VALIDATION_RETRY_MILLIS,
+                    )
                 }
-                if (now >= deadline) {
-                    failure = ProjectionControllerValidationFailure(
+                if (nanoTime() >= deadline) {
+                    failure = lastValidationFailure ?: ProjectionControllerValidationFailure(
                         code = "phone-reconnect-timeout",
                         detail =
                             "The paired phone did not reconnect HFP+A2DP within " +
@@ -1374,8 +1379,8 @@ internal class E01GocMaintenanceBackend(
         private const val PROGRESS_POLL_MILLIS = 400L
         private const val OPERATION_STATE = "maintenance-state"
         private const val PHONE_LOOKUP_TIMEOUT_MILLIS = 3_000L
-        private const val PHONE_RECONNECT_SETTLE_MILLIS = 45_000L
         private const val PHONE_RECONNECT_TIMEOUT_MILLIS = 75_000L
+        private const val PHONE_VALIDATION_RETRY_MILLIS = 5_000L
         private const val TEMPORARY_READY_TIMEOUT_MILLIS = 25_000L
         private const val TEMPORARY_STOP_TIMEOUT_MILLIS = 20_000L
         private const val HANDOFF_READY_TIMEOUT_MILLIS = 25_000L
