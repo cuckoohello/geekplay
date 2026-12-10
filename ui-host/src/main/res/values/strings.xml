@@ -304,7 +304,9 @@
     <string name="host_settings_enable_microphone">Enable microphone for projection</string>
     <string name="host_settings_enable_notification_controls">Enable projection notification controls</string>
     <string name="host_settings_audio_apply_failed">Could not apply the audio setting to this session.</string>
-    <string name="host_settings_edits_locked">Gray options affect the current session; disconnect before changing them</string>
+    <string name="host_settings_session_locked_title">Settings are locked during this connection</string>
+    <string name="host_settings_session_locked_body">Disconnect to change the connection method, sound, display and other settings.</string>
+    <string name="host_settings_session_locked_tap">This setting is locked while connected. Disconnect first.</string>
     <string name="host_settings_return_previous">Return to the previous screen</string>
     <string name="host_settings_modified">Settings updated</string>
     <string name="host_settings_group_connection_status_note">Current session and shared network</string>

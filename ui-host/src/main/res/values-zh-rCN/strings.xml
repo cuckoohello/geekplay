@@ -303,7 +303,9 @@
     <string name="host_settings_enable_microphone">为投屏启用麦克风</string>
     <string name="host_settings_enable_notification_controls">启用投屏通知栏控制</string>
     <string name="host_settings_audio_apply_failed">当前会话未能应用此音频设置。</string>
-    <string name="host_settings_edits_locked">灰色选项影响当前会话，断开后可修改</string>
+    <string name="host_settings_session_locked_title">当前连接期间，设置已锁定</string>
+    <string name="host_settings_session_locked_body">断开连接后即可修改连接方式、声音和显示等设置。</string>
+    <string name="host_settings_session_locked_tap">连接期间无法修改此设置，请先断开连接</string>
     <string name="host_settings_return_previous">返回上一页</string>
     <string name="host_settings_modified">设置已修改</string>
     <string name="host_settings_group_connection_status_note">当前会话与共享网络</string>

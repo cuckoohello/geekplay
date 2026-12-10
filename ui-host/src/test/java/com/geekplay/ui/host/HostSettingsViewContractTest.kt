@@ -65,6 +65,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
@@ -532,6 +533,88 @@ class HostSettingsViewContractTest {
             assertFalse(home.view.findTagged(tag).isEnabled)
         }
         home.close()
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun connectingSettingsShowLockNoticeAndExplainDisabledTaps() {
+        val connecting = state().copy(
+            connection = HostConnectionUiState(
+                phase = HostConnectionPhase.CONNECTING,
+                connectEnabled = false,
+                disconnectEnabled = true,
+                capabilities = allConnectionCapabilities(),
+                status = "Connecting",
+            ),
+        )
+        val (settingsView, intents) = createSettingsView(initialState = connecting)
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
+            .setup()
+            .get()
+        activity.setContentView(settingsView.view)
+        settingsView.view.layoutAt(1_280, 720)
+
+        val notice = settingsView.view.findViewById<View>(
+            R.id.host_settings_session_lock_notice,
+        )
+        assertNotNull(notice)
+        assertTrue(notice.effectivelyVisible())
+        assertTrue(
+            notice.descendants().filterIsInstance<TextView>().any {
+                it.text == context.getString(R.string.host_settings_session_locked_title)
+            },
+        )
+        val disconnect = notice.descendants()
+            .filterIsInstance<Button>()
+            .single { it.text == context.getString(R.string.host_settings_disconnect) }
+        disconnect.performClick()
+        assertEquals(
+            HostConnectionCommand.Disconnect,
+            intents.filterIsInstance<HostConnectionCommand>().single(),
+        )
+
+        val toggle = settingsView.view.findSwitch(
+            context.getString(
+                R.string.host_settings_protocol_enabled,
+                "CarPlay",
+            ),
+        )
+        assertFalse(toggle.isEnabled)
+        assertEquals(0.55f, toggle.alpha)
+        val row = toggle.parent as View
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(
+                0,
+                16,
+                action,
+                toggle.left + toggle.width / 2f,
+                toggle.top + toggle.height / 2f,
+                0,
+            )
+            try {
+                row.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        val toastMessage = ShadowToast.getLatestToast().view as TextView
+        assertEquals(
+            context.getString(R.string.host_settings_session_locked_tap),
+            toastMessage.text.toString(),
+        )
+        settingsView.close()
+    }
+
+    @Test
+    fun idleSettingsDoNotShowLockNotice() {
+        val settingsView = createSettingsView().first
+        settingsView.view.layoutAt(1_280, 720)
+        assertNull(
+            settingsView.view.findViewById<View>(
+                R.id.host_settings_session_lock_notice,
+            ),
+        )
+        settingsView.close()
     }
 
     @Test
@@ -1689,10 +1772,10 @@ class HostSettingsViewContractTest {
         val geekPlayLight = geekPlayHostPalette(dark = false)
         val geekPlayDark = geekPlayHostPalette(dark = true)
 
-        assertEquals(0xFF006C4C.toInt(), geekPlayLight.accent)
-        assertEquals(0xFF5CD692.toInt(), geekPlayDark.accent)
-        assertEquals(0xFFFBFDF9.toInt(), geekPlayLight.background)
-        assertEquals(0xFF0A0F0D.toInt(), geekPlayDark.background)
+        assertEquals(0xFF1497F5.toInt(), geekPlayLight.accent)
+        assertEquals(0xFF3CBBFF.toInt(), geekPlayDark.accent)
+        assertEquals(0xFFFFFFFF.toInt(), geekPlayLight.background)
+        assertEquals(0xFF151515.toInt(), geekPlayDark.background)
 
         listOf(geekPlayLight, geekPlayDark).forEach { palette ->
             assertContrastAtLeast(palette.primaryText, palette.background, 4.5)

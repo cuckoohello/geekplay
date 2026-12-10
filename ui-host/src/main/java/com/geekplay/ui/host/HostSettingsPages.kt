@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -13,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.ManualHotspotBand
@@ -438,15 +440,63 @@ class HostSettingsPages(
 
     private fun View.disableSettingControls(sessionLocked: Boolean = true) {
         setTag(R.id.host_settings_session_edit_lock, sessionLocked)
-        if (isClickable || isFocusable || this is android.widget.CompoundButton ||
-            this is android.widget.SeekBar || this is android.widget.EditText || this is android.widget.Spinner
-        ) {
-            isEnabled = false
+        val input = this is android.widget.CompoundButton ||
+            this is android.widget.SeekBar ||
+            this is android.widget.EditText ||
+            this is android.widget.Spinner ||
+            this is Button
+        if (input) {
+            if (sessionLocked) lockSettingControl() else disableSettingControl()
+        } else if (this is ViewGroup && sessionLocked && isClickable) {
+            // Keep the row touchable so a tap can explain why the switch is locked.
+            isFocusable = false
             alpha = 0.55f
+            setOnTouchListener(lockFeedbackListener())
         }
         if (this is ViewGroup) {
             for (index in 0 until childCount) getChildAt(index).disableSettingControls(sessionLocked)
         }
+    }
+
+    private fun View.lockSettingControl() {
+        setTag(R.id.host_settings_session_edit_lock, true)
+        disableSettingControl()
+        if (getTag() != HostSettingsDynamicView.EXIT_APPLICATION) {
+            (parent as? View)?.apply {
+                isEnabled = true
+                isFocusable = false
+                setOnTouchListener(lockFeedbackListener())
+            }
+        }
+    }
+
+    private fun View.disableSettingControl() {
+        isEnabled = false
+        isClickable = false
+        alpha = 0.55f
+    }
+
+    private fun lockFeedbackListener(): View.OnTouchListener = View.OnTouchListener { _, event ->
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            showSessionLockedToast()
+        }
+        true
+    }
+
+    private fun showSessionLockedToast() {
+        val message = TextView(context).apply {
+            text = context.getString(R.string.host_settings_session_locked_tap)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(context.dp(20), context.dp(11), context.dp(20), context.dp(11))
+            background = hostRoundedBackground(context, 0xE62E332F.toInt(), 8)
+        }
+        @Suppress("DEPRECATION")
+        Toast(context).apply {
+            view = message
+            duration = Toast.LENGTH_SHORT
+            setGravity(Gravity.CENTER, 0, 0)
+        }.show()
     }
 
     fun enforceTransientEditLock(root: View) {
@@ -1527,12 +1577,12 @@ class HostSettingsPages(
                 if (state().canEnableMicrophone) {
                     addView(controls.action(context.getString(R.string.host_settings_enable_microphone)) {
                         commands.maintenance(HostMaintenanceCommand.EnableMicrophone)
-                    }.apply { isEnabled = !connectionSelectionLocked() }, row(top = 10))
+                    }.apply { if (connectionSelectionLocked()) lockSettingControl() }, row(top = 10))
                 }
                 if (state().canEnableNotificationControls) {
                     addView(controls.action(context.getString(R.string.host_settings_enable_notification_controls)) {
                         commands.maintenance(HostMaintenanceCommand.EnableNotificationControls)
-                    }.apply { isEnabled = !connectionSelectionLocked() }, row(top = 10))
+                    }.apply { if (connectionSelectionLocked()) lockSettingControl() }, row(top = 10))
                 }
             },
         )
