@@ -1080,6 +1080,16 @@ internal class CarPlayController(
                 failureStage = CarPlayFailureStage.WIRELESS_CONTROL
                 onStatus(CarPlayStatus.RunningWireless)
                 debugLog("wireless Bluetooth iAP2 control starting")
+                val startSessionTimeoutMillis = wirelessStartSessionTimeoutMillis(
+                    backend = hotspotInfo.backend,
+                    retriedIpv4 = retriedIpv4,
+                    useLearnedIpv4 = useLearnedIpv4,
+                    dualStack = dualStack,
+                )
+                debugLog(
+                    "wireless AirPlay start-session timeout=" +
+                        "${startSessionTimeoutMillis ?: "none"}ms backend=${hotspotInfo.backend.label}",
+                )
                 val result = try {
                     Iap2WirelessControlClient(
                         session = channel,
@@ -1093,11 +1103,7 @@ internal class CarPlayController(
                         onReady = { activateMediaRemote(channel) },
                         onStopped = { deactivateMediaRemote(channel) },
                         onIncoming = ::onIap2Incoming,
-                        startSessionTimeoutMillis = when {
-                            retriedIpv4 || useLearnedIpv4 -> WIRELESS_IPV4_START_TIMEOUT_MILLIS
-                            dualStack -> WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS
-                            else -> null
-                        },
+                        startSessionTimeoutMillis = startSessionTimeoutMillis,
                         waitForStartSessionRequest = retriedIpv4,
                         onStartSessionTimeout = {
                             if (!isStaleWirelessRun(generation) && service.detachUnconnectedWireless()) {
@@ -2260,9 +2266,6 @@ internal class CarPlayController(
         private const val DEVICE_AVAILABILITY_POLL_INTERVAL_MILLIS = 2_000L
         private const val WIRELESS_PREREQUISITE_RECHECK_MILLIS = 5_000L
         private const val WIRELESS_HANDOFF_TIMEOUT_MILLIS = 45_000L
-        // The iPhone can keep the first AirPlay TCP dial alive for 30 seconds.
-        private const val WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS = 35_000L
-        private const val WIRELESS_IPV4_START_TIMEOUT_MILLIS = 20_000L
         private const val WIRELESS_RETRY_NETWORK_CHECK_MILLIS = 1_000L
         private const val MAXIMUM_REENUMERATION_ATTEMPTS = 2
         private const val EXECUTOR_CLOSE_TIMEOUT_MILLIS = 2_000L
@@ -2276,6 +2279,32 @@ internal fun permissionPollDelayMillis(attempt: Int): Long =
         attempt == 2 -> 200L
         else -> 500L
     }
+
+/**
+ * Time budget for the iPhone to open the AirPlay TCP connection after it receives the endpoint.
+ *
+ * Hotspot backends have no public client-association signal, and iOS can take tens of seconds to
+ * leave its current Wi-Fi and join the head-unit hotspot. Keep a longer first-attempt budget there
+ * so a late join is not reported as an AirPlay failure. Wi-Fi Direct can keep the shorter budget
+ * because its group join is much faster, and an IPv4 retry already runs on an established network.
+ */
+internal fun wirelessStartSessionTimeoutMillis(
+    backend: HeadUnitNetworkBackend,
+    retriedIpv4: Boolean,
+    useLearnedIpv4: Boolean,
+    dualStack: Boolean,
+): Long? = when {
+    retriedIpv4 -> WIRELESS_IPV4_START_TIMEOUT_MILLIS
+    backend != HeadUnitNetworkBackend.WIFI_DIRECT -> WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS
+    useLearnedIpv4 -> WIRELESS_IPV4_START_TIMEOUT_MILLIS
+    // The iPhone can keep the first AirPlay TCP dial alive for 30 seconds.
+    dualStack -> WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS
+    else -> null
+}
+
+private const val WIRELESS_DUAL_STACK_START_TIMEOUT_MILLIS = 35_000L
+private const val WIRELESS_IPV4_START_TIMEOUT_MILLIS = 20_000L
+private const val WIRELESS_HOTSPOT_START_TIMEOUT_MILLIS = 60_000L
 
 private fun HeadUnitWifiSecurity.toIap2Security(): Iap2WirelessSecurity = when (this) {
     HeadUnitWifiSecurity.OPEN -> Iap2WirelessSecurity.NONE
