@@ -2,6 +2,7 @@ package com.geekplay
 
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.protocol.carplay.CarPlayConnectionMethods
+import com.geekplay.usage.UsageTrigger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,15 +17,25 @@ class SessionLogRetentionTest {
 
     @Test
     fun onlyNewAttemptsGetAConnectionBoundaryNotAutomaticRecoveryOrReturningToUi() {
-        val attempts = mutableListOf<ConnectionMethodKind>()
-        val gate = ProtocolConnectionStartState(CarPlayConnectionMethods.USB.protocol, CarPlayConnectionMethods.USB, attempts::add)
+        val attempts = mutableListOf<Pair<ConnectionMethodKind, UsageTrigger>>()
+        val gate = ProtocolConnectionStartState(
+            CarPlayConnectionMethods.USB.protocol,
+            CarPlayConnectionMethods.USB,
+        ) { kind, trigger -> attempts += kind to trigger }
         gate.configure(ConnectionMethodKind.USB, ProjectionLaunchTrigger.USER_OPEN)
         gate.configure(ConnectionMethodKind.USB, ProjectionLaunchTrigger.USB_ATTACH)
         gate.startFromHome(ConnectionMethodKind.WIRELESS, startsOwnedProtocol = true)
         gate.configure(ConnectionMethodKind.WIRELESS, ProjectionLaunchTrigger.USER_OPEN)
         gate.configure(ConnectionMethodKind.WIRELESS, ProjectionLaunchTrigger.USER_RETURN)
         gate.retry(ConnectionMethodKind.WIRELESS)
-        assertEquals(listOf(ConnectionMethodKind.USB, ConnectionMethodKind.WIRELESS, ConnectionMethodKind.WIRELESS), attempts)
+        assertEquals(
+            listOf(
+                ConnectionMethodKind.USB to UsageTrigger.USB_ATTACH,
+                ConnectionMethodKind.WIRELESS to UsageTrigger.USER,
+                ConnectionMethodKind.WIRELESS to UsageTrigger.RETRY,
+            ),
+            attempts,
+        )
     }
 
     @Test

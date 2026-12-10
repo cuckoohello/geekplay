@@ -8,6 +8,7 @@ import android.view.Display
 import com.geekplay.BuildConfig
 import com.geekplay.platform.android.network.AndroidDefaultInternet
 import com.geekplay.platform.host.HeadUnitBuildIdentity
+import com.geekplay.projection.ConnectionMethodKind
 import org.json.JSONException
 import java.io.Closeable
 import java.io.File
@@ -50,7 +51,7 @@ internal class UsageStatistics(
     fun onForeground() {
         val epoch = enabledEpoch ?: return
         if (upload == null) return
-        record(epoch, null)
+        recordActivity(epoch)
         if (networkObservation == null) {
             networkObservation = try {
                 observeNetwork { requestUpload(epoch) }
@@ -62,18 +63,107 @@ internal class UsageStatistics(
         requestUpload(epoch)
     }
 
-    fun onConnectionAttempt(protocol: String) {
+    fun onConnectionAttempt(
+        protocol: String,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
         val epoch = enabledEpoch ?: return
         if (upload == null) return
         val tracked = UsageProtocol.entries.firstOrNull { it.wireName == protocol } ?: return
-        record(epoch, tracked)
+        recordAttempt(epoch, tracked, method, trigger, networkMode)
     }
 
-    private fun record(epoch: Any, protocol: UsageProtocol?) {
+    fun onConnectionSuccess(
+        protocol: String,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        val epoch = enabledEpoch ?: return
+        if (upload == null) return
+        val tracked = UsageProtocol.entries.firstOrNull { it.wireName == protocol } ?: return
+        recordSuccess(epoch, tracked, method, trigger, networkMode)
+    }
+
+    fun onConnectionFailure(
+        protocol: String,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+        backend: UsageBackend,
+        failureCode: String?,
+    ) {
+        val epoch = enabledEpoch ?: return
+        if (upload == null) return
+        val tracked = UsageProtocol.entries.firstOrNull { it.wireName == protocol } ?: return
+        recordFailure(epoch, tracked, method, trigger, networkMode, backend, failureCode)
+    }
+
+    private fun recordActivity(epoch: Any) {
         val date = today()
         enqueue {
-            if (enabledEpoch === epoch) journal.record(date, protocol)
+            if (enabledEpoch === epoch) journal.recordActivity(date)
         }
+    }
+
+    private fun recordAttempt(
+        epoch: Any,
+        protocol: UsageProtocol,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        val date = today()
+        enqueue {
+            if (enabledEpoch === epoch) {
+                journal.recordAttempt(date, protocol, method.toUsageMethod(), trigger, networkMode)
+            }
+        }
+        requestUpload(epoch)
+    }
+
+    private fun recordSuccess(
+        epoch: Any,
+        protocol: UsageProtocol,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        val date = today()
+        enqueue {
+            if (enabledEpoch === epoch) {
+                journal.recordSuccess(date, protocol, method.toUsageMethod(), trigger, networkMode)
+            }
+        }
+        requestUpload(epoch)
+    }
+
+    private fun recordFailure(
+        epoch: Any,
+        protocol: UsageProtocol,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+        backend: UsageBackend,
+        failureCode: String?,
+    ) {
+        val date = today()
+        enqueue {
+            if (enabledEpoch === epoch) {
+                journal.recordFailure(
+                    date,
+                    protocol,
+                    method.toUsageMethod(),
+                    trigger,
+                    networkMode,
+                    backend,
+                    failureCode,
+                )
+            }
+        }
+        requestUpload(epoch)
     }
 
     private fun requestUpload(epoch: Any) {
@@ -97,7 +187,7 @@ internal class UsageStatistics(
                 val date = today()
                 val batch = journal.pending(date) ?: return@enqueue
                 if (canTryNetwork() && upload?.invoke(batch) { enabledEpoch === epoch } == true) {
-                    journal.acknowledge(today(), batch)
+                    journal.acknowledge(batch)
                 }
             } finally {
                 val next = synchronized(uploadLock) {
@@ -144,6 +234,11 @@ internal class UsageStatistics(
             )
         }
     }
+}
+
+private fun ConnectionMethodKind.toUsageMethod(): UsageMethod = when (this) {
+    ConnectionMethodKind.USB -> UsageMethod.USB
+    ConnectionMethodKind.WIRELESS -> UsageMethod.WIRELESS
 }
 
 private fun usageDevice(context: Context, build: HeadUnitBuildIdentity, profileId: String?): UsageDevice {

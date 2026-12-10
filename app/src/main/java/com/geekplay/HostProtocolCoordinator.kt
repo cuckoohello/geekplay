@@ -21,8 +21,14 @@ import com.geekplay.media.ProjectionMediaEvidence
 import com.geekplay.platform.android.input.AndroidVehicleInputAdapter
 import com.geekplay.platform.android.audio.AndroidMediaMuteState
 import com.geekplay.projection.ProtocolId
+import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProtocolSettingsSnapshot
+import com.geekplay.configuration.WirelessHotspotMode
+import com.geekplay.platform.android.network.HeadUnitNetworkBackend
+import com.geekplay.usage.UsageBackend
+import com.geekplay.usage.UsageNetworkMode
+import com.geekplay.usage.UsageTrigger
 import com.geekplay.ui.host.HostConnectionCapability
 import com.geekplay.ui.host.HostConnectionCommand
 import com.geekplay.ui.host.HostConnectionPhase
@@ -46,6 +52,19 @@ import com.geekplay.vehicle.input.isVoiceActivation
 import com.geekplay.vehicle.HeadUnitDisplayProfile
 import com.geekplay.vehicle.HeadUnitOrientation
 import java.io.Closeable
+
+internal fun WirelessHotspotMode.toUsageNetworkMode(): UsageNetworkMode = when (this) {
+    WirelessHotspotMode.WIFI_P2P -> UsageNetworkMode.WIFI_DIRECT
+    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT -> UsageNetworkMode.LOCAL_ONLY_HOTSPOT
+    WirelessHotspotMode.HEAD_UNIT_HOTSPOT -> UsageNetworkMode.HEAD_UNIT_HOTSPOT
+}
+
+internal fun HeadUnitNetworkBackend.toUsageBackend(): UsageBackend = when (this) {
+    HeadUnitNetworkBackend.WIFI_DIRECT -> UsageBackend.WIFI_DIRECT
+    HeadUnitNetworkBackend.LOCAL_ONLY_HOTSPOT -> UsageBackend.LOCAL_ONLY_HOTSPOT
+    HeadUnitNetworkBackend.MANUAL_HOTSPOT -> UsageBackend.MANUAL_HOTSPOT
+    HeadUnitNetworkBackend.OEM_PRIVATE_SOFT_AP -> UsageBackend.OEM_PRIVATE_SOFT_AP
+}
 
 /** Protocol-owned lifecycle delegate mounted by the one canonical Android host. */
 internal interface HostProtocolCoordinator : Closeable {
@@ -278,6 +297,13 @@ internal class HostStore(
         get() = uiMountController.current
     private var hostUiCallbacks: HostUiCallbacks? = null
     private var lastConnection = HostConnectionUiState()
+    private data class PendingUsageAttempt(
+        val protocol: ProtocolId,
+        val method: ConnectionMethodKind,
+        val trigger: UsageTrigger,
+        val networkMode: UsageNetworkMode,
+    )
+    private var pendingUsageAttempt: PendingUsageAttempt? = null
     private data class AttemptNetwork(
         val method: com.geekplay.projection.ConnectionMethodKey,
         val mode: com.geekplay.configuration.WirelessHotspotMode,
@@ -739,6 +765,41 @@ internal class HostStore(
     private fun observeConnectionForCheck(connection: HostConnectionUiState) {
         val previous = lastConnection
         lastConnection = connection
+        val pendingAttempt = pendingUsageAttempt
+        if (pendingAttempt != null && previous.phase != connection.phase) {
+            when (connection.phase) {
+                HostConnectionPhase.CONNECTED -> {
+                    if (connection.activeMethod?.protocol == pendingAttempt.protocol) {
+                        usageStatistics?.onConnectionSuccess(
+                            pendingAttempt.protocol.value,
+                            pendingAttempt.method,
+                            pendingAttempt.trigger,
+                            pendingAttempt.networkMode,
+                        )
+                        pendingUsageAttempt = null
+                    }
+                }
+                HostConnectionPhase.FAILED -> {
+                    if (connection.displayRecovery == null) {
+                        usageStatistics?.onConnectionFailure(
+                            pendingAttempt.protocol.value,
+                            pendingAttempt.method,
+                            pendingAttempt.trigger,
+                            pendingAttempt.networkMode,
+                            attemptNetwork?.evidence?.backend?.toUsageBackend()
+                                ?: UsageBackend.UNSPECIFIED,
+                            connection.problem?.let { "${it.protocolId.value}.${it.diagnosticCode}" }
+                                ?: "${pendingAttempt.protocol.value}.unknown",
+                        )
+                        pendingUsageAttempt = null
+                    }
+                }
+                HostConnectionPhase.STOPPING,
+                HostConnectionPhase.IDLE,
+                -> pendingUsageAttempt = null
+                HostConnectionPhase.CONNECTING -> Unit
+            }
+        }
         if (connection.phase == HostConnectionPhase.CONNECTING &&
             (previous.phase != connection.phase || previous.activeMethod != connection.activeMethod)
         ) {
@@ -869,8 +930,14 @@ internal class HostStore(
         return true
     }
 
-    fun recordProjectionAttempt(protocol: ProtocolId) {
-        usageStatistics?.onConnectionAttempt(protocol.value)
+    fun recordProjectionAttempt(
+        protocol: ProtocolId,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        pendingUsageAttempt = PendingUsageAttempt(protocol, method, trigger, networkMode)
+        usageStatistics?.onConnectionAttempt(protocol.value, method, trigger, networkMode)
     }
 
     fun saveSettingsDraft(): HostSettingsCommit {

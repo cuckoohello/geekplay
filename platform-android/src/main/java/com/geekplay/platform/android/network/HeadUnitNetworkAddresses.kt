@@ -11,6 +11,7 @@ data class ProjectionNetworkEvidence(
     val channel: Int?,
     val ipv4: Inet4Address?,
     val hasIpv6: Boolean,
+    val backend: HeadUnitNetworkBackend? = null,
 )
 
 fun HeadUnitNetworkEndpoint.projectionEvidence(): ProjectionNetworkEvidence? {
@@ -21,6 +22,7 @@ fun HeadUnitNetworkEndpoint.projectionEvidence(): ProjectionNetworkEvidence? {
         channel = observedFrequency?.let(::wifiFrequencyMhzToChannel),
         ipv4 = addresses.filterIsInstance<Inet4Address>().firstOrNull(),
         hasIpv6 = addresses.any { it is Inet6Address },
+        backend = backend,
     )
 }
 

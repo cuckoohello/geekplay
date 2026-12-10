@@ -1,5 +1,6 @@
 package com.geekplay.usage
 
+import com.geekplay.projection.ConnectionMethodKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,9 +21,114 @@ import java.util.concurrent.Executor
 @Config(sdk = [23, 28], application = android.app.Application::class)
 class UsageStatisticsTest {
     @get:Rule val directory = TemporaryFolder()
+    private val user = UsageTrigger.USER
+    private val usbMode = UsageNetworkMode.USB
+    private val wirelessMode = UsageNetworkMode.LOCAL_ONLY_HOTSPOT
+    private val hotspotBackend = UsageBackend.LOCAL_ONLY_HOTSPOT
 
     @Test
-    fun firstOpenReportsTodayAndSecondProtocolWaitsForTheNextDailyBatchEvenAfterRestart() {
+    fun recordsAttemptsResultsMethodsAndFailureCodes() {
+        val rig = Rig()
+        val driver = rig.statistics()
+        driver.setEnabled(true)
+        driver.onForeground()
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        driver.onConnectionSuccess("carplay", ConnectionMethodKind.USB, user, usbMode)
+        driver.onConnectionAttempt("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
+        driver.onConnectionFailure(
+            "carlife",
+            ConnectionMethodKind.WIRELESS,
+            user,
+            wirelessMode,
+            hotspotBackend,
+            "carlife.network.cl-113",
+        )
+        rig.online = true
+        rig.opportunity()
+
+        val day = rig.uploads.single().days.single()
+        assertEquals(setOf(UsageProtocol.CARPLAY, UsageProtocol.CARLIFE), day.protocols)
+        assertEquals(
+            UsageConnection(
+                UsageProtocol.CARPLAY,
+                UsageMethod.USB,
+                trigger = user,
+                networkMode = usbMode,
+                attempts = 1,
+                successes = 1,
+            ),
+            day.connections.single { it.protocol == UsageProtocol.CARPLAY },
+        )
+        assertEquals(
+            UsageConnection(
+                UsageProtocol.CARLIFE,
+                UsageMethod.WIRELESS,
+                trigger = user,
+                networkMode = wirelessMode,
+                attempts = 1,
+                failures = 1,
+                failureCodes = mapOf("carlife.network.cl-113" to 1),
+            ),
+            day.connections.single { it.protocol == UsageProtocol.CARLIFE },
+        )
+        assertEquals(
+            UsageFailureContext(
+                UsageProtocol.CARLIFE,
+                UsageMethod.WIRELESS,
+                user,
+                wirelessMode,
+                hotspotBackend,
+                "carlife.network.cl-113",
+                1,
+            ),
+            day.failureContexts.single(),
+        )
+    }
+
+    @Test
+    fun sameDayChangesUploadAgainWithoutRepeatingAnUnchangedSnapshot() {
+        val rig = Rig()
+        rig.online = true
+        val driver = rig.statistics()
+        driver.setEnabled(true)
+        driver.onForeground()
+        assertEquals(1, rig.uploads.size)
+
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        assertEquals(2, rig.uploads.size)
+        driver.onConnectionSuccess("carplay", ConnectionMethodKind.USB, user, usbMode)
+        assertEquals(3, rig.uploads.size)
+        driver.onConnectionAttempt("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
+        assertEquals(4, rig.uploads.size)
+        driver.onConnectionFailure(
+            "carlife",
+            ConnectionMethodKind.WIRELESS,
+            user,
+            wirelessMode,
+            hotspotBackend,
+            "carlife.network.cl-113",
+        )
+        assertEquals(5, rig.uploads.size)
+
+        driver.onForeground()
+        assertEquals(5, rig.uploads.size)
+        val day = rig.uploads.last().days.single()
+        assertEquals(
+            UsageConnection(
+                UsageProtocol.CARLIFE,
+                UsageMethod.WIRELESS,
+                trigger = user,
+                networkMode = wirelessMode,
+                attempts = 1,
+                failures = 1,
+                failureCodes = mapOf("carlife.network.cl-113" to 1),
+            ),
+            day.connections.single { it.protocol == UsageProtocol.CARLIFE },
+        )
+    }
+
+    @Test
+    fun firstOpenReportsTodayAndKeepsTheInstallationIdAcrossRestart() {
         val rig = Rig()
         rig.online = true
         var driver = rig.statistics()
@@ -37,20 +143,21 @@ class UsageStatisticsTest {
         assertEquals("E01", payload.getString("model"))
         assertEquals("GE13QJ", payload.getString("device"))
 
-        driver.onConnectionAttempt("carplay")
-        driver.onConnectionAttempt("carlife")
-        rig.opportunity()
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        driver.onConnectionAttempt("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
+        assertEquals(3, rig.uploads.size)
         driver = rig.statistics()
         driver.setEnabled(true)
         driver.onForeground()
-        assertEquals(1, rig.uploads.size)
+        assertEquals(3, rig.uploads.size)
 
         rig.date = rig.date.plusDays(1)
         driver.onForeground()
         val next = rig.uploads.last()
         assertEquals(first.installId, next.installId)
-        assertEquals(listOf(rig.date.minusDays(1), rig.date), next.days.map(UsageDay::date))
-        assertEquals(setOf(UsageProtocol.CARPLAY, UsageProtocol.CARLIFE), next.days.first().protocols)
+        assertEquals(4, rig.uploads.size)
+        assertEquals(listOf(rig.date), next.days.map(UsageDay::date))
+        assertTrue(next.days.single().protocols.isEmpty())
     }
 
     @Test
@@ -59,22 +166,28 @@ class UsageStatisticsTest {
         val driver = rig.statistics()
         driver.setEnabled(true)
         driver.onForeground()
-        driver.onConnectionAttempt("carlife")
+        driver.onConnectionAttempt("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
         assertTrue(rig.uploads.isEmpty())
 
         rig.accept = false
         rig.online = true
         rig.opportunity()
-        assertEquals(setOf(UsageProtocol.CARLIFE), rig.uploads.single().days.single().protocols)
-        driver.onConnectionAttempt("carplay")
-        driver.onConnectionAttempt("carplay")
-        assertEquals(1, rig.uploads.size)
+        assertEquals(
+            setOf(UsageProtocol.CARLIFE),
+            rig.uploads.single().days.single().protocols,
+        )
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        assertEquals(3, rig.uploads.size)
 
         rig.accept = true
         rig.opportunity()
         rig.opportunity()
-        assertEquals(2, rig.uploads.size)
-        assertEquals(setOf(UsageProtocol.CARLIFE, UsageProtocol.CARPLAY), rig.uploads.last().days.single().protocols)
+        assertEquals(4, rig.uploads.size)
+        assertEquals(
+            setOf(UsageProtocol.CARLIFE, UsageProtocol.CARPLAY),
+            rig.uploads.last().days.single().protocols,
+        )
     }
 
     @Test
@@ -144,7 +257,7 @@ class UsageStatisticsTest {
         rig.date = rig.date.plusDays(1)
         rig.online = false
         driver.onForeground()
-        driver.onConnectionAttempt("carplay")
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
         drain()
 
         val oldObserver = rig.callback
@@ -170,10 +283,28 @@ class UsageStatisticsTest {
         val driver = rig.statistics(configured = false)
         driver.setEnabled(true)
         driver.onForeground()
-        driver.onConnectionAttempt("carplay")
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
 
         assertFalse(rig.path.exists())
         assertEquals(null, rig.callback)
+    }
+
+    @Test
+    fun journalFromBeforeConnectionResultsStillUploadsProtocolOnlyDays() {
+        val rig = Rig()
+        rig.path.writeText(
+            """{"installId":"16732465-709b-4aac-b7f9-6d6babcf77df","lastUploadDay":null,"days":[
+               {"date":"2026-12-05","protocols":["carplay"],"versionCode":2004,"androidApi":22,"pending":true}
+            ]}""".trimIndent(),
+        )
+        rig.online = true
+        val driver = rig.statistics()
+        driver.setEnabled(true)
+        driver.onForeground()
+
+        val day = rig.uploads.single().days.single()
+        assertEquals(setOf(UsageProtocol.CARPLAY), day.protocols)
+        assertTrue(day.connections.isEmpty())
     }
 
     private inner class Rig {

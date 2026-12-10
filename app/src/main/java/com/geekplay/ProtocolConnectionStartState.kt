@@ -4,6 +4,7 @@ import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolId
+import com.geekplay.usage.UsageTrigger
 
 /**
  * Owns the common host launch gate for one explicitly configured protocol vertical.
@@ -15,7 +16,7 @@ import com.geekplay.projection.ProtocolId
 internal class ProtocolConnectionStartState(
     private val protocolId: ProtocolId,
     private val usbMethod: ConnectionMethodKey,
-    private val onNewAttempt: (ConnectionMethodKind) -> Unit = {},
+    private val onNewAttempt: (ConnectionMethodKind, UsageTrigger) -> Unit = { _, _ -> },
 ) {
     private var gate = StartGate.READY
     private var transientMethod: ConnectionMethodKey? = null
@@ -67,7 +68,7 @@ internal class ProtocolConnectionStartState(
                 StartGate.WIRELESS_REQUESTED
             else -> StartGate.READY
         }
-        if (startRequested) onNewAttempt(kind)
+        if (startRequested) onNewAttempt(kind, trigger.toUsageTrigger())
     }
 
     fun pause() {
@@ -92,7 +93,7 @@ internal class ProtocolConnectionStartState(
             } else {
                 StartGate.READY
             }
-        if (startsOwnedProtocol) onNewAttempt(kind)
+        if (startsOwnedProtocol) onNewAttempt(kind, UsageTrigger.USER)
     }
 
     fun retry(kind: ConnectionMethodKind) {
@@ -103,7 +104,7 @@ internal class ProtocolConnectionStartState(
             } else {
                 StartGate.READY
             }
-        onNewAttempt(kind)
+        onNewAttempt(kind, UsageTrigger.RETRY)
     }
 
     fun markStartConsumed() {
@@ -122,6 +123,12 @@ internal class ProtocolConnectionStartState(
         READY,
         WIRELESS_REQUESTED,
     }
+}
+
+private fun ProjectionLaunchTrigger?.toUsageTrigger(): UsageTrigger = when (this) {
+    ProjectionLaunchTrigger.USB_ATTACH -> UsageTrigger.USB_ATTACH
+    ProjectionLaunchTrigger.WIRELESS_AUTO_START -> UsageTrigger.AUTO_START
+    else -> UsageTrigger.USER
 }
 
 internal fun waitsForExplicitUserStart(

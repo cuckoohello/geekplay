@@ -44,6 +44,7 @@ import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.ProjectionSettings
 import com.geekplay.projection.ProtocolId
+import com.geekplay.usage.UsageNetworkMode
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.projection.ProjectionProblem
@@ -201,8 +202,13 @@ internal class CarPlayProtocolCoordinator(
     private val connectionStart = ProtocolConnectionStartState(
         protocolId = protocolId,
         usbMethod = CarPlayConnectionMethods.USB,
-        onNewAttempt = { kind ->
-            activity.hostStore.recordProjectionAttempt(protocolId)
+        onNewAttempt = { kind, trigger ->
+            val networkMode = if (kind == ConnectionMethodKind.WIRELESS) {
+                productSettings.networkFor(effectiveCarPlayMethod()).wirelessHotspotMode.toUsageNetworkMode()
+            } else {
+                UsageNetworkMode.USB
+            }
+            activity.hostStore.recordProjectionAttempt(protocolId, kind, trigger, networkMode)
             val method = effectiveCarPlayMethod()
             hostLogger.beginConnection(method, kind,
                 productSettings.networkFor(method).wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
