@@ -48,8 +48,8 @@ internal data class CarLifeDeviceInfo(
     val carlifeVersion: String? = null,
 )
 
-internal data class CarLifePhoneEligibility(
-    val eligible: Boolean,
+internal data class CarLifeAuthenticationResult(
+    val authenticated: Boolean,
 )
 
 internal data class CarLifeVideoEncoderInfo(
@@ -234,13 +234,10 @@ internal object CarLifeProtoCodec {
         )
     }
 
-    fun decodePhoneEligibility(payload: ByteArray): CarLifePhoneEligibility {
+    fun decodeAuthenticationResult(payload: ByteArray): CarLifeAuthenticationResult {
         val fields = ProtoFields.parse(payload)
-        return CarLifePhoneEligibility(fields.requiredInt32(1) != 0)
+        return CarLifeAuthenticationResult(fields.requiredInt32(1) != 0)
     }
-
-    fun encodePhoneVerificationResult(verified: Boolean): ByteArray =
-        ProtoWriter().int32(1, if (verified) 1 else 0).toByteArray()
 
     fun encode(message: CarLifeStatisticsInfo): ByteArray = ProtoWriter()
         .string(1, message.cuid)
@@ -250,19 +247,6 @@ internal object CarLifeProtoCodec {
         .int32(5, message.connectCount)
         .int32(6, message.connectSuccessCount)
         .int32(7, message.connectTimeMillis)
-        .toByteArray()
-
-    fun encodeAuthenticationText(value: String): ByteArray = ProtoWriter().string(1, value).toByteArray()
-
-    fun decodeAuthenticationText(payload: ByteArray): String = ProtoFields.parse(payload).requiredString(1)
-
-    /** The newer HU authentication record has a different layout from ordinary device information. */
-    fun encodeAuthenticationReceiverInfo(info: CarLifeDeviceInfo): ByteArray = ProtoWriter()
-        .string(1, info.os ?: "Android")
-        .string(2, info.manufacturer ?: info.brand.orEmpty())
-        .string(3, info.model.orEmpty())
-        .string(4, info.sdk.orEmpty())
-        .string(5, "CarLife")
         .toByteArray()
 
     fun encode(message: CarLifeVideoEncoderInfo): ByteArray =

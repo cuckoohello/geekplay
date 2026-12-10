@@ -1,12 +1,14 @@
 package com.geekplay
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Intent
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbConfiguration
 import android.hardware.usb.UsbManager
 import android.os.Handler
 import android.os.Looper
+import android.os.Build
 import com.geekplay.protocol.carlife.CarLifeFailure
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
@@ -78,6 +80,44 @@ class CarLifeUsbHostControllerTest {
         assertTrue(observer.ready.isEmpty())
         assertEquals(0, observer.permissionRequests)
         assertFalse(controller.readyDevice() === accessory)
+    }
+
+    @Test
+    fun usbPermissionIntentIsMutableOnAndroidTwelveAndLater() {
+        assertEquals(
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            usbPermissionPendingIntentFlags(Build.VERSION_CODES.S),
+        )
+    }
+
+    @Test
+    fun usbPermissionIntentDoesNotRequestMutableBeforeAndroidTwelve() {
+        assertEquals(
+            PendingIntent.FLAG_UPDATE_CURRENT,
+            usbPermissionPendingIntentFlags(Build.VERSION_CODES.R),
+        )
+    }
+
+    @Test
+    fun permissionGrantWithoutDeviceExtraUsesTheCurrentDevice() {
+        val observer = RecordingObserver()
+        val controller = controller(observer)
+        val phone = usbDevice("phone", 0x18d1, 0x2d00)
+        shadowUsbManager.addOrUpdateUsbDevice(phone, false)
+
+        controller.register()
+        controller.attach(phone)
+        assertEquals(1, observer.permissionRequests)
+
+        shadowUsbManager.addOrUpdateUsbDevice(phone, true)
+        application.sendBroadcast(
+            Intent("${application.packageName}.CARLIFE_USB_PERMISSION")
+                .setPackage(application.packageName)
+                .putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, true),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(phone), observer.ready)
     }
 
     private fun controller(

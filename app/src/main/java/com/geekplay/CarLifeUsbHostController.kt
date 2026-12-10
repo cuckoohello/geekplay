@@ -65,12 +65,23 @@ internal class CarLifeUsbHostController(
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 permissionAction -> {
-                    val device = intent.usbDevice() ?: return
                     preparingAccessory = false
-                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
+                    val granted = intent.getBooleanExtra(
+                        UsbManager.EXTRA_PERMISSION_GRANTED,
+                        false,
+                    )
+                    if (!granted) {
+                        observer.onPermissionDenied()
+                        return
+                    }
+                    val device = intent.usbDevice() ?: currentDevice
+                    if (device != null) {
+                        currentDevice = device
                         prepare(device)
                     } else {
-                        observer.onPermissionDenied()
+                        // Some Android versions do not attach EXTRA_DEVICE to the permission
+                        // broadcast. Re-scan the live device list instead of dropping the grant.
+                        prepareCurrent()
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED ->
@@ -141,12 +152,7 @@ internal class CarLifeUsbHostController(
                     appContext,
                     USB_PERMISSION_REQUEST_CODE,
                     Intent(permissionAction).setPackage(appContext.packageName),
-                    PendingIntent.FLAG_UPDATE_CURRENT or
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            PendingIntent.FLAG_IMMUTABLE
-                        } else {
-                            0
-                        },
+                    usbPermissionPendingIntentFlags(Build.VERSION.SDK_INT),
                 ),
             )
             return
@@ -207,3 +213,13 @@ internal class CarLifeUsbHostController(
         const val DEFAULT_TRANSITION_TIMEOUT_MILLIS = 30_000L
     }
 }
+
+internal fun usbPermissionPendingIntentFlags(sdkInt: Int): Int =
+    PendingIntent.FLAG_UPDATE_CURRENT or
+        if (sdkInt >= Build.VERSION_CODES.S) {
+            // UsbManager fills EXTRA_DEVICE and EXTRA_PERMISSION_GRANTED into this broadcast.
+            // An immutable PendingIntent prevents those extras from being delivered.
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
+        }

@@ -53,6 +53,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
         selectedCandidateId: String?,
         discovery: ConnectionDiscoverySnapshot?,
         hudEnabled: Boolean = true,
+        trace: (String) -> Unit = {},
     ): CarLifeLaunchRequest? {
         require(
             connectionMethod == CarLifeConnectionMethods.WIFI_DIRECT ||
@@ -114,6 +115,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
             appearance = appearance,
             hudEnabled = hudEnabled,
             wirelessEndpointProvider = endpointProvider,
+            trace = trace,
         )
     }
 }

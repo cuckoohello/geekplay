@@ -76,7 +76,6 @@ fun CarLifeFailure.toProjectionProblem(): ProjectionProblem =
                 retryable,
             )
         CarLifeFailureKind.PHONE_UNSUPPORTED,
-        CarLifeFailureKind.CONTENT_ENCRYPTION_FAILED,
         CarLifeFailureKind.VERSION_UNSUPPORTED,
         CarLifeFailureKind.PROTOCOL_INITIALIZATION,
         CarLifeFailureKind.PROTOCOL_TIMEOUT,

@@ -320,15 +320,8 @@ class CarLifeSessionTest {
                 CarLifeService.HU_PROTOCOL_VERSION,
                 CarLifeService.HU_STATISTICS,
                 CarLifeService.HU_DEVICE_INFO,
-                CarLifeService.HU_PHONE_CHALLENGE,
-                CarLifeService.HU_VERIFIED_PHONE_RESULT,
-                CarLifeService.HU_DEVICE_INFO,
-                CarLifeService.HU_RECEIVER_IDENTIFIER,
-                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.HU_FEATURE_CONFIG_RESPONSE,
-                CarLifeService.HU_CONTENT_PUBLIC_KEY,
-                CarLifeService.HU_CONTENT_KEY_ACK,
-                CarLifeService.HU_CONTENT_ENCRYPTION_READY,
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeService.VIDEO_ENCODER_INIT,
             ),
             synchronized(stream.sent) {
@@ -581,6 +574,63 @@ class CarLifeSessionTest {
     }
 
     @Test
+    fun protocolTimeoutReportsStateExpectedFramesAndLastFrame() {
+        val trace = mutableListOf<String>()
+        val stream = BlockingScriptedStream(
+            CarLifeFrameCodec.encode(command(CarLifeService.PROTOCOL_VERSION_MATCH_STATUS, byteArrayOf(8, 1))),
+            CarLifeFrameCodec.encode(command(CarLifeService.MOBILE_DEVICE_INFO, CarLifeProtoCodec.encode(CarLifeTestPhone().info))),
+        )
+        val observer = RecordingObserver()
+        val session = session(
+            stream = stream,
+            protocolTimeoutMillis = 50,
+            frameReadTimeoutMillis = 5,
+            trace = { synchronized(trace) { trace += it } },
+        )
+        session.attachPresentation(observer)
+
+        session.start()
+
+        assertTrue(observer.failed.await(1, TimeUnit.SECONDS))
+        val failure = observer.failures.single()
+        assertEquals(CarLifeFailureKind.PROTOCOL_TIMEOUT, failure.kind)
+        assertTrue(failure.detail.orEmpty().contains("WAITING_FOR_AUTHENTICATION"))
+        assertTrue(failure.detail.orEmpty().contains("MOBILE_AUTHENTICATION_RESULT"))
+        assertTrue(failure.detail.orEmpty().contains("MOBILE_DEVICE_INFO"))
+        assertTrue(failure.detail.orEmpty().contains("HU_DEVICE_INFO"))
+        val text = synchronized(trace) { trace.joinToString("\n") }
+        assertTrue(text.contains("[RX] 0x10002 PROTOCOL_VERSION_MATCH_STATUS"))
+        assertTrue(text.contains("[RX] 0x10004 MOBILE_DEVICE_INFO"))
+        assertTrue(text.contains("[TX] 0x18003 HU_DEVICE_INFO"))
+        assertTrue(text.contains("[TIMEOUT]"))
+        assertTrue(text.contains("[DIAGNOSIS] phone did not send MOBILE_AUTHENTICATION_RESULT"))
+        assertTrue(session.closeAndAwait(1_000).completed)
+    }
+
+    @Test
+    fun sessionConnectsLegacyPhone() {
+        val trace = mutableListOf<String>()
+        val stream = BlockingScriptedStream(
+            authenticate = true,
+        )
+        val observer = RecordingObserver()
+        val session = session(
+            stream = stream,
+            trace = { synchronized(trace) { trace += it } },
+        )
+        session.attachPresentation(observer)
+
+        session.start()
+
+        assertTrue(observer.active.await(2, TimeUnit.SECONDS))
+        assertTrue(stream.awaitSent(CarLifeService.VIDEO_ENCODER_INIT))
+        val text = synchronized(trace) { trace.joinToString("\n") }
+        assertTrue(text.contains("[AUTH] established"))
+        assertTrue(text.contains("HU_DEVICE_INFO"))
+        assertTrue(session.closeAndAwait(1_000).completed)
+    }
+
+    @Test
     fun firstVideoTimeoutClosesAnAuthenticatedSession() {
         val observer = RecordingObserver()
         val session = session(
@@ -654,6 +704,7 @@ class CarLifeSessionTest {
         createMedia: (CarLifeFrameSender, CarLifeVideoEncoderInfo) -> CarLifeSessionMedia =
             { sender, _ -> RecordingMedia(sender) },
         watchUsbDevice: ((onDetach: () -> Unit) -> java.io.Closeable)? = null,
+        trace: (String) -> Unit = {},
     ): DefaultCarLifeSession {
         val request = CarLifeLaunchRequest(
             usbDevice = usbDevice(),
@@ -676,6 +727,7 @@ class CarLifeSessionTest {
             gpsPublisherFactory = gpsPublisherFactory,
             themePublisherFactory = themePublisherFactory,
             watchUsbDevice = watchUsbDevice,
+            traceSink = trace,
         )
     }
 
@@ -839,8 +891,9 @@ class CarLifeSessionTest {
     private class BlockingScriptedStream(
         vararg chunks: ByteArray,
         authenticate: Boolean = false,
+        phonePeer: CarLifeTestPhone? = null,
     ) : BlockingDuplexByteStream {
-        private val phone = if (authenticate) CarLifeTestPhone() else null
+        private val phone = phonePeer ?: if (authenticate) CarLifeTestPhone() else null
         private val deferred = chunks.toList()
         private var applicationFramesSent = false
         private val incoming = ArrayDeque(if (authenticate) emptyList() else chunks.toList())
@@ -868,8 +921,9 @@ class CarLifeSessionTest {
                         var offset = 0
                         while (offset < raw.size) {
                             val size = java.nio.ByteBuffer.wrap(raw, offset + 4, 4).int
-                            incoming.addLast(CarLifeFrameCodec.encode(peer.encrypt(
-                                CarLifeFrameCodec.decode(raw.copyOfRange(offset, offset + 8 + size)))))
+                            incoming.addLast(
+                                raw.copyOfRange(offset, offset + 8 + size),
+                            )
                             offset += 8 + size
                         }
                     }

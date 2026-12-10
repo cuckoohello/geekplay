@@ -89,6 +89,7 @@ internal class CarLifeSessionController(
     }
 
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
+        if (closed || stopInProgress) return
         connection?.presentation?.setMediaMetricsMonitor(monitor)
     }
 
@@ -162,7 +163,7 @@ internal class CarLifeSessionController(
         if (stopInProgress) return
         stopInProgress = true
         val stoppingGeneration = observerGeneration
-        val expected = detach()
+        val expected = connection
         worker.execute {
             // A deferred result can arrive before the initial timeout reaches the UI queue.
             var stopDelivered = false
@@ -184,6 +185,9 @@ internal class CarLifeSessionController(
                     stopCallbacks.clear()
                     return@post
                 }
+                // Close the transport/session before tearing down the presentation. Removing the
+                // projection view first can make Surface teardown wait on a blocked USB write.
+                if (observerGeneration == stoppingGeneration) detach()
                 stopInProgress = false
                 val callbacks = stopCallbacks.toList()
                 stopCallbacks.clear()

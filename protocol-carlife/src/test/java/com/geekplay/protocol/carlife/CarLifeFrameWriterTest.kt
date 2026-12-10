@@ -25,7 +25,7 @@ class CarLifeFrameWriterTest {
         val result = java.util.concurrent.CompletableFuture<Boolean>()
         val caller = Thread {
             result.complete(writer.sendAndAwait(CarLifeFrame(CarLifeChannel.COMMAND,
-                CarLifeService.HU_CONTENT_KEY_ACK), 1000))
+                CarLifeService.HU_AUTHENTICATION_RESULT_ACK), 1000))
         }
         try {
             caller.start()
@@ -33,7 +33,7 @@ class CarLifeFrameWriterTest {
             assertFalse(result.isDone)
             command.sendGate!!.countDown()
             assertTrue(result.get(1, TimeUnit.SECONDS))
-            assertEquals(CarLifeService.HU_CONTENT_KEY_ACK,
+            assertEquals(CarLifeService.HU_AUTHENTICATION_RESULT_ACK,
                 CarLifeFrameCodec.decode(command.awaitSent()).serviceType)
         } finally {
             command.sendGate!!.countDown()

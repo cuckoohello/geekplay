@@ -140,6 +140,7 @@ data class CarLifeLaunchRequest(
     val appearance: HostAppearance = HostAppearance.AUTO,
     val wirelessEndpointProvider: CarLifeWirelessEndpointProvider? = null,
     val hudEnabled: Boolean = true,
+    val trace: (String) -> Unit = {},
 ) {
     val transportMode: CarLifeTransportMode = connectionMethod.carLifeTransportMode()
 
@@ -205,6 +206,7 @@ object CarLifeSessionFactory {
             },
             navigationAudioAdapter = navigationAudioAdapter,
             handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+            traceSink = request.trace,
             watchUsbDevice = request.usbDevice?.let { device ->
                 { onDetach -> watchCarLifeUsbDevice(appContext, device.deviceName, onDetach) }
             },
@@ -264,7 +266,6 @@ internal object CarLifeHandshakeConfigCompiler {
         val videoSize = fitVideoSize(request.displaySize)
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
-            receiverIdentifier = java.util.UUID.randomUUID().toString(),
             deviceInfo = CarLifeDeviceInfo(
                 os = "Android",
                 board = Build.BOARD,
@@ -307,7 +308,6 @@ internal object CarLifeHandshakeConfigCompiler {
                         },
                     ),
                     CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", AUDIO_TRANSMISSION_USB),
-                    CarLifeFeatureConfig("CONTENT_ENCRYPTION", 1),
                 ),
                 huBtAudioSupport = false,
             ),
@@ -443,6 +443,7 @@ internal class DefaultCarLifeSession(
     private val presentationDispatcher: CarLifePresentationDispatcher =
         ExecutorCarLifePresentationDispatcher(),
     private val watchUsbDevice: ((onDetach: () -> Unit) -> Closeable)? = null,
+    private val traceSink: (String) -> Unit = {},
 ) : CarLifeSession {
     private val operationLock = Any()
     private val stateLock = Any()
@@ -482,7 +483,7 @@ internal class DefaultCarLifeSession(
     private val vehicleInput = CarLifeVehicleInputMapper({ mediaState.playing }, ::sendHardKey)
     private val frameWriter = CarLifeFrameWriter(
         resolve = resolve@{ frame ->
-            transport?.pendingWrite(handshake.encodeFrame(frame))
+            transport?.pendingWrite(frame)
         },
         onFailure = ::onFrameWriteFailure,
         threadName = "carlife-send",
@@ -500,6 +501,15 @@ internal class DefaultCarLifeSession(
     private var screenStreamActive = false
     private var protocolDeadlineNanos = 0L
     private var mediaStartDeadlineNanos = 0L
+    private var lastRxFrame: CarLifeFrame? = null
+    private var lastTxFrame: CarLifeFrame? = null
+    private var lastRxAtNanos = 0L
+    private var lastTxAtNanos = 0L
+    private var rxFrameCount = 0
+    private var txFrameCount = 0
+    private var unknownRxCount = 0
+    private var decodeErrorCount = 0
+    private var tracedState = CarLifeHandshakeState.NEW
 
     override val connectionMethod: ConnectionMethodKey
         get() = request.connectionMethod
@@ -595,11 +605,13 @@ internal class DefaultCarLifeSession(
             }
             transport = activeTransport
             debug("${activeTransport.label} transport attached")
+            trace("[MODE] transport=${request.transportMode} label=${activeTransport.label}")
             protocolDeadlineNanos = deadlineAfter(protocolTimeoutMillis)
             if (!applyOutput(activeTransport, handshake.start())) {
                 terminalEventReported = true
                 return
             }
+            traceState()
 
             while (!closeRequested.get()) {
                 timeoutFailure()?.let { failure ->
@@ -607,8 +619,8 @@ internal class DefaultCarLifeSession(
                     terminalEventReported = true
                     return
                 }
-                val frame = try {
-                    handshake.decodeFrame(activeTransport.read(frameReadTimeoutMillis))
+                val rawFrame = try {
+                    activeTransport.read(frameReadTimeoutMillis)
                 } catch (_: SocketTimeoutException) {
                     timeoutFailure()?.let { failure ->
                         reportFailure(failure)
@@ -617,12 +629,43 @@ internal class DefaultCarLifeSession(
                     }
                     continue
                 }
-                val output = when {
-                    frame.channel == CarLifeChannel.COMMAND -> handshake.accept(frame)
-                    frame.channel == CarLifeChannel.VIDEO &&
-                        handshake.state != CarLifeHandshakeState.STREAMING ->
-                        handshake.accept(frame)
-                    else -> CarLifeHandshakeOutput.EMPTY
+                lastRxFrame = rawFrame
+                lastRxAtNanos = nanoTime()
+                rxFrameCount += 1
+                traceFrame("RX", rawFrame)
+                if (CarLifeService.nameOf(rawFrame.serviceType).startsWith("UNKNOWN_")) {
+                    unknownRxCount += 1
+                    trace("[RX_UNKNOWN] 0x${rawFrame.serviceType.toString(16)} len=${rawFrame.payload.size} state=${handshake.state}")
+                }
+                val frame = rawFrame
+                val output = try {
+                    when {
+                        frame.channel == CarLifeChannel.COMMAND -> handshake.accept(frame)
+                        frame.channel == CarLifeChannel.VIDEO &&
+                            handshake.state != CarLifeHandshakeState.STREAMING ->
+                            handshake.accept(frame)
+                        else -> CarLifeHandshakeOutput.EMPTY
+                    }
+                } catch (error: CarLifeConnectionException) {
+                    decodeErrorCount += 1
+                    trace(
+                        "[DECODE_ERROR] 0x${rawFrame.serviceType.toString(16)} " +
+                            "len=${rawFrame.payload.size} state=${handshake.state} " +
+                            "error=${error.failureKind.code}: ${error.message}",
+                    )
+                    throw error
+                } catch (error: CarLifeProtocolException) {
+                    decodeErrorCount += 1
+                    trace(
+                        "[DECODE_ERROR] 0x${rawFrame.serviceType.toString(16)} " +
+                            "len=${rawFrame.payload.size} state=${handshake.state} " +
+                            "error=${error.message}",
+                    )
+                    throw error
+                }
+                traceState()
+                if (frame.serviceType == CarLifeService.MOBILE_DEVICE_INFO) {
+                    handshake.phoneSummary()?.let { trace("[PHONE] $it") }
                 }
                 if (!applyOutput(activeTransport, output)) {
                     terminalEventReported = true
@@ -655,8 +698,13 @@ internal class DefaultCarLifeSession(
     ): Boolean {
         output.frames.forEach { frame ->
             if (transport !== activeTransport || closeRequested.get()) return false
+            lastTxFrame = frame
+            lastTxAtNanos = nanoTime()
+            txFrameCount += 1
+            traceFrame("TX", frame)
             if (!frameWriter.sendAndAwait(frame, HANDSHAKE_WRITE_TIMEOUT_MILLIS)) {
                 if (closeRequested.get()) return false
+                trace("[TX_FAILED] 0x${frame.serviceType.toString(16)} state=${handshake.state}")
                 throw CarLifeConnectionException(CarLifeFailureKind.PROTOCOL_TIMEOUT,
                     "Could not deliver CarLife handshake reply 0x${frame.serviceType.toString(16)}")
             }
@@ -664,6 +712,7 @@ internal class DefaultCarLifeSession(
         output.events.forEach { event ->
             when (event) {
                 is CarLifeHandshakeEvent.Progress -> {
+                    if (event.percent == 70) trace("[AUTH] established")
                     reportStatus(
                         when {
                             event.percent >= 70 -> CarLifeStatus.PreparingDisplay
@@ -692,7 +741,6 @@ internal class DefaultCarLifeSession(
                 CarLifeHandshakeEvent.Established -> {
                     com.geekplay.media.ProjectionMediaSessionBridge.attach(context, this, ::sendMediaCommand)
                     com.geekplay.media.ProjectionMediaSessionBridge.setControlsAvailable(this, true)
-                    debug("CarLife content encryption=${if (handshake.contentEncryptionEnabled) 1 else 0}")
                     themePublisher.onEstablished()
                     gpsPublisher.start()
                     navigationGuidance?.onEstablished()
@@ -707,10 +755,12 @@ internal class DefaultCarLifeSession(
                 }
                 CarLifeHandshakeEvent.HostUiRequested -> reportHostUiRequested()
                 CarLifeHandshakeEvent.VersionUnsupported -> {
+                    trace("[AUTH] version unsupported")
                     reportFailure(CarLifeFailureKind.VERSION_UNSUPPORTED)
                     return false
                 }
                 is CarLifeHandshakeEvent.AuthenticationFailed -> {
+                    trace("[AUTH] rejected detail=${event.detail}")
                     reportFailure(CarLifeFailure(CarLifeFailureKind.AUTHENTICATION_FAILED, event.detail))
                     return false
                 }
@@ -719,14 +769,11 @@ internal class DefaultCarLifeSession(
         return true
     }
 
-    private fun timeoutFailure(): CarLifeFailureKind? {
+    private fun timeoutFailure(): CarLifeFailure? {
         val nowNanos = nanoTime()
-        return when (handshake.state) {
+        val kind = when (handshake.state) {
             CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH,
-            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION,
-            CarLifeHandshakeState.WAITING_FOR_PHONE_ELIGIBILITY,
-            CarLifeHandshakeState.WAITING_FOR_FEATURE_CONFIG,
-            CarLifeHandshakeState.WAITING_FOR_CONTENT_ENCRYPTION ->
+            CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION ->
                 if (protocolDeadlineNanos != 0L && nowNanos >= protocolDeadlineNanos) {
                     CarLifeFailureKind.PROTOCOL_TIMEOUT
                 } else {
@@ -743,7 +790,42 @@ internal class DefaultCarLifeSession(
             CarLifeHandshakeState.STREAMING,
             CarLifeHandshakeState.FAILED -> null
         }
+        if (kind == null) return null
+        val expectation = handshake.expectation()
+        val expected = expectation.expectedServices
+            .joinToString("|", transform = CarLifeService::nameOf)
+            .ifBlank { "none" }
+        val lastRx = lastRxFrame?.let {
+            "${CarLifeService.nameOf(it.serviceType)}(${ageMillis(lastRxAtNanos)}ms)"
+        } ?: "none"
+        val lastTx = lastTxFrame?.let {
+            "${CarLifeService.nameOf(it.serviceType)}(${ageMillis(lastTxAtNanos)}ms)"
+        } ?: "none"
+        val detail = "state=${handshake.state.name} expected=$expected " +
+            "lastRx=$lastRx lastTx=$lastTx " +
+            "rx=$rxFrameCount tx=$txFrameCount unknown=$unknownRxCount decodeErrors=$decodeErrorCount"
+        trace("[TIMEOUT] $detail")
+        val diagnosis = when {
+            unknownRxCount > 0 ->
+                "phone sent $unknownRxCount unrecognized service frame(s)"
+            decodeErrorCount > 0 ->
+                "phone sent $decodeErrorCount frame(s) that failed to decode"
+            handshake.state == CarLifeHandshakeState.WAITING_FOR_VERSION_MATCH ->
+                "phone did not send PROTOCOL_VERSION_MATCH_STATUS"
+            handshake.state == CarLifeHandshakeState.WAITING_FOR_AUTHENTICATION ->
+                "phone did not send MOBILE_AUTHENTICATION_RESULT"
+            handshake.state == CarLifeHandshakeState.WAITING_FOR_VIDEO_INITIALIZATION ->
+                "phone did not send VIDEO_ENCODER_INIT_DONE"
+            handshake.state == CarLifeHandshakeState.WAITING_FOR_VIDEO ->
+                "phone did not send VIDEO_DATA"
+            else -> "no expected frame arrived before the deadline"
+        }
+        trace("[DIAGNOSIS] $diagnosis")
+        return CarLifeFailure(kind, detail)
     }
+
+    private fun ageMillis(atNanos: Long): Long =
+        if (atNanos == 0L) -1 else (nanoTime() - atNanos) / 1_000_000L
 
     private fun deadlineAfter(timeoutMillis: Long): Long =
         nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
@@ -929,6 +1011,42 @@ internal class DefaultCarLifeSession(
     private fun debug(message: String) {
         Log.i(TAG, message)
         currentObserver()?.onDebugLog(message)
+    }
+
+    private fun traceFrame(direction: String, frame: CarLifeFrame) {
+        // Video, media, touch and voice frames are hot-path traffic. Trace them only while the
+        // handshake is still being diagnosed; after streaming starts, keep control frames only.
+        if (frame.channel != CarLifeChannel.COMMAND &&
+            handshake.state == CarLifeHandshakeState.STREAMING
+        ) {
+            return
+        }
+        trace(
+            "[$direction] 0x${frame.serviceType.toString(16)} " +
+                "${CarLifeService.nameOf(frame.serviceType)} " +
+                "channel=${channelName(frame.channel)} len=${frame.payload.size} " +
+                "state=${handshake.state}",
+        )
+    }
+
+    private fun trace(message: String) {
+        traceSink("[CL] $message")
+    }
+
+    private fun traceState() {
+        if (handshake.state == tracedState) return
+        trace("[STATE] ${tracedState.name} -> ${handshake.state.name}")
+        tracedState = handshake.state
+    }
+
+    private fun channelName(channel: Int): String = when (channel) {
+        CarLifeChannel.COMMAND -> "COMMAND"
+        CarLifeChannel.VIDEO -> "VIDEO"
+        CarLifeChannel.MEDIA -> "MEDIA"
+        CarLifeChannel.TTS -> "TTS"
+        CarLifeChannel.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+        CarLifeChannel.TOUCH -> "TOUCH"
+        else -> "CHANNEL_$channel"
     }
 
     private fun currentObserver(): CarLifeSessionObserver? =

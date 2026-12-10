@@ -143,7 +143,7 @@ internal class CarLifeProtocolCoordinator(
         protocolId = protocolId,
         usbMethod = CarLifeConnectionMethods.USB,
         onNewAttempt = { kind ->
-            activity.hostStore.recordProjectionAttempt(protocolId)
+            activity.hostStore.recordProjectionAttempt(protocolId, kind)
             hostLogger.beginConnection(effectiveCarLifeMethod(), kind,
                 networkSettings.wirelessHotspotMode.takeIf { kind == ConnectionMethodKind.WIRELESS })
         },
@@ -1077,6 +1077,7 @@ internal class CarLifeProtocolCoordinator(
                     },
                 appearance = hostSettings.appearance,
                 hudEnabled = hostSettings.hudEnabled,
+                trace = ::appendLog,
             ),
         )
     }
@@ -1130,6 +1131,7 @@ internal class CarLifeProtocolCoordinator(
                 activity.hostStore.connectionDiscoverySnapshot(
                     CarLifeConnectionMethods.WIFI_DIRECT,
                 ),
+            trace = ::appendLog,
         )
     }
 

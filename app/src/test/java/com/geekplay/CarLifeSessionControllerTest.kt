@@ -26,6 +26,7 @@ import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,12 +112,14 @@ class CarLifeSessionControllerTest {
         controller.stop(results::add)
         controller.stop(results::add)
 
-        assertFalse(controller.hasConnection)
+        assertTrue(controller.hasConnection)
         assertTrue(controller.stopInProgress)
-        assertNull(presentations.current)
+        assertNotNull(presentations.current)
         assertEquals(1, session.closeCalls)
         shadowOf(Looper.getMainLooper()).idle()
 
+        assertFalse(controller.hasConnection)
+        assertNull(presentations.current)
         assertFalse(controller.stopInProgress)
         assertEquals(2, results.size)
         assertTrue(results.all { it is StopProjectionResult.Stopped })
@@ -155,6 +158,7 @@ class CarLifeSessionControllerTest {
 
         controller.stop()
 
+        shadowOf(Looper.getMainLooper()).idle()
         assertFalse(controller.isScreenStreamActive)
         assertEquals(listOf(true, false), events.screenStates)
     }

@@ -30,12 +30,6 @@ class CarLifeProtoCodecTest {
     @Test
     fun officialVehicleIdentityMessagesMatchCarlifeFourPointZeroBytes() {
         assertArrayEquals(
-            hex(
-                "0a083132333435363738",
-            ),
-            CarLifeProtoCodec.encodeAuthenticationText("12345678"),
-        )
-        assertArrayEquals(
             hex("0a07416e64726f6964c20105342e302e30"),
             CarLifeProtoCodec.encode(
                 CarLifeDeviceInfo(
@@ -134,10 +128,10 @@ class CarLifeProtoCodecTest {
             CarLifeProtoCodec.decodeProtocolVersionMatchStatus(hex("0801")).matchStatus,
         )
         assertTrue(
-            CarLifeProtoCodec.decodePhoneEligibility(hex("0801")).eligible,
+            CarLifeProtoCodec.decodeAuthenticationResult(hex("0801")).authenticated,
         )
         assertFalse(
-            CarLifeProtoCodec.decodePhoneEligibility(hex("0800")).eligible,
+            CarLifeProtoCodec.decodeAuthenticationResult(hex("0800")).authenticated,
         )
         assertEquals(
             CarLifeVideoEncoderInfo(1280, 720, 0),
@@ -310,7 +304,7 @@ class CarLifeProtoCodecTest {
     @Test
     fun malformedOrMissingRequiredFieldsAreRejected() {
         assertThrows(CarLifeProtocolException::class.java) {
-            CarLifeProtoCodec.decodePhoneEligibility(byteArrayOf())
+            CarLifeProtoCodec.decodeAuthenticationResult(byteArrayOf())
         }
         assertThrows(CarLifeProtocolException::class.java) {
             CarLifeProtoCodec.decodeProtocolVersionMatchStatus(hex("0880"))
