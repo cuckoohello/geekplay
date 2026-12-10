@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.AdapterView
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
 import android.widget.Switch
@@ -332,6 +333,7 @@ internal class HostSettingsSeekBar(context: Context) : SeekBar(context) {
 internal class HostSettingsSpinner(context: Context) : Spinner(context) {
     private var activeIndex = 0
     var onValueSelected: ((Int) -> Unit)? = null
+    var onLockedTap: (() -> Unit)? = null
 
     init {
         onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -350,6 +352,19 @@ internal class HostSettingsSpinner(context: Context) : Spinner(context) {
         if (index == activeIndex) return
         activeIndex = index
         setSelection(index, false)
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        if (enabled) onLockedTap = null
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) {
+            if (event.actionMasked == MotionEvent.ACTION_UP) onLockedTap?.invoke()
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
 }
 
@@ -693,18 +708,37 @@ class HostSettingsControls(
             background = hostSettingsStateBackground(
                 context, palette.surfaceElevated, palette.accentSurface, palette.outline, 8,
             )
+            val selectedIndex = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
             adapter = object : ArrayAdapter<String>(
                 context, android.R.layout.simple_spinner_dropdown_item, options.map { it.second.toString() },
             ) {
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                    style(super.getView(position, convertView, parent), true)
+                    style(super.getView(position, convertView, parent), true, false)
                 override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-                    style(super.getDropDownView(position, convertView, parent), false)
-                private fun style(view: View, showArrow: Boolean): View = view.apply {
+                    style(
+                        super.getDropDownView(position, convertView, parent),
+                        false,
+                        position == selectedIndex,
+                    )
+                private fun style(
+                    view: View,
+                    showArrow: Boolean,
+                    selected: Boolean,
+                ): View = view.apply {
                     minimumHeight = context.dp(metrics.actionHeightDp)
+                    if (!showArrow) {
+                        layoutParams = AbsListView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            context.dp(metrics.actionHeightDp),
+                        )
+                    }
                     (this as? TextView)?.apply {
-                        setTextColor(palette.primaryText)
+                        setTextColor(if (selected) palette.accentSurfaceText else palette.primaryText)
                         textSize = metrics.noteSizeSp
+                        typeface = Typeface.create(
+                            "sans-serif",
+                            if (selected) Typeface.BOLD else Typeface.NORMAL,
+                        )
                         setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(6))
                         val arrow = if (showArrow) androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_dropdown_arrow)?.mutate()?.apply {
                             DrawableCompat.setTint(this, palette.secondaryText)
@@ -712,11 +746,14 @@ class HostSettingsControls(
                         } else null
                         setCompoundDrawablesRelative(null, null, arrow, null)
                     }
-                    setBackgroundColor(palette.surfaceElevated)
+                    setBackgroundColor(
+                        if (selected) palette.accentSurface else palette.surfaceElevated,
+                    )
                 }
             }
-            updateSelection(options.indexOfFirst { it.first == selected }.coerceAtLeast(0))
+            updateSelection(selectedIndex)
             onValueSelected = { position -> options.getOrNull(position)?.let { onSelected(it.first) } }
+            applyHostDropdownPopup(context, palette)
         }
         return settingRow(label, spinner, description,
             controlWidthDp = choiceControlWidthDp(options.map { it.second }, 1, 60))

@@ -274,7 +274,8 @@ internal class HostSettingsSupportController(
             HostMaintenanceCommand.CheckAppUpdate,
             HostMaintenanceCommand.DownloadAppUpdate,
             HostMaintenanceCommand.InstallAppUpdate,
-            HostMaintenanceCommand.OpenHeadUnitCheck -> Unit // Handled by the host window owner.
+            HostMaintenanceCommand.OpenHeadUnitCheck,
+            HostMaintenanceCommand.ExportSessionLog -> Unit // Handled by the host window owner.
         }
     }
 

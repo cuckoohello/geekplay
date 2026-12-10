@@ -537,7 +537,7 @@ class HostSettingsViewContractTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun connectingSettingsShowLockNoticeAndExplainDisabledTaps() {
+    fun connectingSettingsDisableControlsAndExplainDisabledTaps() {
         val connecting = state().copy(
             connection = HostConnectionUiState(
                 phase = HostConnectionPhase.CONNECTING,
@@ -547,31 +547,12 @@ class HostSettingsViewContractTest {
                 status = "Connecting",
             ),
         )
-        val (settingsView, intents) = createSettingsView(initialState = connecting)
+        val (settingsView, _) = createSettingsView(initialState = connecting)
         val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
             .setup()
             .get()
         activity.setContentView(settingsView.view)
         settingsView.view.layoutAt(1_280, 720)
-
-        val notice = settingsView.view.findViewById<View>(
-            R.id.host_settings_session_lock_notice,
-        )
-        assertNotNull(notice)
-        assertTrue(notice.effectivelyVisible())
-        assertTrue(
-            notice.descendants().filterIsInstance<TextView>().any {
-                it.text == context.getString(R.string.host_settings_session_locked_title)
-            },
-        )
-        val disconnect = notice.descendants()
-            .filterIsInstance<Button>()
-            .single { it.text == context.getString(R.string.host_settings_disconnect) }
-        disconnect.performClick()
-        assertEquals(
-            HostConnectionCommand.Disconnect,
-            intents.filterIsInstance<HostConnectionCommand>().single(),
-        )
 
         val toggle = settingsView.view.findSwitch(
             context.getString(
@@ -606,13 +587,58 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun idleSettingsDoNotShowLockNotice() {
-        val settingsView = createSettingsView().first
-        settingsView.view.layoutAt(1_280, 720)
-        assertNull(
-            settingsView.view.findViewById<View>(
-                R.id.host_settings_session_lock_notice,
+    @Suppress("DEPRECATION")
+    fun connectingWirelessNetworkModeExplainsDisabledTap() {
+        val connecting = state().copy(
+            connection = HostConnectionUiState(
+                phase = HostConnectionPhase.CONNECTING,
+                connectEnabled = false,
+                disconnectEnabled = true,
+                capabilities = allConnectionCapabilities().map { capability ->
+                    if (capability.kind == ConnectionMethodKind.WIRELESS) {
+                        capability.copy(
+                            networkModes = setOf(
+                                WirelessHotspotMode.WIFI_P2P,
+                                WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+                                WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                            ),
+                        )
+                    } else {
+                        capability
+                    }
+                },
+                status = "Connecting",
             ),
+        )
+        val (settingsView, _) = createSettingsView(initialState = connecting)
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
+            .setup()
+            .get()
+        activity.setContentView(settingsView.view)
+        settingsView.view.layoutAt(1_280, 720)
+
+        val wirelessMode = settingsView.view.descendants()
+            .filterIsInstance<Spinner>()
+            .first {
+                it.contentDescription == context.getString(
+                    R.string.host_settings_wifi_session,
+                )
+            }
+        assertFalse(wirelessMode.isEnabled)
+        val x = wirelessMode.leftIn(settingsView.view) + wirelessMode.width / 2f
+        val y = wirelessMode.topIn(settingsView.view) + wirelessMode.height / 2f
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0, 16, action, x, y, 0)
+            try {
+                settingsView.view.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        val toastMessage = ShadowToast.getLatestToast().view as TextView
+        assertEquals(
+            context.getString(R.string.host_settings_session_locked_tap),
+            toastMessage.text.toString(),
         )
         settingsView.close()
     }

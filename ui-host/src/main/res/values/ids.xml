@@ -14,6 +14,5 @@
     <item name="host_settings_back" type="id" />
     <item name="host_settings_feedback" type="id" />
     <item name="host_settings_session_edit_lock" type="id" />
-    <item name="host_settings_session_lock_notice" type="id" />
     <item name="host_settings_scope" type="id" />
 </resources>

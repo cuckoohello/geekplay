@@ -82,7 +82,7 @@ internal class HeadUnitCheckController(
     private var onNetworkPermissionResult: ((Boolean) -> Unit)? = null
     private val localNetwork = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val action = onNetworkPermissionResult.also { onNetworkPermissionResult = null }
-        if (requestPage === page && isOpen) action?.invoke(granted)
+        if (requestPage === page) action?.invoke(granted)
         requestPage = null
     }
 
@@ -124,8 +124,15 @@ internal class HeadUnitCheckController(
         view.render(next.screen)
     }
 
-    private fun prepareLogExport(palette: HostSettingsPalette) {
-        val origin = page ?: return
+    /** Exports the session log from the diagnostics settings group without opening the check page. */
+    fun exportSessionLog(palette: HostSettingsPalette) {
+        prepareLogExport(palette, origin = null)
+    }
+
+    private fun prepareLogExport(
+        palette: HostSettingsPalette,
+        origin: HostHeadUnitCheckView? = page,
+    ) {
         if (preparingExport) return
         preparingExport = true
         val environment = logEnvironment()
@@ -133,7 +140,9 @@ internal class HeadUnitCheckController(
             val result = runCatching { logExport.prepare(environment) }
             activity.runOnUiThread {
                 preparingExport = false
-                if (page !== origin || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runOnUiThread
+                if ((origin != null && page !== origin) ||
+                    !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) return@runOnUiThread
                 result.fold(
                     onSuccess = { file ->
                         if (file == null) toast(HostR.string.host_check_no_session_log)
@@ -171,11 +180,12 @@ internal class HeadUnitCheckController(
     }
 
     private fun openReport(palette: HostSettingsPalette, file: File, allowDownload: Boolean, uploader: DiagnosticReportUpload) {
-        val origin = page ?: return
+        val origin = page
         thread(name = "GeekPlay report attachment") {
             val attachment = runCatching { latestDiagnosticReportLog(file) }
             activity.runOnUiThread {
-                if (page !== origin || exportDialog?.isShowing == true || reportDialog?.isShowing == true ||
+                if ((origin != null && page !== origin) ||
+                    exportDialog?.isShowing == true || reportDialog?.isShowing == true ||
                     !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@runOnUiThread
                 if (attachment.isFailure) {
                     toast(HostR.string.host_check_export_failed)

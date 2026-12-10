@@ -194,9 +194,16 @@ class HostSettingsGroupCatalog(
     }
 
     private fun systemGroups(): List<HostSettingsGroup> = buildList {
-        add(group("head-unit-info", R.string.host_device_info, R.string.host_device_info_note,
-            context.getString(R.string.host_device_scope)) { pages.addHeadUnitCheckEntry(it) })
         add(group("startup", R.string.host_settings_startup, R.string.host_settings_group_startup_note) { pages.addStartup(it) })
+        if (pages.canEnableNotificationControls()) {
+            add(
+                group(
+                    "permissions",
+                    R.string.host_settings_group_permissions,
+                    R.string.host_settings_group_permissions_note,
+                ) { pages.addPermissionActions(it) },
+            )
+        }
         if (pages.protocolSectionPresent(HostProtocolSettingsSection.IDENTITY)) {
             add(group("identity", R.string.host_settings_group_identity, R.string.host_settings_group_identity_note, pages.selectedProtocolDisplayName()) { pages.addIdentity(it) })
         }

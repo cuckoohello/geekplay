@@ -880,6 +880,14 @@ internal class HostStore(
         )
     }
 
+    private fun exportSessionLog() {
+        val palette = com.geekplay.ui.geekplay.geekPlayHostPalette(
+            activity,
+            settings.draftProduct.host.appearance,
+        )
+        headUnitCheck.exportSessionLog(palette)
+    }
+
     private fun closeCheckPage() {
         if (headUnitSetup.isInitialized()) headUnitSetup.value.dismiss()
         headUnitCheck.closePage()
@@ -1190,6 +1198,7 @@ internal class HostStore(
     ) {
         when (command) {
             HostMaintenanceCommand.OpenHeadUnitCheck -> { openHeadUnitCheck(); return }
+            HostMaintenanceCommand.ExportSessionLog -> { exportSessionLog(); return }
             HostMaintenanceCommand.CheckAppUpdate -> { appUpdates?.check(updateLanguage()); return }
             HostMaintenanceCommand.DownloadAppUpdate -> { appUpdates?.download(); return }
             HostMaintenanceCommand.InstallAppUpdate -> {

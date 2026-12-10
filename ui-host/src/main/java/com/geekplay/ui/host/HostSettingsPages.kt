@@ -32,6 +32,7 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsChange
 import com.geekplay.vehicle.audio.NavigationAudioPolicy
 import com.geekplay.vehicle.input.VehicleInputCommand
+import kotlin.math.roundToInt
 
 enum class HostSettingsDynamicView {
     CONNECTION_STATUS,
@@ -461,6 +462,9 @@ class HostSettingsPages(
     private fun View.lockSettingControl() {
         setTag(R.id.host_settings_session_edit_lock, true)
         disableSettingControl()
+        if (this is HostSettingsSpinner) {
+            onLockedTap = { showSessionLockedToast() }
+        }
         if (getTag() != HostSettingsDynamicView.EXIT_APPLICATION) {
             (parent as? View)?.apply {
                 isEnabled = true
@@ -471,6 +475,9 @@ class HostSettingsPages(
     }
 
     private fun View.disableSettingControl() {
+        if (this is HostSettingsSpinner) {
+            onLockedTap = null
+        }
         isEnabled = false
         isClickable = false
         alpha = 0.55f
@@ -484,12 +491,24 @@ class HostSettingsPages(
     }
 
     private fun showSessionLockedToast() {
+        val display = context.resources.displayMetrics
+        val widthDp = display.widthPixels / display.density
+        val textSizeSp = (widthDp * 0.016f).coerceIn(16f, 20f)
+        val horizontalPaddingDp = (textSizeSp * 1.3f).roundToInt().coerceAtLeast(20)
+        val verticalPaddingDp = (textSizeSp * 0.8f).roundToInt().coerceAtLeast(12)
         val message = TextView(context).apply {
             text = context.getString(R.string.host_settings_session_locked_tap)
             setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(context.dp(20), context.dp(11), context.dp(20), context.dp(11))
-            background = hostRoundedBackground(context, 0xE62E332F.toInt(), 8)
+            textSize = textSizeSp
+            gravity = Gravity.CENTER
+            maxWidth = (display.widthPixels * 0.78f).roundToInt()
+            setPadding(
+                context.dp(horizontalPaddingDp),
+                context.dp(verticalPaddingDp),
+                context.dp(horizontalPaddingDp),
+                context.dp(verticalPaddingDp),
+            )
+            background = hostRoundedBackground(context, 0xE62E332F.toInt(), 10)
         }
         @Suppress("DEPRECATION")
         Toast(context).apply {
@@ -1155,18 +1174,6 @@ class HostSettingsPages(
             kotlin.math.abs(longitude), if (longitude < 0) "W" else "E")
     }
 
-    fun addHeadUnitCheckEntry(parent: LinearLayout) {
-        parent.addBlock(controls.section(context.getString(R.string.host_device_info)) {
-            addView(controls.settingRow(
-                context.getString(R.string.host_check_title),
-                controls.action(context.getString(R.string.host_check_action)) {
-                    commands.maintenance(HostMaintenanceCommand.OpenHeadUnitCheck)
-                }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
-                context.getString(R.string.host_check_settings_description),
-            ))
-        })
-    }
-
     fun addDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
         addProjectionQuality(parent)
         addFullscreen(parent)
@@ -1431,7 +1438,39 @@ class HostSettingsPages(
                 isEnabled = state().microphone.enabled || state().microphone.running
             }, row(top = 12))
             addView(controls.microphoneMeter(state().microphone).apply { tag = HostSettingsDynamicView.MICROPHONE_METER }, row(top = 10))
+            if (state().canEnableMicrophone) {
+                addView(
+                    controls.settingRow(
+                        context.getString(R.string.host_settings_enable_microphone),
+                        controls.action(context.getString(R.string.host_settings_enable)) {
+                            commands.maintenance(HostMaintenanceCommand.EnableMicrophone)
+                        }.apply { if (connectionSelectionLocked()) lockSettingControl() },
+                        context.getString(R.string.host_settings_enable_microphone_description),
+                    ),
+                    row(top = 10),
+                )
+            }
         })
+    }
+
+    internal fun canEnableNotificationControls(): Boolean =
+        state().canEnableNotificationControls
+
+    fun addPermissionActions(parent: LinearLayout) {
+        if (!state().canEnableNotificationControls) return
+        parent.addBlock(
+            controls.section(context.getString(R.string.host_settings_projection_permissions)) {
+                addView(
+                    controls.settingRow(
+                        context.getString(R.string.host_settings_enable_notification_controls),
+                        controls.action(context.getString(R.string.host_settings_enable)) {
+                            commands.maintenance(HostMaintenanceCommand.EnableNotificationControls)
+                        }.apply { if (connectionSelectionLocked()) lockSettingControl() },
+                        context.getString(R.string.host_settings_enable_notification_controls_description),
+                    ),
+                )
+            },
+        )
     }
 
     internal fun addAudioChannelMapping(parent: LinearLayout) {
@@ -1568,22 +1607,28 @@ class HostSettingsPages(
                     }.apply { tag = HostSettingsDynamicView.DEBUG_LOGS },
                     row(top = 12),
                 )
+            },
+        )
+        parent.addBlock(
+            controls.section(context.getString(R.string.host_settings_diagnostics_tools)) {
                 addView(
-                    controls.action(
-                        context.getString(R.string.host_settings_open_bluetooth),
-                    ) { commands.maintenance(HostMaintenanceCommand.OpenBluetoothSettings) },
-                    row(top = 10),
+                    controls.settingRow(
+                        context.getString(R.string.host_check_title),
+                        controls.action(context.getString(R.string.host_check_action)) {
+                            commands.maintenance(HostMaintenanceCommand.OpenHeadUnitCheck)
+                        }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
+                        context.getString(R.string.host_check_settings_description),
+                    ),
                 )
-                if (state().canEnableMicrophone) {
-                    addView(controls.action(context.getString(R.string.host_settings_enable_microphone)) {
-                        commands.maintenance(HostMaintenanceCommand.EnableMicrophone)
-                    }.apply { if (connectionSelectionLocked()) lockSettingControl() }, row(top = 10))
-                }
-                if (state().canEnableNotificationControls) {
-                    addView(controls.action(context.getString(R.string.host_settings_enable_notification_controls)) {
-                        commands.maintenance(HostMaintenanceCommand.EnableNotificationControls)
-                    }.apply { if (connectionSelectionLocked()) lockSettingControl() }, row(top = 10))
-                }
+                addView(
+                    controls.settingRow(
+                        context.getString(R.string.host_check_export),
+                        controls.action(context.getString(R.string.host_settings_export)) {
+                            commands.maintenance(HostMaintenanceCommand.ExportSessionLog)
+                        }.apply { tag = HostSettingsDynamicView.READ_ONLY_INFORMATION },
+                        context.getString(R.string.host_check_export_settings_description),
+                    ),
+                )
             },
         )
         addProtocolContribution(HostProtocolSettingsSection.DIAGNOSTICS, parent)

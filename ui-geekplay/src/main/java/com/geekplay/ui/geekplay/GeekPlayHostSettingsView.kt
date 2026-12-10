@@ -2,7 +2,6 @@ package com.geekplay.ui.geekplay
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
@@ -19,7 +18,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.geekplay.ui.host.HostCommandCallbacks
-import com.geekplay.ui.host.HostConnectionCommand
 import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostLayoutSpec
 import com.geekplay.ui.host.HostSafeAreaEditorUiState
@@ -493,7 +491,6 @@ class GeekPlayHostSettingsView(
             ) {
                 group.render(this)
                 pages.enforceTransientEditLock(this)
-                addConnectionEditNotice()
             }
             addView(content)
         }
@@ -966,125 +963,12 @@ class GeekPlayHostSettingsView(
             ) {
                 currentGroups().forEach { it.render(this) }
                 pages.enforceTransientEditLock(this)
-                addConnectionEditNotice()
             }
             addView(content)
         }.also {
             workspace = it
             displayedDestination = ScrollDestination(selectedCategory)
         }
-
-    private fun LinearLayout.addConnectionEditNotice() {
-        val connection = state.connection
-        val locked = connection.disconnectEnabled ||
-            connection.phase in setOf(
-                HostConnectionPhase.CONNECTING,
-                HostConnectionPhase.STOPPING,
-                HostConnectionPhase.CONNECTED,
-            )
-        if (!locked) return
-        fun hasLockedControl(root: View): Boolean =
-            (root.getTag(R.id.host_settings_session_edit_lock) == true &&
-                !root.isEnabled &&
-                (root is android.widget.CompoundButton ||
-                    root is android.widget.Spinner ||
-                    root is android.widget.EditText ||
-                    root is android.widget.SeekBar ||
-                    root is Button)) ||
-                (root is ViewGroup &&
-                    (0 until root.childCount).any { hasLockedControl(root.getChildAt(it)) })
-        if (!hasLockedControl(this)) return
-        val warning = palette.warning
-        val fill = Color.argb(
-            0x1F,
-            Color.red(warning),
-            Color.green(warning),
-            Color.blue(warning),
-        )
-        val outline = Color.argb(
-            0x66,
-            Color.red(warning),
-            Color.green(warning),
-            Color.blue(warning),
-        )
-        val icon = ImageView(context).apply {
-            setImageResource(R.drawable.ic_host_lock)
-            imageTintList = ColorStateList.valueOf(warning)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val copy = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(
-                controls.text(
-                    context.getString(R.string.host_settings_session_locked_title),
-                    controls.metrics.titleSizeSp,
-                    palette.primaryText,
-                    bold = true,
-                ),
-            )
-            addView(
-                controls.text(
-                    context.getString(R.string.host_settings_session_locked_body),
-                    controls.metrics.noteSizeSp,
-                    palette.secondaryText,
-                ),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = context.dp(4) },
-            )
-        }
-        val disconnect = Button(context).apply {
-            text = context.getString(R.string.host_settings_disconnect)
-            setTextColor(palette.danger)
-            textSize = 15f
-            isAllCaps = false
-            letterSpacing = 0f
-            minWidth = 0
-            minHeight = context.dp(44)
-            setPadding(context.dp(16), 0, context.dp(16), 0)
-            stateListAnimator = null
-            background = hostSettingsStateBackground(
-                context,
-                Color.TRANSPARENT,
-                palette.accentSurface,
-                palette.danger,
-                8,
-            )
-            setOnClickListener {
-                commands.connection(HostConnectionCommand.Disconnect)
-            }
-        }
-        val card = LinearLayout(context).apply {
-            id = R.id.host_settings_session_lock_notice
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
-            background = hostSettingsStateBackground(context, fill, fill, outline, 10)
-            addView(
-                icon,
-                LinearLayout.LayoutParams(context.dp(24), context.dp(24)).apply {
-                    marginEnd = context.dp(12)
-                },
-            )
-            addView(copy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(
-                disconnect,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { marginStart = context.dp(16) },
-            )
-        }
-        addView(
-            card,
-            0,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = context.dp(8) },
-        )
-    }
 
     private fun captureScrollPositions() {
         (groupList?.getChildAt(0) as? ScrollView)?.let {

@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], application = android.app.Application::class)
 class HeadUnitInformationUiTest {
     @Test fun headUnitSettingsLinkToTheSharedReadOnlyCheckWithoutCopyOrHevcProbe() = withSettings { view, initial, events ->
-        open(view, "SYSTEM", "head-unit-info")
+        open(view, "SYSTEM", "local-tools")
         val button = view.view.descendants().filterIsInstance<Button>().single { it.text.toString() == "检查车机" }
         assertTrue(button.performClick())
         assertEquals(listOf(HostMaintenanceCommand.OpenHeadUnitCheck), events.filterIsInstance<HostMaintenanceCommand>())
@@ -32,11 +32,61 @@ class HeadUnitInformationUiTest {
         assertTrue(view.view.findViewWithTag<View>(HostSettingsDynamicView.READ_ONLY_INFORMATION).isEnabled)
     }
 
-    @Test fun localToolsKeepDebugControlsWithoutAnotherExport() = withSettings { view, _, _ ->
+    @Test fun diagnosticsOfferHeadUnitCheckAndSessionLogExport() = withSettings { view, _, events ->
         open(view, "SYSTEM", "local-tools")
         assertNotNull(view.view.findViewWithTag<View>(HostSettingsDynamicView.MEDIA_METRICS))
         assertNotNull(view.view.findViewWithTag<View>(HostSettingsDynamicView.DEBUG_LOGS))
-        assertFalse(view.view.texts().any { it.startsWith("导出诊断") || it.startsWith("导出会话日志") })
+        assertFalse(view.view.texts().any { it == "打开蓝牙设置" || it == "为投屏启用麦克风" })
+        assertTrue(view.view.texts().contains("导出会话日志"))
+        val export = view.view.descendants().filterIsInstance<Button>().single { it.text.toString() == "导出" }
+        assertTrue(export.performClick())
+        assertEquals(
+            listOf(HostMaintenanceCommand.ExportSessionLog),
+            events.filterIsInstance<HostMaintenanceCommand>(),
+        )
+    }
+
+    @Test fun missingNotificationPermissionAppearsUnderSystemPermissions() = withSettings(
+        configure = { it.copy(canEnableNotificationControls = true) },
+    ) { view, initial, events ->
+        open(view, "SYSTEM", "permissions")
+        assertTrue(view.view.texts().contains("启用投屏通知栏控制"))
+        val enable = view.view.descendants().filterIsInstance<Button>().single { it.text.toString() == "启用" }
+        assertTrue(enable.performClick())
+        assertEquals(
+            listOf(HostMaintenanceCommand.EnableNotificationControls),
+            events.filterIsInstance<HostMaintenanceCommand>(),
+        )
+        view.render(initial.copy(connection = initial.connection.copy(
+            phase = HostConnectionPhase.CONNECTED,
+            disconnectEnabled = true,
+        )))
+        layout(view.view)
+        assertFalse(
+            view.view.descendants().filterIsInstance<Button>()
+                .single { it.text.toString() == "启用" }
+                .isEnabled,
+        )
+    }
+
+    @Test fun microphonePermissionLivesUnderSoundAndLocksDuringConnection() = withSettings(
+        configure = { it.copy(canEnableMicrophone = true) },
+    ) { view, initial, _ ->
+        open(view, "SOUND", "microphone")
+        assertTrue(view.view.texts().contains("为投屏启用麦克风"))
+        val enable = view.view.descendants().filterIsInstance<Button>().single { it.text.toString() == "启用" }
+        assertTrue(enable.isEnabled)
+
+        view.render(initial.copy(connection = initial.connection.copy(
+            phase = HostConnectionPhase.CONNECTED,
+            disconnectEnabled = true,
+        )))
+        layout(view.view)
+        assertFalse(
+            view.view.descendants().filterIsInstance<Button>()
+                .single { it.text.toString() == "启用" }
+                .isEnabled,
+        )
     }
 
     @Test fun locationDetailsRefreshInPlaceAndDoNotConfuseEnabledWithShared() = withSettings { view, initial, events ->
@@ -53,7 +103,7 @@ class HeadUnitInformationUiTest {
         view.render(located.copy(location = located.location.copy(sharing = HostLocationSharingStatus.PROVIDING)))
         assertSame(detail, view.view.findViewById<View>(com.geekplay.ui.host.R.id.host_settings_detail_pane))
         assertTrue(view.view.texts().contains("正在提供位置"))
-        open(view, "SYSTEM", "head-unit-info")
+        open(view, "SYSTEM", "local-tools")
         assertEquals(HostSettingsCommand.ObserveLocationPage(false), events.filterIsInstance<HostSettingsCommand.ObserveLocationPage>().last())
     }
 
@@ -77,17 +127,22 @@ class HeadUnitInformationUiTest {
         assertFalse(view.view.texts().any { it.contains("121.123456") })
     }
 
-    private fun withSettings(block: (HostSettingsView, HostSettingsUiState, MutableList<HostUiCommand>) -> Unit) {
+    private fun withSettings(
+        configure: (HostSettingsUiState) -> HostSettingsUiState = { it },
+        block: (HostSettingsView, HostSettingsUiState, MutableList<HostUiCommand>) -> Unit,
+    ) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val context = activity.get().createConfigurationContext(Configuration(activity.get().resources.configuration).apply {
             densityDpi = 160; screenWidthDp = 1920; screenHeightDp = 720
             orientation = Configuration.ORIENTATION_LANDSCAPE; setLocale(Locale.SIMPLIFIED_CHINESE)
         })
         context.resources.displayMetrics.widthPixels = 1920; context.resources.displayMetrics.heightPixels = 720
-        val state = HostSettingsUiState(productIdentity = com.geekplay.configuration.ProductIdentity("GeekPlay", "geekplay"),
+        val state = configure(HostSettingsUiState(
+            productIdentity = com.geekplay.configuration.ProductIdentity("GeekPlay", "geekplay"),
             draft = testProductSettings(host = HostSettings(appearance = HostAppearance.DARK)),
             availableHotspotModes = emptyList(), hotspotSummary = "", manualHotspotError = null,
-            appVersionName = "test", canExitApplication = true)
+            appVersionName = "test", canExitApplication = true,
+        ))
         val events = mutableListOf<HostUiCommand>()
         val view = GeekPlayHostUi.createSettingsView(context, state,
             commands = HostCommandCallbacks(settings = events::add, connection = events::add, vehicle = events::add,

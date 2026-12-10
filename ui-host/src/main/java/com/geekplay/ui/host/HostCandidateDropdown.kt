@@ -6,11 +6,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.CheckedTextView
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.core.graphics.drawable.DrawableCompat
@@ -26,6 +31,7 @@ fun hostCandidateDropdown(
     tag = HOST_CANDIDATE_DROPDOWN_TAG
     contentDescription = context.getString(R.string.host_ui_choose_wireless_device)
     isFocusable = true
+    applyHostDropdownPopup(context, palette)
     bindHostCandidateDropdown(
         palette = palette,
         candidates = candidates,
@@ -33,6 +39,19 @@ fun hostCandidateDropdown(
         selectionEnabled = selectionEnabled,
         onSelected = onSelected,
     )
+}
+
+internal fun Spinner.applyHostDropdownPopup(
+    context: Context,
+    palette: HostSettingsPalette,
+) {
+    setPopupBackgroundDrawable(hostRoundedBackground(
+        context = context,
+        color = palette.surfaceElevated,
+        radiusDp = 12,
+        strokeColor = palette.outline,
+    ))
+    dropDownVerticalOffset = context.dp(4)
 }
 
 fun Spinner.bindHostCandidateDropdown(
@@ -84,6 +103,7 @@ fun Spinner.bindHostCandidateDropdown(
             parent: ViewGroup,
         ): View = style(
             super.getView(position, convertView, parent),
+            position = position,
             selectedView = true,
         )
 
@@ -93,17 +113,27 @@ fun Spinner.bindHostCandidateDropdown(
             parent: ViewGroup,
         ): View = style(
             super.getDropDownView(position, convertView, parent),
+            position = position,
             selectedView = false,
         )
 
-        private fun style(view: View, selectedView: Boolean): View = view.apply {
+        private fun style(
+            view: View,
+            position: Int,
+            selectedView: Boolean,
+        ): View = view.apply {
+            val selected = !selectedView && position == selectedIndex
             (this as? TextView)?.apply {
-                setTextColor(palette.primaryText)
+                setTextColor(if (selected) palette.accentSurfaceText else palette.primaryText)
                 val compactLandscape =
                     context.resources.configuration.orientation ==
                         android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
                         context.resources.configuration.screenHeightDp <= 440
                 textSize = if (compactLandscape) 13f else 15f
+                typeface = Typeface.create(
+                    "sans-serif",
+                    if (selected) Typeface.BOLD else Typeface.NORMAL,
+                )
                 setPadding(
                     context.dp(if (compactLandscape) 10 else 16),
                     0,
@@ -120,10 +150,27 @@ fun Spinner.bindHostCandidateDropdown(
                 if (compactLandscape) {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
+                gravity = Gravity.CENTER_VERTICAL
             }
-            setBackgroundColor(
-                if (selectedView) Color.TRANSPARENT else palette.surfaceElevated,
-            )
+            if (!selectedView) {
+                val height = context.dp(48)
+                minimumHeight = height
+                layoutParams = AbsListView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    height,
+                )
+            }
+            setBackgroundColor(when {
+                selectedView -> Color.TRANSPARENT
+                selected -> palette.accentSurface
+                else -> palette.surfaceElevated
+            })
+            if (this is CheckedTextView) {
+                isChecked = selected
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    setCheckMarkTintList(ColorStateList.valueOf(palette.accentSurfaceText))
+                }
+            }
         }
     }
     setSelection(selectedIndex, false)
