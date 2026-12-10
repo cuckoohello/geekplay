@@ -254,10 +254,24 @@ internal class UsageJournal(path: File, private val device: () -> UsageDevice) {
     fun recordActivity(today: LocalDate) {
         if (today < EARLIEST_USAGE_DAY) return
         val state = load()
-        if (state.days.any { it.day.date == today }) return
+        val currentDevice = device()
+        val existing = state.days.firstOrNull { it.day.date == today }
+        if (existing != null) {
+            if (existing.day.device == currentDevice) return
+            save(state.copy(
+                days = state.days.map {
+                    if (it.day.date == today) {
+                        it.copy(day = it.day.copy(device = currentDevice), pending = true)
+                    } else {
+                        it
+                    }
+                },
+            ))
+            return
+        }
         save(state.copy(
             installId = state.installId ?: UUID.randomUUID().toString(),
-            days = (state.days + Entry(UsageDay(today, device(), emptySet()), pending = true))
+            days = (state.days + Entry(UsageDay(today, currentDevice, emptySet()), pending = true))
                 .sortedBy { it.day.date }.takeLast(7),
         ))
     }

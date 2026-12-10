@@ -128,6 +128,28 @@ class UsageStatisticsTest {
     }
 
     @Test
+    fun sameDayVersionChangeRefreshesTheSnapshotAndUploadsAgain() {
+        val rig = Rig()
+        rig.online = true
+        val driver = rig.statistics()
+        driver.setEnabled(true)
+        driver.onForeground()
+        driver.onConnectionAttempt("carplay", ConnectionMethodKind.USB, user, usbMode)
+        assertEquals(2, rig.uploads.size)
+
+        rig.versionCode = 2010
+        driver.onForeground()
+        assertEquals(3, rig.uploads.size)
+        val day = rig.uploads.last().days.single()
+        assertEquals(2010, day.device.versionCode)
+        assertEquals(setOf(UsageProtocol.CARPLAY), day.protocols)
+        assertEquals(1, day.connections.single().attempts)
+
+        driver.onForeground()
+        assertEquals(3, rig.uploads.size)
+    }
+
+    @Test
     fun firstOpenReportsTodayAndKeepsTheInstallationIdAcrossRestart() {
         val rig = Rig()
         rig.online = true
@@ -314,6 +336,7 @@ class UsageStatisticsTest {
         var accept = true
         var onUpload: (() -> Unit)? = null
         var callback: (() -> Unit)? = null
+        var versionCode = 2004
         val uploads = mutableListOf<UsageBatch>()
 
         fun opportunity() {
@@ -323,7 +346,7 @@ class UsageStatisticsTest {
 
         fun statistics(worker: Executor = Executor(Runnable::run), configured: Boolean = true) = UsageStatistics(
             journal = UsageJournal(path) {
-                UsageDevice(2004, 22, "geely.e01.ge13.gkui", "NEUSOFT", "NEUSOFT", "E01", "GE13QJ", null, 1920, 720, 160)
+                UsageDevice(versionCode, 22, "geely.e01.ge13.gkui", "NEUSOFT", "NEUSOFT", "E01", "GE13QJ", null, 1920, 720, 160)
             },
             today = { date },
             worker = worker,
