@@ -51,6 +51,12 @@ class GeelyVoiceInputSourceTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         assertTrue(source in sources)
+        assertTrue(
+            "voice receiver must be registered as ordered to observe OEM aborts",
+            shadowOf(context as android.app.Application).registeredReceivers
+                .filter { it.intentFilter.hasAction(GeelyVoiceInputSource.ACTION_RVOICEASSIST) }
+                .any { it.scheduler != null },
+        )
         assertEquals(listOf(VehicleInput.VoiceAssistant), received)
         assertEquals(0, downstream.received)
     }

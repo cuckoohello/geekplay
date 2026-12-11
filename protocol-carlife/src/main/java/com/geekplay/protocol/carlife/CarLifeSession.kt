@@ -1291,10 +1291,15 @@ internal class DefaultCarLifeSession(
     )
 
     private fun sendHardKey(keyCode: Int): Boolean {
-        if (!isProtocolActive()) return false
-        return presentationDispatcher.dispatch {
+        if (!isProtocolActive()) {
+            trace("[INPUT] hard_key=$keyCode sent=false reason=inactive")
+            return false
+        }
+        val sent = presentationDispatcher.dispatch {
             if (isProtocolActive()) media.sendHardKey(keyCode)
         }
+        trace("[INPUT] hard_key=$keyCode sent=$sent")
+        return sent
     }
 
     private fun isActive(presentation: DefaultCarLifePresentation): Boolean =

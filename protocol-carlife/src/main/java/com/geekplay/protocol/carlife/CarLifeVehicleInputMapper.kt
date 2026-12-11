@@ -20,8 +20,10 @@ internal class CarLifeVehicleInputMapper(
             VehicleInput.MediaPlayPause ->
                 toggleMedia()
             VehicleInput.VoiceAssistant ->
-                sendHardKey(CarLifeHardKeyCode.VOICE_START) &&
-                    sendHardKey(CarLifeHardKeyCode.VOICE_STOP)
+                // One-shot voice activation has no release event. CarPlay sends a single Siri
+                // request; sending VOICE_STOP immediately after VOICE_START cancels the phone's
+                // recognition before the user can speak.
+                sendHardKey(CarLifeHardKeyCode.VOICE_START)
             is VehicleInput.VoiceButton ->
                 sendHardKey(
                     if (input.phase == VehicleButtonPhase.PRESSED) {

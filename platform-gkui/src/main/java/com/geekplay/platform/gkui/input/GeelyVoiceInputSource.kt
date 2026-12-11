@@ -4,8 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
-import androidx.core.content.ContextCompat
 import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.VehicleInputSink
 import com.geekplay.vehicle.input.VehicleInputSource
@@ -51,18 +53,34 @@ class GeelyVoiceInputSource(
             addCategory(Intent.CATEGORY_DEFAULT)
         }
         return try {
-            ContextCompat.registerReceiver(
-                applicationContext,
-                receiver,
-                filter,
-                ContextCompat.RECEIVER_EXPORTED,
-            )
+            registerOrderedReceiver(filter)
             registered = true
             true
         } catch (error: RuntimeException) {
             this.sink = null
             report("Geely voice receiver registration failed: ${error.javaClass.simpleName}")
             false
+        }
+    }
+
+    /**
+     * The OEM sends an ordered broadcast and expects the accepted consumer to abort it. A
+     * non-ordered registration reports [BroadcastReceiver.isOrderedBroadcast] as false, which
+     * would make [GeelyVoiceInputRouting.shouldRoute] reject every steering-wheel event.
+     */
+    private fun registerOrderedReceiver(filter: IntentFilter) {
+        val scheduler = Handler(Looper.getMainLooper())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            applicationContext.registerReceiver(
+                receiver,
+                filter,
+                null,
+                scheduler,
+                Context.RECEIVER_EXPORTED,
+            )
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            applicationContext.registerReceiver(receiver, filter, null, scheduler)
         }
     }
 

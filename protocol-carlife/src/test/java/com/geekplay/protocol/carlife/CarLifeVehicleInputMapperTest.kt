@@ -34,7 +34,6 @@ class CarLifeVehicleInputMapperTest {
                 CarLifeHardKeyCode.MEDIA_STOP,
                 CarLifeHardKeyCode.MEDIA_START,
                 CarLifeHardKeyCode.VOICE_START,
-                CarLifeHardKeyCode.VOICE_STOP,
                 CarLifeHardKeyCode.VOICE_START,
                 CarLifeHardKeyCode.VOICE_STOP,
             ),
