@@ -27,7 +27,8 @@ class GenerateHeadUnitProfilesTaskTest {
         val schema = HeadUnitProfileSchemaParser.parse(json)
         assertEquals(false, schema.models.single().facts.video?.hevcEnabledByDefault)
         val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", schema)
-        assertTrue("HeadUnitVideoProfile(hevcEnabledByDefault = false)" in generated)
+        assertTrue("HeadUnitVideoProfile(" in generated)
+        assertTrue("hevcEnabledByDefault = false" in generated)
         assertEquals(null, HeadUnitProfileSchemaParser.parse(VALID_SCHEMA).models.single().facts.video)
         for (invalid in listOf("{}", "{\"hevcEnabledByDefault\": \"false\"}", "{\"hevcEnabledByDefault\": null}")) {
             assertThrows(GradleException::class.java) {
@@ -98,7 +99,7 @@ class GenerateHeadUnitProfilesTaskTest {
             schema = schema,
         )
 
-        assertEquals(7, schema.schemaVersion)
+        assertEquals(8, schema.schemaVersion)
         assertEquals("maker", schema.manufacturers.single().id)
         assertTrue(generated.contains("internal object GeneratedProfiles"))
         assertTrue(generated.contains("HeadUnitProfileId(\"maker.model.firmware\")"))
@@ -159,8 +160,8 @@ class GenerateHeadUnitProfilesTaskTest {
         assertThrows(GradleException::class.java) {
             HeadUnitProfileSchemaParser.parse(
                 VALID_SCHEMA.replace(
-                    "\"schemaVersion\": 7,",
-                    "\"schemaVersion\": 7, \"unexpectedAlias\": true,",
+                    "\"schemaVersion\": 8,",
+                    "\"schemaVersion\": 8, \"unexpectedAlias\": true,",
                 ),
             )
         }

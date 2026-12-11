@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.14",
+      "releaseNotes": {
+        "en": "- Smaller download and faster installation on older head units.\n- Simpler wireless CarLife setup: GeekPlay always uses the head-unit hotspot and shows its name and password on the connection screen.\n- Video quality uses five fixed tiers (Native, Clear, Balanced, Smooth, Fast) without percentages; CarPlay and CarLife are configured separately.\n- The smoothness test is now one in-projection panel for both protocols, can be stopped at any time, and no longer reports a false failure when the screen changes little.\n- Switching protocols releases CarPlay's retained network first, so CarLife wireless no longer reports \"Wi-Fi P2P is busy\".\n- Fixed the steering-wheel voice key occasionally not starting voice; CarLife voice no longer stops right after it starts.\n- The failure screen now offers Disconnect so you can switch protocols quickly, and group headers are clearer on narrow settings screens.",
+        "zh-CN": "- 安装包更小，老车机安装 GeekPlay 更快。\n- CarLife 无线热点连接更简单：统一使用车机热点，连接页直接显示热点名称和密码，手机照着连即可。\n- 视频画质改为五档固定比例（原生、清晰、均衡、流畅、极速），不再显示百分比；CarPlay 和 CarLife 可分别设置。\n- CarPlay 和 CarLife 的「优化流畅度」使用同一个投屏内面板，测试中可随时停止，结果可一键应用或保留；画面变化较少时不会再误报失败。\n- 切换协议时会先释放 CarPlay 保留的网络，CarLife 无线直连不再报「Wi-Fi P2P is busy」。\n- 修复方控语音键偶尔无法唤起语音的问题；CarLife 语音不会刚启动就结束。\n- 连接失败页面可以直接断开连接，方便换协议重连；窄屏设置页的分组标题更清楚。"
+      }
+    },
+    {
       "versionName": "0.9.13",
       "releaseNotes": {
         "en": "- Settings are now organized per protocol: CarPlay and CarLife each have their own display, driving and audio pages, while Connection focuses on enabling, transport and auto-connect. Turning a protocol off hides its other submenus.\n- CarPlay and CarLife can choose video resolution and target frame rate independently: Native 100%, Clear 80%, Balanced 60%, Smooth 40% or Fast 30%.\n- The CarPlay smoothness test now also considers resolution. CarLife shows the same one-time smoothness tip and can search resolution and frame rate to find a steadier setting.\n- Removed legacy CarPlay calibration controls (receiver manufacturer/model, physical size and projection area); these now use vehicle defaults.\n- CarLife wireless video no longer disconnects when the receive queue fills; stale frames are dropped and a keyframe is requested.\n- On Android 5.1, MediaCodec input/output buffers are reused, reducing per-frame overhead on E01.",
