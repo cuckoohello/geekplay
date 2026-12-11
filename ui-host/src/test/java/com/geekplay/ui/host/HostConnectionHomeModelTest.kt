@@ -644,6 +644,23 @@ class HostConnectionHomeModelTest {
     }
 
     @Test
+    fun failedAttemptWithoutAnActiveSessionStillOffersDisconnect() {
+        val model = requireNotNull(resolve(
+            state(
+                retryAvailable = true,
+                connection = HostConnectionUiState(
+                    phase = HostConnectionPhase.FAILED,
+                    connectEnabled = true,
+                    disconnectEnabled = false,
+                ),
+            ),
+        ))
+
+        assertEquals(HostConnectionPrimaryAction.RETRY, model.primaryAction)
+        assertTrue(model.showDisconnect)
+    }
+
+    @Test
     fun usbSummaryReflectsOnlyTheSelectedProtocolPolicy() {
         val capabilities = listOf(
             testHostConnectionCapability(

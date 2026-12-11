@@ -170,7 +170,7 @@ class HostConnectingStageTest {
     }
 
     @Test
-    fun aNetworkTimeoutOffersGuidanceAndOneDiagnosticActionWithOrWithoutDisconnect() {
+    fun aNetworkTimeoutOffersGuidanceDiagnosticsAndDisconnect() {
         var retries = 0
         var checks = 0
         val waiting = HostConnectionHomeUi(
@@ -194,7 +194,7 @@ class HostConnectingStageTest {
             assertEquals(stageLabelTexts(), stageLabels(waiting.view))
             assertEquals("rendering a timeout does not open diagnostics", index, checks)
             val actions = waiting.view.descendants().filter { it.effectivelyVisible() && it.isClickable }.toList()
-            assertEquals(disconnectEnabled, actions.any { it.contentDescription == context.getString(R.string.host_settings_disconnect) })
+            assertTrue(actions.any { it.contentDescription == context.getString(R.string.host_settings_disconnect) })
             actions.single { it.contentDescription == context.getString(R.string.host_ui_retry_connection) }.performClick()
             val check = diagnosticActions(waiting.view).single()
             assertTrue(check.contentDescription == context.getString(R.string.host_check_view_diagnostics) ||

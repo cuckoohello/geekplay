@@ -281,7 +281,8 @@ object HostConnectionHomeResolver {
                 } else {
                     usbDisabledDescription
                 },
-            showDisconnect = state.connection.disconnectEnabled,
+            showDisconnect = state.connection.disconnectEnabled ||
+                state.connection.phase == HostConnectionPhase.FAILED,
             needsAttention =
                 state.connection.phase == HostConnectionPhase.FAILED ||
                     state.connection.problem != null ||

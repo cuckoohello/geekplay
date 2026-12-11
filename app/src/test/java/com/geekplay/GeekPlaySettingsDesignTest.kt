@@ -231,6 +231,30 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
+    fun compactSettingsShowGroupHeadersForEveryCategory() = withSettings(
+        width = 720,
+        height = 1280,
+        orientation = Configuration.ORIENTATION_PORTRAIT,
+    ) { _, view, _ ->
+        val expected = linkedMapOf(
+            "CONNECTION" to listOf("CarPlay", "CarLife", "连接状态"),
+            "DRIVING" to listOf("方向盘按键", "返回方式", "位置共享"),
+            "DISPLAY" to listOf("外观与显示区域", "CarPlay", "CarLife"),
+            "SOUND" to listOf("播放与混音", "音频通道", "麦克风"),
+            "SYSTEM" to listOf("开机启动", "语言与地区", "诊断"),
+        )
+        for ((category, titles) in expected) {
+            view.view.findViewWithTag<View>(category).performClick()
+            view.view.layoutAt(DisplaySize(720, 1280))
+            val workspace = view.view.findViewById<View>(HostR.id.host_settings_workspace)
+            val texts = workspace.texts()
+            for (title in titles) {
+                assertTrue("$category is missing group header $title", texts.contains(title))
+            }
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun keyboardHeightChangesKeepTheFocusedEditorAndItsDraftInPlace() = withSettings { context, view, _ ->
         view.open("DISPLAY", "display-carplay")
@@ -399,7 +423,12 @@ class GeekPlaySettingsDesignTest {
         view.open("DRIVING", "hud")
         assertEquals(context.getString(HostR.string.host_settings_scope_vehicle), view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
         view.open("DISPLAY", "display-carplay")
-        assertEquals("CarPlay", view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
+        assertNull(view.view.findViewById<TextView>(HostR.id.host_settings_scope))
+        assertTrue(
+            view.view.findViewById<View>(HostR.id.host_settings_detail_pane)
+                .texts()
+                .contains("CarPlay"),
+        )
     }
 
     @Test
@@ -527,23 +556,30 @@ class GeekPlaySettingsDesignTest {
 
     private fun withSettings(
         densityDpi: Int = 160,
+        width: Int = 1920,
+        height: Int = 720,
+        orientation: Int = Configuration.ORIENTATION_LANDSCAPE,
         state: (Context) -> HostSettingsUiState = ::state,
         block: (Context, HostSettingsView, MutableList<HostUiCommand>) -> Unit,
     ) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val config = Configuration(activity.get().resources.configuration).apply {
-            this.densityDpi = densityDpi; screenWidthDp = 1920 * 160 / densityDpi; screenHeightDp = 720 * 160 / densityDpi; orientation = Configuration.ORIENTATION_LANDSCAPE
+            this.densityDpi = densityDpi
+            screenWidthDp = width * 160 / densityDpi
+            screenHeightDp = height * 160 / densityDpi
+            this.orientation = orientation
             setLocale(Locale.SIMPLIFIED_CHINESE)
         }
         val context = activity.get().createConfigurationContext(config).also {
-            it.resources.displayMetrics.widthPixels = 1920; it.resources.displayMetrics.heightPixels = 720
+            it.resources.displayMetrics.widthPixels = width
+            it.resources.displayMetrics.heightPixels = height
         }
         val commands = mutableListOf<HostUiCommand>()
         val view = GeekPlayHostUi.createSettingsView(context, state(context), commands = HostCommandCallbacks(
             settings = commands::add, connection = commands::add, protocol = commands::add, vehicle = commands::add, maintenance = commands::add,
         ))
         activity.get().setContentView(view.view)
-        view.view.layoutAt(size)
+        view.view.layoutAt(DisplaySize(width, height))
         try { block(context, view, commands) } finally { view.close(); activity.pause().stop().destroy() }
     }
 

@@ -525,7 +525,7 @@ class GeekPlayHostSettingsView(
                     gravity = Gravity.CENTER_VERTICAL
                     addView(controls.text(selected.title, maxOf(22f, 38f * controls.metrics.scale), palette.primaryText, bold = true),
                         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    selected.scopeLabel?.let { scope ->
+                    selected.scopeLabel?.takeIf { it != selected.title }?.let { scope ->
                         addView(controls.text(scope, controls.metrics.noteSizeSp, palette.secondaryText).apply {
                             id = R.id.host_settings_scope
                             maxWidth = context.dp((layoutSpec.detailPaneWidthDp * 0.48f).toInt())
@@ -928,13 +928,75 @@ class GeekPlayHostSettingsView(
                 spec = layoutSpec,
                 controls = controls,
             ) {
-                currentGroups().forEach { it.render(this) }
+                currentGroups().forEach { group ->
+                    addView(
+                        LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(buildWorkspaceGroupHeader(group))
+                            group.render(this)
+                        },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                }
                 pages.enforceTransientEditLock(this)
             }
             addView(content)
         }.also {
             workspace = it
             displayedDestination = ScrollDestination(selectedCategory)
+        }
+
+    /**
+     * The two-pane and compact layouts have no group list, so the former list column becomes an
+     * in-content group header before each group's sections.
+     */
+    private fun buildWorkspaceGroupHeader(group: HostSettingsGroup): View =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, context.dp(10), 0, context.dp(2))
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(
+                        controls.text(
+                            group.title,
+                            maxOf(20f, 30f * controls.metrics.scale),
+                            palette.primaryText,
+                            bold = true,
+                        ),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                    )
+                    group.scopeLabel
+                        ?.takeIf { it.isNotBlank() && it != group.title }
+                        ?.let { scope ->
+                        addView(
+                            controls.text(
+                                scope,
+                                controls.metrics.noteSizeSp,
+                                palette.secondaryText,
+                            ).apply {
+                                maxLines = 2
+                                gravity = Gravity.END
+                            },
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ).apply { marginStart = context.dp(12) },
+                        )
+                    }
+                },
+            )
+            group.note?.takeIf { it.isNotBlank() }?.let { note ->
+                addView(
+                    controls.text(note, controls.metrics.noteSizeSp, palette.secondaryText).apply {
+                        setPadding(0, context.dp(2), 0, context.dp(4))
+                    },
+                )
+            }
         }
 
     private fun captureScrollPositions() {
