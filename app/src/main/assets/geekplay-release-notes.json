@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.13",
+      "releaseNotes": {
+        "en": "- Settings are now organized per protocol: CarPlay and CarLife each have their own display, driving and audio pages, while Connection focuses on enabling, transport and auto-connect. Turning a protocol off hides its other submenus.\n- CarPlay and CarLife can choose video resolution and target frame rate independently: Native 100%, Clear 80%, Balanced 60%, Smooth 40% or Fast 30%.\n- The CarPlay smoothness test now also considers resolution. CarLife shows the same one-time smoothness tip and can search resolution and frame rate to find a steadier setting.\n- Removed legacy CarPlay calibration controls (receiver manufacturer/model, physical size and projection area); these now use vehicle defaults.\n- CarLife wireless video no longer disconnects when the receive queue fills; stale frames are dropped and a keyframe is requested.\n- On Android 5.1, MediaCodec input/output buffers are reused, reducing per-frame overhead on E01.",
+        "zh-CN": "- 设置页按协议重新整理：CarPlay 和 CarLife 各自拥有显示、驾驶和声音设置，连接页只保留启用、连接方式和自动连接。关闭某个协议后，其他分类不再显示它的菜单。\n- CarPlay 和 CarLife 可以分别选择视频分辨率和目标帧率：原生 100%、清晰 80%、均衡 60%、流畅 40%、极速 30%。\n- CarPlay「优化流畅度」现在也会考虑分辨率；CarLife 首次连接会出现同样的流畅度提示，并可自动尝试分辨率和帧率，找到更稳的设置。\n- 移除 CarPlay 旧的校准项（接收器制造商/型号、物理尺寸和投屏区域），改用车型默认值。\n- CarLife 无线视频接收队列满时不再直接断开，会丢弃过期帧并请求关键帧。\n- Android 5.1 复用 MediaCodec 输入/输出 buffer，降低 E01 上每帧的额外开销。"
+      }
+    },
+    {
       "versionName": "0.9.12",
       "releaseNotes": {
         "en": "- The audio output choice now lives in each protocol's own settings: open Connection → CarPlay or Connection → CarLife to choose Projection audio or Vehicle Bluetooth independently. Sound settings keep the shared audio channels and mono output.\n- Fixed vehicle Bluetooth audio not being released after wireless projection started on some head units; the phone no longer needs both HFP and A2DP connected for the release to work.",
