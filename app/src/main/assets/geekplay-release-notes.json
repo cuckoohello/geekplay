@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.11",
+      "releaseNotes": {
+        "en": "- Wireless CarLife is more resilient: channel setup now has a clear deadline, and losing an optional TTS, voice, touch or data channel no longer ends projection.\n- CarLife now supports two-finger touch, so maps and other screens can be pinch-zoomed.\n- CarLife has its own audio output setting: choose Projection audio or Vehicle Bluetooth. Projection audio uses CarLife's own audio path and releases vehicle Bluetooth audio on supported head units.\n- CarLife audio and link diagnostics are more detailed, making stalls and disconnects easier to diagnose, with less noise from empty phone foreground/screen-on notifications.\n- CarPlay control channels now handle malformed RTSP messages more safely, reducing abnormal disconnects or hangs.",
+        "zh-CN": "- CarLife 无线连接更稳：连接阶段有明确超时，TTS、语音、触摸等非关键通道断开时不再中断投屏。\n- CarLife 支持双指触控，地图等界面可以双指缩放。\n- CarLife 新增独立音频输出设置：可选择「投屏音频」或「原车蓝牙」；投屏音频使用 CarLife 自己的音频通道，并在支持的车机上释放原车蓝牙音频。\n- CarLife 音频和链路诊断日志更完整，遇到卡顿或断连时更容易定位原因，同时减少手机前台/亮屏空通知产生的无效日志。\n- CarPlay 控制通道对异常 RTSP 报文更稳健，减少异常断开或卡死。"
+      }
+    },
+    {
       "versionName": "0.9.10",
       "releaseNotes": {
         "en": "- Wireless CarPlay is more reliable when the phone or hotspot becomes ready a little late.\n- Head-unit firmware repair no longer waits a fixed delay after the phone reconnects; it continues as soon as the phone is back.\n- Settings are easier to navigate: diagnostics, head-unit checks and session logs are grouped together; microphone permission now lives under Sound, and locked options are disabled with a clear prompt to disconnect.\n- Dropdown menus now use the dark theme and highlight the current choice across the full row.\n- Home, connection status, head-unit check and settings screens now adapt to the actual screen size and DPI, reducing crowding, clipping and misalignment across resolutions and orientations.",
