@@ -168,16 +168,14 @@ class HostSettingsGroupCatalog(
                 note = R.string.host_settings_group_audio_note,
             ) { pages.addAudioMixing(it) },
         )
-        run {
-            add(
-                group(
-                    id = "audio-output",
-                    title = R.string.host_settings_group_audio_output,
-                    note = R.string.host_settings_group_audio_output_note,
-                    scopeLabel = context.getString(R.string.host_settings_scope_shared),
-                ) { pages.addAudioChannelMapping(it); pages.addAudioChannels(it) },
-            )
-        }
+        add(
+            group(
+                id = "audio-output",
+                title = R.string.host_settings_group_audio_channels,
+                note = R.string.host_settings_group_audio_channels_note,
+                scopeLabel = context.getString(R.string.host_settings_scope_shared),
+            ) { pages.addAudioChannels(it) },
+        )
         val protocolMicrophonePresent = pages.protocolSectionPresent(HostProtocolSettingsSection.AUDIO)
         if (pages.hostMicrophonePresent() || protocolMicrophonePresent) {
             add(

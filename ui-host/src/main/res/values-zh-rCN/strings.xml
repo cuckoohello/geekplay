@@ -283,7 +283,9 @@
     <string name="host_settings_group_audio">播放与混音</string>
     <string name="host_settings_group_audio_note">缓冲与导航压低</string>
     <string name="host_settings_group_audio_output">音频输出</string>
-    <string name="host_settings_group_audio_output_note">投屏音频或原车蓝牙</string>
+    <string name="host_settings_group_audio_channels">音频通道</string>
+    <string name="host_settings_group_audio_channels_note">共享声道与单声道输出</string>
+    <string name="host_settings_audio_channels_unused">当前协议使用原车蓝牙，共享音频通道不生效。</string>
     <string name="host_settings_group_microphone">麦克风</string>
     <string name="host_settings_group_microphone_note">采集通路与电平</string>
     <string name="host_settings_group_language">语言与地区</string>

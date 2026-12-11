@@ -379,7 +379,8 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
         carPlay: CarPlaySettings,
         update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
     ): HostProtocolSettingsItemModel.Toggle? {
-        if (!environment.carPlayUiState().advancedAudioMappingSupported) return null
+        val ui = environment.uiState(CarPlayProtocolSettingsUiState::class.java) ?: return null
+        if (!ui.advancedAudioMappingSupported) return null
         return HostProtocolSettingsItemModel.Toggle(
             label = environment.context.getString(R.string.host_settings_advanced_audio_mapping),
             description = environment.context.getString(

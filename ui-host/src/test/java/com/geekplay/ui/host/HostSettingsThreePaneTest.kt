@@ -298,7 +298,7 @@ class HostSettingsThreePaneTest {
                 val label = when (section) {
                     HostProtocolSettingsSection.DISPLAY -> "Protocol display preview"
                     HostProtocolSettingsSection.AUDIO -> "Protocol microphone control"
-                    HostProtocolSettingsSection.AUDIO_OUTPUT -> "Protocol channel mapping"
+                    HostProtocolSettingsSection.AUDIO_OUTPUT -> "Protocol audio output"
                     else -> return HostProtocolSettingsScreenModel.EMPTY
                 }
                 return HostProtocolSettingsScreenModel(listOf(HostProtocolSettingsGroupModel(
@@ -313,13 +313,14 @@ class HostSettingsThreePaneTest {
         assertTrue("Protocol display preview details" in detail.texts())
         assertEquals(null, view.view.findViewWithTag<View>("safe-area"))
 
-        requireNotNull(view.view.findViewWithTag<View>("SOUND")).performClick()
-        requireNotNull(view.view.findViewWithTag<View>("audio-output")).performClick()
-        assertTrue("Protocol channel mapping details" in detail.texts())
+        requireNotNull(view.view.findViewWithTag<View>("CONNECTION")).performClick()
+        requireNotNull(view.view.findViewWithTag<View>("protocol-carplay")).performClick()
+        assertTrue("Protocol audio output details" in detail.texts())
         assertFalse("Protocol microphone control details" in detail.texts())
+        requireNotNull(view.view.findViewWithTag<View>("SOUND")).performClick()
         requireNotNull(view.view.findViewWithTag<View>("microphone")).performClick()
         assertTrue("Protocol microphone control details" in detail.texts())
-        assertFalse("Protocol channel mapping details" in detail.texts())
+        assertFalse("Protocol audio output details" in detail.texts())
         view.close()
     }
 

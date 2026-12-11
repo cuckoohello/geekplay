@@ -268,6 +268,11 @@ class HostSettingsPages(
                 }
             }.apply { if (connectionSelectionLocked()) disableSettingControls() },
         )
+        addProtocolContribution(
+            section = HostProtocolSettingsSection.AUDIO_OUTPUT,
+            parent = parent,
+            protocol = choice.protocol,
+        )
         if (choice.protocol in state().autoConnectDescriptions) {
             addAutoConnectDevices(parent, choice.protocol)
         }
@@ -1268,12 +1273,6 @@ class HostSettingsPages(
         )
     }
 
-    fun addAudio(parent: LinearLayout) {
-        addAudioMixing(parent)
-        addAudioChannelMapping(parent)
-        addAudioOutput(parent)
-    }
-
     /** Host buffering and navigation mixing group. */
     fun addAudioMixing(parent: LinearLayout) {
         parent.addBlock(
@@ -1365,7 +1364,16 @@ class HostSettingsPages(
         } ?: context.getString(R.string.host_audio_channel_system_default)
 
     fun addAudioChannels(parent: LinearLayout) {
-        if (!state().protocolUiState.usesHostAudioOutput) return
+        if (!state().protocolUiState.usesHostAudioOutput) {
+            parent.addBlock(controls.section(context.getString(R.string.host_audio_channels)) {
+                addView(controls.text(
+                    context.getString(R.string.host_settings_audio_channels_unused),
+                    controls.metrics.noteSizeSp,
+                    controls.palette.secondaryText,
+                ))
+            })
+            return
+        }
         parent.addBlock(controls.section(context.getString(R.string.host_audio_channels)) {
             addView(controls.text(context.getString(R.string.host_audio_channels_description), controls.metrics.noteSizeSp, controls.palette.secondaryText))
             com.geekplay.vehicle.audio.AudioOutputRole.entries.forEach { role ->
@@ -1471,10 +1479,6 @@ class HostSettingsPages(
                 )
             },
         )
-    }
-
-    internal fun addAudioChannelMapping(parent: LinearLayout) {
-        addProtocolContribution(HostProtocolSettingsSection.AUDIO_OUTPUT, parent)
     }
 
     fun addIdentity(parent: LinearLayout) {
@@ -1933,14 +1937,28 @@ class HostSettingsPages(
         renderProtocolSettingsScreen(parent, model)
     }
 
+    private fun addProtocolContribution(
+        section: HostProtocolSettingsSection,
+        parent: LinearLayout,
+        protocol: ProtocolId,
+        options: HostProtocolSettingsOptions = HostProtocolSettingsOptions(),
+    ) {
+        renderProtocolSettingsScreen(parent, protocolModel(section, protocol, options))
+    }
+
     private fun protocolModel(
         section: HostProtocolSettingsSection,
         options: HostProtocolSettingsOptions = HostProtocolSettingsOptions(),
+    ): HostProtocolSettingsScreenModel =
+        protocolModel(section, state().settingsProtocol, options)
+
+    private fun protocolModel(
+        section: HostProtocolSettingsSection,
+        protocol: ProtocolId,
+        options: HostProtocolSettingsOptions = HostProtocolSettingsOptions(),
     ): HostProtocolSettingsScreenModel {
-        val screenState = state()
-        val protocol = screenState.settingsProtocol
         val contribution =
-            screenState.protocolSettingsContributions.find(protocol)
+            state().protocolSettingsContributions.find(protocol)
                 ?: return HostProtocolSettingsScreenModel.EMPTY
         return contribution.build(
             section = section,

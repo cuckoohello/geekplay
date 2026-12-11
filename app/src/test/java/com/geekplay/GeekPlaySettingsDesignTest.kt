@@ -22,9 +22,13 @@ import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.projection.ConnectionMethodKind
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsSnapshot
+import com.geekplay.protocol.carlife.settings.CarLifeSettings
+import com.geekplay.protocol.carlife.ui.CarLifeProtocolSettingsContribution
+import com.geekplay.protocol.carlife.ui.R as CarLifeUiR
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.protocol.carplay.ui.CarPlayProtocolSettingsContribution
 import com.geekplay.protocol.carplay.ui.CarPlayProtocolSettingsUiState
+import com.geekplay.protocol.carplay.ui.R as CarPlayUiR
 import com.geekplay.ui.geekplay.GeekPlayHostUi
 import com.geekplay.ui.host.HostCommandCallbacks
 import com.geekplay.ui.host.HostConnectionPhase
@@ -134,6 +138,30 @@ class GeekPlaySettingsDesignTest {
             view.open("SOUND", "audio-output")
             assertFalse(view.view.descendants().any { it.contentDescription?.toString()?.contains(context.getString(HostR.string.host_audio_channel_choose)) == true })
         }
+    }
+
+    @Test
+    fun audioPlaybackModeIsOwnedByEachProtocolPage() = withSettings { context, view, _ ->
+        view.open("CONNECTION", "protocol-carplay")
+        assertTrue(
+            view.view.texts().contains(
+                context.getString(CarPlayUiR.string.host_settings_audio_output_projection_description),
+            ),
+        )
+
+        view.open("CONNECTION", "protocol-carlife")
+        assertTrue(
+            view.view.texts().contains(
+                context.getString(CarLifeUiR.string.carlife_settings_audio_output_projection_description),
+            ),
+        )
+
+        view.open("SOUND", "audio-output")
+        assertFalse(
+            view.view.texts().contains(
+                context.getString(CarLifeUiR.string.carlife_settings_audio_output_projection_description),
+            ),
+        )
     }
 
     @Test
@@ -562,7 +590,13 @@ class GeekPlaySettingsDesignTest {
     @Test
     fun wrappedSegmentedButtonsStayInsideTheirImmediateContainer() {
         for (density in listOf(160, 240)) withSettings(densityDpi = density) { _, view, _ ->
-            for ((category, group) in listOf("DISPLAY" to "appearance", "DISPLAY" to "display-layout", "SOUND" to "audio-output")) {
+            for ((category, group) in listOf(
+                "DISPLAY" to "appearance",
+                "DISPLAY" to "display-layout",
+                "CONNECTION" to "protocol-carplay",
+                "CONNECTION" to "protocol-carlife",
+                "SOUND" to "audio-output",
+            )) {
                 view.open(category, group)
                 view.view.descendants().filterIsInstance<Button>().forEach { button ->
                     val parent = button.parent as View
@@ -612,8 +646,15 @@ class GeekPlaySettingsDesignTest {
         }
         return HostSettingsUiState(
             productIdentity = ProductIdentity("GeekPlay", "geekplay"), draft = testProductSettings(host = HostSettings(appearance = HostAppearance.DARK)),
-            protocolSettings = ProtocolSettingsSnapshot.EMPTY.with(CarPlaySettings.KEY, CarPlaySettings(manufacturer = "GeekPlay", model = "GeekPlay", oemLabel = "GEELY")),
-            protocolSettingsContributions = HostProtocolSettingsContributionCatalog(listOf(CarPlayProtocolSettingsContribution())),
+            protocolSettings = ProtocolSettingsSnapshot.EMPTY
+                .with(CarPlaySettings.KEY, CarPlaySettings(manufacturer = "GeekPlay", model = "GeekPlay", oemLabel = "GEELY"))
+                .with(CarLifeSettings.KEY, CarLifeSettings()),
+            protocolSettingsContributions = HostProtocolSettingsContributionCatalog(
+                listOf(
+                    CarPlayProtocolSettingsContribution(),
+                    CarLifeProtocolSettingsContribution(),
+                ),
+            ),
             protocolUiState = protocolState(), availableHotspotModes = listOf(WirelessHotspotMode.WIFI_P2P, WirelessHotspotMode.HEAD_UNIT_HOTSPOT),
             hotspotSummary = "Not prepared", manualHotspotError = null, headUnitHotspotNeedsCredentials = false, hudSupported = true,
             daytimeRunningLight = HostDaytimeRunningLightUiState(supported = true, enabled = true, status = HostDaytimeRunningLightStatus.READY),

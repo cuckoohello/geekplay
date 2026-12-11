@@ -284,7 +284,9 @@
     <string name="host_settings_group_audio">Playback and mixing</string>
     <string name="host_settings_group_audio_note">Buffering and navigation ducking</string>
     <string name="host_settings_group_audio_output">Audio output</string>
-    <string name="host_settings_group_audio_output_note">Projection audio or vehicle Bluetooth</string>
+    <string name="host_settings_group_audio_channels">Audio channels</string>
+    <string name="host_settings_group_audio_channels_note">Shared channels and mono output</string>
+    <string name="host_settings_audio_channels_unused">The current protocol uses vehicle Bluetooth; shared audio channels are not used.</string>
     <string name="host_settings_group_microphone">Microphone</string>
     <string name="host_settings_group_microphone_note">Capture path and level</string>
     <string name="host_settings_group_language">Language and region</string>
