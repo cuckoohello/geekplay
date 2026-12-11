@@ -3,6 +3,7 @@ package com.geekplay.ui.geekplay
 import android.content.Context
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.ui.host.HostCommandCallbacks
+import com.geekplay.ui.host.HostHomeStyle
 import com.geekplay.ui.host.HostSettingsUiState
 import com.geekplay.ui.host.HostSettingsView
 import com.geekplay.ui.host.HostUiCallbacks
@@ -29,18 +30,19 @@ object GeekPlayHostUi {
         settingsNavigationDestination: String? = null,
         videoOutput: HostVideoOutput = HostVideoOutput.TEXTURE,
         callbacks: HostUiCallbacks,
+        homeStyle: HostHomeStyle = HostHomeStyle.HANDHELD,
     ): HostUiShell {
         val palette = geekPlayHostPalette(context, settingsState.draft.host.appearance)
         return GeekPlayHostUiShell(
             context, settingsState.productIdentity,
             createSettingsView(context, settingsState, settingsNavigationDestination, callbacks.commands),
-            callbacks, palette, videoOutput,
+            callbacks, palette, videoOutput, homeStyle,
         )
     }
 }
 
 /** Keeps one concrete shell and its navigation across appearance and Activity changes. */
-class GeekPlayUiMountController(private val context: Context) : AutoCloseable {
+class GeekPlayUiMountController(private val context: Context, private val homeStyle: HostHomeStyle = HostHomeStyle.HANDHELD) : AutoCloseable {
     var current: HostUiShell? = null
         private set
 
@@ -51,7 +53,7 @@ class GeekPlayUiMountController(private val context: Context) : AutoCloseable {
         settingsNavigationDestination: String? = null,
     ): HostUiShell {
         val next = GeekPlayHostUi.createShell(
-            context, settingsState, settingsNavigationDestination, videoOutput, callbacks,
+            context, settingsState, settingsNavigationDestination, videoOutput, callbacks, homeStyle,
         )
         val previous = current
         next.debugLogsCollapsed = previous?.debugLogsCollapsed ?: false

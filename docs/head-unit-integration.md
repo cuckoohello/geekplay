@@ -78,6 +78,59 @@ For example, E01 registers `1920 x 720`; these values never size the real window
 resolution, or enter physical-size calibration. Omit both when no representative size is known.
 The host and both protocols always use the actual measured window.
 
+The connection home measures the wireless and USB cards at their actual column widths, including
+translated labels, controls and the user's font scale. If both arrangements fit, a landscape window
+uses columns and a portrait window stacks the cards. In limited height, the cards share row heights
+and reduce spacing before overflowing. The connection and repair screens reserve space for actions
+and collapse the step list when its labels no longer fit. The settings rail sizes its categories
+against the height below the return control.
+
+Matched head units and Android automotive or car-mode hosts use the vehicle type scale. Other
+Android hosts use the handheld scale. New display dimensions are useful regression inputs; they do
+not select typography or require a new layout branch.
+
+### UI acceptance viewport matrix
+
+`HostAdaptiveViewportMatrixTest` runs the home, connecting, failed, repair, connected status,
+head-unit check, setup and every settings category through the following viewports. Head-unit
+rows use the vehicle type scale. Each phone row runs in portrait and in the rotated landscape
+window with the handheld scale.
+
+Head units:
+
+| Resolution | DPI |
+| --- | --- |
+| 720×1280 | 160 |
+| 960×1280 | 160 |
+| 960×1280 | 240 |
+| 1080×1920 | 160 |
+| 1080×1920 | 240 |
+| 1080×1920 | 320 |
+| 1080×2400 | 240 |
+| 1280×720 | 160 |
+| 1728×1888 | 240 |
+| 1920×720 | 160 |
+| 1920×1080 | 160 |
+| 1920×1080 | 200 |
+| 1920×1080 | 240 |
+| 2400×1200 | 240 |
+| 2560×1440 | 240 |
+| 2880×1620 | 320 |
+| 3072×1920 | 320 |
+
+Phones:
+
+| Resolution | DPI |
+| --- | --- |
+| 720×1280 | 320 |
+| 720×1600 | 320 |
+| 1080×1920 | 480 |
+| 1080×2400 | 420 |
+| 1080×2400 | 480 |
+| 1220×2712 | 480 |
+| 1260×2800 | 480 |
+| 1440×3200 | 560 |
+
 `facts.display.orientation` is separate: the common host applies `FIXED_LANDSCAPE` or
 `FIXED_PORTRAIT` before starting either protocol; `ADAPTIVE` follows the user's orientation.
 Omitting the display group keeps the adaptive default.

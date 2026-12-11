@@ -539,7 +539,6 @@ internal class CarLifeProtocolCoordinator(
                 Configuration.UI_MODE_NIGHT_YES
         render()
         activity.hostStore.applySystemBars()
-        hostUi?.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         hostUi?.videoView?.post {
             val view = hostUi?.videoView ?: return@post
             onProjectionLayoutSizeChanged(view.width, view.height)
@@ -599,7 +598,6 @@ internal class CarLifeProtocolCoordinator(
                 }
             },
         )
-        shell.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         shell.setLogText(hostLogger.renderedText())
         render()
         return shell.root

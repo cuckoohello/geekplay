@@ -28,7 +28,7 @@ class HostSettingsGroupTypographyTest {
     fun englishGroupTitlesUseTheSameTypefaceInBothInitialStates() {
         val context = RuntimeEnvironment.getApplication()
         val palette = geekPlayHostPalette(dark = true)
-        val metrics = HostSettingsMetrics.of(1328f, 720f, 160)
+        val metrics = HostSettingsMetrics.of(1328f)
         for (title in listOf("CarPlay", "CarLife", "HUD", "CarPlay \u8bbe\u7f6e")) {
             val rows = listOf(false, true).map { selected ->
                 hostSettingsGroupRow(context, title, null, palette, metrics, selected, 100) {}

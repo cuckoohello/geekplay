@@ -72,7 +72,7 @@ class HostConnectingStageTest {
             assertTrue(waiting.view.descendants().filterIsInstance<ProgressBar>().single { it.effectivelyVisible() }.isIndeterminate)
             show(context.getString(if (width > height) R.string.host_display_landscape else R.string.host_display_portrait))
             val cancel = show(context.getString(R.string.host_ui_cancel_connection)).boundsIn(waiting.view)
-            assertEquals(height - 28, cancel.bottom)
+            assertEquals(height - if (width > height) 28 else 44, cancel.bottom)
 
             waiting.render(connecting.copy(connection = connecting.connection.copy(
                 displayRecovery = HostDisplayRecoveryStage.WAITING_FOR_FRAME,
@@ -238,7 +238,7 @@ class HostConnectingStageTest {
         val width = 1_920
         // E01 reserves 50 px above and 80 px below the app window.
         val height = 590
-        val waiting = home(width, height)
+        val waiting = home(width, height, HostHomeStyle.VEHICLE)
         val connecting = state(HostConnectionPhase.CONNECTING, HostConnectionStep.NETWORK)
         fun action(label: Int) = waiting.view.descendants().single {
             it.effectivelyVisible() && it.contentDescription == context.getString(label)
@@ -246,7 +246,7 @@ class HostConnectingStageTest {
         waiting.render(connecting)
         waiting.view.layoutAt(width, height)
         val cancel = action(R.string.host_ui_cancel_connection).boundsIn(waiting.view)
-        assertEquals(height - 28, cancel.bottom)
+        assertEquals(height - 60, cancel.bottom)
 
         waiting.render(connecting.copy(connection = connecting.connection.copy(
             phase = HostConnectionPhase.STOPPING, disconnectEnabled = false,
@@ -405,7 +405,7 @@ class HostConnectingStageTest {
         waiting.close()
     }
 
-    private fun home(width: Int, height: Int): GeekPlayWaitingUi {
+    private fun home(width: Int, height: Int, style: HostHomeStyle = HostHomeStyle.HANDHELD): GeekPlayWaitingUi {
         val configuration = Configuration(context.resources.configuration)
         configuration.densityDpi = DisplayMetrics.DENSITY_DEFAULT
         configuration.screenWidthDp = width
@@ -414,7 +414,7 @@ class HostConnectingStageTest {
             it.resources.displayMetrics.widthPixels = width
             it.resources.displayMetrics.heightPixels = height
         }
-        return GeekPlayWaitingUi(sized, onOpenSettings = {})
+        return GeekPlayWaitingUi(sized, homeStyle = style, onOpenSettings = {})
     }
 
     private fun state(

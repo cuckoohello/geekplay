@@ -340,7 +340,7 @@ class HostHomeToolbarTest {
 
     @Test
     fun anUltraWideWindowKeepsItsCenteredWorkspaceWithSystemBarsVisible() {
-        val waiting = home(1_920, 720)
+        val waiting = home(1_920, 720, style = HostHomeStyle.VEHICLE)
         waiting.render(state())
         for ((width, height) in listOf(1_920 to 720, 1_920 to 647, 1_800 to 647)) {
             waiting.view.layoutAt(width, height)
@@ -352,7 +352,7 @@ class HostHomeToolbarTest {
             assertEquals(wireless.bottom, wired.bottom)
             assertTrue(kotlin.math.abs(wireless.width() - wired.width()) <= 1)
             assertTrue("the two paths use the available width", wired.right - wireless.left >= width * .90f)
-            assertTrue("the workspace leaves the agreed action gutter", height - wired.bottom in 28..72)
+            assertEquals("the workspace leaves the vehicle edge inset", 28, height - wired.bottom)
             assertTrue(wired.bottom <= height && wireless.bottom <= height)
             val wiredCard = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
             assertEquals(1, wiredCard.descendants().filterIsInstance<ImageView>().count())
@@ -474,6 +474,85 @@ class HostHomeToolbarTest {
         waiting.close()
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun actualViewportFitsBothPathsAndKeepsWrappedCopyAlignedAcrossDensities() {
+        for ((width, height, density) in listOf(Triple(1792, 1008, 480), Triple(1920, 648, 160), Triple(1536, 840, 240))) {
+            val style = if (density == 480) HostHomeStyle.HANDHELD else HostHomeStyle.VEHICLE
+            val waiting = home(width, height, densityDpi = density, fontScale = 1.3f, style = style)
+            val original = state()
+            val candidate = original.connection.discovery.candidates.single().copy(name = "Driver's iPhone with a longer Bluetooth name")
+            waiting.render(original.copy(connection = original.connection.copy(discovery = HostConnectionDiscoveryUiState(candidates = listOf(candidate)))))
+            waiting.view.layoutAt(width, height)
+            val wireless = waiting.view.findTagged(HOST_WIRELESS_PATH_CARD_TAG)
+            val wired = waiting.view.findTagged(HOST_WIRED_PATH_CARD_TAG)
+            assertTrue(wireless.boundsIn(waiting.view).right < wired.boundsIn(waiting.view).left)
+            fun text(card: View, value: String) = card.descendants().filterIsInstance<TextView>().single { it.text == value && it.effectivelyVisible() }
+            val wirelessTitle = text(wireless, candidate.name)
+            val wiredTitle = text(wired, context.getString(R.string.host_ui_wired_ready))
+            assertEquals(wirelessTitle.boundsIn(waiting.view).top, wiredTitle.boundsIn(waiting.view).top)
+            for (card in listOf(wireless, wired)) {
+                for (label in card.descendants().filterIsInstance<TextView>().filter { it.effectivelyVisible() }) {
+                    val visible = android.graphics.Rect()
+                    assertTrue("$width × $height: ${label.text} missing", label.getGlobalVisibleRect(visible))
+                    assertEquals("$width × $height: ${label.text} clipped", label.boundsIn(waiting.view), visible)
+                }
+            }
+            waiting.close()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun sixRepairStagesUseTheirAvailableWidthAndCollapseToTheTrueStep() {
+        val waiting = home(1920, 648, style = HostHomeStyle.VEHICLE, fontScale = 1.3f)
+        val original = state()
+        val repair = HostRepairProgressUiState("copying-target", "Writing replacement firmware", 3)
+        val repairing = original.copy(connection = original.connection.copy(phase = HostConnectionPhase.FAILED,
+            disconnectEnabled = true, status = "Repairing head-unit firmware", repair = repair))
+        waiting.render(repairing)
+        val first = context.getString(R.string.host_repair_step_verify)
+        val current = context.getString(R.string.host_repair_step_write)
+        fun visible() = waiting.view.descendants().filterIsInstance<TextView>().filter { it.effectivelyVisible() }.map { it.text.toString() }.toList()
+        for (width in listOf(1920, 460, 1920)) {
+            waiting.view.layoutAt(width, 648)
+            val labels = visible()
+            assertTrue(repair.stageLabel in labels)
+            assertEquals(width == 1920, first in labels && current in labels)
+            assertEquals(width == 460, "4/6 · $current" in labels)
+        }
+        waiting.render(repairing.copy(connection = repairing.connection.copy(repair = repair.copy(
+            stageCode = "waiting-phone", stageLabel = "Waiting for phone to reconnect", stepIndex = -1))))
+        waiting.view.layoutAt(460, 648)
+        assertTrue("Waiting for phone to reconnect" in visible())
+        assertTrue(visible().none { it.startsWith("1/6") })
+        waiting.close()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun columnsFitEachHalfAtThePixelBoundaryAndUseHeightAsATiebreaker() {
+        val sized = home(800, 480).use { it.view.context }
+        fun card(minimum: Int) = HostConnectionCard(sized, TextView(sized).apply { text = "Connection" },
+            listOf(TextView(sized).apply { text = "Ready"; minHeight = 220 }), Button(sized).apply { text = "Connect" },
+            { minimum }, geekPlayHostPalette(false))
+        val left = card(180)
+        val right = card(280)
+        val paths = HostConnectionPaths(sized, left, right, 12)
+        paths.preferColumns = true
+        paths.layoutAt(570, 580)
+        assertTrue(left.bottom <= right.top)
+        paths.layoutAt(571, 580)
+        assertEquals(left.top, right.top)
+        assertEquals(280, right.width)
+        paths.preferColumns = false
+        paths.layoutAt(572, 720)
+        assertTrue(left.bottom <= right.top)
+        paths.layoutAt(572, 400)
+        assertEquals(left.top, right.top)
+        assertTrue(right.bottom <= paths.height)
+    }
+
     private fun home(
         width: Int,
         height: Int,
@@ -481,6 +560,7 @@ class HostHomeToolbarTest {
         onOpenSettings: () -> Unit = {},
         densityDpi: Int = DisplayMetrics.DENSITY_DEFAULT,
         fontScale: Float = 1f,
+        style: HostHomeStyle = HostHomeStyle.HANDHELD,
     ): GeekPlayWaitingUi {
         val configuration = Configuration(context.resources.configuration)
         configuration.densityDpi = densityDpi
@@ -491,7 +571,7 @@ class HostHomeToolbarTest {
             it.resources.displayMetrics.widthPixels = width
             it.resources.displayMetrics.heightPixels = height
         }
-        return GeekPlayWaitingUi(sized, onOpenSettings = onOpenSettings, onConnectionCommand = onConnectionCommand)
+        return GeekPlayWaitingUi(sized, homeStyle = style, onOpenSettings = onOpenSettings, onConnectionCommand = onConnectionCommand)
     }
 
     private fun state(): HostUiState {

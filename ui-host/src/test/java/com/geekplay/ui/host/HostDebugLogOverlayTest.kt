@@ -26,7 +26,6 @@ class HostDebugLogOverlayTest {
     private val waiting = object : HostWaitingUi {
         override val view = FrameLayout(context)
         override fun render(state: HostUiState) = Unit
-        override fun setStageMaxWidth(widthPixels: Int) = Unit
         override fun close() = Unit
     }
     private val settings = object : HostSettingsView {

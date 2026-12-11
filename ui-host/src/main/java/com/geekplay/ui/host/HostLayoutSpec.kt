@@ -24,7 +24,6 @@ data class HostLayoutKey(
     val isCompact: Boolean,
     val isShortLandscape: Boolean,
     val isShortPortrait: Boolean,
-    val isUltraWide720Landscape: Boolean,
     val railWidthDp: Int,
     val listPaneWidthDp: Int,
     val fontScale: Float,
@@ -56,8 +55,6 @@ data class HostSettingsMetrics(
     /** Fixed-width action button. */
     val actionWidthDp: Int,
     val actionHeightDp: Int,
-    /** Rail category row; equal-height rows fill the rail like the reference weightSum. */
-    val railRowHeightDp: Int,
     val railIconDp: Int,
 ) {
     companion object {
@@ -70,16 +67,12 @@ data class HostSettingsMetrics(
         const val REFERENCE_SECTION_TITLE_SP = 32f
         const val REFERENCE_ACTION_WIDTH_DP = 258
         const val REFERENCE_ACTION_HEIGHT_DP = 62
-        const val REFERENCE_RAIL_ROW_HEIGHT_DP = 144
         const val REFERENCE_RAIL_ICON_DP = 28
         const val MIN_SCALE = 0.5f
 
-        fun of(contentWidthDp: Float, heightDp: Float, railWidthDp: Int): HostSettingsMetrics {
+        fun of(contentWidthDp: Float): HostSettingsMetrics {
             val scale = (contentWidthDp / REFERENCE_CONTENT_WIDTH_DP)
                 .coerceIn(MIN_SCALE, 1f)
-            // A rail row only needs a floor: the rows then share the remaining rail height by
-            // weight, so five categories always fit without the last one scrolling out of reach.
-            val railRow = if (heightDp < 400f) 44 else 56
             return HostSettingsMetrics(
                 scale = scale,
                 rowHeightDp = (REFERENCE_ROW_HEIGHT_DP * scale).toInt().coerceAtLeast(56),
@@ -90,7 +83,6 @@ data class HostSettingsMetrics(
                 sectionTitleSizeSp = (REFERENCE_SECTION_TITLE_SP * scale).coerceAtLeast(15f),
                 actionWidthDp = (REFERENCE_ACTION_WIDTH_DP * scale).toInt().coerceAtLeast(132),
                 actionHeightDp = (REFERENCE_ACTION_HEIGHT_DP * scale).toInt().coerceAtLeast(44),
-                railRowHeightDp = railRow,
                 railIconDp = (REFERENCE_RAIL_ICON_DP * scale).roundToInt().coerceAtLeast(16),
             )
         }
@@ -247,19 +239,13 @@ data class HostLayoutSpec(
     val settingsMetrics: HostSettingsMetrics
         get() = HostSettingsMetrics.of(
             contentWidthDp = settingsWorkspaceWidthDp - contentHorizontalPaddingDp * 2,
-            heightDp = heightDp,
-            railWidthDp = railWidthDp,
         )
 
     val navigationRowHeightDp: Int
-        get() = when {
-            isUltraWide720Landscape -> 56
-            isShortLandscape -> 48
-            else -> 54
-        }
+        get() = if (isShortLandscape) 48 else 54
 
     val navigationGapDp: Int
-        get() = if (isUltraWide720Landscape) 0 else if (isShortLandscape) 2 else 6
+        get() = if (isShortLandscape) 2 else 6
 
     val toolbarHeightDp: Int
         get() = if (isCompact) 56 else 68
@@ -278,14 +264,7 @@ data class HostLayoutSpec(
 
     val contentVerticalPaddingDp: Int
         get() = if (isDetailPane) (18 * widthDp / (HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP + 72)).roundToInt().coerceIn(9, 18)
-            else if (isUltraWide720Landscape) 14 else if (isCompact) 12 else 18
-
-    /** Usable window geometry, including the space lost to visible system bars. */
-    val isUltraWide720Landscape: Boolean
-        get() =
-            isLandscape &&
-                widthDp >= 1_800f &&
-                heightDp in 640f..760f
+            else if (isCompact) 12 else 18
 
     fun waitingTypography(requiresAttention: Boolean): HostWaitingTypography =
         when {
@@ -338,7 +317,6 @@ data class HostLayoutSpec(
             isCompact = isCompact,
             isShortLandscape = isShortLandscape,
             isShortPortrait = isShortPortrait,
-            isUltraWide720Landscape = isUltraWide720Landscape,
             railWidthDp = railWidthDp,
             listPaneWidthDp = listPaneWidthDp,
             fontScale = fontScale,

@@ -22,7 +22,7 @@ class HostHeadUnitSetupView(context: Context, private val palette: HostSettingsP
     private var layoutSpec = context.hostLayoutSpec(0, 0)
     private var pageWidth = 1
     private val controls = HostSettingsControls(context, palette, metricsProvider = {
-        HostSettingsMetrics.of(pageWidth / resources.displayMetrics.density, layoutSpec.heightDp, 0)
+        HostSettingsMetrics.of(pageWidth / resources.displayMetrics.density)
     })
     private val textSize get() = (layoutSpec.shortSideDp / 32f).coerceIn(16f, 22f)
     private var previousTitle: String? = null
@@ -77,7 +77,7 @@ class HostHeadUnitSetupView(context: Context, private val palette: HostSettingsP
         page.addView(controls.action("←  $backLabel", onClick = onBack).apply {
             background = hostSettingsStateBackground(context, Color.TRANSPARENT, palette.surfaceElevated, Color.TRANSPARENT, 8)
             minWidth = 0
-            minimumWidth = 0
+            minimumWidth = context.dp(44)
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = inset })
         val scroll = ScrollView(context)
         previousScroll = scroll

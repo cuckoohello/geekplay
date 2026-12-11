@@ -371,20 +371,7 @@ class GeekPlayHostSettingsView(
                             setBackgroundColor(palette.navigation)
                             addView(buildReturnHeader(railContentWidth = context.dp(layoutSpec.railWidthDp) - paddingStart - paddingEnd))
                             addView(
-                                ScrollView(context).apply {
-                                    // Fill the viewport so the category rows can share the rail
-                                    // height equally, exactly like the reference weightSum rail,
-                                    // and still scroll when the window is shorter than five rows.
-                                    isFillViewport = true
-                                    isVerticalScrollBarEnabled = false
-                                    addView(
-                                        navigation,
-                                        ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ),
-                                    )
-                                },
+                                navigationViewport(navigation),
                                 LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     0,
@@ -614,17 +601,7 @@ class GeekPlayHostSettingsView(
                             setBackgroundColor(palette.navigation)
                             addView(buildReturnHeader(railContentWidth = context.dp(layoutSpec.railWidthDp) - paddingStart - paddingEnd))
                             addView(
-                                ScrollView(context).apply {
-                                    isFillViewport = true
-                                    isVerticalScrollBarEnabled = false
-                                    addView(
-                                        navigation,
-                                        ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ),
-                                    )
-                                },
+                                navigationViewport(navigation),
                                 LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     0,
@@ -745,27 +722,7 @@ class GeekPlayHostSettingsView(
                 addView(
                     navigationItem(category, vertical),
                     if (vertical) {
-                        if (layoutSpec.usesIconOnlyNavigation) {
-                            // A phone-width rail only carries glyphs, so equal-height rows would
-                            // stretch each glyph across a third of the screen. Fixed rows stay
-                            // compact and the spare height stays empty.
-                            LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                context.dp(layoutSpec.settingsMetrics.railRowHeightDp),
-                            )
-                        } else {
-                            // The reference rail divides its height equally between the
-                            // categories (weightSum=5). A weight keeps that proportion at every
-                            // window height; minimumHeight keeps each row usable when short.
-                            LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                0,
-                                1f,
-                            ).apply {
-                                minimumHeight =
-                                    context.dp(layoutSpec.settingsMetrics.railRowHeightDp)
-                            }
-                        }
+                        LinearLayout.LayoutParams(-1, -2)
                     } else {
                         LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -777,6 +734,30 @@ class GeekPlayHostSettingsView(
                 )
             }
         }
+
+    private fun navigationViewport(navigation: LinearLayout): View = object : ScrollView(context) {
+        init {
+            isVerticalScrollBarEnabled = false
+            addView(navigation, ViewGroup.LayoutParams(-1, -2))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = MeasureSpec.getSize(heightMeasureSpec)
+            val count = navigation.childCount
+            val regular = context.dp(56)
+            val compact = available < regular * count
+            val padding = context.dp(if (compact) 2 else 6)
+            for (index in 0 until count) {
+                val item = navigation.getChildAt(index)
+                if (item.paddingTop != padding) item.setPadding(0, padding, 0, padding)
+                item.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val share = available / count + if (index < available % count) 1 else 0
+                val target = maxOf(item.measuredHeight, context.dp(48), if (layoutSpec.usesIconOnlyNavigation) minOf(share, regular) else share)
+                if (item.layoutParams.height != target) item.layoutParams = item.layoutParams.apply { height = target }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
 
     private fun navigationItem(category: Category, vertical: Boolean): View {
         val selected = selectedCategory == category

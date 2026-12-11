@@ -2,6 +2,7 @@ package com.geekplay
 
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Handler
 import android.view.KeyEvent
@@ -35,6 +36,7 @@ import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostConnectionUiState
 import com.geekplay.ui.host.HostDisplayRecoveryStage
 import com.geekplay.ui.host.HostOriginalHotspot
+import com.geekplay.ui.host.HostHomeStyle
 import com.geekplay.ui.host.HostProtocolSettingsUiState
 import com.geekplay.ui.host.HostSettingsCommand
 import com.geekplay.ui.host.HostSettingsUiState
@@ -51,6 +53,7 @@ import com.geekplay.vehicle.input.VehicleInput
 import com.geekplay.vehicle.input.isVoiceActivation
 import com.geekplay.vehicle.HeadUnitDisplayProfile
 import com.geekplay.vehicle.HeadUnitOrientation
+import com.geekplay.vehicle.HeadUnitProfiles
 import java.io.Closeable
 
 internal fun WirelessHotspotMode.toUsageNetworkMode(): UsageNetworkMode = when (this) {
@@ -289,7 +292,10 @@ internal class HostStore(
     val presentationMountController: HostProtocolPresentationMountController
         get() = presentationMountControllerDelegate.value
     private val uiMountControllerDelegate = lazy {
-        GeekPlayUiMountController(activity)
+        val vehicle = headUnitProfile?.let { it.id != HeadUnitProfiles.STANDARD_ANDROID.id } == true ||
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE) ||
+            (activity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_CAR
+        GeekPlayUiMountController(activity, if (vehicle) HostHomeStyle.VEHICLE else HostHomeStyle.HANDHELD)
     }
     private val uiMountController: GeekPlayUiMountController
         get() = uiMountControllerDelegate.value

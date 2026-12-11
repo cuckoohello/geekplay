@@ -154,7 +154,6 @@ class HostMediaMetricsControllerTest {
         override fun setPalette(palette: com.geekplay.ui.host.HostSettingsPalette) = Unit
         override fun setVideoSurfaceListener(listener: HostVideoSurfaceListener?) = Unit
         override fun setVideoGeometry(geometry: HostVideoGeometry?) = Unit
-        override fun setStageMaxWidth(widthPixels: Int) = Unit
         override fun setLogText(text: CharSequence) = Unit
         override fun scrollLogsToBottom() = Unit
 

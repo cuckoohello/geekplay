@@ -6,6 +6,7 @@ import com.geekplay.configuration.HostAppearance
 import com.geekplay.ui.host.BaseHostUiShell
 import com.geekplay.ui.host.HostConnectionCommand
 import com.geekplay.ui.host.HostConnectionHomeUi
+import com.geekplay.ui.host.HostHomeStyle
 import com.geekplay.ui.host.HostConnectionSetupAction
 import com.geekplay.ui.host.HostMaintenanceCommand
 import com.geekplay.ui.host.HostSettingsPalette
@@ -71,6 +72,7 @@ class GeekPlayHostUiShell(
     callbacks: HostUiCallbacks,
     palette: HostSettingsPalette,
     videoOutput: HostVideoOutput,
+    homeStyle: HostHomeStyle = HostHomeStyle.HANDHELD,
 ) : BaseHostUiShell(
     context = context,
     settingsUi = settingsView,
@@ -83,6 +85,7 @@ class GeekPlayHostUiShell(
         onRetryConnection = callbacks.onRetryConnection,
         onConnectionCommand = callbacks.commands.connection,
         onOpenSoftwareUpdates = callbacks.onOpenSoftwareUpdates,
+        style = homeStyle,
         onOpenHeadUnitCheck = { callbacks.commands.maintenance(HostMaintenanceCommand.OpenHeadUnitCheck) },
         onSetupAction = { action ->
             when (action) {
@@ -105,6 +108,7 @@ class GeekPlayWaitingUi(
     context: Context,
     productDisplayName: String = "GeekPlay",
     palette: HostSettingsPalette = geekPlayHostPalette(dark = true),
+    homeStyle: HostHomeStyle = HostHomeStyle.HANDHELD,
     onOpenSettings: () -> Unit,
     onRetryConnection: () -> Unit = {},
     onConnectionCommand: (HostConnectionCommand) -> Unit = {},
@@ -117,4 +121,5 @@ class GeekPlayWaitingUi(
     onRetryConnection = onRetryConnection,
     onConnectionCommand = onConnectionCommand,
     onSetupAction = onSetupAction,
+    style = homeStyle,
 )

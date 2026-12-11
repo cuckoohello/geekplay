@@ -194,7 +194,6 @@
     <string name="host_ui_step_network">Network</string>
     <string name="host_ui_step_authentication">Verify</string>
     <string name="host_ui_step_starting">Picture</string>
-    <string name="host_ui_paired_phone">Paired phone</string>
     <string name="host_ui_ready_to_connect">Ready to connect</string>
     <string name="host_ui_usb_start_hint">Plug in to start connecting</string>
     <string name="host_ui_grant_permission">Grant permission</string>
@@ -222,7 +221,7 @@
     <string name="host_ui_action_enable_wifi">Turn on Wi-Fi on the phone and head unit.</string>
     <string name="host_ui_action_grant_permission">Grant the requested permission, then continue.</string>
     <string name="host_ui_action_repair_controller">Tap repair to replace the head-unit projection controller automatically; the connection retries as soon as it finishes.</string>
-    <string name="host_ui_repairing_help">The first repair usually takes about a minute while the head-unit Bluetooth service restarts and the phone reconnects. Keep the head unit powered; if it stays on one step, export the diagnostics log.</string>
+    <string name="host_ui_repairing_help">The first repair takes about a minute. Keep the head unit powered and your phone nearby.</string>
     <string name="host_ui_repair_failed_help">The controller was not replaced. Retry the repair, or export the diagnostics log if it keeps failing.</string>
     <string name="host_ui_repair_failed">Repair failed: %1$s</string>
     <string name="host_ui_repairing_controller">Repairing head-unit firmware…</string>

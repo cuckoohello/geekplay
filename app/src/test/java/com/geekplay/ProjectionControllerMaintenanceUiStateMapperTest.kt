@@ -83,6 +83,8 @@ class ProjectionControllerMaintenanceUiStateMapperTest {
             context.getString(R.string.carplay_repair_stage_waiting_phone),
             running.progressLabel,
         )
+        assertEquals(-1, ProjectionControllerRepairUiMapper.progress(context,
+            ProjectionControllerRepairStage.WAITING_FOR_PHONE, failed = false).stepIndex)
     }
 
     @Test

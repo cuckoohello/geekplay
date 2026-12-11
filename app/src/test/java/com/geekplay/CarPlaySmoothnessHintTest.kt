@@ -48,7 +48,6 @@ class CarPlaySmoothnessHintTest {
             object : HostWaitingUi {
                 override val view = FrameLayout(activity)
                 override fun render(state: HostUiState) = Unit
-                override fun setStageMaxWidth(widthPixels: Int) = Unit
                 override fun close() = Unit
             }
         },

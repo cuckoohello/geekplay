@@ -81,7 +81,6 @@ interface HostUiShell : Closeable {
     fun renderSettings(state: HostSettingsUiState)
     fun setLogText(text: CharSequence)
     fun scrollLogsToBottom()
-    fun setStageMaxWidth(widthPixels: Int)
     fun addContentOverlay(view: View, layoutParams: FrameLayout.LayoutParams)
     fun removeContentOverlay(view: View)
     fun navigateSettingsBack(): Boolean
@@ -93,7 +92,6 @@ interface HostWaitingUi : Closeable {
     val view: View
 
     fun render(state: HostUiState)
-    fun setStageMaxWidth(widthPixels: Int)
 }
 
 abstract class BaseHostUiShell(
@@ -106,7 +104,6 @@ abstract class BaseHostUiShell(
 ) : HostUiShell {
     private var currentPalette = palette
     private var waitingUi = waitingUiFactory(palette)
-    private var stageMaxWidth = Int.MAX_VALUE
     private val settingsView = settingsUi.view
     override val root = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
@@ -375,7 +372,6 @@ abstract class BaseHostUiShell(
         chromeHost.removeView(waitingUi.view)
         waitingUi.close()
         waitingUi = waitingUiFactory(palette)
-        waitingUi.setStageMaxWidth(stageMaxWidth)
         chromeHost.addView(waitingUi.view, 0, matchParent())
         logView.setTextColor(palette.primaryText)
         logBadge.setTextColor(palette.primaryText)
@@ -500,11 +496,6 @@ abstract class BaseHostUiShell(
 
     override fun scrollLogsToBottom() {
         logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    override fun setStageMaxWidth(widthPixels: Int) {
-        stageMaxWidth = widthPixels
-        waitingUi.setStageMaxWidth(widthPixels)
     }
 
     override fun addContentOverlay(view: View, layoutParams: FrameLayout.LayoutParams) {

@@ -32,6 +32,7 @@ class HostConnectionHomeUi(
     private val onSetupAction: (HostConnectionSetupAction) -> Unit = {},
     private val onOpenSoftwareUpdates: () -> Unit = onOpenSettings,
     private val onOpenHeadUnitCheck: (() -> Unit)? = null,
+    private val style: HostHomeStyle = HostHomeStyle.HANDHELD,
 ) : HostWaitingUi {
     override val view = object : FrameLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -106,13 +107,9 @@ class HostConnectionHomeUi(
     }
     private val protocolDropdown = hostProtocolDropdown(context, palette)
     private val workspace = FrameLayout(context)
-    private val paths = LinearLayout(context)
-    private val wirelessPath = column().apply { tag = HOST_WIRELESS_PATH_CARD_TAG }
-    private val usbPath = column().apply { tag = HOST_WIRED_PATH_CARD_TAG }
-    private val divider = View(context).apply { setBackgroundColor(palette.inactiveTrack) }
     private val wirelessHeader = pathHeader(R.drawable.ic_connection_wireless, R.string.host_ui_wireless_connection)
     private val usbHeader = pathHeader(R.drawable.ic_connection_usb, R.string.host_ui_wired_connection)
-    private val phoneCaption = text(context.getString(R.string.host_ui_paired_phone), secondary = true)
+    private val phoneCaption = text(context.getString(R.string.host_settings_system_hotspot), secondary = true)
     private val wirelessTitle = text("", bold = true)
     private val wirelessHelp = text("", secondary = true)
     private val usbCaption = text("", secondary = true)
@@ -120,13 +117,17 @@ class HostConnectionHomeUi(
     private val usbHelp = text("", secondary = true)
     private val usbHint = text(context.getString(R.string.host_ui_usb_start_hint), secondary = true).apply { isSingleLine = true }
     private val candidateHost = column()
-    private val wirelessCopy = centeredCopy(phoneCaption, wirelessTitle, wirelessHelp)
-    private val usbCopy = centeredCopy(usbCaption, usbTitle, usbHelp)
+    private val actionWidth = context.dp(style.actionWidthDp)
     private val wirelessActions = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-    private val idleButtons = LinearLayout(context).apply { gravity = Gravity.CENTER }
-    private val usbActions = FrameLayout(context)
+    private val idleButtons = hostMeasuredActions(context, emptyList(), actionWidth, Gravity.CENTER, shareAvailableWidth = true)
+    private val usbActions = hostMeasuredActions(context, emptyList(), actionWidth, Gravity.CENTER)
+    private val wirelessPath = HostConnectionCard(context, wirelessHeader, listOf(phoneCaption, wirelessTitle, wirelessHelp),
+        wirelessActions, { minimumActionWidth(idleButtons) }, palette).apply { tag = HOST_WIRELESS_PATH_CARD_TAG }
+    private val usbPath = HostConnectionCard(context, usbHeader, listOf(usbCaption, usbTitle, usbHelp),
+        usbActions, { minimumActionWidth(usbActions) }, palette).apply { tag = HOST_WIRED_PATH_CARD_TAG }
+    private val paths = HostConnectionPaths(context, wirelessPath, usbPath, style.gapDp)
     private val session = column().apply { tag = HOST_CONNECTION_SESSION_TAG }
-    private val sessionIdentity = text("", secondary = true)
+    private val sessionIdentity = text("", bold = true).apply { setTextColor(palette.accent) }
     private val sessionTitle = text("", bold = true)
     private val sessionHelp = text("", secondary = true).apply { minLines = 2 }
     private val repairStage = text("", bold = true).apply {
@@ -139,14 +140,14 @@ class HostConnectionHomeUi(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE
     }
-    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, sessionHelp, repairStage).apply {
+    private val sessionCopy = centeredCopy(sessionIdentity, sessionTitle, repairStage, sessionHelp).apply {
         addView(stageHost, matchWidth(top = 18))
         addView(displayProgress, LinearLayout.LayoutParams(context.dp(88), context.dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = context.dp(16)
         })
     }
-    private val sessionActions = LinearLayout(context).apply { gravity = Gravity.CENTER }
+    private val sessionActions = hostMeasuredActions(context, emptyList(), actionWidth, Gravity.CENTER, shareAvailableWidth = true)
     private val primaryButton = actionButton(primary = true) { performPrimaryAction() }
     private val failureDiagnostics = actionButton(primary = false) { onOpenHeadUnitCheck?.invoke() }.apply {
         text = diagnosticsLabel
@@ -178,16 +179,9 @@ class HostConnectionHomeUi(
     private var latestModel: HostConnectionHomeModel? = null
     private var layoutKey = ""
     private var compactUpdate = false
-    private var sideBySide = false
     private var landscape = false
-    private var actionWidth = context.dp(180)
-    private var sessionActionWidth = actionWidth
     private var workspaceWidth = 0
-    private var actionHeight = context.dp(48)
-    private var stageWidth = context.dp(640)
-    private var pathActionWidth = 0
-    private var stageLabelSize = 14f
-    private var externalStageMaxWidth = Int.MAX_VALUE
+    private val stageLabelSize = style.actionSp
     private var renderedStep: HostConnectionStep? = null
     private var renderedRepair: HostRepairProgressUiState? = null
     private var renderedAttention = false
@@ -217,13 +211,7 @@ class HostConnectionHomeUi(
         content.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
         workspace.addView(paths, matchParent())
         workspace.addView(session, matchParent())
-        wirelessPath.addView(wirelessHeader, matchWidth())
-        wirelessPath.addView(copyViewport(wirelessCopy), LinearLayout.LayoutParams(-1, 0, 1f))
-        wirelessPath.addView(wirelessActions, matchWidth())
-        usbPath.addView(usbHeader, matchWidth())
-        usbPath.addView(copyViewport(usbCopy), LinearLayout.LayoutParams(-1, 0, 1f))
-        usbPath.addView(usbActions, matchWidth())
-        usbActions.addView(usbHint, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        usbActions.addView(usbHint, buttonLayout())
         session.addView(copyViewport(sessionCopy), LinearLayout.LayoutParams(-1, 0, 1f))
         // Actions never share a scrolling/fixed-height card with status text.
         session.addView(sessionActions, matchWidth(top = 16))
@@ -334,7 +322,6 @@ class HostConnectionHomeUi(
         if (idle) {
             wirelessPath.visibility = visible(!onlyUsb)
             usbPath.visibility = visible(!onlyWireless)
-            divider.visibility = visible(!onlyUsb && !onlyWireless)
             val showPhone = phone != null && !model.needsAttention &&
                 model.primaryAction == HostConnectionPrimaryAction.CONNECT_SELECTED_DEVICE
             val hotspot = state.connection.originalHotspot[model.methodKey].takeIf {
@@ -343,14 +330,9 @@ class HostConnectionHomeUi(
                 )
             }
             val showCandidatePicker = model.candidateSelectionVisible && model.candidates.size > 1
-            val phoneAlreadyInPicker = !sideBySide && hotspot == null && showPhone && showCandidatePicker
-            phoneCaption.visibility = when {
-                phoneAlreadyInPicker -> View.GONE
-                showPhone || hotspot != null -> View.VISIBLE
-                else -> View.INVISIBLE
-            }
+            val phoneAlreadyInPicker = hotspot == null && showPhone && showCandidatePicker
+            phoneCaption.visibility = visible(hotspot != null)
             wirelessTitle.visibility = visible(!phoneAlreadyInPicker)
-            phoneCaption.text = context.getString(if (hotspot != null) R.string.host_settings_system_hotspot else R.string.host_ui_paired_phone)
             wirelessTitle.text = when {
                 hotspot == HostOriginalHotspot.MANUAL -> context.getString(R.string.host_ui_hotspot_open_manually)
                 showPhone -> phone
@@ -372,6 +354,7 @@ class HostConnectionHomeUi(
             }
             renderCandidates(model, showCandidatePicker)
             usbCaption.text = state.connection.capabilities.firstOrNull { it.protocol == model.protocol }?.protocolDisplayName.orEmpty()
+            usbCaption.visibility = visible(protocolHost.visibility != View.VISIBLE)
             usbTitle.text = if (onlyUsb) model.stage?.resolve(context) ?: state.connection.status else {
                 context.getString(if (model.usbEnabled) R.string.host_ui_wired_ready else R.string.host_ui_wired_unavailable)
             }
@@ -393,7 +376,9 @@ class HostConnectionHomeUi(
                 phase == HostConnectionPhase.CONNECTED -> context.getString(R.string.host_ui_connected)
                 else -> state.connection.status
             }
-            sessionTitle.setTextColor(if (model.needsAttention && !stopping) palette.danger else palette.primaryText)
+            val showFailure = model.needsAttention && !stopping && !repairRunning
+            sessionTitle.textSize = if (showFailure) style.titleSp else if (style == HostHomeStyle.VEHICLE) 52f else 30f
+            sessionTitle.setTextColor(if (showFailure) palette.danger else palette.primaryText)
             sessionHelp.text = when {
                 displayRecovery == HostDisplayRecoveryStage.RECONNECTING -> context.getString(
                     if (landscape) R.string.host_display_landscape else R.string.host_display_portrait,
@@ -428,42 +413,14 @@ class HostConnectionHomeUi(
                 renderStages(state.connection.step.takeUnless { stopping || pendingSetup != null || displayRecovery != null }, model.needsAttention)
             }
         }
-        placeActions(idle, onlyUsb, onlyWireless)
+        placeActions(idle, onlyUsb)
     }
 
-    private fun placeActions(idle: Boolean, onlyUsb: Boolean, onlyWireless: Boolean) {
-        val target: ViewGroup = if (idle && onlyUsb) usbActions else if (idle) idleButtons else sessionActions
+    private fun placeActions(idle: Boolean, onlyUsb: Boolean) {
+        val target = if (idle && onlyUsb) usbActions else if (idle) idleButtons else sessionActions
         if (primaryButton.parent !== target) {
             (primaryButton.parent as? ViewGroup)?.removeView(primaryButton)
-            if (target === usbActions) {
-                target.addView(primaryButton, FrameLayout.LayoutParams(actionWidth, -2, Gravity.CENTER))
-            } else {
-                target.addView(primaryButton, 1, buttonLayout())
-            }
-        }
-        if (idle && onlyUsb) {
-            primaryButton.layoutParams = FrameLayout.LayoutParams(minOf(maxOf(actionWidth, primaryButton.hostRequiredWidth()), workspaceWidth), -2, Gravity.CENTER)
-        } else if (idle) {
-            val available = if (sideBySide && !onlyWireless) pathActionWidth else
-                workspaceWidth - wirelessPath.paddingStart - wirelessPath.paddingEnd
-            placeVisibleActions(idleButtons, available, actionWidth)
-        } else {
-            placeVisibleActions(sessionActions, workspaceWidth, sessionActionWidth)
-        }
-    }
-
-    private fun placeVisibleActions(row: LinearLayout, availableWidth: Int, preferredWidth: Int) {
-        val actions = (0 until row.childCount).map(row::getChildAt).filter { it.visibility != View.GONE }
-        val widths = actions.map { maxOf(preferredWidth, it.hostRequiredWidth()) }
-        val width = availableWidth.coerceAtLeast(1)
-        val gap = context.dp(16)
-        val horizontal = widths.sum() + (actions.size - 1).coerceAtLeast(0) * gap <= width
-        row.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        actions.forEachIndexed { index, action ->
-            action.layoutParams = buttonLayout(minOf(widths[index], width)).apply {
-                marginStart = if (horizontal && index > 0) gap else 0
-                topMargin = if (!horizontal && index > 0) context.dp(8) else 0
-            }
+            target.addView(primaryButton, 1, buttonLayout())
         }
     }
 
@@ -574,10 +531,8 @@ class HostConnectionHomeUi(
         renderedRepair = repair
         renderedStep = null
         stageHost.removeAllViews()
-        stageHost.addView(hostConnectionStageBlock(context, palette,
-            hostRepairStages(context, repair), stageLabelSize,
-            compactAnchor = repair.stepIndex.coerceIn(0, 5)),
-            FrameLayout.LayoutParams(stageWidth, -2, Gravity.CENTER))
+        stageHost.addView(hostConnectionStageBlock(context, palette, hostRepairStages(context, repair), stageLabelSize),
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
     }
 
     private fun renderStages(step: HostConnectionStep?, attention: Boolean) {
@@ -596,7 +551,7 @@ class HostConnectionHomeUi(
             stageHost.removeAllViews()
             stageHost.addView(hostConnectionStageBlock(context, palette,
                 hostConnectionStages(context, step, attention), stageLabelSize),
-                FrameLayout.LayoutParams(stageWidth, -2, Gravity.CENTER))
+                FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
     }
 
@@ -604,74 +559,47 @@ class HostConnectionHomeUi(
         if (width <= 0 || height <= 0) return
         val spec = context.hostLayoutSpec(width, height)
         landscape = spec.isLandscape
-        val widthDp = spec.widthDp
-        val heightDp = spec.heightDp
         val key = "$width:$height:${context.resources.displayMetrics.density}:${spec.fontScale}"
         if (layoutKey == key) return
         layoutKey = key
-        val horizontal = context.dp((widthDp * .036f).roundToInt().coerceIn(12, 72))
+        val vehicle = style == HostHomeStyle.VEHICLE
+        val short = spec.isShortLandscape || spec.isShortPortrait
+        val horizontal = context.dp(style.edgeDp)
         workspaceWidth = (width - horizontal * 2).coerceAtLeast(1)
-        val bottom = context.dp((widthDp * .04f).roundToInt().coerceIn(28, 72))
-        content.setPadding(horizontal, context.dp(if (heightDp < 440) 8 else 20), horizontal, 0)
-        paths.setPadding(0, 0, 0, bottom)
-        session.setPadding(0, 0, 0, context.dp(28))
-        val toolbarHeight = context.dp((heightDp * .095f).roundToInt().coerceIn(52, 64))
+        paths.preferColumns = landscape
+        content.setPadding(horizontal, 0, horizontal, 0)
+        paths.setPadding(0, context.dp(if (short) 6 else 12), 0, horizontal)
+        session.setPadding(0, 0, 0, context.dp(if (short) style.compactFooterDp else style.footerDp))
+        val toolbarHeight = context.dp(if (vehicle && !short) 74 else 56)
         toolbarRow.layoutParams = matchWidth().apply { this.height = toolbarHeight }
-        val logoSize = context.dp((widthDp * .029f).roundToInt().coerceIn(28, 48))
+        val logoSize = context.dp(if (vehicle) 40 else 28)
         logo.layoutParams = LinearLayout.LayoutParams(logoSize, logoSize)
-        brand.textSize = (widthDp * .0195f).coerceIn(18f, 32f)
-        updateButton.textSize = (widthDp * .013f).coerceIn(13f, 22f)
-        diagnosticsEntry.textSize = (widthDp * .0152f).coerceIn(14f, 26f)
-        val heading = (widthDp * .032f).coerceIn(24f, 44f)
-        val bodySize = (widthDp * .0152f).coerceIn(14f, 26f)
-        val caption = (widthDp * .013f).coerceIn(13f, 22f)
-        listOf(wirelessTitle, usbTitle, sessionTitle).forEach { it.textSize = heading }
+        brand.textSize = if (vehicle) 28f else 20f
+        updateButton.textSize = style.actionSp
+        diagnosticsEntry.textSize = style.actionSp
+        listOf(wirelessTitle, usbTitle).forEach { it.textSize = style.titleSp }
+        sessionTitle.textSize = if (vehicle) 52f else 30f
         sessionTitle.minHeight = (sessionTitle.textSize * 1.35f).roundToInt()
-        listOf(wirelessHelp, usbHelp, sessionHelp, repairStage).forEach { it.textSize = bodySize }
-        listOf(phoneCaption, usbCaption, sessionIdentity, usbHint).forEach { it.textSize = caption }
+        listOf(wirelessHelp, usbHelp, sessionHelp, phoneCaption, usbCaption, usbHint).forEach { it.textSize = style.bodySp }
+        sessionHelp.maxEms = 40
+        listOf(sessionIdentity, repairStage).forEach { it.textSize = style.identitySp }
         listOf(wirelessHeader, usbHeader).forEach { header ->
-            (header.getChildAt(1) as TextView).textSize = (widthDp * .0165f).coerceIn(15f, 28f)
+            (header.getChildAt(1) as TextView).textSize = style.identitySp
         }
-        actionWidth = context.dp((widthDp * .21f).roundToInt().coerceIn(150, 360))
-        val pathPadding = context.dp((heightDp * .025f).roundToInt().coerceIn(8, 20))
-        pathActionWidth = (width - horizontal * 2 - context.dp(1)) / 2 - pathPadding * 2
-        val requiredPathWidth = maxOf(actionWidth, wirelessHeader.hostRequiredWidth(), usbHeader.hostRequiredWidth())
-        sideBySide = spec.fitsLandscapeColumns(pathActionWidth, requiredPathWidth)
-        sessionActionWidth = minOf(actionWidth, ((width - horizontal * 2 - context.dp(16)) / 2).coerceAtLeast(1))
-        actionHeight = context.dp((widthDp * .043f).roundToInt().coerceIn(44, 72))
+        val actionHeight = context.dp(style.actionHeightDp)
         sessionActions.minimumHeight = actionHeight
         listOf(primaryButton, disconnectButton, pairButton, failureDiagnostics, continueAfterSetup).forEach {
-            it.textSize = (widthDp * .016f).coerceIn(15f, 28f)
+            it.textSize = style.actionSp
             it.minimumHeight = actionHeight
         }
         usbHint.minimumHeight = actionHeight
-        usbActions.layoutParams = matchWidth()
-        stageWidth = minOf(width - horizontal * 2, context.dp(640))
-        stageLabelSize = (widthDp * .015f).coerceIn(14f, 26f)
         val stageLineHeight = TextView(context).apply { textSize = stageLabelSize; includeFontPadding = false }.lineHeight
         stageHost.minimumHeight = maxOf(context.dp(32), stageLineHeight)
         renderedStep = null
         stageHost.removeAllViews()
-        applyCopyWidth(width - horizontal * 2)
-        paths.removeAllViews()
-        paths.orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val dividerParams = if (sideBySide) LinearLayout.LayoutParams(context.dp(1), -1) else LinearLayout.LayoutParams(-1, context.dp(1))
-        // Stacked cards share the spare height, not the space needed for their text and controls.
-        val pathParams = { if (sideBySide) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, -2, 1f) }
-        paths.addView(wirelessPath, pathParams())
-        paths.addView(divider, dividerParams)
-        paths.addView(usbPath, pathParams())
-        listOf(wirelessPath, usbPath).forEach { it.setPadding(pathPadding, context.dp(12), pathPadding, 0) }
-        wirelessActions.layoutParams = matchWidth().apply {
-            bottomMargin = context.dp(if (sideBySide) 0 else 12)
-        }
+        listOf(wirelessPath, usbPath).forEach { it.setPadding(horizontal, context.dp(if (short) 8 else 16),
+            horizontal, context.dp(if (short) 12 else if (vehicle) 32 else 20)) }
         latestState?.let(::render)
-    }
-
-    private fun applyCopyWidth(contentWidth: Int) {
-        val maximum = minOf(externalStageMaxWidth, contentWidth, context.dp(1040))
-        listOf(sessionTitle, sessionHelp, sessionIdentity, repairStage).forEach { it.maxWidth = maximum }
-        stageHost.layoutParams = matchWidth(top = 18)
     }
 
     private fun performPrimaryAction() {
@@ -690,15 +618,14 @@ class HostConnectionHomeUi(
         }
     }
 
+    private fun minimumActionWidth(actions: ViewGroup): Int = maxOf(actionWidth,
+        (0 until actions.childCount).map(actions::getChildAt).filter { it.visibility != View.GONE }
+            .maxOfOrNull { it.hostRequiredWidth() } ?: 0)
+
     private fun openSettingsOrUpdate() {
         if (compactUpdate && latestState?.appUpdate?.hasUpdate == true && latestState?.connection?.phase == HostConnectionPhase.IDLE) {
             onOpenSoftwareUpdates()
         } else onOpenSettings()
-    }
-
-    override fun setStageMaxWidth(widthPixels: Int) {
-        externalStageMaxWidth = widthPixels.coerceAtLeast(1)
-        applyCopyWidth((view.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels))
     }
 
     override fun close() {

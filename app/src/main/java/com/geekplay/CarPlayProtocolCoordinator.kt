@@ -604,7 +604,6 @@ internal class CarPlayProtocolCoordinator(
         renderSettingsUi()
         renderHostUi()
         activity.hostStore.applySystemBars()
-        hostUi?.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         hostLogger.scrollToBottom()
         hostUi?.videoView?.post {
             val view = hostUi?.videoView ?: return@post
@@ -642,7 +641,6 @@ internal class CarPlayProtocolCoordinator(
         )
         shell.setVideoSurfaceListener(videoSurfaceListener)
         shell.setVideoGeometry(null)
-        shell.setStageMaxWidth((resources.displayMetrics.widthPixels * 0.78f).toInt())
         renderHostUi()
         return shell.root
     }

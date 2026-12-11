@@ -33,8 +33,7 @@ internal object ProjectionControllerRepairUiMapper {
 
     private fun ProjectionControllerRepairStage.ladderIndex(): Int =
         when (this) {
-            ProjectionControllerRepairStage.PREPARING -> -1
-            ProjectionControllerRepairStage.WAITING_FOR_PHONE -> 0
+            ProjectionControllerRepairStage.PREPARING, ProjectionControllerRepairStage.WAITING_FOR_PHONE -> -1
             ProjectionControllerRepairStage.VERIFYING -> 0
             ProjectionControllerRepairStage.BACKING_UP -> 1
             ProjectionControllerRepairStage.STOPPING_SERVICE -> 2

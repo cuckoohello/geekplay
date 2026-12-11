@@ -193,7 +193,6 @@
     <string name="host_ui_step_network">网络</string>
     <string name="host_ui_step_authentication">认证</string>
     <string name="host_ui_step_starting">画面</string>
-    <string name="host_ui_paired_phone">已配对的手机</string>
     <string name="host_ui_ready_to_connect">可以连接</string>
     <string name="host_ui_usb_start_hint">插线后启动连接</string>
     <string name="host_ui_grant_permission">授予权限</string>
@@ -221,7 +220,7 @@
     <string name="host_ui_action_enable_wifi">打开手机和车机的 Wi-Fi。</string>
     <string name="host_ui_action_grant_permission">授予所请求的权限后继续。</string>
     <string name="host_ui_action_repair_controller">点击修复会自动替换车机投屏控制器，完成后自动重试连接。</string>
-    <string name="host_ui_repairing_help">首次修复通常需要约 1 分钟：车机蓝牙服务会重启并等待手机重新连接。期间请勿关闭车机电源；如果长时间停在同一步，可导出诊断日志反馈。</string>
+    <string name="host_ui_repairing_help">首次修复约需 1 分钟。请保持手机在附近，期间请勿关闭车机电源。</string>
     <string name="host_ui_repair_failed_help">控制器没有替换成功，可重试修复；反复失败时请导出诊断日志。</string>
     <string name="host_ui_repair_failed">修复失败：%1$s</string>
     <string name="host_ui_repairing_controller">正在修复车机固件…</string>

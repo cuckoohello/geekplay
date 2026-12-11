@@ -51,7 +51,7 @@ class HostCenteredConnectionUiTest {
                     val cancel = home.view.visibleButtons().single()
                     assertEquals(context.getString(R.string.host_ui_cancel_connection), cancel.text)
                     assertFullyVisible(cancel, home.view)
-                    assertEquals(context.dp(28), height - cancel.boundsIn(home.view).bottom)
+                    assertEquals(context.dp(if (height == 360) 28 else 44), height - cancel.boundsIn(home.view).bottom)
                     cancel.performClick()
                     assertEquals(HostConnectionCommand.Disconnect, commands.last())
                     assertTrue(home.view.descendants().filterIsInstance<Spinner>().none { it.effectivelyVisible() })

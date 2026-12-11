@@ -175,6 +175,7 @@ class HostHeadUnitCheckView(
         val label = context.getString(if (fromConnectionStatus) R.string.host_check_back_to_connection else R.string.host_check_back)
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = context.dp(48)
+        minimumWidth = context.dp(44)
         contentDescription = label
         isFocusable = true
         background = hostSettingsStateBackground(context, Color.TRANSPARENT, palette.accentSurface, Color.TRANSPARENT, 8)
@@ -228,7 +229,7 @@ fun showHostCheckExport(
     val cancel = hostSettingsActionButton(context, context.getString(android.R.string.cancel), palette) { dialog.dismiss() }
     dialog = showHostCheckDialog(context, palette, context.getString(R.string.host_check_export), hostMeasuredActions(context, listOf(cancel))) {
         val controls = HostSettingsControls(context, palette, metricsProvider = {
-            HostSettingsMetrics.of(0f, 0f, 0).copy(titleSizeSp = 19f, noteSizeSp = 16f)
+            HostSettingsMetrics.of(0f).copy(titleSizeSp = 19f, noteSizeSp = 16f)
         })
         addView(controls.text(context.getString(R.string.host_check_export_summary), 17f, palette.secondaryText))
         fun option(title: Int, note: Int, button: Int, primary: Boolean, action: (() -> Unit)?) {

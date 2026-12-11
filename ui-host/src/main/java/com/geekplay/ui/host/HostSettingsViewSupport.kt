@@ -132,6 +132,7 @@ internal fun hostMeasuredActions(
     actions: List<View>,
     preferredWidth: Int = 0,
     alignment: Int = Gravity.END,
+    shareAvailableWidth: Boolean = false,
 ): LinearLayout = object : LinearLayout(context) {
     init {
         gravity = alignment
@@ -141,14 +142,16 @@ internal fun hostMeasuredActions(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
             else (MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd).coerceAtLeast(0)
-        val visible = actions.filter { it.visibility != View.GONE }
-        val widths = visible.map { maxOf(preferredWidth, it.hostRequiredWidth()) }
+        val visible = (0 until childCount).map(::getChildAt).filter { it.visibility != View.GONE }
         val gap = context.dp(12)
+        val preferred = if (shareAvailableWidth && visible.isNotEmpty()) minOf(preferredWidth,
+            (available - (visible.size - 1) * gap) / visible.size) else preferredWidth
+        val widths = visible.map { maxOf(preferred, it.hostRequiredWidth()) }
         val stacked = widths.sum() + (visible.size - 1).coerceAtLeast(0) * gap > available
         orientation = if (stacked) VERTICAL else HORIZONTAL
         visible.forEachIndexed { index, action ->
             val params = action.layoutParams as LayoutParams
-            params.width = minOf(widths[index], available)
+            params.width = minOf(if (stacked) maxOf(widths[index], preferredWidth) else widths[index], available)
             params.marginStart = if (stacked || index == 0) 0 else gap
             params.topMargin = if (stacked && index > 0) gap else 0
             params.resolveLayoutDirection(layoutDirection)
@@ -280,8 +283,6 @@ fun hostSettingsWorkspaceContent(
                 buildSettingsColumns(
                     context = context,
                     blocks = blocks,
-                    preferredColumnWidthDp =
-                        if (spec.isUltraWide720Landscape) 704 else null,
                 ),
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -441,8 +442,6 @@ class HostSettingsControls(
     private val metricsProvider: () -> HostSettingsMetrics = {
         HostSettingsMetrics.of(
             contentWidthDp = HostSettingsMetrics.REFERENCE_CONTENT_WIDTH_DP,
-            heightDp = 720f,
-            railWidthDp = 160,
         )
     },
     private val sectionHeadingsVisible: () -> Boolean = { true },
@@ -1072,7 +1071,6 @@ class HostSettingsControls(
 private fun buildSettingsColumns(
     context: Context,
     blocks: LinearLayout,
-    preferredColumnWidthDp: Int? = null,
 ): LinearLayout {
     val left = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val right = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -1090,21 +1088,11 @@ private fun buildSettingsColumns(
         orientation = LinearLayout.HORIZONTAL
         addView(
             left,
-            preferredColumnWidthDp?.let { width ->
-                LinearLayout.LayoutParams(
-                    context.dp(width),
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                )
-            } ?: LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
         addView(
             right,
-            (preferredColumnWidthDp?.let { width ->
-                LinearLayout.LayoutParams(
-                    context.dp(width),
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                )
-            } ?: LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)).apply {
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = context.dp(16)
             },
         )

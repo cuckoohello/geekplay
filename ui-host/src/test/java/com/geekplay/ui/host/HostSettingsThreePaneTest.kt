@@ -171,6 +171,34 @@ class HostSettingsThreePaneTest {
     }
 
     @Test
+    fun categoryRailKeepsEveryCategoryReachableWhenFiveRowsDoNotFit() {
+        val settings = create(width = 800, height = 400)
+        for (height in listOf(400, 330, 400)) {
+            repeat(2) { settings.view.layoutAt(800, height) }
+            val rows = settings.view.findViewById<LinearLayout>(R.id.host_settings_navigation)
+            val viewport = rows.parent as android.widget.ScrollView
+            assertEquals(5, rows.childCount)
+            val last = rows.getChildAt(rows.childCount - 1)
+            if (last.bottom > viewport.height) {
+                viewport.scrollTo(0, rows.measuredHeight)
+                settings.view.layoutAt(800, height)
+                assertTrue(
+                    "The last category must be reachable by scrolling: viewport=${viewport.height}, " +
+                        "last=${last.top}..${last.bottom}, rows=${(0 until rows.childCount).map { rows.getChildAt(it).height }}",
+                    last.bottom - viewport.scrollY <= viewport.height + 1,
+                )
+            }
+            for (index in 0 until rows.childCount) {
+                val row = rows.getChildAt(index)
+                assertTrue(row.height >= settings.view.context.dp(48))
+                assertTrue(kotlin.math.abs(row.height - last.height) <= 1)
+            }
+            assertEquals(settings.view.context.dp(if (viewport.height < settings.view.context.dp(56 * 5)) 2 else 6), last.paddingTop)
+        }
+        settings.close()
+    }
+
+    @Test
     fun narrowWindowsKeepTheSinglePaneLayout() {
         val view = create(width = 800, height = 480)
         view.view.layoutAt(800, 480)

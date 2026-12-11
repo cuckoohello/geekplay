@@ -1998,6 +1998,7 @@ class HostSettingsViewContractTest {
         var pairRequests = 0
         val waiting = GeekPlayWaitingUi(
             context = viewContext,
+            homeStyle = HostHomeStyle.VEHICLE,
             onOpenSettings = { settingsOpened = true },
             onConnectionCommand = commands::add,
             onSetupAction = { action ->
@@ -2049,8 +2050,8 @@ class HostSettingsViewContractTest {
                 it.visibility == View.VISIBLE
         }
         // Test useful relationships, not the arbitrary sizes of two empty boxes.
-        assertNull(wiredCard.background)
-        assertNull(wirelessCard.background)
+        assertNotNull(wiredCard.background)
+        assertNotNull(wirelessCard.background)
         assertEquals(wiredTitle.topIn(waiting.view), wirelessTitle.topIn(waiting.view))
         assertTrue(protocol.bottomIn(waiting.view) < wiredTitle.topIn(waiting.view))
         assertTrue(settings.bottomIn(waiting.view) < wirelessTitle.topIn(waiting.view))
@@ -2060,15 +2061,15 @@ class HostSettingsViewContractTest {
         ) <= 4)
         assertTrue(kotlin.math.abs(wirelessCard.width - wiredCard.width) <= 1)
         assertEquals(wirelessCard.height, wiredCard.height)
-        assertEquals(72, profile.heightPixels - wiredCard.bottomIn(waiting.view))
+        assertEquals(28, profile.heightPixels - wiredCard.bottomIn(waiting.view))
         assertTrue(wirelessCard.leftIn(waiting.view) < wiredCard.leftIn(waiting.view))
-        assertEquals(360, primaryAction.measuredWidth)
-        assertEquals(72, primaryAction.measuredHeight)
+        assertEquals(272, primaryAction.width)
+        assertEquals(60, primaryAction.height)
         assertTrue(explanation.bottomIn(waiting.view) <= primaryAction.topIn(waiting.view))
         assertTrue(primaryAction.bottomIn(waiting.view) < profile.heightPixels - 48)
         val pair = waiting.view.findButton(viewContext.getString(R.string.host_ui_pair_phone))
-        assertEquals(360, pair.measuredWidth)
-        assertEquals(72, pair.measuredHeight)
+        assertEquals(primaryAction.width, pair.width)
+        assertEquals(primaryAction.height, pair.height)
         pair.performClick()
         assertEquals(1, pairRequests)
         assertTrue(commands.isEmpty())
@@ -2342,6 +2343,7 @@ class HostSettingsViewContractTest {
         var retries = 0
         val waiting = GeekPlayWaitingUi(
             context = viewContext,
+            homeStyle = HostHomeStyle.VEHICLE,
             onOpenSettings = {},
             onRetryConnection = { retries++ },
             onConnectionCommand = commands::add,
@@ -2393,7 +2395,7 @@ class HostSettingsViewContractTest {
                         "protocol=$protocol viewport=${waiting.view.width}x${waiting.view.height} " +
                             "density=${viewContext.resources.displayMetrics.density} " +
                             "params=${retry.layoutParams.width}",
-                        360,
+                        272,
                         retry.width,
                     )
                     assertTrue(retry.bottomIn(waiting.view) < height)

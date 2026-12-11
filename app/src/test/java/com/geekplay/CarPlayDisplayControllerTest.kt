@@ -99,7 +99,6 @@ class CarPlayDisplayControllerTest {
         override fun setVideoGeometry(geometry: HostVideoGeometry?) {
             this.geometry = geometry
         }
-        override fun setStageMaxWidth(widthPixels: Int) = Unit
         override fun setLogText(text: CharSequence) = Unit
         override fun scrollLogsToBottom() = Unit
         override fun addContentOverlay(
