@@ -195,7 +195,7 @@ class HostConnectionCommandControllerTest {
         assertTrue(result is PrepareHostConnectionResult.Ready)
         result as PrepareHostConnectionResult.Ready
         assertEquals(
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             result.settings.networkFor(passive).wirelessHotspotMode,
         )
     }

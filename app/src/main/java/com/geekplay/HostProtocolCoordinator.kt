@@ -809,22 +809,31 @@ internal class HostStore(
                         }
                     }
                 }
-                HostConnectionPhase.STOPPING,
-                HostConnectionPhase.IDLE,
-                -> {
+                HostConnectionPhase.STOPPING -> {
+                    // An idle render clears activeMethod; use the method that was active before the
+                    // transition so one protocol's teardown cannot cancel every pending attempt.
                     val stoppingMethod = connection.activeMethod ?: connection.failedMethod
-                    pendingUsageAttempts.cancel(
-                        protocol = stoppingMethod?.protocol?.value,
-                        method = stoppingMethod?.let { connection.capability(it)?.kind },
-                    ).forEach { attempt ->
-                        usageStatistics?.onConnectionCanceled(
-                            attempt.protocol,
-                            attempt.method,
-                            attempt.trigger,
-                            attempt.networkMode,
-                        )
+                        ?: previous.activeMethod ?: previous.failedMethod
+                    val protocol = stoppingMethod?.protocol?.value
+                    if (protocol != null) {
+                        pendingUsageAttempts.cancel(
+                            protocol = protocol,
+                            method = stoppingMethod?.let {
+                                connection.capability(it)?.kind ?: previous.capability(it)?.kind
+                            },
+                        ).forEach { attempt ->
+                            usageStatistics?.onConnectionCanceled(
+                                attempt.protocol,
+                                attempt.method,
+                                attempt.trigger,
+                                attempt.networkMode,
+                            )
+                        }
                     }
                 }
+                // A transient idle render during startup must not drop the attempt; the next
+                // attempt supersedes it and an explicit stop is handled by STOPPING.
+                HostConnectionPhase.IDLE -> Unit
                 HostConnectionPhase.CONNECTING -> Unit
             }
         }

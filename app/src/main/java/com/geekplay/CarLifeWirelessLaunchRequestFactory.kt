@@ -4,6 +4,7 @@ import android.content.Context
 import com.geekplay.application.ConnectionDiscoverySnapshot
 import com.geekplay.configuration.ProjectionNetworkSettings
 import com.geekplay.configuration.HostAppearance
+import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
@@ -63,7 +64,15 @@ internal class CarLifeWirelessLaunchRequestFactory(
         ) {
             "CarLife wireless request cannot use ${connectionMethod.method.value}"
         }
-        val network = networkPolicy.request(networkSettings) ?: return null
+        // CarLife no longer supports the local-only hotspot; a stored choice falls back to the
+        // manual head-unit hotspot so an upgraded installation keeps a valid launch plan.
+        val effectiveNetworkSettings =
+            if (networkSettings.wirelessHotspotMode == WirelessHotspotMode.LOCAL_ONLY_HOTSPOT) {
+                networkSettings.copy(wirelessHotspotMode = WirelessHotspotMode.HEAD_UNIT_HOTSPOT)
+            } else {
+                networkSettings
+            }
+        val network = networkPolicy.request(effectiveNetworkSettings) ?: return null
         val mode = if (network.mode == HeadUnitNetworkMode.WIFI_DIRECT) {
             CarLifeTransportMode.WIFI_DIRECT
         } else {

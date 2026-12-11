@@ -671,6 +671,9 @@ internal class CarLifeProtocolCoordinator(
                 status = connectionPresenter.state.stage.ifBlank {
                     getString(R.string.carlife_status_waiting_device)
                 },
+                detail = connectionPresenter.state.wirelessNetworkSummary.takeIf {
+                    !sessionController.hasConnection && !sessionController.isScreenStreamActive
+                }.orEmpty(),
                 problem = connectionPresenter.state.problem,
                 retryAvailable = connectionPresenter.state.retryAvailable,
                 step = connectionPresenter.state.step,
@@ -999,7 +1002,21 @@ internal class CarLifeProtocolCoordinator(
         when (val operation = completion.operation) {
             is CarLifeStopOperation.RestartSession -> startCarLifeAfterRestart()
             is CarLifeStopOperation.SwitchProtocol -> {
-                if (!isDestroyed) activity.switchProtocol(operation.target)
+                if (!isDestroyed) {
+                    runCatching {
+                        ioExecutor.execute {
+                            runCatching { projectionApplication.releaseIdleResources() }
+                                .onFailure {
+                                    Log.w(TAG, "Could not release the retained head-unit network", it)
+                                }
+                            mainHandler.post {
+                                if (!isDestroyed) activity.switchProtocol(operation.target)
+                            }
+                        }
+                    }.onFailure {
+                        if (!isDestroyed) activity.switchProtocol(operation.target)
+                    }
+                }
             }
             CarLifeStopOperation.Disconnect -> {
                 connectionPresenter.updateWirelessNetworkSummary(

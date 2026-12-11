@@ -404,7 +404,7 @@ class HostProtocolCatalogTest {
                     projection = testProjectionSettings(),
                     network = ProjectionNetworkSettings(),
                 ),
-                availableHotspotModes = HostNetworkPolicy(apiLevel = 26).availableModes,
+                availableHotspotModes = HostNetworkPolicy(apiLevel = 33).availableModes,
             ),
         )
         assertEquals(
@@ -412,7 +412,7 @@ class HostProtocolCatalogTest {
             hotspot.projection.methodFor(ProtocolId("carlife")),
         )
         assertEquals(
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             hotspot.network.wirelessHotspotMode,
         )
 
@@ -423,7 +423,7 @@ class HostProtocolCatalogTest {
                     projection = hotspot.projection,
                     network = hotspot.network,
                 ),
-                availableHotspotModes = HostNetworkPolicy(apiLevel = 26).availableModes,
+                availableHotspotModes = HostNetworkPolicy(apiLevel = 33).availableModes,
             ),
         )
         assertEquals(
@@ -431,6 +431,25 @@ class HostProtocolCatalogTest {
             wifiDirect.projection.methodFor(ProtocolId("carlife")),
         )
         assertEquals(WirelessHotspotMode.WIFI_P2P, wifiDirect.network.wirelessHotspotMode)
+    }
+
+    @Test
+    fun carLifeHotspotIgnoresLocalOnlyHotspot() {
+        val hotspot = requireNotNull(
+            HostProtocolCatalog.registrations.selectMethod(
+                method = CarLifeConnectionMethods.HOTSPOT,
+                current = HostConnectionPreferences(
+                    projection = testProjectionSettings(),
+                    network = ProjectionNetworkSettings(),
+                ),
+                availableHotspotModes = listOf(
+                    WirelessHotspotMode.WIFI_P2P,
+                    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
+                ),
+            ),
+        )
+        assertEquals(WirelessHotspotMode.HEAD_UNIT_HOTSPOT, hotspot.network.wirelessHotspotMode)
     }
 
     @Test

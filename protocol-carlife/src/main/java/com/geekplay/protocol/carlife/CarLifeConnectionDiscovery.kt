@@ -94,10 +94,7 @@ object CarLifeIntegrationDescriptor {
             CarLifeConnectionMethods.WIFI_DIRECT.method ->
                 setOf(WirelessHotspotMode.WIFI_P2P)
             CarLifeConnectionMethods.HOTSPOT.method ->
-                setOf(
-                    WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
-                    WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
-                )
+                setOf(WirelessHotspotMode.HEAD_UNIT_HOTSPOT)
             else -> emptySet()
         }
 }
@@ -131,8 +128,7 @@ fun selectCarLifeConnectionMethod(
 private fun ProjectionNetworkSettings.carLifeHotspotMode(
     availableModes: List<WirelessHotspotMode>,
 ): WirelessHotspotMode? =
-    wirelessHotspotMode.takeIf { it != WirelessHotspotMode.WIFI_P2P && it in availableModes }
-        ?: availableModes.firstOrNull { it != WirelessHotspotMode.WIFI_P2P }
+    WirelessHotspotMode.HEAD_UNIT_HOTSPOT.takeIf { it in availableModes }
 
 fun canAutoStartCarLife(
     records: List<CarLifeWirelessDeviceRecord>,

@@ -118,7 +118,9 @@ class AndroidCarLifeWirelessEndpointProvider(
         if (isCancelled()) return WirelessBluetoothHandoffResult.Skipped("cancelled")
         val adapter = bluetoothAdapterForHandoff()
             ?: return WirelessBluetoothHandoffResult.Skipped("bluetooth_adapter_unavailable")
-        val device = connectedBluetoothDevice ?: selectedBluetoothDevice(adapter)
+        val device = connectedBluetoothDevice
+            ?: selectedBluetoothDevice(adapter)
+            ?: singleConnectedAudioPhone(adapter)
             ?: return WirelessBluetoothHandoffResult.Skipped("no_bluetooth_device")
         return adapter.completeHandoff(device, isCancelled)
     }
@@ -126,11 +128,29 @@ class AndroidCarLifeWirelessEndpointProvider(
     private fun bluetoothAdapterForHandoff(): WirelessBluetoothAdapter? =
         synchronized(resourceLock) {
             if (closed.get()) return null
-            bluetoothAdapter?.let { return it }
-            val address = selectedCandidate?.bluetoothAddress ?: return null
-            if (address.isBlank()) return null
-            bluetoothAdapterFactory.create(appContext).also { bluetoothAdapter = it }
+            bluetoothAdapter ?: bluetoothAdapterFactory.create(appContext).also {
+                bluetoothAdapter = it
+            }
         }
+
+    /**
+     * Hotspot discovery learns only the phone's Wi-Fi address, so the Bluetooth peer may be
+     * unknown on first use. Release the audio profiles of the single connected phone instead of
+     * skipping the handoff entirely.
+     */
+    private fun singleConnectedAudioPhone(
+        adapter: WirelessBluetoothAdapter,
+    ): WirelessBluetoothDevice? {
+        if (adapter.readiness() != WirelessBluetoothReadiness.READY) return null
+        return try {
+            adapter.devices(
+                timeoutMillis = BLUETOOTH_DEVICE_TIMEOUT_MILLIS,
+                endpoint = WirelessBluetoothServiceEndpoints.SERIAL_PORT,
+            ).singleOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun selectedBluetoothDevice(
         adapter: WirelessBluetoothAdapter,

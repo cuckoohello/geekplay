@@ -109,7 +109,7 @@ class HostSettingsCommandControllerTest {
             ready.settings.projection.methodFor(ProtocolId("carlife")),
         )
         assertEquals(
-            WirelessHotspotMode.LOCAL_ONLY_HOTSPOT,
+            WirelessHotspotMode.HEAD_UNIT_HOTSPOT,
             ready.settings.networkFor(CarLifeConnectionMethods.HOTSPOT)
                 .wirelessHotspotMode,
         )

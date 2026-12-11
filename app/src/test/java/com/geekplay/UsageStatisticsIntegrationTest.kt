@@ -93,7 +93,11 @@ class UsageStatisticsIntegrationTest {
             )
             val ui = store.mountHostUi(settings, HostVideoOutput.TEXTURE, callbacks)
             activity.setContentView(ui.root)
-            fun render(phase: HostConnectionPhase, problem: ProjectionProblem? = null) {
+            fun render(
+                phase: HostConnectionPhase,
+                problem: ProjectionProblem? = null,
+                activeMethod: ConnectionMethodKey? = method,
+            ) {
                 store.renderHostUi {
                     HostUiState(
                         settingsOpen = false,
@@ -101,7 +105,7 @@ class UsageStatisticsIntegrationTest {
                         projection = testProductSettings().projection,
                         connection = HostConnectionUiState(
                             phase = phase,
-                            activeMethod = method,
+                            activeMethod = activeMethod,
                             failedMethod = method.takeIf { phase == HostConnectionPhase.FAILED },
                             problem = problem,
                             connectEnabled = phase == HostConnectionPhase.IDLE,
@@ -180,7 +184,7 @@ class UsageStatisticsIntegrationTest {
                 UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
             )
             render(HostConnectionPhase.CONNECTING)
-            render(HostConnectionPhase.IDLE)
+            render(HostConnectionPhase.STOPPING)
             assertEquals(
                 UsageConnection(
                     UsageProtocol.CARLIFE,
@@ -189,6 +193,31 @@ class UsageStatisticsIntegrationTest {
                     networkMode = UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
                     attempts = 3,
                     successes = 1,
+                    failures = 1,
+                    canceled = 1,
+                    failureCodes = mapOf("carlife.network.cl-113" to 1),
+                ),
+                uploads.last().days.single().connections.single(),
+            )
+
+            // A transient idle render during startup must not lose the success.
+            store.recordProjectionAttempt(
+                protocol,
+                ConnectionMethodKind.WIRELESS,
+                UsageTrigger.USER,
+                UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
+            )
+            render(HostConnectionPhase.CONNECTING)
+            render(HostConnectionPhase.IDLE, activeMethod = null)
+            render(HostConnectionPhase.CONNECTED)
+            assertEquals(
+                UsageConnection(
+                    UsageProtocol.CARLIFE,
+                    UsageMethod.WIRELESS,
+                    trigger = UsageTrigger.USER,
+                    networkMode = UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
+                    attempts = 4,
+                    successes = 2,
                     failures = 1,
                     canceled = 1,
                     failureCodes = mapOf("carlife.network.cl-113" to 1),

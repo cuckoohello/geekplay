@@ -199,6 +199,8 @@ internal class CarPlayProtocolCoordinator(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var smoothnessBase: CarPlayLaunchRequest? = null
+    private var pendingSwitchTarget: ProjectionLaunchTarget? = null
+    private val switchLock = Any()
     private var smoothnessResult: SmoothnessMode? = null
     private var smoothnessPanel: View? = null
     private val smoothnessHint = SmoothnessHint(
@@ -1407,7 +1409,10 @@ internal class CarPlayProtocolCoordinator(
 
     private fun switchToProtocol(target: ProjectionLaunchTarget) {
         abandonSmoothness()
-        stopTransactionController.switchProtocol(target)
+        if (!stopTransactionController.switchProtocol(target)) {
+            synchronized(switchLock) { pendingSwitchTarget = target }
+            hostLogger.append("Protocol switch queued until the current stop completes")
+        }
     }
 
     private fun cancelSettingsEdits() {
@@ -1455,6 +1460,7 @@ internal class CarPlayProtocolCoordinator(
         when (val operation = completion.operation) {
             is CarPlayStopOperation.SwitchProtocol -> {
                 if (!clean) {
+                    synchronized(switchLock) { pendingSwitchTarget = null }
                     runOnUiThread {
                         hostLogger.append("Projection teardown incomplete")
                         setConnectionStage(
@@ -1465,6 +1471,7 @@ internal class CarPlayProtocolCoordinator(
                     return
                 }
                 teardownExecutor.shutdown()
+                releaseRetainedNetworkForProtocolSwitch()
                 runOnUiThread {
                     activity.switchProtocol(operation.target)
                 }
@@ -1496,6 +1503,22 @@ internal class CarPlayProtocolCoordinator(
                 Process.killProcess(Process.myPid())
             }
         }
+        val queued = synchronized(switchLock) {
+            pendingSwitchTarget.also { pendingSwitchTarget = null }
+        }
+        if (queued != null && completion.operation !is CarPlayStopOperation.SwitchProtocol) {
+            releaseRetainedNetworkForProtocolSwitch()
+            runOnUiThread {
+                activity.switchProtocol(queued)
+            }
+        }
+    }
+
+    private fun releaseRetainedNetworkForProtocolSwitch() {
+        runCatching { projectionApplication.releaseIdleResources() }
+            .onFailure {
+                Log.w(TAG, "Could not release the retained head-unit network", it)
+            }
     }
 
     private fun onHostTouch(view: View, event: MotionEvent): Boolean {

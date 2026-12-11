@@ -1,8 +1,19 @@
 package com.geekplay.protocol.carlife
 
 import com.geekplay.network.WirelessBluetoothBackendType
+import com.geekplay.network.WirelessBluetoothAdapter
+import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothConnectException
+import com.geekplay.network.WirelessBluetoothConnection
+import com.geekplay.network.WirelessBluetoothDevice
+import com.geekplay.network.WirelessBluetoothEndpoint
 import com.geekplay.network.WirelessBluetoothFailureKind
+import com.geekplay.network.WirelessBluetoothHandoffResult
+import com.geekplay.network.WirelessBluetoothReadiness
+import com.geekplay.platform.android.network.HeadUnitNetworkMode
+import com.geekplay.platform.android.network.HeadUnitNetworkRequest
+import com.geekplay.platform.android.network.HeadUnitWifiCredentials
+import com.geekplay.platform.android.network.HeadUnitWifiSecurity
 import java.io.EOFException
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -10,8 +21,60 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class AndroidCarLifeWirelessEndpointProviderTest {
+    @Test
+    fun hotspotHandoffUsesTheSingleConnectedAudioPhoneWhenNoBluetoothPeerIsKnown() {
+        val phone = WirelessBluetoothDevice("AA:BB:CC:DD:EE:FF", "iPhone", connected = true)
+        val adapter = FakeBluetoothAdapter(listOf(phone))
+        val provider = AndroidCarLifeWirelessEndpointProvider(
+            context = RuntimeEnvironment.getApplication(),
+            transportMode = CarLifeTransportMode.WIFI_HOTSPOT,
+            network = manualHotspotNetwork(),
+            productDisplayName = "GeekPlay",
+            selectedCandidate = null,
+            networkAdapterFactory = { error("network is not used by the handoff") },
+            bluetoothAdapterFactory = WirelessBluetoothAdapterFactory { adapter },
+            onWifiSession = { _, _, _ -> },
+        )
+
+        val result = provider.completeBluetoothHandoff { false }
+
+        assertEquals(WirelessBluetoothHandoffResult.Completed("released"), result)
+        assertEquals(phone, adapter.handoffDevice)
+    }
+
+    @Test
+    fun hotspotHandoffSkipsWhenMoreThanOneAudioPhoneIsConnected() {
+        val adapter = FakeBluetoothAdapter(
+            listOf(
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:01", "One", connected = true),
+                WirelessBluetoothDevice("AA:BB:CC:DD:EE:02", "Two", connected = true),
+            ),
+        )
+        val provider = AndroidCarLifeWirelessEndpointProvider(
+            context = RuntimeEnvironment.getApplication(),
+            transportMode = CarLifeTransportMode.WIFI_HOTSPOT,
+            network = manualHotspotNetwork(),
+            productDisplayName = "GeekPlay",
+            selectedCandidate = null,
+            networkAdapterFactory = { error("network is not used by the handoff") },
+            bluetoothAdapterFactory = WirelessBluetoothAdapterFactory { adapter },
+            onWifiSession = { _, _, _ -> },
+        )
+
+        val result = provider.completeBluetoothHandoff { false }
+
+        assertEquals(WirelessBluetoothHandoffResult.Skipped("no_bluetooth_device"), result)
+        assertNull(adapter.handoffDevice)
+    }
+
     @Test
     fun wifiDirectSsidUsesTheComposedProductName() {
         assertEquals(
@@ -92,5 +155,39 @@ class AndroidCarLifeWirelessEndpointProviderTest {
         assertEquals(5_000L, wirelessCarLifeSppRetryDelayMillis(attempt = 6, remainingMillis = 20_000))
         assertEquals(750L, wirelessCarLifeSppRetryDelayMillis(attempt = 4, remainingMillis = 750))
         assertEquals(0L, wirelessCarLifeSppRetryDelayMillis(attempt = 1, remainingMillis = 0))
+    }
+
+    private fun manualHotspotNetwork(): HeadUnitNetworkRequest =
+        HeadUnitNetworkRequest(
+            HeadUnitNetworkMode.MANUAL_HOTSPOT,
+            HeadUnitWifiCredentials("CarLife", "password", HeadUnitWifiSecurity.WPA2),
+        )
+
+    private class FakeBluetoothAdapter(
+        private val connectedDevices: List<WirelessBluetoothDevice>,
+    ) : WirelessBluetoothAdapter {
+        override val backend = WirelessBluetoothBackendType.PLATFORM_SPP
+        override val label = "fake"
+        var handoffDevice: WirelessBluetoothDevice? = null
+
+        override fun readiness() = WirelessBluetoothReadiness.READY
+
+        override fun devices(
+            timeoutMillis: Long,
+            endpoint: WirelessBluetoothEndpoint,
+        ): List<WirelessBluetoothDevice> = connectedDevices
+
+        override fun connect(
+            device: WirelessBluetoothDevice,
+            endpoint: WirelessBluetoothEndpoint,
+        ): WirelessBluetoothConnection = error("not used")
+
+        override fun completeHandoff(
+            device: WirelessBluetoothDevice,
+            isCancelled: () -> Boolean,
+        ): WirelessBluetoothHandoffResult {
+            handoffDevice = device
+            return WirelessBluetoothHandoffResult.Completed("released")
+        }
     }
 }
