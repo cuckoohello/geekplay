@@ -35,8 +35,8 @@ android {
         applicationId = "com.geekplay"
         minSdk = 21
         targetSdk = 37
-        versionCode = 2012
-        versionName = "0.9.11"
+        versionCode = 2013
+        versionName = "0.9.12"
         buildConfigField("String", "USAGE_STATISTICS_URL", "\"$usageStatisticsUrl\"")
         buildConfigField("String", "DIAGNOSTIC_REPORT_URL", "\"$diagnosticReportUrl\"")
     }

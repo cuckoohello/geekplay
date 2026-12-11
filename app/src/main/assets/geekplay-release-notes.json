@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.12",
+      "releaseNotes": {
+        "en": "- The audio output choice now lives in each protocol's own settings: open Connection → CarPlay or Connection → CarLife to choose Projection audio or Vehicle Bluetooth independently. Sound settings keep the shared audio channels and mono output.\n- Fixed vehicle Bluetooth audio not being released after wireless projection started on some head units; the phone no longer needs both HFP and A2DP connected for the release to work.",
+        "zh-CN": "- 音频播放方式移到 CarPlay 和 CarLife 各自的连接设置里，两个协议可分别选择「投屏音频」或「原车蓝牙」；声音设置只保留共享音频通道和单声道输出。\n- 修复部分车机无线投屏后原车蓝牙音频未释放的问题：手机只连接 HFP 或 A2DP 其中一个时也能正常释放。"
+      }
+    },
+    {
       "versionName": "0.9.11",
       "releaseNotes": {
         "en": "- Wireless CarLife is more resilient: channel setup now has a clear deadline, and losing an optional TTS, voice, touch or data channel no longer ends projection.\n- CarLife now supports two-finger touch, so maps and other screens can be pinch-zoomed.\n- Audio output is configured independently per protocol: CarPlay and CarLife each keep their own Projection audio or Vehicle Bluetooth choice. This release adds the setting to CarLife.\n- CarLife audio and link diagnostics are more detailed, making stalls and disconnects easier to diagnose, with less noise from empty phone foreground/screen-on notifications.\n- CarPlay control channels now handle malformed RTSP messages more safely, reducing abnormal disconnects or hangs.",
