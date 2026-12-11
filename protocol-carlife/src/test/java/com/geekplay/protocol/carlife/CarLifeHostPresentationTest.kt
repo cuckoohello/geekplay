@@ -6,7 +6,6 @@ import com.geekplay.media.host.HostPointerAction
 import com.geekplay.media.host.HostPointerContact
 import com.geekplay.media.host.HostPointerFrame
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,11 +30,21 @@ class CarLifeHostPresentationTest {
     }
 
     @Test
-    fun rejectsAdditionalPointerActionsInsteadOfInventingWireSemantics() {
+    fun forwardsTwoContactPointerDownWithSecondContactCoordinates() {
         val delegate = FakePresentation()
         val adapter = CarLifeHostPresentation(delegate)
 
-        assertFalse(
+        assertTrue(
+            adapter.sendPointerFrame(
+                HostPointerFrame(
+                    HostPointerAction.DOWN,
+                    400,
+                    200,
+                    listOf(HostPointerContact(0, 10f, 10f, true)),
+                ),
+            ),
+        )
+        assertTrue(
             adapter.sendPointerFrame(
                 HostPointerFrame(
                     HostPointerAction.POINTER_DOWN,
@@ -48,7 +57,7 @@ class CarLifeHostPresentationTest {
                 ),
             ),
         )
-        assertEquals(null, delegate.touch)
+        assertEquals(Touch(261, 10f, 10f, 400, 200, 20f, 20f), delegate.touch)
     }
 
     private data class Touch(
@@ -57,6 +66,8 @@ class CarLifeHostPresentationTest {
         val y: Float,
         val width: Int,
         val height: Int,
+        val pointerX: Float? = null,
+        val pointerY: Float? = null,
     )
 
     private class FakePresentation : CarLifePresentation {
@@ -73,6 +84,19 @@ class CarLifeHostPresentationTest {
             viewHeight: Int,
         ): Boolean {
             touch = Touch(action, viewX, viewY, viewWidth, viewHeight)
+            return true
+        }
+
+        override fun sendTouch(
+            action: Int,
+            viewX: Float,
+            viewY: Float,
+            pointerX: Float?,
+            pointerY: Float?,
+            viewWidth: Int,
+            viewHeight: Int,
+        ): Boolean {
+            touch = Touch(action, viewX, viewY, viewWidth, viewHeight, pointerX, pointerY)
             return true
         }
 

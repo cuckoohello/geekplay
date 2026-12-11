@@ -18,6 +18,8 @@ internal data class CarLifePendingWrite(
     val stream: BlockingDuplexByteStream,
     val packet: ByteArray,
     val threadPriority: Int = Process.THREAD_PRIORITY_DEFAULT,
+    val terminalOnFailure: Boolean = true,
+    val onNonCriticalFailure: ((Throwable) -> Unit)? = null,
 )
 
 internal fun carLifeSendThreadPriority(channel: Int): Int = when (channel) {
@@ -96,7 +98,11 @@ internal class CarLifeFrameWriter(
                     pending.stream.send(pending.packet)
                     written = true
                 } catch (error: Throwable) {
-                    fail(error)
+                    if (pending.terminalOnFailure) {
+                        fail(error)
+                    } else {
+                        runCatching { pending.onNonCriticalFailure?.invoke(error) }
+                    }
                 } finally {
                     onWritten?.invoke(written)
                 }

@@ -140,6 +140,8 @@ internal class CarLifeHandshake(
                 acceptCarDataSubscription(frame.payload, enabled = false)
             CarLifeService.MOBILE_AUTHENTICATION_RESULT ->
                 acceptAuthentication(frame.payload)
+            CarLifeService.MOBILE_SCREEN_ON,
+            CarLifeService.MOBILE_FOREGROUND -> CarLifeHandshakeOutput.EMPTY
             CarLifeService.MOBILE_GO_TO_DESKTOP ->
                 CarLifeHandshakeOutput(
                     events = listOf(CarLifeHandshakeEvent.HostUiRequested),
@@ -368,6 +370,8 @@ internal object CarLifeService {
     const val VIDEO_ENCODER_START = 0x00018009
     const val VIDEO_ENCODER_STOP = 0x0001800a
     const val CAR_GPS = 0x00018010
+    const val MOBILE_SCREEN_ON = 0x00010018
+    const val MOBILE_FOREGROUND = 0x0001001b
     const val MOBILE_GO_TO_DESKTOP = 0x00010021
     const val MIC_RECORD_WAKEUP_START = 0x00010022
     const val MIC_RECORD_END = 0x00010023
@@ -447,6 +451,8 @@ internal object CarLifeService {
         CARLIFE_DATA_SUBSCRIBE_DONE -> "CARLIFE_DATA_SUBSCRIBE_DONE"
         CARLIFE_DATA_SUBSCRIBE_START -> "CARLIFE_DATA_SUBSCRIBE_START"
         CARLIFE_DATA_SUBSCRIBE_STOP -> "CARLIFE_DATA_SUBSCRIBE_STOP"
+        MOBILE_SCREEN_ON -> "MOBILE_SCREEN_ON"
+        MOBILE_FOREGROUND -> "MOBILE_FOREGROUND"
         MOBILE_GO_TO_DESKTOP -> "MOBILE_GO_TO_DESKTOP"
         MODULE_STATUS -> "MODULE_STATUS"
         MEDIA_INFO -> "MEDIA_INFO"

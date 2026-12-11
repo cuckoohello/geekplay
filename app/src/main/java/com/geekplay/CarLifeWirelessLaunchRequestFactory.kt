@@ -45,6 +45,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
         navigationAudioPolicy: NavigationAudioPolicy,
         mainMediaAudioBufferDurationMs: Int,
         audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+        carBluetoothAudioEnabled: Boolean = false,
         targetVideoFrameRate: Int,
         locationReportingEnabled: Boolean = false,
         locationSource: VehicleLocationSource? = null,
@@ -75,15 +76,19 @@ internal class CarLifeWirelessLaunchRequestFactory(
         ) {
             "CarLife method ${connectionMethod.method.value} does not match $mode"
         }
+        val records = rememberedDevices.records()
+        val selectedRecord = selectedCandidateId
+            ?.let { selectedId ->
+                discovery
+                    ?.toCarLifeWirelessRecords(records)
+                    ?.firstOrNull { it.id == selectedId }
+            }
+            ?: records.firstOrNull { it.id == rememberedDevices.selectedId() }
         val selectedCandidate =
             if (mode == CarLifeTransportMode.WIFI_DIRECT) {
-                val selectedId = selectedCandidateId ?: return null
-                discovery
-                    ?.toCarLifeWirelessRecords(rememberedDevices.records())
-                    ?.firstOrNull { it.id == selectedId }
-                    ?: return null
+                selectedRecord ?: return null
             } else {
-                null
+                selectedRecord
             }
         val endpointProvider = AndroidCarLifeWirelessEndpointProvider(
             context = appContext,
@@ -108,6 +113,7 @@ internal class CarLifeWirelessLaunchRequestFactory(
             microphoneGainPercent = microphoneGainPercent,
             navigationAudioPolicy = navigationAudioPolicy,
             audioOutputs = audioOutputs,
+            carBluetoothAudioEnabled = carBluetoothAudioEnabled,
             mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = targetVideoFrameRate,
             locationReportingEnabled = locationReportingEnabled,

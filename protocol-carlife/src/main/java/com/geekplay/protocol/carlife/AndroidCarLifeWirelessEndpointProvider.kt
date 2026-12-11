@@ -8,7 +8,9 @@ import com.geekplay.network.WirelessBluetoothAdapter
 import com.geekplay.network.WirelessBluetoothAdapterFactory
 import com.geekplay.network.WirelessBluetoothConnectException
 import com.geekplay.network.WirelessBluetoothDevice
+import com.geekplay.network.WirelessBluetoothDeviceLookup
 import com.geekplay.network.WirelessBluetoothFailureKind
+import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.network.WirelessBluetoothReadiness
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkDeadline
@@ -107,6 +109,42 @@ class AndroidCarLifeWirelessEndpointProvider(
             CarLifeTransportMode.WIFI_HOTSPOT ->
                 awaitHotspotPhone()
             CarLifeTransportMode.USB -> error("USB cannot use a wireless endpoint")
+        }
+    }
+
+    override fun completeBluetoothHandoff(
+        isCancelled: () -> Boolean,
+    ): WirelessBluetoothHandoffResult {
+        if (isCancelled()) return WirelessBluetoothHandoffResult.Skipped("cancelled")
+        val adapter = bluetoothAdapterForHandoff()
+            ?: return WirelessBluetoothHandoffResult.Skipped("bluetooth_adapter_unavailable")
+        val device = connectedBluetoothDevice ?: selectedBluetoothDevice(adapter)
+            ?: return WirelessBluetoothHandoffResult.Skipped("no_bluetooth_device")
+        return adapter.completeHandoff(device, isCancelled)
+    }
+
+    private fun bluetoothAdapterForHandoff(): WirelessBluetoothAdapter? =
+        synchronized(resourceLock) {
+            if (closed.get()) return null
+            bluetoothAdapter?.let { return it }
+            val address = selectedCandidate?.bluetoothAddress ?: return null
+            if (address.isBlank()) return null
+            bluetoothAdapterFactory.create(appContext).also { bluetoothAdapter = it }
+        }
+
+    private fun selectedBluetoothDevice(
+        adapter: WirelessBluetoothAdapter,
+    ): WirelessBluetoothDevice? {
+        val address = selectedCandidate?.bluetoothAddress ?: return null
+        return when (
+            val lookup = adapter.findDevice(
+                address = address,
+                timeoutMillis = BLUETOOTH_DEVICE_TIMEOUT_MILLIS,
+                endpoint = WirelessBluetoothServiceEndpoints.SERIAL_PORT,
+            )
+        ) {
+            is WirelessBluetoothDeviceLookup.Found -> lookup.device
+            else -> null
         }
     }
 

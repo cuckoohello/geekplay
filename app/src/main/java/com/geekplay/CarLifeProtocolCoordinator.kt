@@ -41,6 +41,7 @@ import com.geekplay.media.host.HostProtocolPresentationMountController
 import com.geekplay.protocol.carlife.CarLifeFailure
 import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
+import com.geekplay.protocol.carlife.settings.CarLifeSettings
 import com.geekplay.protocol.carlife.CarLifeStatus
 import com.geekplay.protocol.carlife.toProjectionProblem
 import com.geekplay.ui.host.HostConnectionStep
@@ -61,6 +62,8 @@ internal class CarLifeProtocolCoordinator(
     private val activity: ProjectionHostActivity,
 ) : ContextWrapper(activity), HostProtocolCoordinator {
     override val projectionScreenActive: Boolean get() = sessionController.isScreenStreamActive
+    override val usesHostAudioOutput: Boolean
+        get() = !carLifeSettings.carBluetoothAudioEnabled
 
     override val protocolId: ProtocolId = CARLIFE_PROTOCOL_ID
     private val window
@@ -127,6 +130,8 @@ internal class CarLifeProtocolCoordinator(
         get() = settingsController.draftProduct
     private val protocolSettings
         get() = settingsController.draftProtocol
+    private val carLifeSettings
+        get() = protocolSettings.require(CarLifeSettings.KEY)
     private val projectionSettings
         get() = productSettings.projection
     private val hostSettings
@@ -616,7 +621,9 @@ internal class CarLifeProtocolCoordinator(
 
     private fun buildSettingsUiState(): HostSettingsUiState {
         return activity.hostStore.buildSettingsUiState(
-            protocolUiState = CarLifeHostSettingsUiState,
+            protocolUiState = CarLifeHostSettingsUiState(
+                usesHostAudioOutput = usesHostAudioOutput,
+            ),
             hotspotSummary =
                 if (
                     effectiveCarLifeMethodKind() == ConnectionMethodKind.WIRELESS
@@ -670,7 +677,7 @@ internal class CarLifeProtocolCoordinator(
                     startupPrerequisites.requestLocationPermission()
                 }
             }
-            is HostSettingsCommand.ChangeProtocolSettings -> Unit
+            is HostSettingsCommand.ChangeProtocolSettings -> render()
             HostSettingsCommand.Save -> saveSettings()
             HostSettingsCommand.Cancel -> cancelSettings()
             HostSettingsCommand.EndTransientInteraction -> render()
@@ -1068,6 +1075,7 @@ internal class CarLifeProtocolCoordinator(
                 microphoneGainPercent = audioSettings.microphoneGainPercent,
                 navigationAudioPolicy = audioSettings.navigationAudioPolicy,
                 audioOutputs = audioSettings.outputs,
+                carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
                 mainMediaAudioBufferDurationMs =
                     performanceSettings.mainMediaAudioBufferDurationMs,
                 targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1112,7 +1120,8 @@ internal class CarLifeProtocolCoordinator(
             microphoneEnabled = startupPrerequisites.state.microphoneAvailable,
             microphoneGainPercent = audioSettings.microphoneGainPercent,
             navigationAudioPolicy = audioSettings.navigationAudioPolicy,
-                audioOutputs = audioSettings.outputs,
+            audioOutputs = audioSettings.outputs,
+            carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
             mainMediaAudioBufferDurationMs =
                 performanceSettings.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
@@ -1344,6 +1353,8 @@ internal class CarLifeProtocolCoordinator(
     }
 }
 
-private object CarLifeHostSettingsUiState : com.geekplay.ui.host.HostProtocolSettingsUiState {
+private data class CarLifeHostSettingsUiState(
+    override val usesHostAudioOutput: Boolean,
+) : com.geekplay.ui.host.HostProtocolSettingsUiState {
     override val reportsLocationSharingStatus: Boolean = true
 }

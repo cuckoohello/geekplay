@@ -23,6 +23,7 @@ internal class HostSessionLogger(
     protocol: SessionLogProtocol,
 ) : Closeable {
     private val logLines = ScreenLogBuffer(MAX_SCREEN_LOG_LINES)
+    private val screenLogLock = Any()
     private val pendingScreenLogs = ArrayDeque<PendingLog>()
     private val pendingScreenLogsLock = Any()
     private var screenDrainPosted = false
@@ -41,7 +42,7 @@ internal class HostSessionLogger(
     }
     private val expireOldLogLines = Runnable { refreshLogView(System.currentTimeMillis()) }
     private val renderLogLines = Runnable {
-        logRenderScheduled = false
+        synchronized(screenLogLock) { logRenderScheduled = false }
         refreshLogView(System.currentTimeMillis())
     }
 
@@ -80,7 +81,7 @@ internal class HostSessionLogger(
         expectedGeneration = expectedGeneration,
     )
 
-    fun renderedText(): String = logLines.renderedText()
+    fun renderedText(): String = synchronized(screenLogLock) { logLines.renderedText() }
 
     fun clearScreen() {
         synchronized(pendingScreenLogsLock) {
@@ -88,10 +89,12 @@ internal class HostSessionLogger(
             screenDrainPosted = false
         }
         mainHandler.removeCallbacks(drainScreenLogs)
-        logLines.clear()
+        synchronized(screenLogLock) {
+            logLines.clear()
+            logRenderScheduled = false
+        }
         mainHandler.removeCallbacks(expireOldLogLines)
         mainHandler.removeCallbacks(renderLogLines)
-        logRenderScheduled = false
         shell()?.setLogText("")
     }
 
@@ -104,11 +107,15 @@ internal class HostSessionLogger(
     }
 
     private fun appendScreenLog(timestampMillis: Long, message: String) {
-        logLines.add(timestampMillis, formattedLogLine(message, timestampMillis))
-        if (!logRenderScheduled) {
-            logRenderScheduled = true
-            mainHandler.postDelayed(renderLogLines, LOG_RENDER_INTERVAL_MILLIS)
+        var scheduleRender = false
+        synchronized(screenLogLock) {
+            logLines.add(timestampMillis, formattedLogLine(message, timestampMillis))
+            if (!logRenderScheduled) {
+                logRenderScheduled = true
+                scheduleRender = true
+            }
         }
+        if (scheduleRender) mainHandler.postDelayed(renderLogLines, LOG_RENDER_INTERVAL_MILLIS)
     }
 
     private fun appendFileLog(message: String, timestampMillis: Long) =
@@ -147,13 +154,17 @@ internal class HostSessionLogger(
     private fun refreshLogView(nowMillis: Long) {
         if (!visible()) return
         val cutoff = nowMillis - LOG_RETENTION_MILLIS
-        logLines.expireBefore(cutoff)
-        shell()?.setLogText(logLines.renderedText())
+        val (text, oldest) = synchronized(screenLogLock) {
+            logLines.expireBefore(cutoff)
+            logLines.renderedText() to logLines.firstTimestampMillis
+        }
+        shell()?.setLogText(text)
         scrollToBottom()
 
         mainHandler.removeCallbacks(expireOldLogLines)
-        logLines.firstTimestampMillis?.let { oldest ->
-            val delay = (oldest + LOG_RETENTION_MILLIS - nowMillis + 1L).coerceAtLeast(1L)
+        oldest?.let { firstTimestampMillis ->
+            val delay = (firstTimestampMillis + LOG_RETENTION_MILLIS - nowMillis + 1L)
+                .coerceAtLeast(1L)
             mainHandler.postDelayed(expireOldLogLines, delay)
         }
     }

@@ -1,0 +1,7 @@
+<resources>
+    <string name="carlife_settings_audio_output_mode">音频播放方式</string>
+    <string name="carlife_settings_audio_output_projection">投屏音频</string>
+    <string name="carlife_settings_audio_output_bluetooth">原车蓝牙</string>
+    <string name="carlife_settings_audio_output_projection_description">音乐、导航和语音通过 CarLife 投屏播放；连接后会自动断开蓝牙。</string>
+    <string name="carlife_settings_audio_output_bluetooth_description">画面通过投屏，声音通过已连接的车机蓝牙播放\n保存后会自动重新连接 CarLife。</string>
+</resources>

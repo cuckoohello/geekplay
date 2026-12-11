@@ -279,6 +279,51 @@ class CarLifeFrameWriterTest {
         assertFalse(writer.send(touchFrame(hex("0801100a1814"))))
     }
 
+    @Test
+    fun optionalChannelWriteFailureDoesNotStopOtherLanes() {
+        val touch = ScriptedStream().apply { sendFailure = IOException("touch channel gone") }
+        val video = ScriptedStream()
+        val failures = FailureRecorder()
+        val optionalFailures = AtomicInteger()
+        val writer = CarLifeFrameWriter(
+            resolve = { frame ->
+                val stream = if (frame.channel == CarLifeChannel.TOUCH) touch else video
+                CarLifePendingWrite(
+                    stream = stream,
+                    packet = CarLifeFrameCodec.encode(frame),
+                    terminalOnFailure = frame.channel != CarLifeChannel.TOUCH,
+                    onNonCriticalFailure = if (frame.channel == CarLifeChannel.TOUCH) {
+                        { optionalFailures.incrementAndGet() }
+                    } else {
+                        null
+                    },
+                )
+            },
+            onFailure = failures::record,
+        )
+
+        assertTrue(writer.send(touchFrame(hex("0800100a1814"))))
+        touch.awaitWriteFinished()
+        assertEquals(0, failures.count.get())
+        assertEquals(1, optionalFailures.get())
+
+        assertTrue(
+            writer.send(
+                CarLifeFrame(
+                    channel = CarLifeChannel.VIDEO,
+                    serviceType = CarLifeService.VIDEO_DATA,
+                    payload = byteArrayOf(1),
+                ),
+            ),
+        )
+        assertTrue(video.awaitSent().isNotEmpty())
+        assertEquals(0, failures.count.get())
+
+        writer.close()
+        touch.close()
+        video.close()
+    }
+
     private fun writer(
         streams: Map<Int, ScriptedStream>,
         failures: FailureRecorder,

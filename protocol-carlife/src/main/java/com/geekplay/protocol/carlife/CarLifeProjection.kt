@@ -39,6 +39,8 @@ internal class CarLifeProjectionProtocol(
 
     private fun acceptCommand(frame: CarLifeFrame) {
         when (frame.serviceType) {
+            CarLifeService.MOBILE_SCREEN_ON,
+            CarLifeService.MOBILE_FOREGROUND -> Unit
             CarLifeService.MIC_RECORD_PREPARE_START -> {
                 microphone.prepare()
                 sender.send(
@@ -96,23 +98,56 @@ internal class CarLifeProjectionProtocol(
         viewY: Float,
         viewWidth: Int,
         viewHeight: Int,
+    ): Boolean = sendTouch(
+        action = action,
+        viewX = viewX,
+        viewY = viewY,
+        pointerX = null,
+        pointerY = null,
+        viewWidth = viewWidth,
+        viewHeight = viewHeight,
+    )
+
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        pointerX: Float?,
+        pointerY: Float?,
+        viewWidth: Int,
+        viewHeight: Int,
     ): Boolean {
         if (viewWidth <= 0 || viewHeight <= 0) return false
-        val protocolAction = when (action) {
-            MotionEvent.ACTION_DOWN -> CarLifeTouchActionCode.DOWN
-            MotionEvent.ACTION_MOVE -> CarLifeTouchActionCode.MOVE
+        if ((pointerX == null) != (pointerY == null)) return false
+        val protocolAction = when (action and MotionEvent.ACTION_MASK) {
+            MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_MOVE,
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_POINTER_UP -> action
             MotionEvent.ACTION_CANCEL -> CarLifeTouchActionCode.UP
             else -> return false
         }
         val x = scaleCoordinate(viewX, viewWidth, videoInfo.width)
         val y = scaleCoordinate(viewY, viewHeight, videoInfo.height)
+        val scaledPointerX = pointerX?.let {
+            scaleCoordinate(it, viewWidth, videoInfo.width)
+        }
+        val scaledPointerY = pointerY?.let {
+            scaleCoordinate(it, viewHeight, videoInfo.height)
+        }
         return sender.send(
             CarLifeFrame(
                 channel = CarLifeChannel.TOUCH,
                 serviceType = CarLifeService.TOUCH_ACTION,
                 payload = CarLifeProtoCodec.encode(
-                    CarLifeTouchAction(protocolAction, x, y),
+                    CarLifeTouchAction(
+                        action = protocolAction,
+                        x = x,
+                        y = y,
+                        pointerX = scaledPointerX,
+                        pointerY = scaledPointerY,
+                    ),
                 ),
             ),
         )

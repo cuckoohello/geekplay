@@ -92,6 +92,33 @@ class CarLifeFrameTransportTest {
     }
 
     @Test
+    fun transportMetricsLineIncludesAudioChannelsAndQueueDepth() {
+        val frames = LongArray(CarLifeChannel.RESERVED + 1)
+        val payloadBytes = LongArray(CarLifeChannel.RESERVED + 1)
+        frames[CarLifeChannel.VIDEO] = 30
+        frames[CarLifeChannel.MEDIA] = 12
+        frames[CarLifeChannel.TTS] = 3
+        frames[CarLifeChannel.COMMAND] = 5
+        payloadBytes[CarLifeChannel.VIDEO] = 8_192
+        payloadBytes[CarLifeChannel.MEDIA] = 4_096
+        payloadBytes[CarLifeChannel.TTS] = 1_024
+
+        val line = carLifeTransportMetricsLine(
+            CarLifeTransportMetricsSnapshot(
+                frames = frames,
+                payloadBytes = payloadBytes,
+                currentQueueDepth = 2,
+                maximumQueueDepth = 7,
+            ),
+        )
+
+        assertTrue(line.contains("q=2 max=7"))
+        assertTrue(line.contains("video=30/8192B"))
+        assertTrue(line.contains("media=12/4096B"))
+        assertTrue(line.contains("tts=3/1024B"))
+    }
+
+    @Test
     fun receiveThreadsPrioritizeOnlyLatencySensitiveMediaChannels() {
         assertEquals(
             Process.THREAD_PRIORITY_DISPLAY,
@@ -236,6 +263,78 @@ class CarLifeFrameTransportTest {
             transport.read(1_000)
         }
         transport.close()
+    }
+
+    @Test
+    fun optionalChannelFailureDoesNotTerminateProjection() {
+        val streams = CarLifeWifiFrameTransport.CHANNELS.associate {
+            it.port to FakeStream()
+        }
+        val transport = CarLifeWifiFrameTransport.connect(
+            host = "192.168.49.2",
+            socketFactory = CarLifeWifiSocketFactory { _, port, _ ->
+                requireNotNull(streams[port])
+            },
+            attempts = 1,
+            retryDelayMillis = 0,
+            readTimeoutMillis = 50,
+        )
+
+        streams.getValue(9241).close()
+        assertTrue(
+            awaitTrue(2_000) {
+                transport.pendingWrite(
+                    CarLifeFrame(
+                        channel = CarLifeChannel.TTS,
+                        serviceType = CarLifeService.TTS_DATA,
+                        payload = byteArrayOf(1),
+                    ),
+                ) == null
+            },
+        )
+
+        val video = CarLifeFrame(
+            channel = CarLifeChannel.VIDEO,
+            serviceType = CarLifeService.VIDEO_DATA,
+            payload = byteArrayOf(0, 0, 0, 1, 0x41),
+            timestamp = 7,
+        )
+        streams.getValue(8240).incoming.offer(CarLifeFrameCodec.encodeBody(video))
+
+        assertEquals(video.channel, transport.read(1_000).channel)
+        transport.close()
+    }
+
+    @Test
+    fun connectStopsRetryingAtTheGlobalDeadline() {
+        var attempts = 0
+        val startedAt = System.nanoTime()
+
+        assertThrows(IOException::class.java) {
+            CarLifeWifiFrameTransport.connect(
+                host = "192.168.49.2",
+                socketFactory = CarLifeWifiSocketFactory { _, _, _ ->
+                    attempts++
+                    throw IOException("listener unavailable")
+                },
+                attempts = 100,
+                retryDelayMillis = 10,
+                deadlineMillis = 250,
+            )
+        }
+
+        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+        assertTrue(attempts > 1)
+        assertTrue("elapsed=$elapsedMillis", elapsedMillis < 2_000)
+    }
+
+    private fun awaitTrue(timeoutMillis: Long, condition: () -> Boolean): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (System.nanoTime() < deadline) {
+            if (condition()) return true
+            Thread.sleep(10)
+        }
+        return condition()
     }
 
     private class FakeStream : BlockingDuplexByteStream {

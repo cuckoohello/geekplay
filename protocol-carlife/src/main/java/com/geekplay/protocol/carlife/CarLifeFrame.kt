@@ -27,10 +27,32 @@ internal object CarLifeChannel {
 }
 
 internal object CarLifeFrameCodec {
-    const val MAX_BODY_BYTES = 64 * 1024 * 1024
+    /**
+     * Short-header channels carry a 16-bit payload length, so their body cannot exceed
+     * 65535 bytes of payload plus the eight-byte inner header.
+     */
+    internal const val MAX_SHORT_BODY_BYTES = 0xffff + 8
+    internal const val MAX_VIDEO_BODY_BYTES = 4 * 1024 * 1024
+    internal const val MAX_AUDIO_BODY_BYTES = 1024 * 1024
     private const val OUTER_HEADER_BYTES = 8
     internal const val SHORT_HEADER_BYTES = 8
     internal const val LONG_HEADER_BYTES = 12
+
+    fun maxBodyBytes(channel: Int): Int = when (channel) {
+        CarLifeChannel.VIDEO -> MAX_VIDEO_BODY_BYTES
+        CarLifeChannel.MEDIA,
+        CarLifeChannel.TTS,
+        CarLifeChannel.VOICE_RECOGNITION,
+        -> MAX_AUDIO_BODY_BYTES
+        CarLifeChannel.COMMAND,
+        CarLifeChannel.TOUCH,
+        CarLifeChannel.RESERVED,
+        -> MAX_SHORT_BODY_BYTES
+        else -> throw IllegalArgumentException("Unsupported CarLife channel $channel")
+    }
+
+    fun maxPayloadBytes(channel: Int): Int =
+        maxBodyBytes(channel) - bodyHeaderBytes(channel)
 
     fun encode(frame: CarLifeFrame): ByteArray {
         val body = encodeBody(frame)
@@ -57,8 +79,9 @@ internal object CarLifeFrameCodec {
             LONG_HEADER_BYTES
         }
         val bodyBytes = innerHeaderBytes + frame.payload.size
-        require(bodyBytes <= MAX_BODY_BYTES) {
-            "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
+        val maximum = maxBodyBytes(frame.channel)
+        require(bodyBytes <= maximum) {
+            "CarLife channel ${frame.channel} body exceeds $maximum bytes"
         }
 
         return ByteArray(bodyBytes).also { output ->
@@ -81,8 +104,9 @@ internal object CarLifeFrameCodec {
         }
         val channel = packet.readInt32(0)
         val bodyBytes = packet.readInt32(4)
-        require(bodyBytes >= 0 && bodyBytes <= MAX_BODY_BYTES) {
-            "Invalid CarLife body length $bodyBytes"
+        val maximum = maxBodyBytes(channel)
+        require(bodyBytes in 0..maximum) {
+            "Invalid CarLife channel $channel body length $bodyBytes (max $maximum)"
         }
         require(packet.size == OUTER_HEADER_BYTES + bodyBytes) {
             "CarLife packet length ${packet.size} does not match body length $bodyBytes"
@@ -92,8 +116,9 @@ internal object CarLifeFrameCodec {
 
     fun decodeBody(channel: Int, body: ByteArray): CarLifeFrame {
         val headerBytes = bodyHeaderBytes(channel)
-        require(body.size <= MAX_BODY_BYTES) {
-            "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
+        val maximum = maxBodyBytes(channel)
+        require(body.size <= maximum) {
+            "CarLife channel $channel body exceeds $maximum bytes"
         }
         require(body.size >= headerBytes) {
             "CarLife channel $channel body is shorter than its header"
@@ -114,8 +139,9 @@ internal object CarLifeFrameCodec {
         require(header.size == expectedHeaderBytes) {
             "CarLife channel $channel header has ${header.size} bytes"
         }
-        require(payload.size <= MAX_BODY_BYTES - expectedHeaderBytes) {
-            "CarLife frame body exceeds $MAX_BODY_BYTES bytes"
+        val maximumPayload = maxBodyBytes(channel) - expectedHeaderBytes
+        require(payload.size <= maximumPayload) {
+            "CarLife channel $channel payload exceeds $maximumPayload bytes"
         }
         return if (CarLifeChannel.usesShortHeader(channel)) {
             require(header.size == SHORT_HEADER_BYTES) {
@@ -213,11 +239,12 @@ internal class CarLifeChannelStreamReader(
             } else {
                 header.readInt32(0)
             }
-            if (
-                payloadBytes < 0 ||
-                payloadBytes > CarLifeFrameCodec.MAX_BODY_BYTES - headerBytes
-            ) {
-                throw CarLifeProtocolException("Invalid CarLife payload length $payloadBytes")
+            val maximumPayload = CarLifeFrameCodec.maxPayloadBytes(channel)
+            if (payloadBytes < 0 || payloadBytes > maximumPayload) {
+                throw CarLifeProtocolException(
+                    "Invalid CarLife channel $channel payload length $payloadBytes " +
+                        "(max $maximumPayload)",
+                )
             }
             ByteArray(payloadBytes).also { payload = it }
         }
@@ -323,13 +350,17 @@ internal class CarLifeFrameReader(
     private fun prepareFrame(): ByteArray {
         val channel = outerHeader.readInt32(0)
         val bodyBytes = outerHeader.readInt32(4)
-        if (bodyBytes < 0 || bodyBytes > CarLifeFrameCodec.MAX_BODY_BYTES) {
-            throw CarLifeProtocolException("Invalid CarLife body length $bodyBytes")
-        }
         val innerHeaderBytes = try {
             CarLifeFrameCodec.bodyHeaderBytes(channel)
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
+        }
+        val maximumBody = CarLifeFrameCodec.maxBodyBytes(channel)
+        if (bodyBytes < 0 || bodyBytes > maximumBody) {
+            throw CarLifeProtocolException(
+                "Invalid CarLife channel $channel body length $bodyBytes " +
+                    "(max $maximumBody)",
+            )
         }
         if (bodyBytes < innerHeaderBytes) {
             throw CarLifeProtocolException(

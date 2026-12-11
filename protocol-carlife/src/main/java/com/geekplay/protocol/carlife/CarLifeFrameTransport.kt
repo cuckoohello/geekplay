@@ -9,9 +9,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.ArrayDeque
+import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -139,6 +141,16 @@ internal class CarLifeTransportMetrics(
     }
 }
 
+internal fun carLifeTransportMetricsLine(snapshot: CarLifeTransportMetricsSnapshot): String {
+    fun count(channel: Int): Long = snapshot.frames[channel]
+    fun bytes(channel: Int): Long = snapshot.payloadBytes[channel]
+    return "wifi q=${snapshot.currentQueueDepth} " +
+        "max=${snapshot.maximumQueueDepth} " +
+        "video=${count(CarLifeChannel.VIDEO)}/${bytes(CarLifeChannel.VIDEO)}B " +
+        "media=${count(CarLifeChannel.MEDIA)}/${bytes(CarLifeChannel.MEDIA)}B " +
+        "tts=${count(CarLifeChannel.TTS)}/${bytes(CarLifeChannel.TTS)}B"
+}
+
 /**
  * Fairly merges independent wireless channels without allowing a short video burst to delay
  * control or PCM admission. Each channel remains FIFO. After every priority frame, an available
@@ -252,6 +264,7 @@ internal object AndroidCarLifeWifiSocketFactory : CarLifeWifiSocketFactory {
 internal class CarLifeWifiFrameTransport private constructor(
     private val streams: Map<Int, BlockingDuplexByteStream>,
     private val readTimeoutMillis: Long,
+    private val diagnostics: (String) -> Unit,
 ) : CarLifeFrameTransport {
     private val closed = AtomicBoolean(false)
     private val readers = Executors.newFixedThreadPool(streams.size) { task ->
@@ -261,6 +274,8 @@ internal class CarLifeWifiFrameTransport private constructor(
     private val ownedStreams = CopyOnWriteArrayList(streams.values)
     private val metrics = CarLifeTransportMetrics()
     private val terminalFailure = AtomicReference<Throwable?>()
+    private val failedChannels =
+        Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>())
 
     override val label = "Wi-Fi"
 
@@ -286,10 +301,13 @@ internal class CarLifeWifiFrameTransport private constructor(
                         metrics.record(frame, incoming.currentSize)
                     }
                 } catch (error: Throwable) {
-                    if (!closed.get()) {
+                    if (closed.get()) return@execute
+                    if (isCriticalChannel(channel)) {
                         terminalFailure.compareAndSet(null, error)
                         incoming.clear()
                         incoming.offer(FAILURE_SIGNAL)
+                    } else {
+                        markChannelFailed(channel, stream, error)
                     }
                 }
             }
@@ -309,28 +327,49 @@ internal class CarLifeWifiFrameTransport private constructor(
     }
 
     private fun logMetrics(snapshot: CarLifeTransportMetricsSnapshot) {
-        fun count(channel: Int): Long = snapshot.frames[channel]
-        fun bytes(channel: Int): Long = snapshot.payloadBytes[channel]
-        Log.i(
-            TAG,
-            "wifi rx queue=${snapshot.currentQueueDepth} maxQueue=${snapshot.maximumQueueDepth} " +
-                "video=${count(CarLifeChannel.VIDEO)}/${bytes(CarLifeChannel.VIDEO)}B " +
-                "media=${count(CarLifeChannel.MEDIA)}/${bytes(CarLifeChannel.MEDIA)}B " +
-                "tts=${count(CarLifeChannel.TTS)}/${bytes(CarLifeChannel.TTS)}B " +
-                "voice=${count(CarLifeChannel.VOICE_RECOGNITION)}/" +
-                "${bytes(CarLifeChannel.VOICE_RECOGNITION)}B " +
-                "command=${count(CarLifeChannel.COMMAND)} touch=${count(CarLifeChannel.TOUCH)}",
-        )
+        val line = carLifeTransportMetricsLine(snapshot)
+        Log.i(TAG, line)
+        runCatching { diagnostics("[CL] [LINK] $line") }
     }
 
     override fun pendingWrite(frame: CarLifeFrame): CarLifePendingWrite? {
+        if (failedChannels.contains(frame.channel)) return null
         val stream = streams[frame.channel] ?: return null
+        val critical = isCriticalChannel(frame.channel)
         return CarLifePendingWrite(
             stream = stream,
             packet = CarLifeFrameCodec.encodeBody(frame),
             threadPriority = carLifeSendThreadPriority(frame.channel),
+            terminalOnFailure = critical,
+            onNonCriticalFailure = if (critical) {
+                null
+            } else {
+                { error -> markChannelFailed(frame.channel, stream, error) }
+            },
         )
     }
+
+    private fun markChannelFailed(
+        channel: Int,
+        stream: BlockingDuplexByteStream,
+        error: Throwable,
+    ) {
+        if (closed.get()) return
+        if (!failedChannels.add(channel)) return
+        runCatching { stream.close() }
+        ownedStreams.remove(stream)
+        val line =
+            "[CL] [LINK] optional ${channelName(channel)} channel failed; " +
+                "projection continues: ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+        Log.w(TAG, line)
+        runCatching { diagnostics(line) }
+    }
+
+    private fun isCriticalChannel(channel: Int): Boolean =
+        channel == CarLifeChannel.COMMAND || channel == CarLifeChannel.VIDEO
+
+    private fun channelName(channel: Int): String =
+        CHANNELS.firstOrNull { it.channel == channel }?.name ?: channel.toString()
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -363,62 +402,79 @@ internal class CarLifeWifiFrameTransport private constructor(
             readTimeoutMillis: Long = READ_TIMEOUT_MILLIS,
             attempts: Int = CONNECT_ATTEMPTS,
             retryDelayMillis: Long = CONNECT_RETRY_MILLIS,
+            deadlineMillis: Long = CONNECT_DEADLINE_MILLIS,
+            diagnostics: (String) -> Unit = {},
         ): CarLifeWifiFrameTransport {
             require(host.isNotBlank()) { "host must not be blank" }
             require(attempts > 0) { "attempts must be positive" }
-            val opened = linkedMapOf<Int, BlockingDuplexByteStream>()
-            try {
-                CHANNELS.forEach { endpoint ->
-                    opened[endpoint.channel] = connectChannel(
-                        host = host,
-                        endpoint = endpoint,
-                        socketFactory = socketFactory,
-                        timeoutMillis = connectTimeoutMillis,
-                        attempts = attempts,
-                        retryDelayMillis = retryDelayMillis,
-                    )
-                }
-                return CarLifeWifiFrameTransport(opened.toMap(), readTimeoutMillis)
-            } catch (error: Throwable) {
-                opened.values.forEach { stream -> runCatching { stream.close() } }
-                throw error
-            }
-        }
-
-        private fun connectChannel(
-            host: String,
-            endpoint: CarLifeWifiChannel,
-            socketFactory: CarLifeWifiSocketFactory,
-            timeoutMillis: Long,
-            attempts: Int,
-            retryDelayMillis: Long,
-        ): BlockingDuplexByteStream {
+            require(connectTimeoutMillis > 0) { "connectTimeoutMillis must be positive" }
+            require(deadlineMillis > 0) { "deadlineMillis must be positive" }
+            val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(deadlineMillis)
             var lastFailure: Throwable? = null
-            repeat(attempts) { index ->
+            for (attempt in 0 until attempts) {
+                if (remainingMillis(deadlineNanos) <= 0) break
+                val opened = linkedMapOf<Int, BlockingDuplexByteStream>()
                 try {
-                    return socketFactory.connect(host, endpoint.port, timeoutMillis)
-                } catch (error: Throwable) {
-                    lastFailure = error
-                    if (index + 1 < attempts && retryDelayMillis > 0) {
-                        try {
-                            Thread.sleep(retryDelayMillis)
-                        } catch (interrupted: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            throw IOException(
-                                "Interrupted while connecting CarLife ${endpoint.name} channel",
-                                interrupted,
+                    CHANNELS.forEach { endpoint ->
+                        val remaining = remainingMillis(deadlineNanos)
+                        if (remaining <= 0) {
+                            throw SocketTimeoutException(
+                                "CarLife Wi-Fi channel deadline expired",
                             )
+                        }
+                        opened[endpoint.channel] = socketFactory.connect(
+                            host = host,
+                            port = endpoint.port,
+                            timeoutMillis = minOf(connectTimeoutMillis, remaining),
+                        )
+                    }
+                    return CarLifeWifiFrameTransport(
+                        opened.toMap(),
+                        readTimeoutMillis,
+                        diagnostics,
+                    )
+                } catch (error: Throwable) {
+                    opened.values.forEach { stream -> runCatching { stream.close() } }
+                    lastFailure = error
+                    runCatching {
+                        diagnostics(
+                            "[CL] [LINK] connect attempt=${attempt + 1}/$attempts failed: " +
+                                "${error.javaClass.simpleName}: ${error.message.orEmpty()}",
+                        )
+                    }
+                    if (attempt + 1 < attempts) {
+                        val remaining = remainingMillis(deadlineNanos)
+                        if (remaining > 0) {
+                            sleepBeforeRetry(minOf(retryDelayMillis, remaining))
                         }
                     }
                 }
             }
             throw IOException(
-                "CarLife ${endpoint.name} channel :${endpoint.port} is unavailable",
+                "CarLife Wi-Fi channels unavailable within ${deadlineMillis}ms",
                 lastFailure,
             )
         }
 
+        private fun remainingMillis(deadlineNanos: Long): Long =
+            TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+                .coerceAtLeast(0L)
+
+        private fun sleepBeforeRetry(delayMillis: Long) {
+            if (delayMillis <= 0) return
+            try {
+                Thread.sleep(delayMillis)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException(
+                    "Interrupted while connecting CarLife Wi-Fi channels",
+                    interrupted,
+                )
+            }
+        }
+
         private const val CONNECT_TIMEOUT_MILLIS = 5_000L
+        private const val CONNECT_DEADLINE_MILLIS = 20_000L
         private const val READ_TIMEOUT_MILLIS = 1_000L
         private const val CONNECT_ATTEMPTS = 6
         private const val CONNECT_RETRY_MILLIS = 500L

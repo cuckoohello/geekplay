@@ -18,6 +18,8 @@ internal class AndroidCarLifeSessionMedia(
     mainMediaAudioBufferDurationMs: Int,
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
     audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+    carBluetoothAudioEnabled: Boolean = false,
+    diagnostics: (String) -> Unit = {},
 ) : CarLifeSessionMedia {
     private val surfaceLock = Any()
     private val closed = AtomicBoolean(false)
@@ -47,7 +49,15 @@ internal class AndroidCarLifeSessionMedia(
         mainMediaAudioBufferDurationMs = mainMediaAudioBufferDurationMs,
         navigationAudioOutputPlan = navigationAudioOutputPlan,
         audioOutputs = audioOutputs,
+        diagnostics = diagnostics,
     )
+    private val protocolAudioRenderer: CarLifeAudioRenderer =
+        if (carBluetoothAudioEnabled) {
+            diagnostics("[CL] [AUDIO] mode=bluetooth pcm_output=disabled")
+            NoOpCarLifeAudioRenderer
+        } else {
+            audioRenderer
+        }
     private val microphone = if (microphoneEnabled) {
         AndroidCarLifeMicrophone(context.applicationContext, sender, microphoneGainPercent = microphoneGainPercent)
     } else null
@@ -55,7 +65,7 @@ internal class AndroidCarLifeSessionMedia(
         videoInfo = initialVideoInfo,
         sender = sender,
         videoRenderer = videoRenderer,
-        audioRenderer = audioRenderer,
+        audioRenderer = protocolAudioRenderer,
         microphone = microphone ?: NoOpCarLifeMicrophone,
     )
     private var surface: Surface? = null
@@ -128,8 +138,35 @@ internal class AndroidCarLifeSessionMedia(
         viewWidth: Int,
         viewHeight: Int,
     ): Boolean =
+        sendTouch(
+            action = action,
+            viewX = viewX,
+            viewY = viewY,
+            pointerX = null,
+            pointerY = null,
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+        )
+
+    override fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        pointerX: Float?,
+        pointerY: Float?,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean =
         !closed.get() &&
-            protocol.sendTouch(action, viewX, viewY, viewWidth, viewHeight)
+            protocol.sendTouch(
+                action,
+                viewX,
+                viewY,
+                pointerX,
+                pointerY,
+                viewWidth,
+                viewHeight,
+            )
 
     override fun sendHardKey(keyCode: Int): Boolean =
         !closed.get() && protocol.sendHardKey(keyCode)

@@ -103,6 +103,7 @@ dependencies {
     implementation(project(":projection-maintenance"))
     implementation(project(":projection-runtime"))
     implementation(project(":protocol-carlife"))
+    implementation(project(":protocol-carlife-ui"))
     implementation(project(":protocol-carplay"))
     implementation(project(":protocol-carplay-ui"))
     implementation(project(":ui-geekplay"))

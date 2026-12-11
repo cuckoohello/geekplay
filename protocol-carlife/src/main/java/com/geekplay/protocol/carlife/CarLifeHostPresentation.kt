@@ -1,8 +1,6 @@
 package com.geekplay.protocol.carlife
 
-import android.view.MotionEvent
 import android.view.Surface
-import com.geekplay.media.host.HostPointerAction
 import com.geekplay.media.host.HostPointerFrame
 import com.geekplay.media.host.HostProtocolPresentation
 import com.geekplay.projection.ProtocolId
@@ -11,14 +9,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Host-facing CarLife presentation adapter.
  *
- * CarLife's wire format is single-contact and uses content-local pixel coordinates. Additional
- * contacts remain a host gesture concern and are never collapsed into an arbitrary wire target.
+ * CarLife's wire format carries at most two contacts and uses content-local pixel coordinates.
+ * Slot ownership is maintained by [CarLifeMultiTouchEncoder] so contact-list order does not
+ * change the emitted wire slots.
  */
 class CarLifeHostPresentation(
     private val delegate: CarLifePresentation,
 ) : HostProtocolPresentation {
     override val protocolId: ProtocolId = CARLIFE_PROTOCOL_ID
     private val closed = AtomicBoolean(false)
+    private val touchEncoder = CarLifeMultiTouchEncoder()
 
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?) {
         if (!closed.get()) delegate.setMediaMetricsMonitor(monitor)
@@ -34,37 +34,24 @@ class CarLifeHostPresentation(
 
     override fun sendPointerFrame(frame: HostPointerFrame): Boolean {
         if (closed.get()) return false
-        val action = frame.action.toMotionAction() ?: return false
-        val contact = frame.contacts.firstOrNull() ?: return action == MotionEvent.ACTION_CANCEL &&
-            delegate.sendTouch(
-                action = action,
-                viewX = 0f,
-                viewY = 0f,
+        val touches = touchEncoder.encode(frame)
+        if (touches.isEmpty()) return false
+        var sent = true
+        for (touch in touches) {
+            sent = delegate.sendTouch(
+                action = touch.action,
+                viewX = touch.x.toFloat(),
+                viewY = touch.y.toFloat(),
+                pointerX = touch.pointerX?.toFloat(),
+                pointerY = touch.pointerY?.toFloat(),
                 viewWidth = frame.width,
                 viewHeight = frame.height,
-            )
-        return delegate.sendTouch(
-            action = action,
-            viewX = contact.x.coerceIn(0f, frame.width.toFloat()),
-            viewY = contact.y.coerceIn(0f, frame.height.toFloat()),
-            viewWidth = frame.width,
-            viewHeight = frame.height,
-        )
+            ) && sent
+        }
+        return sent
     }
 
     override fun close() {
         if (closed.compareAndSet(false, true)) delegate.close()
     }
-
-    private fun HostPointerAction.toMotionAction(): Int? =
-        when (this) {
-            HostPointerAction.DOWN -> MotionEvent.ACTION_DOWN
-            HostPointerAction.MOVE -> MotionEvent.ACTION_MOVE
-            HostPointerAction.UP -> MotionEvent.ACTION_UP
-            HostPointerAction.CANCEL -> MotionEvent.ACTION_CANCEL
-            HostPointerAction.POINTER_DOWN,
-            HostPointerAction.POINTER_UP,
-            HostPointerAction.OTHER,
-            -> null
-        }
 }

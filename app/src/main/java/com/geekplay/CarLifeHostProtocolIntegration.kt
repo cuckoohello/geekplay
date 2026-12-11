@@ -23,6 +23,8 @@ import com.geekplay.protocol.carlife.CarLifeUsbInterfaceIdentity
 import com.geekplay.protocol.carlife.CarLifeWirelessDeviceStore
 import com.geekplay.protocol.carlife.carLifeRuntimeRegistration
 import com.geekplay.protocol.carlife.selectCarLifeConnectionMethod
+import com.geekplay.protocol.carlife.settings.CarLifeSettingsRegistration
+import com.geekplay.protocol.carlife.ui.CarLifeProtocolSettingsContribution
 import com.geekplay.ui.host.HostConnectionSetupAction
 
 /**
@@ -224,5 +226,7 @@ internal fun carLifeHostProtocolIntegration(): HostProtocolIntegration {
         freshInstallMethod = CarLifeConnectionMethods.WIFI_DIRECT.method,
         autoStart = autoStart,
         maintenance = maintenance,
+        settings = CarLifeSettingsRegistration,
+        settingsUi = CarLifeProtocolSettingsContribution(),
     )
 }

@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.network.WirelessBluetoothBackendType
 import com.geekplay.network.WirelessBluetoothAdapterFactory
+import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapter
 import com.geekplay.platform.android.network.HeadUnitNetworkAdapterFactory
 import com.geekplay.platform.android.network.HeadUnitNetworkBackend
@@ -113,6 +114,61 @@ class CarLifeSessionTest {
                 session.attachPresentation(RecordingObserver())
                 assertEquals(if (method == CarLifeConnectionMethods.WIFI_DIRECT) 1 else 0, records.size)
             } finally { assertTrue(session.closeAndAwait(2_000).completed) }
+        }
+    }
+
+    @Test
+    fun headUnitAudioCompletesBluetoothHandoffWhileVehicleAudioKeepsIt() {
+        for (vehicleAudio in listOf(false, true)) {
+            val stream = BlockingScriptedStream(authenticate = true)
+            val calls = AtomicInteger()
+            val handoff = CountDownLatch(1)
+            val endpoint = object : CarLifeWirelessEndpointProvider {
+                override fun awaitPhoneAddress(
+                    onStatus: (CarLifeStatus) -> Unit,
+                ): String = "192.168.43.2"
+
+                override fun close() = Unit
+
+                override fun completeBluetoothHandoff(
+                    isCancelled: () -> Boolean,
+                ): WirelessBluetoothHandoffResult {
+                    calls.incrementAndGet()
+                    handoff.countDown()
+                    return WirelessBluetoothHandoffResult.Completed("test")
+                }
+            }
+            val request = CarLifeLaunchRequest(
+                connectionMethod = CarLifeConnectionMethods.HOTSPOT,
+                displaySize = DisplaySize(1920, 720),
+                microphoneEnabled = false,
+                carBluetoothAudioEnabled = vehicleAudio,
+                wirelessEndpointProvider = endpoint,
+            )
+            val session = DefaultCarLifeSession(
+                context = RuntimeEnvironment.getApplication(),
+                request = request,
+                handshake = CarLifeHandshake(CarLifeHandshakeConfigCompiler.compile(request)),
+                openStream = { stream },
+                openTransport = { CarLifeUsbFrameTransport(stream) },
+                createMedia = { sender, _ -> RecordingMedia(sender) },
+                presentationDispatcher = DirectPresentationDispatcher(),
+            )
+            val observer = RecordingObserver()
+            session.attachPresentation(observer)
+            try {
+                session.start()
+                assertTrue(observer.active.await(2, TimeUnit.SECONDS))
+                if (vehicleAudio) {
+                    assertFalse(handoff.await(300, TimeUnit.MILLISECONDS))
+                    assertEquals(0, calls.get())
+                } else {
+                    assertTrue(handoff.await(2, TimeUnit.SECONDS))
+                    assertEquals(1, calls.get())
+                }
+            } finally {
+                assertTrue(session.closeAndAwait(2_000).completed)
+            }
         }
     }
 

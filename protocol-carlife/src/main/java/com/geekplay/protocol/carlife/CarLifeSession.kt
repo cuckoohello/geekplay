@@ -16,6 +16,7 @@ import com.geekplay.platform.android.audio.NavigationAudioAdapter
 import com.geekplay.platform.android.audio.StandardAndroidNavigationAudioAdapter
 import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.media.TouchDispatchMetrics
+import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.projection.ConnectionMethodKey
@@ -79,6 +80,16 @@ interface CarLifePresentation : Closeable {
         viewWidth: Int,
         viewHeight: Int,
     ): Boolean
+
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        pointerX: Float?,
+        pointerY: Float?,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean = sendTouch(action, viewX, viewY, viewWidth, viewHeight)
 }
 
 data class CarLifeCloseResult(
@@ -123,6 +134,9 @@ interface CarLifeWirelessEndpointProvider : Closeable {
     val connectedBluetoothDevice: com.geekplay.network.WirelessBluetoothDevice? get() = null
     fun networkEvidence(): com.geekplay.platform.android.network.ProjectionNetworkEvidence? = null
     fun awaitPhoneAddress(onStatus: (CarLifeStatus) -> Unit): String
+    fun completeBluetoothHandoff(
+        isCancelled: () -> Boolean,
+    ): WirelessBluetoothHandoffResult = WirelessBluetoothHandoffResult.NotRequired
 }
 
 data class CarLifeLaunchRequest(
@@ -133,6 +147,7 @@ data class CarLifeLaunchRequest(
     val microphoneGainPercent: Int = com.geekplay.configuration.ProjectionAudioSettings.DEFAULT_MICROPHONE_GAIN_PERCENT,
     val navigationAudioPolicy: NavigationAudioPolicy = NavigationAudioPolicy.MIX,
     val audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
+    val carBluetoothAudioEnabled: Boolean = false,
     val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE,
     val locationReportingEnabled: Boolean = false,
@@ -187,6 +202,7 @@ object CarLifeSessionFactory {
                     reportStatus(CarLifeStatus.ConnectingWirelessChannels)
                     val transport = CarLifeWifiFrameTransport.connect(
                         phoneAddress,
+                        diagnostics = request.trace,
                     )
                     OwnedCarLifeFrameTransport(transport, endpointProvider)
                 } catch (error: Throwable) {
@@ -226,6 +242,8 @@ object CarLifeSessionFactory {
                         request.mainMediaAudioBufferDurationMs,
                     navigationAudioOutputPlan = navigationAudioOutputPlan,
                     audioOutputs = request.audioOutputs,
+                    carBluetoothAudioEnabled = request.carBluetoothAudioEnabled,
+                    diagnostics = request.trace,
                 )
             },
             navigationGuidanceSink = navigationGuidanceSink.takeIf { request.hudEnabled },
@@ -307,9 +325,16 @@ internal object CarLifeHandshakeConfigCompiler {
                                 CONNECT_TYPE_WIFI_DIRECT
                         },
                     ),
-                    CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", AUDIO_TRANSMISSION_USB),
+                    CarLifeFeatureConfig(
+                        "AUDIO_TRANSMISSION_MODE",
+                        if (request.carBluetoothAudioEnabled) {
+                            AUDIO_TRANSMISSION_BLUETOOTH
+                        } else {
+                            AUDIO_TRANSMISSION_PROJECTION
+                        },
+                    ),
                 ),
-                huBtAudioSupport = false,
+                huBtAudioSupport = request.carBluetoothAudioEnabled,
             ),
             vehicleInfo = CarLifeVehicleInfoList(
                 if (request.locationReportingEnabled && request.locationSource != null) {
@@ -343,7 +368,8 @@ internal object CarLifeHandshakeConfigCompiler {
     private const val CONNECT_TYPE_USB = 2
     private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
     private const val CONNECT_TYPE_WIFI_DIRECT = 9
-    private const val AUDIO_TRANSMISSION_USB = 0
+    private const val AUDIO_TRANSMISSION_PROJECTION = 0
+    private const val AUDIO_TRANSMISSION_BLUETOOTH = 1
     private const val VEHICLE_INFO_SUPPORTED = 1
     private const val MAX_VIDEO_WIDTH = 1920
     private const val MAX_VIDEO_HEIGHT = 1080
@@ -365,6 +391,17 @@ internal interface CarLifeSessionMedia : Closeable {
         viewWidth: Int,
         viewHeight: Int,
     ): Boolean
+
+    fun sendTouch(
+        action: Int,
+        viewX: Float,
+        viewY: Float,
+        pointerX: Float?,
+        pointerY: Float?,
+        viewWidth: Int,
+        viewHeight: Int,
+    ): Boolean = sendTouch(action, viewX, viewY, viewWidth, viewHeight)
+
     fun sendHardKey(keyCode: Int): Boolean
 }
 
@@ -378,11 +415,13 @@ internal enum class CarLifeRuntimeThread(
     SESSION("carlife-session"),
     PRESENTATION("carlife-presentation"),
     HEARTBEAT("carlife-heartbeat"),
+    BLUETOOTH_HANDOFF("carlife-bluetooth-handoff"),
 }
 
 internal fun carLifeRuntimeThreadPriority(role: CarLifeRuntimeThread): Int = when (role) {
     CarLifeRuntimeThread.SESSION,
     CarLifeRuntimeThread.PRESENTATION,
+    CarLifeRuntimeThread.BLUETOOTH_HANDOFF,
     -> Process.THREAD_PRIORITY_DISPLAY
     CarLifeRuntimeThread.HEARTBEAT -> Process.THREAD_PRIORITY_DEFAULT
 }
@@ -458,6 +497,10 @@ internal class DefaultCarLifeSession(
     private val heartbeatWorker = Executors.newSingleThreadScheduledExecutor { task ->
         carLifeRuntimeThread(CarLifeRuntimeThread.HEARTBEAT, task)
     }
+    private val bluetoothHandoffWorker = Executors.newSingleThreadExecutor { task ->
+        carLifeRuntimeThread(CarLifeRuntimeThread.BLUETOOTH_HANDOFF, task)
+    }
+    private val bluetoothHandoffStarted = AtomicBoolean(false)
     private val heartbeatStarted = AtomicBoolean(false)
     private val touchDispatchLock = Any()
     private val touchMetrics = TouchDispatchMetrics()
@@ -747,6 +790,7 @@ internal class DefaultCarLifeSession(
                     mediaStartDeadlineNanos = deadlineAfter(mediaStartTimeoutMillis)
                     reportSessionActive()
                     reportStatus(CarLifeStatus.PreparingDisplay)
+                    maybeCompleteBluetoothHandoff()
                 }
                 CarLifeHandshakeEvent.FirstVideoPacket -> {
                     mediaStartDeadlineNanos = 0L
@@ -881,11 +925,36 @@ internal class DefaultCarLifeSession(
         }
     }
 
+    private fun maybeCompleteBluetoothHandoff() {
+        if (request.carBluetoothAudioEnabled) {
+            debug("CarLife audio uses vehicle Bluetooth; keeping Bluetooth profiles")
+            return
+        }
+        val endpointProvider = request.wirelessEndpointProvider ?: return
+        if (!bluetoothHandoffStarted.compareAndSet(false, true)) return
+        bluetoothHandoffWorker.execute {
+            val result = try {
+                endpointProvider.completeBluetoothHandoff { closeRequested.get() }
+            } catch (error: Throwable) {
+                WirelessBluetoothHandoffResult.Skipped(
+                    error.message ?: error.javaClass.simpleName,
+                )
+            }
+            val detail = when (result) {
+                WirelessBluetoothHandoffResult.NotRequired -> "not_required"
+                is WirelessBluetoothHandoffResult.Completed -> "completed ${result.detail}"
+                is WirelessBluetoothHandoffResult.Skipped -> "skipped ${result.reason}"
+            }
+            debug("CarLife head-unit audio Bluetooth handoff $detail")
+        }
+    }
+
     private fun finishRuntime() {
         if (!cleanupStarted.compareAndSet(false, true)) return
         com.geekplay.media.ProjectionMediaSessionBridge.detach(context, this)
         closeRequested.set(true)
         heartbeatWorker.shutdownNow()
+        bluetoothHandoffWorker.shutdownNow()
         frameWriter.close()
         val ownedTransport = transport
         transport = null
@@ -1109,6 +1178,8 @@ internal class DefaultCarLifeSession(
         action: Int,
         viewX: Float,
         viewY: Float,
+        pointerX: Float?,
+        pointerY: Float?,
         viewWidth: Int,
         viewHeight: Int,
     ): Boolean {
@@ -1118,6 +1189,8 @@ internal class DefaultCarLifeSession(
             action = action,
             viewX = viewX,
             viewY = viewY,
+            pointerX = pointerX,
+            pointerY = pointerY,
             viewWidth = viewWidth,
             viewHeight = viewHeight,
         )
@@ -1192,6 +1265,8 @@ internal class DefaultCarLifeSession(
             command.action,
             command.viewX,
             command.viewY,
+            command.pointerX,
+            command.pointerY,
             command.viewWidth,
             command.viewHeight,
         )
@@ -1267,11 +1342,32 @@ internal class DefaultCarLifeSession(
             viewWidth: Int,
             viewHeight: Int,
         ): Boolean =
+            sendTouch(
+                action = action,
+                viewX = viewX,
+                viewY = viewY,
+                pointerX = null,
+                pointerY = null,
+                viewWidth = viewWidth,
+                viewHeight = viewHeight,
+            )
+
+        override fun sendTouch(
+            action: Int,
+            viewX: Float,
+            viewY: Float,
+            pointerX: Float?,
+            pointerY: Float?,
+            viewWidth: Int,
+            viewHeight: Int,
+        ): Boolean =
             !retired && session.sendTouch(
                 this,
                 action,
                 viewX,
                 viewY,
+                pointerX,
+                pointerY,
                 viewWidth,
                 viewHeight,
             )
@@ -1308,6 +1404,8 @@ internal class DefaultCarLifeSession(
         val action: Int,
         val viewX: Float,
         val viewY: Float,
+        val pointerX: Float?,
+        val pointerY: Float?,
         val viewWidth: Int,
         val viewHeight: Int,
     )

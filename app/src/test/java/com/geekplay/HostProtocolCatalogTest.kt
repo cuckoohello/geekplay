@@ -253,10 +253,16 @@ class HostProtocolCatalogTest {
             ProtocolId("carplay"),
             carPlay.settings?.protocolId,
         )
-        assertNull(
-            HostProtocolCatalog.integrations
-                .single { it.protocolId == ProtocolId("carlife") }
-                .settingsUi,
+        val carLife = HostProtocolCatalog.integrations.single {
+            it.protocolId == ProtocolId("carlife")
+        }
+        assertEquals(
+            ProtocolId("carlife"),
+            carLife.settingsUi?.protocolId,
+        )
+        assertEquals(
+            ProtocolId("carlife"),
+            carLife.settings?.protocolId,
         )
     }
 

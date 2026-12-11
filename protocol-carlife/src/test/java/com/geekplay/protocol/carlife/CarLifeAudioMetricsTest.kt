@@ -14,6 +14,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioTrack
 import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], shadows = [CarLifeAudioMetricsTest.PrebufferingTrack::class])
@@ -53,6 +54,39 @@ class CarLifeAudioMetricsTest {
         } finally {
             renderer.close()
             workers.forEach { it.join(1_000); assertFalse(it.isAlive) }
+        }
+    }
+
+    @Test
+    fun audioDiagnosticsRecordConfigurationAndPeriodicStats() {
+        val lines = CopyOnWriteArrayList<String>()
+        val renderer = AndroidCarLifeAudioRenderer(
+            context = RuntimeEnvironment.getApplication(),
+            diagnostics = lines::add,
+            statsIntervalNanos = 10_000_000L,
+        )
+        try {
+            renderer.configure(CarLifeAudioStream.MEDIA, CarLifeAudioConfig(48_000, 2, 16))
+            renderer.write(CarLifeAudioStream.MEDIA, ByteArray(480 * 4))
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (lines.none { it.contains("stat stream=media") } &&
+                System.nanoTime() < deadline
+            ) {
+                Thread.sleep(5)
+            }
+            assertTrue(lines.any {
+                it.contains("cfg stream=media") &&
+                    it.contains("rate=48000") &&
+                    it.contains("pcm16")
+            })
+            assertTrue(lines.any {
+                it.contains("stat stream=media") &&
+                    it.contains("q=") &&
+                    it.contains("play=") &&
+                    it.contains("mode=")
+            })
+        } finally {
+            renderer.close()
         }
     }
 }

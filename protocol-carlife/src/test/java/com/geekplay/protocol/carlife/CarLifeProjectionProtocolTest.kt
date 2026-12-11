@@ -52,6 +52,52 @@ class CarLifeProjectionProtocolTest {
     }
 
     @Test
+    fun encodesTwoFingerTouchPointerFieldsAsLiteralProtobufBytes() {
+        val sent = mutableListOf<CarLifeFrame>()
+        val protocol = protocol(sender = CarLifeFrameSender { frame ->
+            sent += frame
+            true
+        })
+
+        assertTrue(
+            protocol.sendTouch(
+                action = 261,
+                viewX = 100f,
+                viewY = 200f,
+                pointerX = 300f,
+                pointerY = 400f,
+                viewWidth = 1280,
+                viewHeight = 720,
+            ),
+        )
+
+        assertArrayEquals(hex("088502106418c80120ac02289003"), sent.single().payload)
+    }
+
+    @Test
+    fun scalesBothFingerCoordinatesIntoNegotiatedVideoSpace() {
+        val sent = mutableListOf<CarLifeFrame>()
+        val protocol = protocol(sender = CarLifeFrameSender { frame ->
+            sent += frame
+            true
+        })
+
+        assertTrue(
+            protocol.sendTouch(
+                action = 261,
+                viewX = 500f,
+                viewY = 250f,
+                pointerX = 750f,
+                pointerY = 375f,
+                viewWidth = 1000,
+                viewHeight = 500,
+            ),
+        )
+
+        assertArrayEquals(hex("08850210800518e80220c007289c04"), sent.single().payload)
+    }
+
+    @Test
     fun negotiatedVideoDimensionsReplaceRequestedTouchCoordinateSpace() {
         val sent = mutableListOf<CarLifeFrame>()
         val protocol = protocol(sender = CarLifeFrameSender { frame ->
@@ -158,6 +204,28 @@ class CarLifeProjectionProtocolTest {
             ),
             audio.events,
         )
+    }
+
+    @Test
+    fun phoneStatusNotificationsAreIgnored() {
+        val sent = mutableListOf<CarLifeFrame>()
+        val audio = RecordingAudioRenderer()
+        val microphone = RecordingMicrophone()
+        val protocol = protocol(
+            sender = CarLifeFrameSender { frame ->
+                sent += frame
+                true
+            },
+            audioRenderer = audio,
+            microphone = microphone,
+        )
+
+        protocol.accept(commandFrame(CarLifeService.MOBILE_SCREEN_ON))
+        protocol.accept(commandFrame(CarLifeService.MOBILE_FOREGROUND))
+
+        assertTrue(sent.isEmpty())
+        assertTrue(audio.events.isEmpty())
+        assertTrue(microphone.events.isEmpty())
     }
 
     @Test

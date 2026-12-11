@@ -71,6 +71,26 @@ class CarLifeHandshakeTest {
     }
 
     @Test
+    fun foregroundAndScreenOnNotificationsAreIgnoredWithoutStateChange() {
+        val handshake = handshakeAtAuthentication()
+        val before = handshake.state
+
+        for (service in listOf(
+            CarLifeService.MOBILE_SCREEN_ON,
+            CarLifeService.MOBILE_FOREGROUND,
+        )) {
+            val output = handshake.accept(command(service))
+            assertTrue(output.frames.isEmpty())
+            assertTrue(output.events.isEmpty())
+            assertEquals(before, handshake.state)
+        }
+
+        assertEquals("MOBILE_SCREEN_ON", CarLifeService.nameOf(CarLifeService.MOBILE_SCREEN_ON))
+        assertEquals("MOBILE_FOREGROUND", CarLifeService.nameOf(CarLifeService.MOBILE_FOREGROUND))
+        handshake.close()
+    }
+
+    @Test
     fun authenticationRejectedFailsHandshake() {
         val handshake = handshakeAtAuthentication()
         val rejected = handshake.accept(

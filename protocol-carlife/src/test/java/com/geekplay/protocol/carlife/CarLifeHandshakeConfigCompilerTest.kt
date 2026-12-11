@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,6 +41,26 @@ class CarLifeHandshakeConfigCompilerTest {
         )
         assertFalse(config.featureConfig.huBtAudioSupport ?: true)
         assertEquals(emptyList<CarLifeVehicleInfo>(), config.vehicleInfo.modules)
+    }
+
+    @Test
+    fun bluetoothAudioModeSetsTransmissionModeAndCompatibilityFlag() {
+        val config = CarLifeHandshakeConfigCompiler.compile(
+            CarLifeLaunchRequest(
+                usbDevice = usbDevice(),
+                connectionMethod = CarLifeConnectionMethods.USB,
+                displaySize = DisplaySize(1920, 720),
+                carBluetoothAudioEnabled = true,
+            ),
+        )
+
+        assertEquals(
+            CarLifeFeatureConfig("AUDIO_TRANSMISSION_MODE", 1),
+            config.featureConfig.features.single {
+                it.key == "AUDIO_TRANSMISSION_MODE"
+            },
+        )
+        assertTrue(config.featureConfig.huBtAudioSupport == true)
     }
 
     @Test

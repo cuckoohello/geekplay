@@ -39,6 +39,28 @@ private val CarLifeAudioConfig.androidEncoding: Int
         )
     }
 
+private val CarLifeAudioConfig.encodingLabel: String
+    get() = when (androidEncoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> "pcm8"
+        AudioFormat.ENCODING_PCM_16BIT -> "pcm16"
+        else -> "unknown"
+    }
+
+private fun playStateLabel(state: Int): String = when (state) {
+    AudioTrack.PLAYSTATE_PLAYING -> "playing"
+    AudioTrack.PLAYSTATE_PAUSED -> "paused"
+    AudioTrack.PLAYSTATE_STOPPED -> "stopped"
+    else -> state.toString()
+}
+
+private fun audioModeLabel(mode: Int): String = when (mode) {
+    AudioManager.MODE_NORMAL -> "normal"
+    AudioManager.MODE_RINGTONE -> "ringtone"
+    AudioManager.MODE_IN_CALL -> "in_call"
+    AudioManager.MODE_IN_COMMUNICATION -> "in_communication"
+    else -> mode.toString()
+}
+
 internal fun CarLifeAudioConfig.outputChannelCount(downmixToMono: Boolean): Int =
     if (downmixToMono && channelCount == 2) 1 else channelCount
 
@@ -255,6 +277,8 @@ internal class AndroidCarLifeAudioRenderer(
             streamType = AudioManager.STREAM_MUSIC,
             focusGain = null,
         ),
+    private val diagnostics: (String) -> Unit = {},
+    private val statsIntervalNanos: Long = STATS_INTERVAL_NANOS,
 ) : CarLifeAudioRenderer {
     private fun resolvedNavigationPlan(plan: NavigationAudioOutputPlan) = plan.withRoute(audioOutputs.navigation)
 
@@ -325,6 +349,8 @@ internal class AndroidCarLifeAudioRenderer(
                 null
             },
             monitor = if (stream == CarLifeAudioStream.MEDIA) mediaMetricsMonitor else null,
+            diagnostics = diagnostics,
+            statsIntervalNanos = statsIntervalNanos,
         )
         outputs.put(stream, output)?.close()
         output.start()
@@ -361,11 +387,15 @@ internal class AndroidCarLifeAudioRenderer(
         prebufferDurationMs: Int,
         private val metrics: AudioTrackMetrics?,
         monitor: MediaMetricsMonitor?,
+        private val diagnostics: (String) -> Unit,
+        private val statsIntervalNanos: Long,
     ) : Closeable {
         private val audioManager =
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        private val focusListener = AudioManager.OnAudioFocusChangeListener {}
         @Volatile private var focusHeld = false
+        private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+            diagnostic("[CL] [AUDIO] focus stream=$name change=$change")
+        }
         @Volatile var observed = false
             private set
         private val running = AtomicBoolean(true)
@@ -374,6 +404,7 @@ internal class AndroidCarLifeAudioRenderer(
         private val track: AudioTrack
         private val trackBufferBytes: Int
         private val prebufferBytes: Int
+        private val sampleRate = config.sampleRate
         private val downmixToMono = downmixRequested && config.channelCount == 2
         private val outputBytesPerFrame = config.outputBytesPerFrame(downmixToMono)
         private val inputBytesPerFrame = config.bytesPerFrame
@@ -395,6 +426,7 @@ internal class AndroidCarLifeAudioRenderer(
         }
 
         init {
+            require(statsIntervalNanos > 0) { "statsIntervalNanos must be positive" }
             val channelMask = if (config.outputChannelCount(downmixToMono) == 1) {
                 AudioFormat.CHANNEL_OUT_MONO
             } else {
@@ -445,6 +477,16 @@ internal class AndroidCarLifeAudioRenderer(
                 maximumBytes = (trackBufferBytes.toLong() + prebufferBytes)
                     .coerceAtMost(Int.MAX_VALUE.toLong())
                     .toInt(),
+            )
+            val trackBufferMs =
+                trackBufferBytes.toLong() * 1_000L / (sampleRate.toLong() * outputBytesPerFrame)
+            val prebufferMs =
+                prebufferBytes.toLong() * 1_000L / (sampleRate.toLong() * outputBytesPerFrame)
+            diagnostic(
+                "[CL] [AUDIO] cfg stream=$name rate=$sampleRate " +
+                    "ch=${config.channelCount}->${config.outputChannelCount(downmixToMono)} " +
+                    "${config.encodingLabel} track=${trackBufferMs}ms pre=${prebufferMs}ms " +
+                    "underrun=${Build.VERSION.SDK_INT >= Build.VERSION_CODES.N}",
             )
             worker = Thread(::run, "carlife-audio-$name").apply { isDaemon = true }
         }
@@ -575,6 +617,7 @@ internal class AndroidCarLifeAudioRenderer(
                         val written = track.write(pcm, offset, writeBytes)
                         if (written < 0) {
                             Log.w(TAG, "AudioTrack write failed stream=$name result=$written")
+                            diagnostic("[CL] [AUDIO] write_failed stream=$name result=$written")
                             break
                         }
                         if (written == 0) {
@@ -609,7 +652,13 @@ internal class AndroidCarLifeAudioRenderer(
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             } catch (error: Throwable) {
-                if (running.get()) Log.e(TAG, "PCM output failed stream=$name", error)
+                if (running.get()) {
+                    Log.e(TAG, "PCM output failed stream=$name", error)
+                    diagnostic(
+                        "[CL] [AUDIO] failed stream=$name " +
+                            "error=${error.javaClass.simpleName}: ${error.message}",
+                    )
+                }
             } finally {
                 runCatching { track.stop() }
                 track.release()
@@ -630,16 +679,42 @@ internal class AndroidCarLifeAudioRenderer(
             rebufferCount: Int,
         ): AudioStats? {
             val now = System.nanoTime()
-            if (now - statsStartedNs < STATS_INTERVAL_NANOS) return null
+            if (now - statsStartedNs < statsIntervalNanos) return null
             val underruns = underrunCount()
+            val underrunDelta = (underruns - previousUnderruns).coerceAtLeast(0)
+            val headFrames = runCatching { track.playbackHeadPosition }.getOrNull()
+            val headMs = headFrames?.let { it.toLong() * 1_000L / sampleRate }
+            val playState = runCatching { track.playState }.getOrNull()
+                ?.let(::playStateLabel) ?: "unknown"
+            val underrun = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                underrunDelta.toString()
+            } else {
+                "-"
+            }
+            val line =
+                "stream=$name q=${queue.queuedBytes()} drop=${droppedChunks.get()} " +
+                    "re=$rebufferCount ur=$underrun head=${headMs ?: "?"}ms " +
+                    "play=$playState " +
+                    audioRouteSummary()
             Log.i(
                 TAG,
-                "stream=$name queueBytes=${queue.queuedBytes()} " +
-                    "trackBufferBytes=$trackBufferBytes prebufferBytes=$prebufferBytes " +
-                    "rebuffer=$rebufferCount " +
-                    "underrunDelta=${(underruns - previousUnderruns).coerceAtLeast(0)}",
+                line,
             )
+            diagnostic("[CL] [AUDIO] stat $line")
             return AudioStats(now, underruns)
+        }
+
+        private fun diagnostic(message: String) {
+            runCatching { diagnostics(message) }
+        }
+
+        @Suppress("DEPRECATION")
+        private fun audioRouteSummary(): String {
+            val a2dp = runCatching { audioManager.isBluetoothA2dpOn }.getOrNull()
+            val sco = runCatching { audioManager.isBluetoothScoOn }.getOrNull()
+            val mode = runCatching { audioManager.mode }.getOrNull()
+            return "a2dp=${a2dp ?: "?"} sco=${sco ?: "?"} " +
+                "mode=${mode?.let(::audioModeLabel) ?: "?"}"
         }
 
         @Synchronized
@@ -655,7 +730,13 @@ internal class AndroidCarLifeAudioRenderer(
         private fun requestFocus() {
             val gain = focusGain ?: return
             if (focusHeld || !running.get()) return
-            focusHeld = audioManager.requestAudioFocus(focusListener, streamType, gain) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            val granted =
+                audioManager.requestAudioFocus(focusListener, streamType, gain) ==
+                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            focusHeld = granted
+            if (!granted) {
+                diagnostic("[CL] [AUDIO] focus_req stream=$name gain=$gain granted=false")
+            }
         }
 
         @Synchronized

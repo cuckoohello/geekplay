@@ -1,0 +1,7 @@
+<resources>
+    <string name="carlife_settings_audio_output_mode">Audio playback method</string>
+    <string name="carlife_settings_audio_output_projection">Projection audio</string>
+    <string name="carlife_settings_audio_output_bluetooth">Vehicle Bluetooth</string>
+    <string name="carlife_settings_audio_output_projection_description">Music, navigation and voice play through CarLife projection; Bluetooth is disconnected after connecting.</string>
+    <string name="carlife_settings_audio_output_bluetooth_description">Video uses projection; sound uses the connected vehicle Bluetooth.\nCarLife reconnects automatically after saving.</string>
+</resources>

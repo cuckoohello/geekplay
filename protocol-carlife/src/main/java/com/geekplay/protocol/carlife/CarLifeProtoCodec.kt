@@ -84,6 +84,8 @@ internal data class CarLifeTouchAction(
     val action: Int,
     val x: Int,
     val y: Int,
+    val pointerX: Int? = null,
+    val pointerY: Int? = null,
 )
 
 internal data class CarLifeHardKey(
@@ -346,6 +348,10 @@ internal object CarLifeProtoCodec {
             .int32(1, message.action)
             .int32(2, message.x)
             .int32(3, message.y)
+            .apply {
+                message.pointerX?.let { int32(4, it) }
+                message.pointerY?.let { int32(5, it) }
+            }
             .toByteArray()
 
     fun encode(message: CarLifeHardKey): ByteArray =
