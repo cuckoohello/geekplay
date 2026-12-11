@@ -48,6 +48,22 @@ class HeadUnitProductSettingsDefaultsTest {
     }
 
     @Test
+    fun profileResolutionStepsReachBothProtocolDefaults() {
+        val profile = HeadUnitProfiles.STANDARD_ANDROID.copy(
+            video = com.geekplay.vehicle.HeadUnitVideoProfile(
+                carPlayResolutionStep = 8,
+                carLifeResolutionStep = 7,
+            ),
+        )
+
+        val protocolDefaults = HostProtocolCatalog.registrations
+            .freshInstallProtocolSettings(profile, identity)
+
+        assertEquals(8, protocolDefaults.require(CarPlaySettings.KEY).displayScaleStep)
+        assertEquals(7, protocolDefaults.require(CarLifeSettings.KEY).videoScaleStep)
+    }
+
+    @Test
     fun profileVehicleNameReachesTheCompiledCarPlayPlan() {
         val profile = HeadUnitProfiles.STANDARD_ANDROID.copy(
             presentation = HeadUnitPresentationProfile("Vehicle"),

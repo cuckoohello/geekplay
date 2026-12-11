@@ -78,17 +78,17 @@ class CarLifeHandshakeConfigCompilerTest {
 
     @Test
     fun userScalePreservesAspectRatioAndAlignsToEvenPixels() {
-        for ((scaleTenths, expected) in listOf(
-            6 to CarLifeVideoEncoderInfo(1152, 432, 30),
-            4 to CarLifeVideoEncoderInfo(768, 288, 30),
-            3 to CarLifeVideoEncoderInfo(576, 216, 30),
+        for ((scaleStep, expected) in listOf(
+            7 to CarLifeVideoEncoderInfo(1280, 480, 30),
+            5 to CarLifeVideoEncoderInfo(960, 360, 30),
+            3 to CarLifeVideoEncoderInfo(640, 240, 30),
         )) {
             val config = CarLifeHandshakeConfigCompiler.compile(
                 CarLifeLaunchRequest(
                     usbDevice = usbDevice(),
                     connectionMethod = CarLifeConnectionMethods.USB,
                     displaySize = DisplaySize(1920, 720),
-                    videoScaleTenths = scaleTenths,
+                    videoScaleStep = scaleStep,
                 ),
             )
 
@@ -103,11 +103,11 @@ class CarLifeHandshakeConfigCompilerTest {
                 usbDevice = usbDevice(),
                 connectionMethod = CarLifeConnectionMethods.USB,
                 displaySize = DisplaySize(3840, 1440),
-                videoScaleTenths = 6,
+                videoScaleStep = 7,
             ),
         )
 
-        assertEquals(CarLifeVideoEncoderInfo(1152, 432, 30), config.videoEncoderInfo)
+        assertEquals(CarLifeVideoEncoderInfo(1280, 480, 30), config.videoEncoderInfo)
     }
 
     @Test

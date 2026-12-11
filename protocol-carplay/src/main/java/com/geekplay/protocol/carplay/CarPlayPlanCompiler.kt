@@ -165,7 +165,7 @@ object CarPlayPlanCompiler {
                 heightPhysicalMm = physical.heightMm,
                 fps = targetVideoFrameRate,
             ),
-            carPlay.displayScaleTenths,
+            carPlay.displayScaleStep,
         )
         return when {
             carPlay.dock == CarPlayDock.AUTOMATIC -> scaledDisplay

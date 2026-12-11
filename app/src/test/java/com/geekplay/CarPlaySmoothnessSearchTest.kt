@@ -10,9 +10,9 @@ import org.junit.Test
 class CarPlaySmoothnessSearchTest {
     @Test
     fun startsAtTheUserSelectedResolutionTier() {
-        val search = CarPlaySmoothnessSearch(60, startScaleTenths = 6)
+        val search = CarPlaySmoothnessSearch(60, startScaleStep = 6)
 
-        assertEquals(SmoothnessMode(H265, 30, 6), search.candidate)
+        assertEquals(SmoothnessMode(H265, 30, 7), search.candidate)
     }
 
     @Test
@@ -33,17 +33,17 @@ class CarPlaySmoothnessSearchTest {
         val search = CarPlaySmoothnessSearch(60)
         search.verify(H265, 30, SmoothnessOutcome.OVERLOADED)
         search.verify(H264, 30, SmoothnessOutcome.OVERLOADED)
-        search.verify(H265, 30, SmoothnessOutcome.STABLE, scaleTenths = 8)
+        search.verify(H265, 30, SmoothnessOutcome.STABLE, scaleStep = 8)
         assertEquals(SmoothnessMode(H265, 30, 8), search.best)
         assertEquals(SmoothnessMode(H265, 45, 8), search.candidate)
     }
 
     @Test
     fun reducesFrameRateOnlyAfterTheLowestResolutionIsOverloaded() {
-        val search = CarPlaySmoothnessSearch(60, startScaleTenths = 3)
-        search.verify(H265, 30, SmoothnessOutcome.OVERLOADED, scaleTenths = 3)
-        search.verify(H264, 30, SmoothnessOutcome.OVERLOADED, scaleTenths = 3)
-        search.verify(H264, 20, SmoothnessOutcome.STABLE, scaleTenths = 3)
+        val search = CarPlaySmoothnessSearch(60, startScaleStep = 3)
+        search.verify(H265, 30, SmoothnessOutcome.OVERLOADED, scaleStep = 3)
+        search.verify(H264, 30, SmoothnessOutcome.OVERLOADED, scaleStep = 3)
+        search.verify(H264, 20, SmoothnessOutcome.STABLE, scaleStep = 3)
         assertEquals(SmoothnessMode(H264, 20, 3), search.best)
         assertEquals(SmoothnessMode(H264, 25, 3), search.candidate)
     }
@@ -89,9 +89,9 @@ class CarPlaySmoothnessSearchTest {
         codec: com.geekplay.media.VideoCodec,
         fps: Int,
         outcome: SmoothnessOutcome,
-        scaleTenths: Int = 10,
+        scaleStep: Int = 10,
     ) {
-        assertEquals(SmoothnessMode(codec, fps, scaleTenths), candidate)
+        assertEquals(SmoothnessMode(codec, fps, scaleStep), candidate)
         report(outcome)
     }
 }

@@ -12,7 +12,8 @@ import com.geekplay.vehicle.HeadUnitProfile
  */
 object CarPlaySettingsCodec {
 
-    private const val KEY_DISPLAY_SCALE_TENTHS = "display_scale_tenths"
+    /** Legacy key name kept so existing installs retain their saved step. */
+    private const val KEY_DISPLAY_SCALE_STEP = "display_scale_tenths"
     private const val KEY_TARGET_VIDEO_FRAME_RATE = "target_video_frame_rate"
     private const val KEY_HEVC_ENABLED = "hevc_enabled"
     private const val KEY_HEVC_SOFTWARE_DECODER_ENABLED = "hevc_software_decoder_enabled"
@@ -24,7 +25,7 @@ object CarPlaySettingsCodec {
     private const val KEY_RIGHT_HAND_DRIVE = "right_hand_drive"
 
     val schema = SettingsSchema.ObjectValue(mapOf(
-        KEY_DISPLAY_SCALE_TENTHS to SettingsSchema.IntegerValue(3, 10),
+        KEY_DISPLAY_SCALE_STEP to SettingsSchema.IntegerValue(3, 10),
         KEY_TARGET_VIDEO_FRAME_RATE to SettingsSchema.IntegerValue(
             CarPlaySettings.MIN_TARGET_VIDEO_FRAME_RATE,
             CarPlaySettings.MAX_TARGET_VIDEO_FRAME_RATE,
@@ -48,10 +49,10 @@ object CarPlaySettingsCodec {
         val compatible = schema.compatibleValues(values)
         return ProtocolSettingsDecodeResult.Current(
             CarPlaySettings(
-                displayScaleTenths =
+                displayScaleStep =
                     compatible.int(
-                        KEY_DISPLAY_SCALE_TENTHS,
-                        normalizedDefaults.displayScaleTenths,
+                        KEY_DISPLAY_SCALE_STEP,
+                        normalizedDefaults.displayScaleStep,
                     ),
                 targetVideoFrameRate =
                     compatible.int(
@@ -89,7 +90,7 @@ object CarPlaySettingsCodec {
     fun encode(settings: CarPlaySettings): Map<String, Any> {
         val normalized = settings.normalized()
         return linkedMapOf(
-            KEY_DISPLAY_SCALE_TENTHS to normalized.displayScaleTenths,
+            KEY_DISPLAY_SCALE_STEP to normalized.displayScaleStep,
             KEY_TARGET_VIDEO_FRAME_RATE to normalized.targetVideoFrameRate,
             KEY_HEVC_ENABLED to normalized.hevcEnabled,
             KEY_HEVC_SOFTWARE_DECODER_ENABLED to normalized.hevcSoftwareDecoderEnabled,
@@ -129,6 +130,8 @@ object CarPlaySettingsRegistration : ProtocolSettingsRegistration<CarPlaySetting
         productIdentity: ProductIdentity,
     ): CarPlaySettings {
         val defaults = CarPlaySettings(
+            displayScaleStep =
+                profile.video.carPlayResolutionStep ?: CarPlaySettings.DEFAULT_DISPLAY_SCALE_STEP,
             targetVideoFrameRate = profile.performance.targetVideoFrameRate,
             oemLabel =
                 profile.presentation.defaultVehicleName

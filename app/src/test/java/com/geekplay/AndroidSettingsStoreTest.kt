@@ -29,7 +29,7 @@ class AndroidSettingsStoreTest {
         val store = AndroidSettingsStore(context, defaults, listOf(CarPlaySettingsRegistration))
         val previous = store.load()
         assertEquals(false, previous.protocol.require(CarPlaySettings.KEY).carBluetoothAudioEnabled)
-        assertEquals(8, previous.protocol.require(CarPlaySettings.KEY).displayScaleTenths)
+        assertEquals(8, previous.protocol.require(CarPlaySettings.KEY).displayScaleStep)
         val enabled = previous.copy(protocol = previous.protocol.with(
             CarPlaySettings.KEY,
             previous.protocol.require(CarPlaySettings.KEY).copy(carBluetoothAudioEnabled = true),
@@ -59,7 +59,7 @@ class AndroidSettingsStoreTest {
         val loaded = store.load()
         assertEquals(HostAppearance.DARK, loaded.product.host.appearance)
         assertEquals(defaults.product.performance, loaded.product.performance)
-        assertEquals(8, loaded.protocol.require(CarPlaySettings.KEY).displayScaleTenths)
+        assertEquals(8, loaded.protocol.require(CarPlaySettings.KEY).displayScaleStep)
         assertEquals(listOf("product.display_fps"), store.discardedPaths)
         assertEquals(raw, File(context.filesDir, "settings.before-repair.json").readText())
         assertEquals("object", JSONObject(store.schemaJson()).getString("type"))

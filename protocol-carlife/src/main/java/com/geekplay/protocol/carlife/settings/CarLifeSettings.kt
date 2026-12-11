@@ -14,20 +14,20 @@ import com.geekplay.protocol.carlife.CARLIFE_PROTOCOL_ID
  */
 data class CarLifeSettings(
     val carBluetoothAudioEnabled: Boolean = false,
-    val videoScaleTenths: Int = DEFAULT_VIDEO_SCALE_TENTHS,
+    val videoScaleStep: Int = DEFAULT_VIDEO_SCALE_STEP,
     val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
 ) : ProtocolSettingsValue {
     fun normalized(): CarLifeSettings = copy(
-        videoScaleTenths = VideoResolutionScale.snap(videoScaleTenths),
+        videoScaleStep = VideoResolutionScale.snap(videoScaleStep),
         targetVideoFrameRate = VideoFrameRate.sanitize(targetVideoFrameRate),
     )
 
     companion object {
         val KEY = ProtocolSettingsKey(CARLIFE_PROTOCOL_ID, CarLifeSettings::class.java)
-        const val MIN_VIDEO_SCALE_TENTHS = VideoResolutionScale.MIN_TENTHS
-        const val MAX_VIDEO_SCALE_TENTHS = VideoResolutionScale.MAX_TENTHS
-        const val DEFAULT_VIDEO_SCALE_TENTHS = VideoResolutionScale.DEFAULT_TENTHS
-        val VIDEO_SCALE_STEPS_TENTHS: List<Int> = VideoResolutionScale.STEPS_TENTHS
+        const val MIN_VIDEO_SCALE_STEP = VideoResolutionScale.MIN_STEP
+        const val MAX_VIDEO_SCALE_STEP = VideoResolutionScale.MAX_STEP
+        const val DEFAULT_VIDEO_SCALE_STEP = VideoResolutionScale.DEFAULT_STEP
+        val VIDEO_SCALE_STEPS: List<Int> = VideoResolutionScale.STEPS
         const val MIN_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MIN
         const val MAX_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MAX
         const val TARGET_VIDEO_FRAME_RATE_STEP = VideoFrameRate.STEP

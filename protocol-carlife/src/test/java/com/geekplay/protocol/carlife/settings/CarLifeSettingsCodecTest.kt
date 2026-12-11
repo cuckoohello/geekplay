@@ -43,14 +43,14 @@ class CarLifeSettingsCodecTest {
     @Test
     fun videoScaleRoundTripsAndSnapsLegacyValuesToTheNearestTier() {
         val encoded = CarLifeSettingsCodec.encode(
-            CarLifeSettings(videoScaleTenths = 7),
+            CarLifeSettings(videoScaleStep = 7),
         )
-        assertEquals(8, encoded.getValue("video_scale_tenths"))
+        assertEquals(7, encoded.getValue("video_scale_tenths"))
 
         val decoded = CarLifeSettingsCodec.decode(encoded)
         assertEquals(
-            8,
-            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleTenths,
+            7,
+            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleStep,
         )
     }
 
@@ -58,8 +58,8 @@ class CarLifeSettingsCodecTest {
     fun missingVideoScaleDefaultsToNativeResolution() {
         val decoded = CarLifeSettingsCodec.decode(emptyMap<String, Any>())
         assertEquals(
-            CarLifeSettings.DEFAULT_VIDEO_SCALE_TENTHS,
-            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleTenths,
+            CarLifeSettings.DEFAULT_VIDEO_SCALE_STEP,
+            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleStep,
         )
     }
 }

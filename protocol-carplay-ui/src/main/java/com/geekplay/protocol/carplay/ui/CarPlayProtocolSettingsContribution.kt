@@ -209,15 +209,15 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                     label = context.getString(
                         com.geekplay.ui.host.R.string.host_settings_video_resolution,
                     ),
-                    values = CarPlaySettings.DISPLAY_SCALE_STEPS_TENTHS,
-                    selected = VideoResolutionScale.snap(carPlay.displayScaleTenths),
+                    values = CarPlaySettings.DISPLAY_SCALE_STEPS,
+                    selected = VideoResolutionScale.snap(carPlay.displayScaleStep),
                     valueLabel = { VideoResolutionLabels.option(context, it) },
                     description = VideoResolutionLabels.description(
                         context,
-                        carPlay.displayScaleTenths,
+                        carPlay.displayScaleStep,
                     ),
                     dynamicDescriptionId = VIDEO_RESOLUTION_DESCRIPTION_ID,
-                    onSelected = { update { settings -> settings.copy(displayScaleTenths = it) } },
+                    onSelected = { update { settings -> settings.copy(displayScaleStep = it) } },
                 ),
                 HostProtocolSettingsItemModel.Text(
                     value = context.getString(

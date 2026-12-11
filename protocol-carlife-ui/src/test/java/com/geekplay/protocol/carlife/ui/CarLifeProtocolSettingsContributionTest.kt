@@ -105,8 +105,8 @@ class CarLifeProtocolSettingsContributionTest {
         dropdown.onSelected(2)
 
         assertEquals(
-            6,
-            state.protocolSettings.require(CarLifeSettings.KEY).videoScaleTenths,
+            7,
+            state.protocolSettings.require(CarLifeSettings.KEY).videoScaleStep,
         )
     }
 

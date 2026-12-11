@@ -8,14 +8,21 @@ import com.geekplay.media.VideoSmoothnessSample
 internal data class SmoothnessMode(
     val codec: VideoCodec,
     val fps: Int,
-    val scaleTenths: Int = VideoResolutionScale.DEFAULT_TENTHS,
+    val scaleStep: Int = VideoResolutionScale.DEFAULT_STEP,
 )
 
-internal enum class SmoothnessOutcome { STABLE, OVERLOADED, UNVERIFIED, DECODER_FAILED, CODEC_NOT_SELECTED }
+internal enum class SmoothnessOutcome {
+    STABLE,
+    STABLE_SOURCE_LIMITED,
+    OVERLOADED,
+    UNVERIFIED,
+    DECODER_FAILED,
+    CODEC_NOT_SELECTED,
+}
 
 internal class CarPlaySmoothnessSearch(
     maxFps: Int,
-    startScaleTenths: Int = VideoResolutionScale.DEFAULT_TENTHS,
+    startScaleStep: Int = VideoResolutionScale.DEFAULT_STEP,
 ) {
     private val step = VideoFrameRate.STEP
     private val min = VideoFrameRate.MIN
@@ -28,7 +35,7 @@ internal class CarPlaySmoothnessSearch(
     var candidate: SmoothnessMode? = SmoothnessMode(
         VideoCodec.H265,
         BASE_FPS,
-        VideoResolutionScale.snap(startScaleTenths),
+        VideoResolutionScale.snap(startScaleStep),
     )
         private set
     var best: SmoothnessMode? = null
@@ -41,7 +48,7 @@ internal class CarPlaySmoothnessSearch(
             return
         }
         when (result) {
-            SmoothnessOutcome.STABLE -> {
+            SmoothnessOutcome.STABLE, SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
                 best = current
                 low = current.fps + step
             }
@@ -54,8 +61,8 @@ internal class CarPlaySmoothnessSearch(
             }
         }
         candidate = when {
-            low <= high -> SmoothnessMode(current.codec, midpoint(), current.scaleTenths)
-            current.codec == VideoCodec.H265 -> startAvc(current.scaleTenths)
+            low <= high -> SmoothnessMode(current.codec, midpoint(), current.scaleStep)
+            current.codec == VideoCodec.H265 -> startAvc(current.scaleStep)
             else -> null
         }
     }
@@ -66,15 +73,15 @@ internal class CarPlaySmoothnessSearch(
      */
     private fun resolveResolution(current: SmoothnessMode, result: SmoothnessOutcome) {
         when (result) {
-            SmoothnessOutcome.STABLE -> {
+            SmoothnessOutcome.STABLE, SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
                 best = current
                 resolvingResolution = false
                 low = current.fps + step
                 high = max
                 candidate = if (low <= high) {
-                    SmoothnessMode(current.codec, midpoint(), current.scaleTenths)
+                    SmoothnessMode(current.codec, midpoint(), current.scaleStep)
                 } else {
-                    startAvc(current.scaleTenths)
+                    startAvc(current.scaleStep)
                 }
             }
             SmoothnessOutcome.OVERLOADED -> {
@@ -85,14 +92,14 @@ internal class CarPlaySmoothnessSearch(
                         high = max
                         candidate = current.copy(codec = VideoCodec.H264, fps = BASE_FPS)
                     }
-                    current.scaleTenths > VideoResolutionScale.MIN_TENTHS -> {
+                    current.scaleStep > VideoResolutionScale.MIN_STEP -> {
                         triedAvcAtTier = false
                         low = BASE_FPS
                         high = max
                         candidate = current.copy(
                             codec = if (hevcUsable) VideoCodec.H265 else VideoCodec.H264,
                             fps = BASE_FPS,
-                            scaleTenths = lowerTier(current.scaleTenths),
+                            scaleStep = lowerTier(current.scaleStep),
                         )
                     }
                     else -> {
@@ -118,20 +125,20 @@ internal class CarPlaySmoothnessSearch(
         }
     }
 
-    private fun startAvc(scaleTenths: Int): SmoothnessMode? {
+    private fun startAvc(scaleStep: Int): SmoothnessMode? {
         if (best?.fps == max) return null
         low = best?.let { it.fps + step } ?: BASE_FPS
         high = max
         return SmoothnessMode(
             VideoCodec.H264,
             if (best == null) BASE_FPS else low,
-            scaleTenths,
+            scaleStep,
         )
     }
 
-    private fun lowerTier(tenths: Int): Int =
-        VideoResolutionScale.STEPS_TENTHS.firstOrNull { it < tenths }
-            ?: VideoResolutionScale.MIN_TENTHS
+    private fun lowerTier(step: Int): Int =
+        VideoResolutionScale.STEPS.firstOrNull { it < step }
+            ?: VideoResolutionScale.MIN_STEP
 
     private fun midpoint(): Int = low + ((high - low) / step / 2) * step
 

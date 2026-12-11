@@ -37,6 +37,29 @@ class GenerateHeadUnitProfilesTaskTest {
     }
 
     @Test
+    fun videoResolutionStepsAreOptionalAndRestrictedToTheFixedLadder() {
+        val json = VALID_SCHEMA.replace(
+            "\"display\": {",
+            "\"video\": {\"hevcEnabledByDefault\": true, \"carPlayResolutionStep\": 8, \"carLifeResolutionStep\": 7}, \"display\": {",
+        )
+        val video = requireNotNull(HeadUnitProfileSchemaParser.parse(json).models.single().facts.video)
+        assertEquals(8, video.carPlayResolutionStep)
+        assertEquals(7, video.carLifeResolutionStep)
+
+        val generated = HeadUnitProfileKotlinGenerator.generate("com.geekplay.test", "Profiles", HeadUnitProfileSchemaParser.parse(json))
+        assertTrue("carPlayResolutionStep = 8" in generated)
+        assertTrue("carLifeResolutionStep = 7" in generated)
+
+        for (invalid in listOf(0, 6, 9, 11)) {
+            assertThrows(GradleException::class.java) {
+                HeadUnitProfileSchemaParser.parse(
+                    json.replace("\"carPlayResolutionStep\": 8", "\"carPlayResolutionStep\": $invalid"),
+                )
+            }
+        }
+    }
+
+    @Test
     fun vehicleFactsContainOnlyTheExplicitVehicleType() {
         for (type in listOf("ELECTRIC", "COMBUSTION", "HYBRID")) {
             val schema = HeadUnitProfileSchemaParser.parse(VALID_SCHEMA.replace(
@@ -248,7 +271,7 @@ class GenerateHeadUnitProfilesTaskTest {
 
         val VALID_SCHEMA = """
             {
-              "schemaVersion": 7,
+              "schemaVersion": 8,
               "manufacturers": [
                 {
                   "id": "maker",

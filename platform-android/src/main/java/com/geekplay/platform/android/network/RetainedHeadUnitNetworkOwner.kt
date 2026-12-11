@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
  * One physical head-unit network owner shared across projection protocol lifetimes.
  *
  * A protocol borrows one lease at a time. Closing is immediate unless [retainForReconnect]
- * explicitly transfers a Wi-Fi Direct lease back for a bounded reconnect window, or a display
+ * explicitly transfers the wireless lease back for a bounded reconnect window, or a display
  * reconfiguration hands back its unchanged network. A competing
  * protocol calls [releaseRetained] before opening transport, preventing cross-protocol races.
  * Discovery and bootstrap policy stay protocol-owned.
@@ -78,7 +78,6 @@ class RetainedHeadUnitNetworkOwner internal constructor(
 
     private fun retain(lease: HeadUnitNetworkLease, displayChange: Boolean): Boolean {
         val borrowed = active?.takeIf { it === lease } ?: return false
-        if (!displayChange && borrowed.endpoint.backend != HeadUnitNetworkBackend.WIFI_DIRECT) return false
         check(retained == null)
         val idle = Retained(
             borrowed.request,

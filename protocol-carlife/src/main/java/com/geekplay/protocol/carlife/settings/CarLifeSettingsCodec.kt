@@ -11,13 +11,14 @@ import com.geekplay.vehicle.HeadUnitProfile
  */
 object CarLifeSettingsCodec {
     private const val KEY_CAR_BLUETOOTH_AUDIO_ENABLED = "car_bluetooth_audio_enabled"
-    private const val KEY_VIDEO_SCALE_TENTHS = "video_scale_tenths"
+    /** Legacy key name kept so existing installs retain their saved step. */
+    private const val KEY_VIDEO_SCALE_STEP = "video_scale_tenths"
     private const val KEY_TARGET_VIDEO_FRAME_RATE = "target_video_frame_rate"
 
     val schema = SettingsSchema.ObjectValue(
         mapOf(
             KEY_CAR_BLUETOOTH_AUDIO_ENABLED to SettingsSchema.BooleanValue,
-            KEY_VIDEO_SCALE_TENTHS to SettingsSchema.IntegerValue(3, 10),
+            KEY_VIDEO_SCALE_STEP to SettingsSchema.IntegerValue(3, 10),
             KEY_TARGET_VIDEO_FRAME_RATE to SettingsSchema.IntegerValue(
                 CarLifeSettings.MIN_TARGET_VIDEO_FRAME_RATE,
                 CarLifeSettings.MAX_TARGET_VIDEO_FRAME_RATE,
@@ -38,9 +39,9 @@ object CarLifeSettingsCodec {
                     KEY_CAR_BLUETOOTH_AUDIO_ENABLED,
                     normalizedDefaults.carBluetoothAudioEnabled,
                 ),
-                videoScaleTenths = compatible.int(
-                    KEY_VIDEO_SCALE_TENTHS,
-                    normalizedDefaults.videoScaleTenths,
+                videoScaleStep = compatible.int(
+                    KEY_VIDEO_SCALE_STEP,
+                    normalizedDefaults.videoScaleStep,
                 ),
                 targetVideoFrameRate = compatible.int(
                     KEY_TARGET_VIDEO_FRAME_RATE,
@@ -54,7 +55,7 @@ object CarLifeSettingsCodec {
         val normalized = settings.normalized()
         return linkedMapOf(
             KEY_CAR_BLUETOOTH_AUDIO_ENABLED to normalized.carBluetoothAudioEnabled,
-            KEY_VIDEO_SCALE_TENTHS to normalized.videoScaleTenths,
+            KEY_VIDEO_SCALE_STEP to normalized.videoScaleStep,
             KEY_TARGET_VIDEO_FRAME_RATE to normalized.targetVideoFrameRate,
         )
     }
@@ -74,6 +75,8 @@ object CarLifeSettingsRegistration : ProtocolSettingsRegistration<CarLifeSetting
         profile: HeadUnitProfile,
         productIdentity: ProductIdentity,
     ): CarLifeSettings = CarLifeSettings(
+        videoScaleStep =
+            profile.video.carLifeResolutionStep ?: CarLifeSettings.DEFAULT_VIDEO_SCALE_STEP,
         targetVideoFrameRate = profile.performance.targetVideoFrameRate,
     )
 

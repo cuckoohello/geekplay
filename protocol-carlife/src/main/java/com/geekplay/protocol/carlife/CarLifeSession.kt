@@ -149,7 +149,7 @@ data class CarLifeLaunchRequest(
     val carBluetoothAudioEnabled: Boolean = false,
     val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
     val targetVideoFrameRate: Int = com.geekplay.configuration.VideoFrameRate.DEFAULT,
-    val videoScaleTenths: Int = com.geekplay.protocol.carlife.settings.CarLifeSettings.DEFAULT_VIDEO_SCALE_TENTHS,
+    val videoScaleStep: Int = com.geekplay.protocol.carlife.settings.CarLifeSettings.DEFAULT_VIDEO_SCALE_STEP,
     val locationReportingEnabled: Boolean = false,
     val locationSource: VehicleLocationSource? = null,
     val appearance: HostAppearance = HostAppearance.AUTO,
@@ -283,7 +283,7 @@ private fun watchCarLifeUsbDevice(context: Context, deviceName: String, onDetach
 
 internal object CarLifeHandshakeConfigCompiler {
     fun compile(request: CarLifeLaunchRequest): CarLifeHandshakeConfig {
-        val videoSize = CarLifeVideoSize.requested(request.displaySize, request.videoScaleTenths)
+        val videoSize = CarLifeVideoSize.requested(request.displaySize, request.videoScaleStep)
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
             deviceInfo = CarLifeDeviceInfo(

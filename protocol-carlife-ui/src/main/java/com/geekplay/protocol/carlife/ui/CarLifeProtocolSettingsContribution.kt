@@ -42,7 +42,7 @@ class CarLifeProtocolSettingsContribution : HostProtocolSettingsContribution {
     ): HostProtocolSettingsScreenModel {
         val context = environment.context
         val settings = environment.state.protocolSettings.require(CarLifeSettings.KEY)
-        val steps = CarLifeSettings.VIDEO_SCALE_STEPS_TENTHS
+        val steps = CarLifeSettings.VIDEO_SCALE_STEPS
         val items = listOf(
             HostProtocolSettingsItemModel.Dropdown(
                 label = context.getString(
@@ -75,16 +75,16 @@ class CarLifeProtocolSettingsContribution : HostProtocolSettingsContribution {
                 ),
                 options = steps.map { VideoResolutionLabels.option(context, it) },
                 selectedIndex = steps.indexOf(
-                    VideoResolutionScale.snap(settings.videoScaleTenths),
+                    VideoResolutionScale.snap(settings.videoScaleStep),
                 ),
                 description = VideoResolutionLabels.description(
                     context,
-                    settings.videoScaleTenths,
+                    settings.videoScaleStep,
                 ),
                 dynamicDescriptionId = VIDEO_RESOLUTION_DESCRIPTION_ID,
                 onSelected = { index ->
                     environment.change(CarLifeSettings.KEY) { current ->
-                        current.copy(videoScaleTenths = steps[index])
+                        current.copy(videoScaleStep = steps[index])
                     }
                 },
             ),

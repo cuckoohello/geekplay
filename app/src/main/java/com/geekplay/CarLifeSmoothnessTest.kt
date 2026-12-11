@@ -13,8 +13,9 @@ internal class CarLifeSmoothnessTest(
         CarLifeSmoothnessMode?,
         Completion,
     ) -> Unit,
+    private val changed: () -> Unit = {},
 ) {
-    enum class Completion { MEASURED, INCONCLUSIVE, CONNECTION_FAILED, CANCELED }
+    enum class Completion { MEASURED, SOURCE_LIMITED, INCONCLUSIVE, CONNECTION_FAILED, CANCELED }
 
     private var search: CarLifeSmoothnessSearch? = null
     private var trial: CarLifeVideoTrial? = null
@@ -26,9 +27,9 @@ internal class CarLifeSmoothnessTest(
     val current get() = search?.candidate
     val running get() = search != null
 
-    fun start(maxFps: Int, startScaleTenths: Int) {
+    fun start(maxFps: Int, startScaleStep: Int) {
         check(!running)
-        search = CarLifeSmoothnessSearch(maxFps, startScaleTenths)
+        search = CarLifeSmoothnessSearch(maxFps, startScaleStep)
         beginTrial()
     }
 
@@ -44,6 +45,7 @@ internal class CarLifeSmoothnessTest(
         deadline = SystemClock.uptimeMillis() + RECONNECT_MS
         settleUntil = 0L
         measuring = false
+        changed()
         if (startTrial(mode, next)) handler.post(tick) else finish(Completion.CONNECTION_FAILED)
     }
 
@@ -62,6 +64,7 @@ internal class CarLifeSmoothnessTest(
                     active.video.begin(System.nanoTime())
                     measuring = true
                     deadline = now + SAMPLE_MS
+                    changed()
                 }
                 handler.postDelayed(tick, 100L)
             }
@@ -79,6 +82,10 @@ internal class CarLifeSmoothnessTest(
         if (plan.candidate != null) {
             beginTrial()
         } else {
+            if (outcome == SmoothnessOutcome.STABLE_SOURCE_LIMITED) {
+                finish(Completion.SOURCE_LIMITED, last)
+                return
+            }
             finish(
                 if (plan.best == null) Completion.INCONCLUSIVE else Completion.MEASURED,
                 last,
@@ -103,7 +110,7 @@ internal class CarLifeSmoothnessTest(
     }
 
     private companion object {
-        const val RECONNECT_MS = 40_000L
+        const val RECONNECT_MS = 60_000L
         const val SETTLE_MS = 750L
         const val SAMPLE_MS = 12_000L
     }

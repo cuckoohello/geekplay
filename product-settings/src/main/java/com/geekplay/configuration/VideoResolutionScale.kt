@@ -3,33 +3,43 @@ package com.geekplay.configuration
 import kotlin.math.abs
 
 /**
- * Five user-selectable video resolution tiers, expressed in tenths of the native canvas.
+ * Fixed five-tier video resolution ladder.
  *
- * The steps preserve the display aspect ratio and stay within 30%..100%. Persisted values that
- * predate the tier list are snapped to the nearest tier so older settings remain usable.
+ * Persisted values are stable step codes, not percentages: 10=1, 8=4/5, 7=2/3, 5=1/2, 3=1/3.
+ * The ratio is applied to the native canvas, so every display size uses the same ladder.
  */
 object VideoResolutionScale {
-    val STEPS_TENTHS: List<Int> = listOf(10, 8, 6, 4, 3)
+    val STEPS: List<Int> = listOf(10, 8, 7, 5, 3)
 
-    const val MIN_TENTHS = 3
-    const val MAX_TENTHS = 10
-    const val DEFAULT_TENTHS = MAX_TENTHS
+    const val MIN_STEP = 3
+    const val MAX_STEP = 10
+    const val DEFAULT_STEP = 10
 
-    fun sanitize(tenths: Int): Int = tenths.coerceIn(MIN_TENTHS, MAX_TENTHS)
+    fun sanitize(step: Int): Int = step.coerceIn(MIN_STEP, MAX_STEP)
 
-    /** Nearest supported tier; ties prefer the sharper tier. */
-    fun snap(tenths: Int): Int {
-        val value = sanitize(tenths)
-        return STEPS_TENTHS.minWithOrNull(
+    /** Nearest supported step; ties prefer the sharper step. */
+    fun snap(step: Int): Int {
+        val value = sanitize(step)
+        return STEPS.minWithOrNull(
             compareBy<Int> { abs(it - value) }.thenByDescending { it },
-        ) ?: DEFAULT_TENTHS
+        ) ?: DEFAULT_STEP
     }
 
-    fun percent(tenths: Int): Int = sanitize(tenths) * 10
+    /** Fixed ratio of one step, expressed as numerator/denominator. */
+    fun ratio(step: Int): Pair<Int, Int> = when (snap(step)) {
+        10 -> 1 to 1
+        8 -> 4 to 5
+        7 -> 2 to 3
+        5 -> 1 to 2
+        else -> 1 to 3
+    }
 
-    fun scalePixels(pixels: Int, tenths: Int): Int {
+    fun scalePixels(pixels: Int, step: Int): Int {
         require(pixels > 0) { "pixels must be positive" }
-        val scaled = ((pixels.toLong() * sanitize(tenths) + 5L) / 10L).toInt().coerceAtLeast(1)
+        val (numerator, denominator) = ratio(step)
+        val scaled = ((pixels.toLong() * numerator + denominator / 2) / denominator)
+            .toInt()
+            .coerceAtLeast(1)
         return if (scaled % 2 == 0) scaled else scaled + 1
     }
 }

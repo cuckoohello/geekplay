@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 7,
+  "schemaVersion": 8,
   "manufacturers": [
     {
       "id": "geely",
@@ -54,7 +54,9 @@
       "id": "e01",
       "facts": {
         "video": {
-          "hevcEnabledByDefault": true
+          "hevcEnabledByDefault": true,
+          "carPlayResolutionStep": 8,
+          "carLifeResolutionStep": 7
         },
         "display": {
           "widthPixels": 1920,

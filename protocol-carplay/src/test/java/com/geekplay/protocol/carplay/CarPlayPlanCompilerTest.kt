@@ -181,7 +181,7 @@ class CarPlayPlanCompilerTest {
 
     @Test
     fun displayFactsCompileTheScaledCanvas() {
-        val settings = baseCarPlaySettings().copy(displayScaleTenths = 6)
+        val settings = baseCarPlaySettings().copy(displayScaleStep = 7)
         val display = CarPlayDisplayFacts(
             displaySize = DisplaySize(1_920, 720),
             maximumWidthPixels = 1_920,
@@ -196,8 +196,8 @@ class CarPlayPlanCompilerTest {
             display = display,
         )
 
-        assertEquals(1_152, plan.airPlayConfig.main.widthPixels)
-        assertEquals(432, plan.airPlayConfig.main.heightPixels)
+        assertEquals(1_280, plan.airPlayConfig.main.widthPixels)
+        assertEquals(480, plan.airPlayConfig.main.heightPixels)
     }
 
     @Test

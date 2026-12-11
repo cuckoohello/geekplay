@@ -107,7 +107,11 @@ internal data class HeadUnitProfileSchema(
         val video: Video? = null,
     )
 
-    data class Video(val hevcEnabledByDefault: Boolean)
+    data class Video(
+        val hevcEnabledByDefault: Boolean,
+        val carPlayResolutionStep: Int? = null,
+        val carLifeResolutionStep: Int? = null,
+    )
 
     data class Audio(
         val media: Int? = null,
@@ -354,9 +358,28 @@ internal object HeadUnitProfileSchemaParser {
             audio = node["audio"]?.let { parseAudio(it, "$path.audio") },
             video = node["video"]?.let {
                 val fields = it.objectValue("$path.video")
-                fields.requireOnly("$path.video", "hevcEnabledByDefault")
-                HeadUnitProfileSchema.Video(fields.optionalBoolean("hevcEnabledByDefault", "$path.video")
-                    ?: throw GradleException("$path.video.hevcEnabledByDefault is required"))
+                fields.requireOnly(
+                    "$path.video",
+                    "hevcEnabledByDefault",
+                    "carPlayResolutionStep",
+                    "carLifeResolutionStep",
+                )
+                fun step(name: String): Int? =
+                    fields.optionalInt(name, "$path.video").also { value ->
+                        if (value != null && value !in VIDEO_RESOLUTION_STEPS) {
+                            throw GradleException(
+                                "$path.video.$name must be one of $VIDEO_RESOLUTION_STEPS",
+                            )
+                        }
+                    }
+                HeadUnitProfileSchema.Video(
+                    hevcEnabledByDefault = fields.optionalBoolean(
+                        "hevcEnabledByDefault",
+                        "$path.video",
+                    ) ?: throw GradleException("$path.video.hevcEnabledByDefault is required"),
+                    carPlayResolutionStep = step("carPlayResolutionStep"),
+                    carLifeResolutionStep = step("carLifeResolutionStep"),
+                )
             },
         )
     }
@@ -654,7 +677,8 @@ internal object HeadUnitProfileSchemaParser {
         this[name]?.arrayValue("$path.$name")
             ?: throw GradleException("$path.$name is required")
 
-    private const val CURRENT_SCHEMA_VERSION = 7
+    private const val CURRENT_SCHEMA_VERSION = 8
+    private val VIDEO_RESOLUTION_STEPS = setOf(3, 5, 7, 8, 10)
     private val ID = Regex("[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?")
     private val PROFILE_ID = Regex("[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?")
     private val ORIENTATIONS = setOf("ADAPTIVE", "FIXED_LANDSCAPE", "FIXED_PORTRAIT")
@@ -900,7 +924,15 @@ internal object HeadUnitProfileKotlinGenerator {
         }
         facts.video?.let { video ->
             appendLine("${indent}    video = HeadUnitFact.Override(")
-            appendLine("${indent}        HeadUnitVideoProfile(hevcEnabledByDefault = ${video.hevcEnabledByDefault}),")
+            appendLine("${indent}        HeadUnitVideoProfile(")
+            appendLine("${indent}            hevcEnabledByDefault = ${video.hevcEnabledByDefault},")
+            video.carPlayResolutionStep?.let {
+                appendLine("${indent}            carPlayResolutionStep = $it,")
+            }
+            video.carLifeResolutionStep?.let {
+                appendLine("${indent}            carLifeResolutionStep = $it,")
+            }
+            appendLine("${indent}        ),")
             appendLine("${indent}    ),")
         }
         facts.vehicle?.let { status ->

@@ -81,6 +81,10 @@ data class HeadUnitDisplayProfile(
 data class HeadUnitVideoProfile(
     /** Initial preference only; null retains the protocol default and never restricts user edits. */
     val hevcEnabledByDefault: Boolean? = null,
+    /** Initial CarPlay resolution step; null retains the protocol default. */
+    val carPlayResolutionStep: Int? = null,
+    /** Initial CarLife resolution step; null retains the protocol default. */
+    val carLifeResolutionStep: Int? = null,
 )
 
 data class HeadUnitPresentationProfile(

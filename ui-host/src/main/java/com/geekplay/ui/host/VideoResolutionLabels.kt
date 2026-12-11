@@ -5,31 +5,25 @@ import com.geekplay.configuration.VideoResolutionScale
 
 /** Shared tier labels for protocol-owned video resolution settings. */
 object VideoResolutionLabels {
-    fun option(context: Context, tenths: Int): String {
-        val value = VideoResolutionScale.snap(tenths)
-        return context.getString(
-            R.string.host_settings_video_resolution_option,
-            context.getString(nameRes(value)),
-            VideoResolutionScale.percent(value),
-        )
-    }
+    fun option(context: Context, step: Int): String =
+        context.getString(nameRes(VideoResolutionScale.snap(step)))
 
-    fun description(context: Context, tenths: Int): String =
-        context.getString(descriptionRes(VideoResolutionScale.snap(tenths)))
+    fun description(context: Context, step: Int): String =
+        context.getString(descriptionRes(VideoResolutionScale.snap(step)))
 
-    private fun nameRes(tenths: Int): Int = when (tenths) {
+    private fun nameRes(step: Int): Int = when (step) {
         10 -> R.string.host_settings_video_resolution_native
         8 -> R.string.host_settings_video_resolution_clear
-        6 -> R.string.host_settings_video_resolution_balanced
-        4 -> R.string.host_settings_video_resolution_smooth
+        7 -> R.string.host_settings_video_resolution_balanced
+        5 -> R.string.host_settings_video_resolution_smooth
         else -> R.string.host_settings_video_resolution_fast
     }
 
-    private fun descriptionRes(tenths: Int): Int = when (tenths) {
+    private fun descriptionRes(step: Int): Int = when (step) {
         10 -> R.string.host_settings_video_resolution_native_description
         8 -> R.string.host_settings_video_resolution_clear_description
-        6 -> R.string.host_settings_video_resolution_balanced_description
-        4 -> R.string.host_settings_video_resolution_smooth_description
+        7 -> R.string.host_settings_video_resolution_balanced_description
+        5 -> R.string.host_settings_video_resolution_smooth_description
         else -> R.string.host_settings_video_resolution_fast_description
     }
 }

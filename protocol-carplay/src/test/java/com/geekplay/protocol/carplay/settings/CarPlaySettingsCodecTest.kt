@@ -9,7 +9,7 @@ class CarPlaySettingsCodecTest {
     @Test
     fun currentFormatRoundTripsOneTypedValue() {
         val value = CarPlaySettings(
-            displayScaleTenths = 7,
+            displayScaleStep = 7,
             hevcEnabled = false,
             hevcSoftwareDecoderEnabled = true,
             advancedAudioChannelMapping = true,
@@ -72,7 +72,7 @@ class CarPlaySettingsCodecTest {
         )
 
         assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
-        assertEquals(CarPlaySettings.MAX_DISPLAY_SCALE_TENTHS, decoded.value.displayScaleTenths)
+        assertEquals(CarPlaySettings.MAX_DISPLAY_SCALE_STEP, decoded.value.displayScaleStep)
         assertEquals(defaults.oemLabel, decoded.value.oemLabel)
         assertEquals(defaults.dock, decoded.value.dock)
     }

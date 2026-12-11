@@ -7,4 +7,8 @@ class CarLifeVideoTrial {
     val video = VideoSmoothnessProbe()
     @Volatile var connectionFailed = false
         internal set
+
+    fun markConnectionFailed() {
+        connectionFailed = true
+    }
 }

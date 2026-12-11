@@ -13,7 +13,7 @@ enum class CarPlayDock {
 }
 
 data class CarPlaySettings(
-    val displayScaleTenths: Int = DEFAULT_DISPLAY_SCALE_TENTHS,
+    val displayScaleStep: Int = DEFAULT_DISPLAY_SCALE_STEP,
     val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
     val hevcEnabled: Boolean = true,
     val hevcSoftwareDecoderEnabled: Boolean = false,
@@ -25,17 +25,17 @@ data class CarPlaySettings(
     val rightHandDrive: Boolean = false,
 ) : ProtocolSettingsValue {
     fun normalized(): CarPlaySettings = copy(
-        displayScaleTenths = VideoResolutionScale.snap(displayScaleTenths),
+        displayScaleStep = VideoResolutionScale.snap(displayScaleStep),
         targetVideoFrameRate = VideoFrameRate.sanitize(targetVideoFrameRate),
     )
 
     companion object {
         val KEY = ProtocolSettingsKey(CARPLAY_PROTOCOL_ID, CarPlaySettings::class.java)
         const val DEFAULT_OEM_LABEL = "Head Unit"
-        const val MIN_DISPLAY_SCALE_TENTHS = VideoResolutionScale.MIN_TENTHS
-        const val MAX_DISPLAY_SCALE_TENTHS = VideoResolutionScale.MAX_TENTHS
-        const val DEFAULT_DISPLAY_SCALE_TENTHS = VideoResolutionScale.DEFAULT_TENTHS
-        val DISPLAY_SCALE_STEPS_TENTHS: List<Int> = VideoResolutionScale.STEPS_TENTHS
+        const val MIN_DISPLAY_SCALE_STEP = VideoResolutionScale.MIN_STEP
+        const val MAX_DISPLAY_SCALE_STEP = VideoResolutionScale.MAX_STEP
+        const val DEFAULT_DISPLAY_SCALE_STEP = VideoResolutionScale.DEFAULT_STEP
+        val DISPLAY_SCALE_STEPS: List<Int> = VideoResolutionScale.STEPS
         const val MIN_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MIN
         const val MAX_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MAX
         const val TARGET_VIDEO_FRAME_RATE_STEP = VideoFrameRate.STEP

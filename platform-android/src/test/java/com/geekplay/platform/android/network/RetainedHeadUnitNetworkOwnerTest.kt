@@ -76,11 +76,19 @@ class RetainedHeadUnitNetworkOwnerTest {
     }
 
     @Test
-    fun unsupportedBackendIsNotRetained() {
+    fun localOnlyHotspotIsRetainedForReconnectAndReused() {
         val rig = Rig(HeadUnitNetworkBackend.LOCAL_ONLY_HOTSPOT)
-        val lease = rig.acquire()
-        assertFalse(rig.owner.retainForReconnect(lease))
-        lease.close()
+        val first = rig.acquire()
+        assertTrue(rig.owner.retainForReconnect(first))
+        val second = rig.acquire()
+        assertSame(first.endpoint, second.endpoint)
+        assertEquals(1, rig.acquisitions)
+        assertEquals(listOf("acquire", "validate"), rig.events)
+        first.close()
+        assertEquals(0, rig.physical[0].closes)
+        rig.expiries[0]()
+        assertEquals(0, rig.physical[0].closes)
+        second.close()
         assertEquals(1, rig.physical[0].closes)
     }
 
