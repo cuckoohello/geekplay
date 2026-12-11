@@ -36,7 +36,7 @@ internal class GkuiBluetoothProfileRelease(
             .mapNotNullTo(linkedSetOf(), ::normalizeWirelessBluetoothAddress)
         val phoneAddresses = profiles.phoneAddresses
             .mapNotNullTo(linkedSetOf(), ::normalizeWirelessBluetoothAddress)
-        if (address !in mediaAddresses || address !in phoneAddresses) {
+        if (address !in mediaAddresses && address !in phoneAddresses) {
             return GkuiProfileReleaseResult.Skipped("selected_profiles_unavailable")
         }
         return try {

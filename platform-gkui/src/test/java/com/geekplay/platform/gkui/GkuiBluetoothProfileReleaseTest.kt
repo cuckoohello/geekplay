@@ -6,13 +6,51 @@ import org.junit.Test
 
 class GkuiBluetoothProfileReleaseTest {
     @Test
-    fun selectedPhoneMustOwnBothProfilesBeforeGlobalDisconnect() {
+    fun selectedPhoneMayOwnEitherAudioProfileBeforeGlobalDisconnect() {
+        for (profiles in listOf(
+            GkuiAudioProfileSnapshot(
+                mediaAddresses = setOf(ADDRESS),
+                phoneAddresses = emptySet(),
+            ),
+            GkuiAudioProfileSnapshot(
+                mediaAddresses = emptySet(),
+                phoneAddresses = setOf(ADDRESS),
+            ),
+        )) {
+            val control = FakeControl()
+            val result = GkuiBluetoothProfileRelease(control).release(ADDRESS, profiles)
+
+            assertEquals(GkuiProfileReleaseResult.Completed("0"), result)
+            assertEquals(listOf("ready", "disconnect-all"), control.calls)
+        }
+    }
+
+    @Test
+    fun selectedPhoneWithoutAnAudioProfileSkipsGlobalDisconnect() {
         val control = FakeControl()
         val result = GkuiBluetoothProfileRelease(control).release(
             selectedAddress = ADDRESS,
             profiles = GkuiAudioProfileSnapshot(
-                mediaAddresses = setOf(ADDRESS),
+                mediaAddresses = emptySet(),
                 phoneAddresses = emptySet(),
+            ),
+        )
+
+        assertEquals(
+            GkuiProfileReleaseResult.Skipped("selected_profiles_unavailable"),
+            result,
+        )
+        assertTrue(control.calls.isEmpty())
+    }
+
+    @Test
+    fun anotherPhoneDoesNotAuthorizeGlobalDisconnect() {
+        val control = FakeControl()
+        val result = GkuiBluetoothProfileRelease(control).release(
+            selectedAddress = ADDRESS,
+            profiles = GkuiAudioProfileSnapshot(
+                mediaAddresses = setOf(OTHER_ADDRESS),
+                phoneAddresses = setOf(OTHER_ADDRESS),
             ),
         )
 
@@ -126,5 +164,6 @@ class GkuiBluetoothProfileReleaseTest {
 
     private companion object {
         const val ADDRESS = "AA:BB:CC:DD:EE:01"
+        const val OTHER_ADDRESS = "AA:BB:CC:DD:EE:02"
     }
 }
