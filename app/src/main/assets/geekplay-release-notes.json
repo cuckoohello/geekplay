@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.10",
+      "releaseNotes": {
+        "en": "- Wireless CarPlay is more reliable when the phone or hotspot becomes ready a little late.\n- Head-unit firmware repair no longer waits a fixed delay after the phone reconnects; it continues as soon as the phone is back.\n- Settings are easier to navigate: diagnostics, head-unit checks and session logs are grouped together; microphone permission now lives under Sound, and locked options are disabled with a clear prompt to disconnect.\n- Dropdown menus now use the dark theme and highlight the current choice across the full row.\n- Home, connection status, head-unit check and settings screens now adapt to the actual screen size and DPI, reducing crowding, clipping and misalignment across resolutions and orientations.",
+        "zh-CN": "- 无线 CarPlay 连接更稳：手机或热点晚一点准备好时，不会过早判定失败。\n- 车机固件修复等待更短：手机重新连上后会立即继续，不再固定等几十秒。\n- 设置页重新整理：诊断、车机检查和会话日志入口更集中；麦克风权限放到声音设置，连接中无法修改的选项会变灰并提示先断开。\n- 下拉菜单改成深色圆角样式，当前选项整行高亮，选择更清楚。\n- 首页、连接状态、车机检查和设置页面会按实际屏幕尺寸与 DPI 自适应，横竖屏和不同分辨率下减少拥挤、截断和错位。"
+      }
+    },
+    {
       "versionName": "0.9.9",
       "releaseNotes": {
         "en": "- The home, settings and head-unit check screens now use a new blue-and-cyan theme for a more consistent look.\n- If you open settings while connecting, GeekPlay now clearly says that settings are locked. Tapping a grayed-out option explains that you need to disconnect first, and the notice includes a Disconnect button.\n- CarLife now works better with older phones and older CarLife versions, so some connections that used to fail can now complete.\n- Fixed a CarLife wired-connection issue on some Android head units where setup could stall after USB access was granted.",

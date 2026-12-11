@@ -4,6 +4,19 @@
 # For more details, see
 #   https://d.android.com/r/tools/r8/keep-rules
 
+# Release keeps names and reflective protocol/crypto entry points; R8 only
+# removes code that is provably unused.
+-dontobfuscate
+-dontoptimize
+-keep class com.geekplay.** { *; }
+-keep class org.bouncycastle.crypto.** { *; }
+-keep class org.bouncycastle.asn1.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
+-keep class javax.jmdns.** { *; }
+-keep class org.slf4j.** { *; }
+-keepclassmembers enum * { *; }
+-dontwarn javax.naming.**
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:

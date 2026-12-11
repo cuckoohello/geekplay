@@ -35,6 +35,13 @@ git tag -a v0.9.0 -m 'GeekPlay 0.9.0'
 git push --no-follow-tags geekplay refs/tags/v0.9.0:refs/tags/v0.9.0
 ```
 
+## Release optimization
+
+Release builds use conservative R8 shrinking: obfuscation and aggressive
+optimization stay off, app names, BouncyCastle, JmDNS and enums are preserved,
+and resource shrinking stays off. This keeps reflective protocol code and
+cryptography intact while reducing install size.
+
 ## GitHub configuration
 
 Only a pushed `vX.Y.Z` tag starts publication. Branch pushes, pull requests and
