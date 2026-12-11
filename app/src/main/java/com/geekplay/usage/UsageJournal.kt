@@ -54,6 +54,7 @@ internal data class UsageConnection(
     val attempts: Int = 0,
     val successes: Int = 0,
     val failures: Int = 0,
+    val canceled: Int = 0,
     val failureCodes: Map<String, Int> = emptyMap(),
 ) {
     fun toJson() = JSONObject().apply {
@@ -64,6 +65,7 @@ internal data class UsageConnection(
         put("attempts", attempts)
         put("successes", successes)
         put("failures", failures)
+        put("canceled", canceled)
         put("failureCodes", JSONObject(failureCodes.toSortedMap()))
     }
 
@@ -92,11 +94,19 @@ internal data class UsageConnection(
                 attempts = json.optInt("attempts").coerceAtLeast(0),
                 successes = json.optInt("successes").coerceAtLeast(0),
                 failures = json.optInt("failures").coerceAtLeast(0),
+                canceled = json.optInt("canceled").coerceAtLeast(0),
                 failureCodes = failureCodes,
             )
         }
     }
 }
+
+private fun UsageConnection.withTerminalCapacity(): UsageConnection =
+    if (attempts > successes + failures + canceled) {
+        this
+    } else {
+        copy(attempts = successes + failures + canceled + 1)
+    }
 
 internal data class UsageFailureContext(
     val protocol: UsageProtocol,
@@ -293,7 +303,19 @@ internal class UsageJournal(path: File, private val device: () -> UsageDevice) {
         trigger: UsageTrigger,
         networkMode: UsageNetworkMode,
     ) = updateConnection(today, protocol, method, trigger, networkMode) {
-        it.copy(successes = it.successes + 1)
+        val current = it.withTerminalCapacity()
+        current.copy(successes = current.successes + 1)
+    }
+
+    fun recordCanceled(
+        today: LocalDate,
+        protocol: UsageProtocol,
+        method: UsageMethod,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) = updateConnection(today, protocol, method, trigger, networkMode) {
+        val current = it.withTerminalCapacity()
+        current.copy(canceled = current.canceled + 1)
     }
 
     fun recordFailure(
@@ -315,9 +337,10 @@ internal class UsageJournal(path: File, private val device: () -> UsageDevice) {
             }
             val existing = if (index >= 0) connections[index] else
                 UsageConnection(protocol, method, trigger, networkMode)
-            val updated = existing.copy(
-                failures = existing.failures + 1,
-                failureCodes = existing.failureCodes + (code to (existing.failureCodes[code] ?: 0) + 1),
+            val current = existing.withTerminalCapacity()
+            val updated = current.copy(
+                failures = current.failures + 1,
+                failureCodes = current.failureCodes + (code to (current.failureCodes[code] ?: 0) + 1),
             )
             if (index >= 0) connections[index] = updated else connections += updated
             val contexts = day.failureContexts.toMutableList()

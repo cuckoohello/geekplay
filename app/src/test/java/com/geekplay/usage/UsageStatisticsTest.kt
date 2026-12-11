@@ -86,6 +86,39 @@ class UsageStatisticsTest {
     }
 
     @Test
+    fun recordsCanceledAttemptsSeparatelyFromFailures() {
+        val rig = Rig()
+        val driver = rig.statistics()
+        driver.setEnabled(true)
+        driver.onForeground()
+        driver.onConnectionAttempt("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
+        driver.onConnectionCanceled("carlife", ConnectionMethodKind.WIRELESS, user, wirelessMode)
+        rig.online = true
+        rig.opportunity()
+
+        val connection = rig.uploads.single().days.single().connections.single()
+        assertEquals(1, connection.attempts)
+        assertEquals(0, connection.successes)
+        assertEquals(0, connection.failures)
+        assertEquals(1, connection.canceled)
+        assertTrue(connection.failureCodes.isEmpty())
+    }
+
+    @Test
+    fun terminalWithoutAttemptAddsCapacityInsteadOfProducingAnInvalidBatch() {
+        val date = LocalDate.of(2026, 12, 5)
+        val journal = UsageJournal(directory.root.resolve("usage.json")) {
+            UsageDevice(2004, 22, null, null, null, null, null, null, null, null, null)
+        }
+        journal.recordActivity(date)
+        journal.recordSuccess(date, UsageProtocol.CARLIFE, UsageMethod.WIRELESS, user, wirelessMode)
+
+        val connection = journal.pending(date)!!.days.single().connections.single()
+        assertEquals(1, connection.attempts)
+        assertEquals(1, connection.successes)
+    }
+
+    @Test
     fun sameDayChangesUploadAgainWithoutRepeatingAnUnchangedSnapshot() {
         val rig = Rig()
         rig.online = true

@@ -87,6 +87,18 @@ internal class UsageStatistics(
         recordSuccess(epoch, tracked, method, trigger, networkMode)
     }
 
+    fun onConnectionCanceled(
+        protocol: String,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        val epoch = enabledEpoch ?: return
+        if (upload == null) return
+        val tracked = UsageProtocol.entries.firstOrNull { it.wireName == protocol } ?: return
+        recordCanceled(epoch, tracked, method, trigger, networkMode)
+    }
+
     fun onConnectionFailure(
         protocol: String,
         method: ConnectionMethodKind,
@@ -135,6 +147,22 @@ internal class UsageStatistics(
         enqueue {
             if (enabledEpoch === epoch) {
                 journal.recordSuccess(date, protocol, method.toUsageMethod(), trigger, networkMode)
+            }
+        }
+        requestUpload(epoch)
+    }
+
+    private fun recordCanceled(
+        epoch: Any,
+        protocol: UsageProtocol,
+        method: ConnectionMethodKind,
+        trigger: UsageTrigger,
+        networkMode: UsageNetworkMode,
+    ) {
+        val date = today()
+        enqueue {
+            if (enabledEpoch === epoch) {
+                journal.recordCanceled(date, protocol, method.toUsageMethod(), trigger, networkMode)
             }
         }
         requestUpload(epoch)

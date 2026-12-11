@@ -173,6 +173,29 @@ class UsageStatisticsIntegrationTest {
                 ),
                 uploads.last().days.single().failureContexts.single(),
             )
+
+            store.recordProjectionAttempt(
+                protocol,
+                ConnectionMethodKind.WIRELESS,
+                UsageTrigger.USER,
+                UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
+            )
+            render(HostConnectionPhase.CONNECTING)
+            render(HostConnectionPhase.IDLE)
+            assertEquals(
+                UsageConnection(
+                    UsageProtocol.CARLIFE,
+                    UsageMethod.WIRELESS,
+                    trigger = UsageTrigger.USER,
+                    networkMode = UsageNetworkMode.LOCAL_ONLY_HOTSPOT,
+                    attempts = 3,
+                    successes = 1,
+                    failures = 1,
+                    canceled = 1,
+                    failureCodes = mapOf("carlife.network.cl-113" to 1),
+                ),
+                uploads.last().days.single().connections.single(),
+            )
         }
         lifecycle.pause().stop().destroy()
     }

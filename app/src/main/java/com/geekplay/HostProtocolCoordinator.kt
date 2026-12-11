@@ -27,6 +27,8 @@ import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.configuration.WirelessHotspotMode
 import com.geekplay.platform.android.network.HeadUnitNetworkBackend
+import com.geekplay.usage.PendingUsageAttempt
+import com.geekplay.usage.UsageAttemptTracker
 import com.geekplay.usage.UsageBackend
 import com.geekplay.usage.UsageNetworkMode
 import com.geekplay.usage.UsageTrigger
@@ -303,13 +305,7 @@ internal class HostStore(
         get() = uiMountController.current
     private var hostUiCallbacks: HostUiCallbacks? = null
     private var lastConnection = HostConnectionUiState()
-    private data class PendingUsageAttempt(
-        val protocol: ProtocolId,
-        val method: ConnectionMethodKind,
-        val trigger: UsageTrigger,
-        val networkMode: UsageNetworkMode,
-    )
-    private var pendingUsageAttempt: PendingUsageAttempt? = null
+    private val pendingUsageAttempts = UsageAttemptTracker()
     private data class AttemptNetwork(
         val method: com.geekplay.projection.ConnectionMethodKey,
         val mode: com.geekplay.configuration.WirelessHotspotMode,
@@ -771,38 +767,60 @@ internal class HostStore(
     private fun observeConnectionForCheck(connection: HostConnectionUiState) {
         val previous = lastConnection
         lastConnection = connection
-        val pendingAttempt = pendingUsageAttempt
-        if (pendingAttempt != null && previous.phase != connection.phase) {
+        if (previous.phase != connection.phase) {
             when (connection.phase) {
                 HostConnectionPhase.CONNECTED -> {
-                    if (connection.activeMethod?.protocol == pendingAttempt.protocol) {
+                    val activeMethod = connection.activeMethod
+                    val attempt = pendingUsageAttempts.complete(
+                        protocol = activeMethod?.protocol?.value,
+                        method = activeMethod?.let { connection.capability(it)?.kind },
+                    )
+                    if (attempt != null) {
                         usageStatistics?.onConnectionSuccess(
-                            pendingAttempt.protocol.value,
-                            pendingAttempt.method,
-                            pendingAttempt.trigger,
-                            pendingAttempt.networkMode,
+                            attempt.protocol,
+                            attempt.method,
+                            attempt.trigger,
+                            attempt.networkMode,
                         )
-                        pendingUsageAttempt = null
                     }
                 }
                 HostConnectionPhase.FAILED -> {
                     if (connection.displayRecovery == null) {
-                        usageStatistics?.onConnectionFailure(
-                            pendingAttempt.protocol.value,
-                            pendingAttempt.method,
-                            pendingAttempt.trigger,
-                            pendingAttempt.networkMode,
-                            attemptNetwork?.evidence?.backend?.toUsageBackend()
-                                ?: UsageBackend.UNSPECIFIED,
-                            connection.problem?.let { "${it.protocolId.value}.${it.diagnosticCode}" }
-                                ?: "${pendingAttempt.protocol.value}.unknown",
+                        val failedMethod = connection.failedMethod ?: connection.activeMethod
+                        val attempt = pendingUsageAttempts.complete(
+                            protocol = failedMethod?.protocol?.value,
+                            method = failedMethod?.let { connection.capability(it)?.kind },
                         )
-                        pendingUsageAttempt = null
+                        if (attempt != null) {
+                            usageStatistics?.onConnectionFailure(
+                                attempt.protocol,
+                                attempt.method,
+                                attempt.trigger,
+                                attempt.networkMode,
+                                attemptNetwork?.evidence?.backend?.toUsageBackend()
+                                    ?: UsageBackend.UNSPECIFIED,
+                                connection.problem?.let { "${it.protocolId.value}.${it.diagnosticCode}" }
+                                    ?: "${attempt.protocol}.unknown",
+                            )
+                        }
                     }
                 }
                 HostConnectionPhase.STOPPING,
                 HostConnectionPhase.IDLE,
-                -> pendingUsageAttempt = null
+                -> {
+                    val stoppingMethod = connection.activeMethod ?: connection.failedMethod
+                    pendingUsageAttempts.cancel(
+                        protocol = stoppingMethod?.protocol?.value,
+                        method = stoppingMethod?.let { connection.capability(it)?.kind },
+                    ).forEach { attempt ->
+                        usageStatistics?.onConnectionCanceled(
+                            attempt.protocol,
+                            attempt.method,
+                            attempt.trigger,
+                            attempt.networkMode,
+                        )
+                    }
+                }
                 HostConnectionPhase.CONNECTING -> Unit
             }
         }
@@ -950,7 +968,15 @@ internal class HostStore(
         trigger: UsageTrigger,
         networkMode: UsageNetworkMode,
     ) {
-        pendingUsageAttempt = PendingUsageAttempt(protocol, method, trigger, networkMode)
+        val attempt = PendingUsageAttempt(protocol.value, method, trigger, networkMode)
+        pendingUsageAttempts.begin(attempt).forEach { superseded ->
+            usageStatistics?.onConnectionCanceled(
+                superseded.protocol,
+                superseded.method,
+                superseded.trigger,
+                superseded.networkMode,
+            )
+        }
         usageStatistics?.onConnectionAttempt(protocol.value, method, trigger, networkMode)
     }
 
