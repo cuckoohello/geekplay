@@ -19,6 +19,7 @@ internal class AndroidCarLifeSessionMedia(
     navigationAudioOutputPlan: NavigationAudioOutputPlan,
     audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     carBluetoothAudioEnabled: Boolean = false,
+    videoTrial: CarLifeVideoTrial? = null,
     diagnostics: (String) -> Unit = {},
 ) : CarLifeSessionMedia {
     private val surfaceLock = Any()
@@ -30,6 +31,7 @@ internal class AndroidCarLifeSessionMedia(
         videoHeight = initialVideoInfo.height,
         videoFrameRate = initialVideoInfo.frameRate,
         streamRoles = MetadataMediaStreamRoles,
+        videoSmoothnessProbe = videoTrial?.video,
     )
     private val videoLifecycle = CarLifeVideoLifecycle()
     private val videoRenderer = object : CarLifeVideoRenderer {

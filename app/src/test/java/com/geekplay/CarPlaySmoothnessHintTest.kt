@@ -59,7 +59,7 @@ class CarPlaySmoothnessHintTest {
     fun theTipIsCenteredAndExpiresWithoutOpeningTheTest() {
         clearSeenFlag()
         var confirmations = 0
-        val tip = CarPlaySmoothnessHint(activity, handler)
+        val tip = SmoothnessHint(activity, handler, "carplay_hint_shown", R.string.carplay_first_frame_hint)
         tip.show(shell, palette) { confirmations++ }
         try {
             val parent = tipLabel().parent as View
@@ -75,7 +75,7 @@ class CarPlaySmoothnessHintTest {
             }
             shadowOf(handler.looper).idleFor(Duration.ofSeconds(5))
             assertEquals(0, confirmations)
-            val next = CarPlaySmoothnessHint(activity, handler)
+            val next = SmoothnessHint(activity, handler, "carplay_hint_shown", R.string.carplay_first_frame_hint)
             next.show(shell, palette) { confirmations++ }
             assertFalse(shell.root.descendants().any { it === parent })
             assertFalse(shell.root.descendants().filterIsInstance<TextView>().any { it.text == activity.getString(R.string.carplay_first_frame_hint) })
@@ -89,7 +89,7 @@ class CarPlaySmoothnessHintTest {
     fun onlyTappingOptimizeRequestsTheConfirmation() {
         clearSeenFlag()
         var confirmations = 0
-        val tip = CarPlaySmoothnessHint(activity, handler)
+        val tip = SmoothnessHint(activity, handler, "carplay_hint_shown", R.string.carplay_first_frame_hint)
         try {
             tip.show(shell, palette) { confirmations++ }
             assertEquals(0, confirmations)
@@ -104,8 +104,53 @@ class CarPlaySmoothnessHintTest {
         }
     }
 
+    @Test
+    fun carPlayAndCarLifeKeepIndependentOneTimeState() {
+        clearSeenFlag()
+        val carPlay = SmoothnessHint(
+            activity,
+            handler,
+            "carplay_hint_shown",
+            R.string.carplay_first_frame_hint,
+        )
+        val carLife = SmoothnessHint(
+            activity,
+            handler,
+            "carlife_hint_shown",
+            R.string.carlife_first_frame_hint,
+        )
+        try {
+            carPlay.show(shell, palette) {}
+            assertTrue(
+                shell.root.descendants().filterIsInstance<TextView>().any {
+                    it.text == activity.getString(R.string.carplay_first_frame_hint)
+                },
+            )
+            carPlay.hide()
+
+            carLife.show(shell, palette) {}
+            assertTrue(
+                shell.root.descendants().filterIsInstance<TextView>().any {
+                    it.text == activity.getString(R.string.carlife_first_frame_hint)
+                },
+            )
+            carLife.hide()
+
+            carPlay.show(shell, palette) {}
+            assertFalse(
+                shell.root.descendants().filterIsInstance<TextView>().any {
+                    it.text == activity.getString(R.string.carplay_first_frame_hint)
+                },
+            )
+        } finally {
+            carPlay.hide()
+            carLife.hide()
+            shell.close()
+        }
+    }
+
     private fun clearSeenFlag() {
-        activity.getSharedPreferences("carplay-ui-runtime", Context.MODE_PRIVATE).edit().clear().commit()
+        activity.getSharedPreferences("smoothness-ui-runtime", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     private fun tipLabel() = shell.root.descendants().filterIsInstance<TextView>()

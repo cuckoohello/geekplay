@@ -9,9 +9,15 @@
     <string name="video_trial_stop">Stop test</string>
     <string name="video_trial_invalid">No stable configuration was verified. Existing settings were kept.</string>
     <string name="video_trial_connection_failed">CarPlay did not reconnect for this test. Existing settings were kept.</string>
+    <string name="video_trial_connection_failed_carlife">CarLife did not reconnect for this test. Existing settings were kept.</string>
     <string name="video_trial_parked">Park before starting. CarPlay will reconnect, scroll its app grid, and may lower resolution or frame rate while testing. Nothing is saved until you confirm.</string>
+    <string name="video_trial_parked_carlife">Park before starting. CarLife will reconnect and may lower resolution or frame rate while testing. Nothing is saved until you confirm.</string>
+    <string name="video_trial_carlife_testing">Testing CarLife video performance. CarLife may reconnect; nothing is saved until you confirm.</string>
+    <string name="video_trial_result_carlife">Recommended: %1$d FPS · %2$s</string>
+    <string name="video_trial_carlife_note">Applies to CarLife only.</string>
     <string name="video_trial_start">Start test</string>
     <string name="carplay_first_frame_hint">CarPlay connected</string>
+    <string name="carlife_first_frame_hint">CarLife connected</string>
     <string name="carplay_dismiss_smoothness_hint">Dismiss smoothness tip</string>
     <string name="carplay_status_h264_fallback">H.265 could not start. Reconnecting with H.264…</string>
     <string name="carplay_failure_video_decoder">CarPlay video could not be decoded</string>

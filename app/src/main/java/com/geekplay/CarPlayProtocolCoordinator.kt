@@ -201,7 +201,12 @@ internal class CarPlayProtocolCoordinator(
     private var smoothnessBase: CarPlayLaunchRequest? = null
     private var smoothnessResult: SmoothnessMode? = null
     private var smoothnessPanel: View? = null
-    private val smoothnessHint = CarPlaySmoothnessHint(activity, mainHandler)
+    private val smoothnessHint = SmoothnessHint(
+        activity,
+        mainHandler,
+        "carplay_hint_shown",
+        R.string.carplay_first_frame_hint,
+    )
     private val smoothness by lazy {
         CarPlaySmoothnessTest(
             handler = mainHandler,

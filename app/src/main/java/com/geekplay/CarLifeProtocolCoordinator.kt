@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.res.Configuration
+import android.app.AlertDialog
 import android.graphics.Color
 import android.hardware.usb.UsbDevice
 import android.os.Build
@@ -21,6 +22,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import com.geekplay.protocol.carlife.AndroidCarLifeStartupPrerequisiteController
 import com.geekplay.protocol.carlife.CarLifeConnectionMethods
@@ -43,6 +45,7 @@ import com.geekplay.protocol.carlife.CarLifeFailureKind
 import com.geekplay.protocol.carlife.CarLifeLaunchRequest
 import com.geekplay.protocol.carlife.settings.CarLifeSettings
 import com.geekplay.protocol.carlife.CarLifeStatus
+import com.geekplay.protocol.carlife.CarLifeVideoTrial
 import com.geekplay.protocol.carlife.toProjectionProblem
 import com.geekplay.ui.host.HostConnectionStep
 import com.geekplay.ui.host.HostConnectionUiState
@@ -54,9 +57,11 @@ import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.HostUiState
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
+import com.geekplay.ui.host.VideoResolutionLabels
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.concurrent.Executors
+import kotlin.math.round
 
 internal class CarLifeProtocolCoordinator(
     private val activity: ProjectionHostActivity,
@@ -90,6 +95,16 @@ internal class CarLifeProtocolCoordinator(
     private val failurePresenter = CarLifeFailurePresenter(this)
     private val connectionPresenter = CarLifeConnectionPresenter()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val smoothnessHint = SmoothnessHint(
+        activity,
+        mainHandler,
+        "carlife_hint_shown",
+        R.string.carlife_first_frame_hint,
+    )
+    private var smoothnessTest: CarLifeSmoothnessTest? = null
+    private var smoothnessProgress: AlertDialog? = null
+    private var smoothnessTrialActive = false
+    private var lastUsbDevice: UsbDevice? = null
     private val ioExecutor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "carlife-host-io").apply { isDaemon = true }
     }
@@ -552,6 +567,9 @@ internal class CarLifeProtocolCoordinator(
     }
 
     override fun close() {
+        smoothnessTest = null
+        dismissSmoothnessProgress()
+        smoothnessHint.hide()
         if (repairControllerDelegate.isInitialized()) repairController.close()
         usbHost.close()
         stopTransactionController.close()
@@ -1066,33 +1084,42 @@ internal class CarLifeProtocolCoordinator(
     }
 
     private fun startSession(device: UsbDevice) {
-        startSession(
-            CarLifeLaunchRequest(
-                usbDevice = device,
-                connectionMethod = CarLifeConnectionMethods.USB,
-                displaySize = activity.hostStore.projectionDisplaySize() ?: displayController.size ?: return,
-                microphoneEnabled =
-                    startupPrerequisites.state.microphoneAvailable,
-                microphoneGainPercent = audioSettings.microphoneGainPercent,
-                navigationAudioPolicy = audioSettings.navigationAudioPolicy,
-                audioOutputs = audioSettings.outputs,
-                carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
-                mainMediaAudioBufferDurationMs =
-                    performanceSettings.mainMediaAudioBufferDurationMs,
-                targetVideoFrameRate = carLifeSettings.targetVideoFrameRate,
-                videoScaleTenths = carLifeSettings.videoScaleTenths,
-                locationReportingEnabled = productSettings.location.reportingEnabled &&
-                    startupPrerequisites.state.preciseLocationAvailable,
-                locationSource =
-                    if (productSettings.location.reportingEnabled) {
-                        activity.hostStore.vehicleLocationSource
-                    } else {
-                        null
-                    },
-                appearance = hostSettings.appearance,
-                hudEnabled = hostSettings.hudEnabled,
-                trace = ::appendLog,
-            ),
+        lastUsbDevice = device
+        startSession(usbLaunchRequest(device) ?: return)
+    }
+
+    private fun usbLaunchRequest(
+        device: UsbDevice,
+        mode: CarLifeSmoothnessMode? = null,
+        trial: CarLifeVideoTrial? = null,
+    ): CarLifeLaunchRequest? {
+        val size = activity.hostStore.projectionDisplaySize() ?: displayController.size ?: return null
+        return CarLifeLaunchRequest(
+            usbDevice = device,
+            connectionMethod = CarLifeConnectionMethods.USB,
+            displaySize = size,
+            microphoneEnabled =
+                startupPrerequisites.state.microphoneAvailable,
+            microphoneGainPercent = audioSettings.microphoneGainPercent,
+            navigationAudioPolicy = audioSettings.navigationAudioPolicy,
+            audioOutputs = audioSettings.outputs,
+            carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
+            mainMediaAudioBufferDurationMs =
+                performanceSettings.mainMediaAudioBufferDurationMs,
+            targetVideoFrameRate = mode?.fps ?: carLifeSettings.targetVideoFrameRate,
+            videoScaleTenths = mode?.scaleTenths ?: carLifeSettings.videoScaleTenths,
+            videoTrial = trial,
+            locationReportingEnabled = productSettings.location.reportingEnabled &&
+                startupPrerequisites.state.preciseLocationAvailable,
+            locationSource =
+                if (productSettings.location.reportingEnabled) {
+                    activity.hostStore.vehicleLocationSource
+                } else {
+                    null
+                },
+            appearance = hostSettings.appearance,
+            hudEnabled = hostSettings.hudEnabled,
+            trace = ::appendLog,
         )
     }
 
@@ -1149,6 +1176,180 @@ internal class CarLifeProtocolCoordinator(
                 ),
             trace = ::appendLog,
         )
+    }
+
+    private fun smoothnessRequest(
+        mode: CarLifeSmoothnessMode?,
+        trial: CarLifeVideoTrial?,
+    ): CarLifeLaunchRequest? {
+        val kind = sessionController.activeMethod
+            ?.let { activity.hostStore.connectionMethodKind(it) }
+            ?: effectiveCarLifeMethodKind()
+        return if (kind == ConnectionMethodKind.USB) {
+            lastUsbDevice?.let { usbLaunchRequest(it, mode, trial) }
+        } else {
+            createWirelessLaunchRequest()?.copy(
+                targetVideoFrameRate = mode?.fps ?: carLifeSettings.targetVideoFrameRate,
+                videoScaleTenths = mode?.scaleTenths ?: carLifeSettings.videoScaleTenths,
+                videoTrial = trial,
+            )
+        }
+    }
+
+    override fun confirmSmoothnessOptimization(onStart: () -> Unit) {
+        showSmoothnessConfirmation(onStart)
+    }
+
+    private fun showSmoothnessConfirmation(onStart: () -> Unit = {}) {
+        if (!canOptimizeSmoothness) return
+        AlertDialog.Builder(activity)
+            .setTitle(com.geekplay.ui.host.R.string.host_optimize_video_smoothness)
+            .setMessage(R.string.video_trial_parked_carlife)
+            .setNegativeButton(R.string.settings_cancel, null)
+            .setPositiveButton(R.string.video_trial_start) { _, _ ->
+                onStart()
+                startSmoothnessTest()
+            }
+            .show()
+    }
+
+    private fun startSmoothnessTest() {
+        if (!canOptimizeSmoothness) return
+        smoothnessTrialActive = true
+        showSmoothnessProgress()
+        val refresh = activity.windowManager.defaultDisplay.refreshRate
+        val test = CarLifeSmoothnessTest(
+            handler = mainHandler,
+            startTrial = ::startSmoothnessTrial,
+            completed = ::onSmoothnessFinished,
+        )
+        smoothnessTest = test
+        test.start(round(refresh).toInt(), carLifeSettings.videoScaleTenths)
+    }
+
+    private fun startSmoothnessTrial(
+        mode: CarLifeSmoothnessMode,
+        trial: CarLifeVideoTrial,
+    ): Boolean {
+        val request = smoothnessRequest(mode, trial) ?: return false
+        if (sessionController.hasConnection) {
+            sessionController.stop { startSession(request) }
+        } else {
+            startSession(request)
+        }
+        return true
+    }
+
+    private fun onSmoothnessFinished(
+        best: CarLifeSmoothnessMode?,
+        last: CarLifeSmoothnessMode?,
+        reason: CarLifeSmoothnessTest.Completion,
+    ) {
+        smoothnessTest = null
+        dismissSmoothnessProgress()
+        when (reason) {
+            CarLifeSmoothnessTest.Completion.MEASURED -> {
+                if (best == null) {
+                    restoreSmoothnessBase()
+                    Toast.makeText(
+                        activity,
+                        R.string.video_trial_invalid,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    showSmoothnessResult(best)
+                }
+            }
+            CarLifeSmoothnessTest.Completion.CONNECTION_FAILED -> {
+                restoreSmoothnessBase()
+                Toast.makeText(
+                    activity,
+                    R.string.video_trial_connection_failed_carlife,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            CarLifeSmoothnessTest.Completion.INCONCLUSIVE -> {
+                restoreSmoothnessBase()
+                Toast.makeText(
+                    activity,
+                    R.string.video_trial_invalid,
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            CarLifeSmoothnessTest.Completion.CANCELED -> restoreSmoothnessBase()
+        }
+    }
+
+    private fun showSmoothnessResult(best: CarLifeSmoothnessMode) {
+        AlertDialog.Builder(activity)
+            .setTitle(
+                getString(
+                    R.string.video_trial_result_carlife,
+                    best.fps,
+                    VideoResolutionLabels.option(activity, best.scaleTenths),
+                ),
+            )
+            .setMessage(R.string.video_trial_carlife_note)
+            .setCancelable(false)
+            .setPositiveButton(R.string.video_trial_use) { _, _ ->
+                applySmoothnessResult(best)
+            }
+            .setNegativeButton(R.string.video_trial_keep) { _, _ ->
+                keepSmoothnessBase()
+            }
+            .show()
+    }
+
+    private fun applySmoothnessResult(best: CarLifeSmoothnessMode) {
+        settingsController.applySetup(
+            { it },
+            { snapshot ->
+                snapshot.with(
+                    CarLifeSettings.KEY,
+                    snapshot.require(CarLifeSettings.KEY).copy(
+                        videoScaleTenths = best.scaleTenths,
+                        targetVideoFrameRate = best.fps,
+                    ),
+                )
+            },
+        )
+        restartWithCurrentSmoothnessSettings()
+    }
+
+    private fun keepSmoothnessBase() {
+        restartWithCurrentSmoothnessSettings()
+    }
+
+    private fun restoreSmoothnessBase() {
+        smoothnessTrialActive = false
+        restartWithCurrentSmoothnessSettings()
+    }
+
+    private fun restartWithCurrentSmoothnessSettings() {
+        smoothnessTrialActive = false
+        val request = smoothnessRequest(null, null) ?: return
+        if (sessionController.hasConnection) {
+            sessionController.stop { startSession(request) }
+        } else {
+            startSession(request)
+        }
+        render()
+    }
+
+    private fun showSmoothnessProgress() {
+        dismissSmoothnessProgress()
+        smoothnessProgress = AlertDialog.Builder(activity)
+            .setMessage(R.string.video_trial_carlife_testing)
+            .setCancelable(false)
+            .setNegativeButton(R.string.video_trial_stop) { _, _ ->
+                smoothnessTest?.cancel()
+            }
+            .show()
+    }
+
+    private fun dismissSmoothnessProgress() {
+        smoothnessProgress?.dismiss()
+        smoothnessProgress = null
     }
 
     private fun effectiveCarLifeMethod(): com.geekplay.projection.ConnectionMethodKey =
@@ -1316,7 +1517,24 @@ internal class CarLifeProtocolCoordinator(
                 returnMethod = hostSettings.returnMethod,
             )
         }
+        val shell = hostUi
+        if (shell != null && canOptimizeSmoothness && activity.hasWindowFocus() &&
+            activity.hostStore.projectionOnScreen
+        ) {
+            val palette = com.geekplay.ui.geekplay.geekPlayHostPalette(
+                activity,
+                hostSettings.appearance,
+            )
+            smoothnessHint.show(shell, palette) { showSmoothnessConfirmation() }
+        } else {
+            smoothnessHint.hide()
+        }
     }
+
+    override val canOptimizeSmoothness: Boolean
+        get() = smoothnessTest == null && !smoothnessTrialActive && !settingsOpen &&
+            sessionController.isScreenStreamActive && !sessionController.stopInProgress &&
+            !projectionApplication.userDisconnectInProgress
 
     private fun appendLog(message: String) {
         if (message.isBlank()) return

@@ -14,13 +14,19 @@ import com.geekplay.ui.host.HostSettingsPalette
 import com.geekplay.ui.host.HostUiShell
 import com.geekplay.ui.host.R as HostR
 
-internal class CarPlaySmoothnessHint(context: Context, private val handler: Handler) {
-    private val preferences = context.applicationContext.getSharedPreferences("carplay-ui-runtime", Context.MODE_PRIVATE)
+internal class SmoothnessHint(
+    context: Context,
+    private val handler: Handler,
+    private val preferenceKey: String,
+    private val firstFrameTextRes: Int,
+) {
+    private val preferences = context.applicationContext
+        .getSharedPreferences("smoothness-ui-runtime", Context.MODE_PRIVATE)
     private var overlay: Pair<HostUiShell, View>? = null
     private val hideAfterDelay = Runnable { hide() }
 
     fun show(shell: HostUiShell, palette: HostSettingsPalette, onOptimize: () -> Unit) {
-        if (preferences.getBoolean(SHOWN, false)) return
+        if (preferences.getBoolean(preferenceKey, false)) return
         val context = shell.root.context
         fun dp(value: Int) = (value * context.resources.displayMetrics.density + .5f).toInt()
         val panel = LinearLayout(context).apply {
@@ -32,7 +38,7 @@ internal class CarPlaySmoothnessHint(context: Context, private val handler: Hand
             }
             elevation = dp(4).toFloat()
             addView(TextView(context).apply {
-                setText(R.string.carplay_first_frame_hint)
+                setText(firstFrameTextRes)
                 setTextColor(palette.primaryText)
                 textSize = 16f
                 maxLines = 2
@@ -61,7 +67,7 @@ internal class CarPlaySmoothnessHint(context: Context, private val handler: Hand
             marginEnd = dp(12)
         })
         overlay = shell to panel
-        preferences.edit().putBoolean(SHOWN, true).apply()
+        preferences.edit().putBoolean(preferenceKey, true).apply()
         handler.postDelayed(hideAfterDelay, DISPLAY_MILLIS)
     }
 
@@ -73,7 +79,6 @@ internal class CarPlaySmoothnessHint(context: Context, private val handler: Hand
     }
 
     private companion object {
-        const val SHOWN = "smoothness_hint_shown"
         const val DISPLAY_MILLIS = 5_000L
     }
 }

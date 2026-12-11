@@ -155,6 +155,7 @@ data class CarLifeLaunchRequest(
     val appearance: HostAppearance = HostAppearance.AUTO,
     val wirelessEndpointProvider: CarLifeWirelessEndpointProvider? = null,
     val hudEnabled: Boolean = true,
+    val videoTrial: CarLifeVideoTrial? = null,
     val trace: (String) -> Unit = {},
 ) {
     val transportMode: CarLifeTransportMode = connectionMethod.carLifeTransportMode()
@@ -243,6 +244,7 @@ object CarLifeSessionFactory {
                     navigationAudioOutputPlan = navigationAudioOutputPlan,
                     audioOutputs = request.audioOutputs,
                     carBluetoothAudioEnabled = request.carBluetoothAudioEnabled,
+                    videoTrial = request.videoTrial,
                     diagnostics = request.trace,
                 )
             },
@@ -1012,6 +1014,7 @@ internal class DefaultCarLifeSession(
 
     private fun reportFailure(failure: CarLifeFailure) {
         if (!failureReported.compareAndSet(false, true)) return
+        request.videoTrial?.connectionFailed = true
         reportStatus(CarLifeStatus.Failed(failure))
         currentObserver()?.onTransportError(failure)
     }
