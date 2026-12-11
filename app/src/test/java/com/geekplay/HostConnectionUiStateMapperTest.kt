@@ -62,7 +62,7 @@ class HostConnectionUiStateMapperTest {
         assertEquals(CarPlayConnectionMethods.USB, state.failedMethod)
         assertTrue(state.connectEnabled)
         val model = requireNotNull(HostConnectionHomeResolver.resolve(
-            HostUiState(false, false, false, start.projectionForDisplay(saved), state), "USB disabled",
+            HostUiState(false, false, start.projectionForDisplay(saved), state), "USB disabled",
         ))
         assertEquals(start.effectiveMethod(saved), model.methodKey)
         assertEquals(state.capability(CarPlayConnectionMethods.USB)?.connectionDisplayName, model.identityLabel)

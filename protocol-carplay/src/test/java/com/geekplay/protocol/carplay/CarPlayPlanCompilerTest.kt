@@ -11,7 +11,6 @@ import com.geekplay.projection.ProtocolId
 import com.geekplay.orchestration.CarPlayTransport
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.android.network.HeadUnitNetworkRequest
-import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,7 +40,7 @@ class CarPlayPlanCompilerTest {
                 productIdentity = productIdentity,
                 settings = baseCarPlaySettings().copy(carBluetoothAudioEnabled = bluetooth),
                 capabilities = CarPlayPlatformCapabilities(22, true, false),
-                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, icon()),
                 audioOutputs = channels,
             )
             assertEquals(if (bluetooth) com.geekplay.vehicle.audio.AudioOutputSettings() else channels, plan.media.audioOutputs)
@@ -56,7 +55,7 @@ class CarPlayPlanCompilerTest {
                 settings = baseCarPlaySettings(),
                 connectionMethod = method,
                 capabilities = CarPlayPlatformCapabilities(22, true, false),
-                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, icon()),
             )
             assertEquals(7749, plan.airPlayConfig.port)
         }
@@ -75,7 +74,7 @@ class CarPlayPlanCompilerTest {
                 settings = settings,
                 connectionMethod = method,
                 capabilities = CarPlayPlatformCapabilities(22, true, true),
-                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, icon()),
             )
             val info = AirPlayInfoPlist.build(plan.airPlayConfig)
             assertTrue(plan.airPlayConfig.disableAudioOutput)
@@ -94,7 +93,7 @@ class CarPlayPlanCompilerTest {
                 settings = settings.copy(carBluetoothAudioEnabled = false),
                 connectionMethod = method,
                 capabilities = CarPlayPlatformCapabilities(22, true, true),
-                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, null, icon()),
+                display = CarPlayDisplayFacts(DisplaySize(1920, 720), 1920, 720, icon()),
             )
             assertTrue(restored.media.microphoneEnabled)
             assertTrue(restored.media.advancedAudioChannelMapping)
@@ -173,19 +172,20 @@ class CarPlayPlanCompilerTest {
         assertEquals(productIdentity.hostName, plan.runtimeConfig.hostName)
         assertEquals(productIdentity.displayName, plan.runtimeConfig.identification.name)
         assertEquals(productIdentity.displayName, plan.airPlayConfig.deviceName)
-        assertEquals(CarPlaySettings.DEFAULT_MANUFACTURER, plan.airPlayConfig.manufacturer)
-        assertEquals(CarPlaySettings.DEFAULT_MODEL, plan.airPlayConfig.model)
+        assertEquals(productIdentity.displayName, plan.airPlayConfig.manufacturer)
+        assertEquals(productIdentity.displayName, plan.airPlayConfig.model)
+        assertEquals(productIdentity.displayName, plan.runtimeConfig.identification.manufacturer)
+        assertEquals(productIdentity.displayName, plan.runtimeConfig.identification.modelIdentifier)
         assertEquals(CarPlaySettings.DEFAULT_OEM_LABEL, plan.airPlayConfig.oemLabel)
     }
 
     @Test
-    fun displayFactsCompileScalingPhysicalSizeAndSafeAreaOnce() {
-        val settings = baseCarPlaySettings().copy(displayScaleTenths = 5)
+    fun displayFactsCompileTheScaledCanvas() {
+        val settings = baseCarPlaySettings().copy(displayScaleTenths = 6)
         val display = CarPlayDisplayFacts(
             displaySize = DisplaySize(1_920, 720),
             maximumWidthPixels = 1_920,
             maximumHeightPixels = 720,
-            safeArea = DisplayArea(120, 40, 1_800, 680),
             icon = icon(),
         )
 
@@ -196,12 +196,8 @@ class CarPlayPlanCompilerTest {
             display = display,
         )
 
-        assertEquals(960, plan.airPlayConfig.main.widthPixels)
-        assertEquals(360, plan.airPlayConfig.main.heightPixels)
-        assertEquals(60, plan.airPlayConfig.main.safeArea?.left)
-        assertEquals(20, plan.airPlayConfig.main.safeArea?.top)
-        assertEquals(60, plan.airPlayConfig.main.safeArea?.right)
-        assertEquals(20, plan.airPlayConfig.main.safeArea?.bottom)
+        assertEquals(1_152, plan.airPlayConfig.main.widthPixels)
+        assertEquals(432, plan.airPlayConfig.main.heightPixels)
     }
 
     @Test
@@ -245,27 +241,6 @@ class CarPlayPlanCompilerTest {
                 displaySize = DisplaySize(1_920, 1_008),
                 maximumWidthPixels = 1_920,
                 maximumHeightPixels = 1_920,
-                safeArea = null,
-                icon = icon(),
-            ),
-        )
-
-        assertEquals(1_920, plan.airPlayConfig.main.widthPixels)
-        assertEquals(1_008, plan.airPlayConfig.main.heightPixels)
-        assertEquals(null, plan.airPlayConfig.main.viewAreas)
-    }
-
-    @Test
-    fun customSafeAreaKeepsOrientationSpecificCanvas() {
-        val plan = CarPlayPlanCompiler.compile(
-            productIdentity = productIdentity,
-            settings = baseCarPlaySettings(),
-            capabilities = CarPlayPlatformCapabilities(26, true, true),
-            display = CarPlayDisplayFacts(
-                displaySize = DisplaySize(1_920, 1_008),
-                maximumWidthPixels = 1_920,
-                maximumHeightPixels = 1_008,
-                safeArea = DisplayArea(10, 10, 1_900, 998),
                 icon = icon(),
             ),
         )
@@ -311,7 +286,6 @@ class CarPlayPlanCompilerTest {
                 displaySize = DisplaySize(1_280, 720),
                 maximumWidthPixels = 1_280,
                 maximumHeightPixels = 720,
-                safeArea = null,
                 icon = icon(),
             ),
             mainMediaAudioBufferDurationMs = 400,
@@ -341,7 +315,6 @@ class CarPlayPlanCompilerTest {
             displaySize = DisplaySize(1_280, 720),
             maximumWidthPixels = 1_280,
             maximumHeightPixels = 720,
-            safeArea = null,
             icon = icon(),
         ),
     )

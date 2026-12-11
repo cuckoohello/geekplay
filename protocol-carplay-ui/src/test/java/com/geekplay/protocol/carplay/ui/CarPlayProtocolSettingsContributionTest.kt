@@ -13,11 +13,8 @@ import com.geekplay.ui.host.HostProtocolSettingsEnvironment
 import com.geekplay.ui.host.HostProtocolSettingsItemModel
 import com.geekplay.ui.host.HostProtocolSettingsOptions
 import com.geekplay.ui.host.HostProtocolSettingsSection
-import com.geekplay.ui.host.HostSafeAreaEditorUiState
 import com.geekplay.ui.host.HostUiCommand
 import com.geekplay.ui.host.HostSettingsUiState
-import com.geekplay.vehicle.DisplayArea
-import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -31,6 +28,44 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class CarPlayProtocolSettingsContributionTest {
+    @Test
+    fun displaySectionOffersTenFrameRatesAndEditsOnlyCarPlaySettings() {
+        var state = state()
+        val contribution = CarPlayProtocolSettingsContribution()
+        val environment = HostProtocolSettingsEnvironment(
+            context = context,
+            stateProvider = { state },
+            onProtocolSettingsChanged = { change ->
+                state = state.copy(
+                    protocolSettings = state.protocolSettings.applying(change),
+                )
+            },
+            onCommand = {},
+            options = HostProtocolSettingsOptions(),
+        )
+
+        fun frameRate() = contribution.build(
+            HostProtocolSettingsSection.DISPLAY,
+            environment,
+        ).groups.flatMap { it.items }
+            .filterIsInstance<HostProtocolSettingsItemModel.Dropdown>()
+            .single {
+                it.label == context.getString(
+                    com.geekplay.ui.host.R.string.host_settings_frame_rate,
+                )
+            }
+
+        assertEquals(10, frameRate().options.size)
+        assertEquals(3, frameRate().selectedIndex)
+
+        frameRate().onSelected(6)
+
+        assertEquals(
+            45,
+            state.protocolSettings.require(CarPlaySettings.KEY).targetVideoFrameRate,
+        )
+    }
+
     @Test
     fun hevcDefaultOffStillAllowsAnExplicitUserExperiment() {
         var snapshot = state().copy(protocolSettings = state().protocolSettings.with(CarPlaySettings.KEY, CarPlaySettings(hevcEnabled = false)))
@@ -165,69 +200,6 @@ class CarPlayProtocolSettingsContributionTest {
         assertTrue(second.contentEquals(byteArrayOf(1, 2, 3)))
     }
 
-    @Test
-    fun protocolUiStateDefensivelyCopiesArtworkAndSeparatesDisplayCopyFromStructure() {
-        val original = byteArrayOf(1, 2, 3)
-        val first = carPlayUiState(artwork = original)
-        original[0] = 99
-        val copy = requireNotNull(first.artworkBytes())
-        assertTrue(copy.contentEquals(byteArrayOf(1, 2, 3)))
-
-        val second = CarPlayProtocolSettingsUiState(
-            displayPreview = "Changed summary",
-            safeAreaSummary = "",
-            assetsEditable = true,
-            artwork = byteArrayOf(1, 2, 3),
-            safeAreaEditor = null,
-            advancedAudioMappingSupported = true,
-            softwareHevcDecoderSupported = true,
-        )
-
-        assertEquals(first.structureKey, second.structureKey)
-        assertFalse(first == second)
-    }
-
-    @Test
-    fun dynamicStatusCopyDoesNotChangeTheProtocolStructureKey() {
-        val first = carPlayUiState(
-            displayPreview = "1280 × 720",
-            safeAreaSummary = "Full screen",
-        )
-        val second = carPlayUiState(
-            displayPreview = "1920 × 1080",
-            safeAreaSummary = "Custom area",
-        )
-
-        assertEquals(first.structureKey, second.structureKey)
-        assertFalse(first == second)
-    }
-
-    @Test
-    fun editorAreaChangesDoNotChangeStructureButSourceSizeDoes() {
-        val first = carPlayUiState(
-            safeAreaEditor = HostSafeAreaEditorUiState(
-                sourceSize = DisplaySize(1_000, 600),
-                area = DisplayArea(100, 60, 900, 540),
-            ),
-        )
-        val moved = carPlayUiState(
-            safeAreaEditor = HostSafeAreaEditorUiState(
-                sourceSize = DisplaySize(1_000, 600),
-                area = DisplayArea(150, 60, 900, 540),
-            ),
-        )
-        val resized = carPlayUiState(
-            safeAreaEditor = HostSafeAreaEditorUiState(
-                sourceSize = DisplaySize(1_200, 600),
-                area = DisplayArea(150, 60, 900, 540),
-            ),
-        )
-
-        assertEquals(first.structureKey, moved.structureKey)
-        assertFalse(first == moved)
-        assertFalse(first.structureKey == resized.structureKey)
-    }
-
     private fun state(): HostSettingsUiState {
         val draft = ProductSettings(
             projection = ProjectionSettings(
@@ -256,15 +228,9 @@ class CarPlayProtocolSettingsContributionTest {
 
     private fun carPlayUiState(
         artwork: ByteArray? = null,
-        displayPreview: String = "",
-        safeAreaSummary: String = "",
-        safeAreaEditor: HostSafeAreaEditorUiState? = null,
     ): CarPlayProtocolSettingsUiState = CarPlayProtocolSettingsUiState(
-        displayPreview = displayPreview,
-        safeAreaSummary = safeAreaSummary,
         assetsEditable = true,
         artwork = artwork,
-        safeAreaEditor = safeAreaEditor,
         advancedAudioMappingSupported = true,
         softwareHevcDecoderSupported = true,
     )

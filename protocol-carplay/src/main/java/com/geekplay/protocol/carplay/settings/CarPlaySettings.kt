@@ -1,15 +1,10 @@
 package com.geekplay.protocol.carplay.settings
 
+import com.geekplay.configuration.VideoResolutionScale
+import com.geekplay.configuration.VideoFrameRate
 import com.geekplay.protocol.carplay.CARPLAY_PROTOCOL_ID
 import com.geekplay.projection.ProtocolSettingsKey
 import com.geekplay.projection.ProtocolSettingsValue
-import com.geekplay.vehicle.DisplayArea
-import com.geekplay.vehicle.DisplaySize
-
-enum class PhysicalSizeBasis {
-    WIDTH,
-    HEIGHT,
-}
 
 enum class CarPlayDock {
     AUTOMATIC,
@@ -19,51 +14,33 @@ enum class CarPlayDock {
 
 data class CarPlaySettings(
     val displayScaleTenths: Int = DEFAULT_DISPLAY_SCALE_TENTHS,
+    val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
     val hevcEnabled: Boolean = true,
     val hevcSoftwareDecoderEnabled: Boolean = false,
     val advancedAudioChannelMapping: Boolean = false,
     val carBluetoothAudioEnabled: Boolean = false,
     val audioPacketCaptureEnabled: Boolean = false,
-    val manufacturer: String = DEFAULT_MANUFACTURER,
-    val model: String = DEFAULT_MODEL,
     val oemLabel: String = DEFAULT_OEM_LABEL,
-    val widthPhysicalMm: Int = DEFAULT_PHYSICAL_SIZE_MM,
-    val physicalSizeBasis: PhysicalSizeBasis = PhysicalSizeBasis.WIDTH,
     val dock: CarPlayDock = CarPlayDock.AUTOMATIC,
     val rightHandDrive: Boolean = false,
-    val safeAreaDrawOutside: Boolean = true,
-    val safeAreas: Map<DisplaySize, DisplayArea> = emptyMap(),
 ) : ProtocolSettingsValue {
     fun normalized(): CarPlaySettings = copy(
-        displayScaleTenths =
-            displayScaleTenths.coerceIn(MIN_DISPLAY_SCALE_TENTHS, MAX_DISPLAY_SCALE_TENTHS),
-        manufacturer = manufacturer.trim().ifBlank { DEFAULT_MANUFACTURER },
-        model = model.trim().ifBlank { DEFAULT_MODEL },
-        widthPhysicalMm =
-            snapToStep(
-                widthPhysicalMm,
-                MIN_PHYSICAL_SIZE_MM,
-                MAX_PHYSICAL_SIZE_MM,
-                PHYSICAL_SIZE_STEP_MM,
-            ),
+        displayScaleTenths = VideoResolutionScale.snap(displayScaleTenths),
+        targetVideoFrameRate = VideoFrameRate.sanitize(targetVideoFrameRate),
     )
 
     companion object {
         val KEY = ProtocolSettingsKey(CARPLAY_PROTOCOL_ID, CarPlaySettings::class.java)
-        const val DEFAULT_MANUFACTURER = "Android"
-        const val DEFAULT_MODEL = "Head Unit"
         const val DEFAULT_OEM_LABEL = "Head Unit"
-        const val MIN_DISPLAY_SCALE_TENTHS = 3
-        const val MAX_DISPLAY_SCALE_TENTHS = 10
-        const val DEFAULT_DISPLAY_SCALE_TENTHS = MAX_DISPLAY_SCALE_TENTHS
-        const val MIN_PHYSICAL_SIZE_MM = 100
-        const val MAX_PHYSICAL_SIZE_MM = 400
-        const val PHYSICAL_SIZE_STEP_MM = 50
-        const val DEFAULT_PHYSICAL_SIZE_MM = 200
-
-        private fun snapToStep(value: Int, minimum: Int, maximum: Int, step: Int): Int {
-            val clamped = value.coerceIn(minimum, maximum)
-            return (((clamped - minimum) + step / 2) / step) * step + minimum
-        }
+        const val MIN_DISPLAY_SCALE_TENTHS = VideoResolutionScale.MIN_TENTHS
+        const val MAX_DISPLAY_SCALE_TENTHS = VideoResolutionScale.MAX_TENTHS
+        const val DEFAULT_DISPLAY_SCALE_TENTHS = VideoResolutionScale.DEFAULT_TENTHS
+        val DISPLAY_SCALE_STEPS_TENTHS: List<Int> = VideoResolutionScale.STEPS_TENTHS
+        const val MIN_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MIN
+        const val MAX_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.MAX
+        const val TARGET_VIDEO_FRAME_RATE_STEP = VideoFrameRate.STEP
+        const val DEFAULT_TARGET_VIDEO_FRAME_RATE = VideoFrameRate.DEFAULT
+        val TARGET_VIDEO_FRAME_RATE_STEPS: List<Int> =
+            (MIN_TARGET_VIDEO_FRAME_RATE..MAX_TARGET_VIDEO_FRAME_RATE step TARGET_VIDEO_FRAME_RATE_STEP).toList()
     }
 }

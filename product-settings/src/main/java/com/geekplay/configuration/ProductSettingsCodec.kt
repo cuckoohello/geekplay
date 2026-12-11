@@ -26,7 +26,6 @@ object ProductSettingsCodec {
 
     private const val KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS =
         "main_media_audio_buffer_duration_ms"
-    private const val KEY_FPS = "display_fps"
     private const val KEY_NAVIGATION_AUDIO_POLICY = "navigation_audio_policy"
     private const val KEY_MICROPHONE_GAIN_PERCENT = "microphone_gain_percent"
     private const val AUDIO_OUTPUTS = "audio_outputs"
@@ -60,11 +59,6 @@ object ProductSettingsCodec {
             KEY_HIDE_TOP_BAR to SettingsSchema.BooleanValue,
             KEY_HIDE_BOTTOM_BAR to SettingsSchema.BooleanValue,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to SettingsSchema.IntegerValue(100, 1_000, 100),
-            KEY_FPS to SettingsSchema.IntegerValue(
-                ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE,
-                ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE,
-                ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP,
-            ),
             KEY_NAVIGATION_AUDIO_POLICY to SettingsSchema.StringValue(
                 choices = setOf("MIX", "DUCK", "SOFTWARE", "HARDWARE"),
             ),
@@ -167,8 +161,6 @@ object ProductSettingsCodec {
                         KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
                         performanceDefaults.mainMediaAudioBufferDurationMs,
                     ),
-                targetVideoFrameRate =
-                    compatible.int(KEY_FPS, performanceDefaults.targetVideoFrameRate),
             ),
             networkModesByMethod = networks,
             manualHotspot = hotspot,
@@ -203,7 +195,6 @@ object ProductSettingsCodec {
             KEY_HIDE_BOTTOM_BAR to host.hideBottomBar,
             KEY_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS to
                 performance.mainMediaAudioBufferDurationMs,
-            KEY_FPS to performance.targetVideoFrameRate,
             KEY_NAVIGATION_AUDIO_POLICY to audio.navigationAudioPolicy.name,
             KEY_MICROPHONE_GAIN_PERCENT to audio.microphoneGainPercent,
             AUDIO_OUTPUTS to AudioOutputSettingsCodec.encode(audio.outputs),

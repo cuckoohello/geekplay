@@ -20,8 +20,6 @@ import android.widget.TextView
 import com.geekplay.ui.host.HostCommandCallbacks
 import com.geekplay.ui.host.HostConnectionPhase
 import com.geekplay.ui.host.HostLayoutSpec
-import com.geekplay.ui.host.HostSafeAreaEditorUiState
-import com.geekplay.ui.host.HostSafeAreaEditorView
 import com.geekplay.ui.host.HostSettingsControls
 import com.geekplay.ui.host.HostSettingsDraftController
 import com.geekplay.ui.host.HostSettingsDynamicView
@@ -156,8 +154,6 @@ class GeekPlayHostSettingsView(
     private val scrollState = HostSettingsScrollState<ScrollDestination>()
     private val groupListScrollByCategory = mutableMapOf<Category, Int>()
     private var layoutRebuildPending = false
-    private var safeAreaEditor: HostSafeAreaEditorView? = null
-    private var finishEditor: (() -> Unit)? = null
     private var locationPageVisible = false
     private val draftController = HostSettingsDraftController(
         state = { state },
@@ -270,7 +266,6 @@ class GeekPlayHostSettingsView(
     }
 
     override fun navigateBack(): Boolean {
-        finishEditor?.let { it(); return true }
         commands.settings(HostSettingsCommand.EndTransientInteraction)
         commands.settings(HostSettingsCommand.Save)
         return true
@@ -286,8 +281,6 @@ class GeekPlayHostSettingsView(
         view.removeCallbacks(layoutRebuild)
         layoutRebuildPending = false
         clearHostSettingsListeners(view)
-        safeAreaEditor = null
-        finishEditor = null
     }
 
     private fun scheduleLayoutRebuild() {
@@ -304,21 +297,14 @@ class GeekPlayHostSettingsView(
         workspace = null
         groupList = null
         detailPane = null
-        safeAreaEditor = null
-        finishEditor = null
-        val editor = state.protocolUiState.editor
-        if (editor != null) {
-            view.addView(buildEditor(editor), matchParent())
-        } else {
-            view.addView(
-                when {
-                    layoutSpec.usesThreePaneContent -> buildThreePaneSettings()
-                    layoutSpec.usesVerticalNavigation -> buildWideSettings()
-                    else -> buildCompactSettings()
-                },
-                matchParent(),
-            )
-        }
+        view.addView(
+            when {
+                layoutSpec.usesThreePaneContent -> buildThreePaneSettings()
+                layoutSpec.usesVerticalNavigation -> buildWideSettings()
+                else -> buildCompactSettings()
+            },
+            matchParent(),
+        )
         restoreScrollPositions()
         notifyLocationPageVisibility()
     }
@@ -1029,116 +1015,6 @@ class GeekPlayHostSettingsView(
         (status.getChildAt(1) as? TextView)?.apply {
             text = value
             setTextColor(if (attention) palette.warning else palette.primaryText)
-        }
-    }
-
-    private fun buildEditor(editorState: HostSafeAreaEditorUiState): View {
-        val editors = linkedMapOf<Int, android.widget.EditText>()
-        var resettingInsets = false
-        fun updateInsets(area: com.geekplay.vehicle.DisplayArea) {
-            val values = listOf(area.left, area.top, editorState.sourceSize.widthPixels - area.right, editorState.sourceSize.heightPixels - area.bottom)
-            editors.forEach { (index, editor) ->
-                if (!editor.hasFocus()) editor.setText(values[index].toString())
-            }
-        }
-        val canvas = HostSafeAreaEditorView(context, palette.accent) { area ->
-            editorState.onChange(area)
-            updateInsets(area)
-        }.also { safeAreaEditor = it }
-        fun commit(index: Int) {
-            val area = canvas.currentAreaForSource() ?: return
-            val requested = editors[index]?.text?.toString()?.toIntOrNull() ?: return
-            val width = editorState.sourceSize.widthPixels
-            val height = editorState.sourceSize.heightPixels
-            val next = when (index) {
-                0 -> area.copy(left = requested.coerceIn(0, area.right - 1))
-                1 -> area.copy(top = requested.coerceIn(0, area.bottom - 1))
-                2 -> area.copy(right = (width - requested.coerceIn(0, width - area.left - 1)))
-                else -> area.copy(bottom = (height - requested.coerceIn(0, height - area.top - 1)))
-            }
-            if (next != area) {
-                canvas.setArea(next, editorState.sourceSize)
-                editorState.onChange(next)
-            }
-            updateInsets(next)
-        }
-        canvas.onInteractionStarted = {
-            editors.keys.filter { editors[it]?.hasFocus() == true }.forEach(::commit)
-            canvas.requestFocus()
-        }
-        fun finish() {
-            editors.keys.forEach(::commit)
-            editorState.onClose()
-        }
-        finishEditor = ::finish
-        val panelWidth = context.dp(minOf(900, layoutSpec.widthDp.toInt()).coerceAtLeast(1))
-        val insetControls = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
-            setBackgroundColor(palette.surface)
-            val labels = listOf(R.string.host_settings_area_left, R.string.host_settings_area_top, R.string.host_settings_area_right, R.string.host_settings_area_bottom)
-            val sample = TextView(context).apply { textSize = controls.metrics.noteSizeSp }
-            val fieldWidth = maxOf(context.dp(64), labels.maxOf { stableNavigationLabelWidth(sample, context.getString(it)) })
-            val fieldWidths = (fieldWidth + context.dp(12)) * labels.size
-            val columns = if (layoutSpec.fitsLandscapeColumns(panelWidth - paddingLeft - paddingRight, fieldWidths)) 4 else 2
-            labels.chunked(columns).forEachIndexed { rowIndex, rowLabels ->
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    rowLabels.forEachIndexed { columnIndex, label ->
-                        val index = rowIndex * columns + columnIndex
-                        addView(LinearLayout(context).apply {
-                            orientation = LinearLayout.VERTICAL
-                            addView(controls.text(context.getString(label), controls.metrics.noteSizeSp, palette.secondaryText))
-                            val editor = android.widget.EditText(context).apply {
-                                contentDescription = context.getString(label)
-                                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                                isSingleLine = true
-                                textSize = controls.metrics.noteSizeSp
-                                setTextColor(palette.primaryText)
-                                minimumHeight = context.dp(44)
-                                setOnFocusChangeListener { _, focused -> if (!focused && !resettingInsets) commit(index) }
-                                setOnEditorActionListener { _, action, _ ->
-                                    if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                                        commit(index)
-                                        clearFocus()
-                                        true
-                                    } else false
-                                }
-                            }
-                            editors[index] = editor
-                            addView(editor)
-                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(12) })
-                    }
-                })
-            }
-            addView(controls.action(context.getString(R.string.host_settings_area_full)) {
-                val area = com.geekplay.vehicle.DisplayArea(0, 0, editorState.sourceSize.widthPixels, editorState.sourceSize.heightPixels)
-                resettingInsets = true
-                editors.values.forEach { it.clearFocus() }
-                resettingInsets = false
-                canvas.setArea(area, editorState.sourceSize)
-                editorState.onChange(area)
-                updateInsets(area)
-            })
-        }
-        return FrameLayout(context).apply {
-            setBackgroundColor(palette.background)
-            addView(canvas, matchParent())
-            addView(buildReturnHeader(title = context.getString(R.string.host_settings_safe_area), onReturn = ::finish),
-                FrameLayout.LayoutParams(context.dp((layoutSpec.widthDp - 180).toInt().coerceIn(80, 240)), context.dp(56), Gravity.TOP or Gravity.START).apply {
-                    leftMargin = context.dp(16); topMargin = context.dp(16)
-                })
-            addView(controls.action(context.getString(R.string.host_settings_done), primary = true, onClick = ::finish),
-                FrameLayout.LayoutParams(context.dp(132), context.dp(56), Gravity.TOP or Gravity.END).apply {
-                    rightMargin = context.dp(16); topMargin = context.dp(16)
-                })
-            addView(insetControls, FrameLayout.LayoutParams(
-                panelWidth,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            ).apply { bottomMargin = context.dp(16) })
-            canvas.setArea(editorState.area, editorState.sourceSize)
-            updateInsets(editorState.area)
         }
     }
 

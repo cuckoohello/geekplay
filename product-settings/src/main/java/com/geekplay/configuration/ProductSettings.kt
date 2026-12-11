@@ -273,7 +273,6 @@ data class SteeringWheelSettings(
 
 data class ProjectionPerformanceSettings(
     val mainMediaAudioBufferDurationMs: Int = DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
-    val targetVideoFrameRate: Int = DEFAULT_TARGET_VIDEO_FRAME_RATE,
 ) {
     fun normalized(): ProjectionPerformanceSettings = copy(
         mainMediaAudioBufferDurationMs = snapToStep(
@@ -282,12 +281,6 @@ data class ProjectionPerformanceSettings(
             maximum = MAX_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
             step = MAIN_MEDIA_AUDIO_BUFFER_DURATION_STEP_MS,
         ),
-        targetVideoFrameRate = snapToStep(
-            value = targetVideoFrameRate,
-            minimum = MIN_TARGET_VIDEO_FRAME_RATE,
-            maximum = MAX_TARGET_VIDEO_FRAME_RATE,
-            step = TARGET_VIDEO_FRAME_RATE_STEP,
-        ),
     )
 
     companion object {
@@ -295,11 +288,6 @@ data class ProjectionPerformanceSettings(
         const val MAX_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 1_000
         const val MAIN_MEDIA_AUDIO_BUFFER_DURATION_STEP_MS = 100
         const val DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS = 300
-        const val MIN_TARGET_VIDEO_FRAME_RATE = 15
-        const val MAX_TARGET_VIDEO_FRAME_RATE = 60
-        const val TARGET_VIDEO_FRAME_RATE_STEP = 5
-        const val DEFAULT_TARGET_VIDEO_FRAME_RATE = 30
-
         private fun snapToStep(
             value: Int,
             minimum: Int,

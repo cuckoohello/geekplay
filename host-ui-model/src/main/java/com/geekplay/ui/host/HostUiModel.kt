@@ -18,28 +18,7 @@ import com.geekplay.projection.ConnectionTargetId
 import com.geekplay.projection.ProjectionProblem
 import com.geekplay.projection.ProtocolId
 import com.geekplay.projection.ProtocolSettingsChange
-import com.geekplay.vehicle.DisplayArea
-import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
-
-class HostSafeAreaEditorUiState(
-    val sourceSize: DisplaySize,
-    val area: DisplayArea,
-    val onChange: (DisplayArea) -> Unit = {},
-    val onSave: (DisplayArea) -> Unit = {},
-    val onCancel: () -> Unit = {},
-    val onClose: () -> Unit = {},
-) {
-    override fun equals(other: Any?): Boolean =
-        other is HostSafeAreaEditorUiState &&
-            sourceSize == other.sourceSize &&
-            area == other.area
-
-    override fun hashCode(): Int = 31 * sourceSize.hashCode() + area.hashCode()
-
-    override fun toString(): String =
-        "HostSafeAreaEditorUiState(sourceSize=$sourceSize, area=$area)"
-}
 
 data class HostMicrophoneTestUiState(
     val enabled: Boolean = false,
@@ -313,7 +292,6 @@ enum class HostOriginalHotspot { STARTS_ON_CONNECT, OBSERVED_RUNNING, MANUAL }
 
 data class HostUiState(
     val settingsOpen: Boolean,
-    val safeAreaEditorOpen: Boolean,
     val debugLogsEnabled: Boolean,
     val projection: ProjectionSettings,
     val connection: HostConnectionUiState = HostConnectionUiState(),
@@ -329,7 +307,7 @@ data class HostUiState(
     val showsProjection: Boolean
         get() = connection.phase == HostConnectionPhase.CONNECTED &&
             connection.displayRecovery == null &&
-            !connectionStatusOpen && !settingsOpen && !safeAreaEditorOpen
+            !connectionStatusOpen && !settingsOpen
 }
 
 sealed interface HostUiCommand

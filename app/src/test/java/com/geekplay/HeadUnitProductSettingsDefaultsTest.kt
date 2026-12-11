@@ -4,6 +4,7 @@ import com.geekplay.airplay.AirPlayIcon
 import com.geekplay.configuration.ProductIdentity
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
+import com.geekplay.protocol.carlife.settings.CarLifeSettings
 import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ProtocolId
 import com.geekplay.protocol.carplay.CarPlayDisplayFacts
@@ -32,7 +33,6 @@ class HeadUnitProductSettingsDefaultsTest {
                 .DEFAULT_MAIN_MEDIA_AUDIO_BUFFER_DURATION_MS,
             defaults.performance.mainMediaAudioBufferDurationMs,
         )
-        assertEquals(30, defaults.performance.targetVideoFrameRate)
     }
 
     @Test
@@ -44,8 +44,6 @@ class HeadUnitProductSettingsDefaultsTest {
             )
             .require(CarPlaySettings.KEY)
 
-        assertEquals(identity.displayName, defaults.manufacturer)
-        assertEquals(identity.displayName, defaults.model)
         assertEquals(identity.displayName, defaults.oemLabel)
     }
 
@@ -70,7 +68,6 @@ class HeadUnitProductSettingsDefaultsTest {
                 displaySize = DisplaySize(1_920, 720),
                 maximumWidthPixels = 1_920,
                 maximumHeightPixels = 720,
-                safeArea = null,
                 icon = AirPlayIcon(1, 1, byteArrayOf(1)),
             ),
         )
@@ -81,7 +78,7 @@ class HeadUnitProductSettingsDefaultsTest {
     }
 
     @Test
-    fun profilePerformanceDefaultsReachSharedProjectionSettings() {
+    fun profileAudioBufferReachesSharedSettings() {
         val profile = HeadUnitProfiles.STANDARD_ANDROID.copy(
             performance = HeadUnitPerformanceProfile(
                 mainMediaAudioBufferDurationMs = 400,
@@ -99,7 +96,6 @@ class HeadUnitProductSettingsDefaultsTest {
             400,
             defaults.performance.mainMediaAudioBufferDurationMs,
         )
-        assertEquals(45, defaults.performance.targetVideoFrameRate)
         assertEquals(
             ConnectionMethodId("bluetooth-bootstrap"),
             defaults.projection.methodFor(ProtocolId("carplay")),
@@ -108,6 +104,19 @@ class HeadUnitProductSettingsDefaultsTest {
             ConnectionMethodId("wifi-direct"),
             defaults.projection.methodFor(ProtocolId("carlife")),
         )
+    }
+
+    @Test
+    fun profileFrameRateReachesBothProtocolDefaults() {
+        val profile = HeadUnitProfiles.STANDARD_ANDROID.copy(
+            performance = HeadUnitPerformanceProfile(targetVideoFrameRate = 45),
+        )
+
+        val protocolDefaults = HostProtocolCatalog.registrations
+            .freshInstallProtocolSettings(profile, identity)
+
+        assertEquals(45, protocolDefaults.require(CarPlaySettings.KEY).targetVideoFrameRate)
+        assertEquals(45, protocolDefaults.require(CarLifeSettings.KEY).targetVideoFrameRate)
     }
 
     @Test

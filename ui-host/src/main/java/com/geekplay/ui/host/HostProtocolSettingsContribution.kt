@@ -12,7 +12,6 @@ enum class HostProtocolSettingsSection {
     LOCATION,
     DISPLAY,
     DISPLAY_LAYOUT,
-    SAFE_AREA,
     AUDIO,
     AUDIO_OUTPUT,
     IDENTITY,
@@ -64,11 +63,15 @@ sealed interface HostProtocolSettingsItemModel {
         val onSelected: (Int) -> Unit,
         override val topMarginDp: Int = 0,
         val description: String? = null,
+        val dynamicDescriptionId: String? = null,
     ) : HostProtocolSettingsItemModel {
         val options: List<String> = Collections.unmodifiableList(ArrayList(options))
         init {
             require(options.isNotEmpty()) { "Dropdown settings require options" }
             require(selectedIndex in options.indices) { "Dropdown selection must reference an option" }
+            require(dynamicDescriptionId == null || dynamicDescriptionId.isNotBlank()) {
+                "Dropdown description ID must not be blank"
+            }
         }
     }
 
@@ -202,6 +205,9 @@ enum class HostProtocolSettingsTextStyle {
 
 interface HostProtocolSettingsContribution {
     val protocolId: ProtocolId
+
+    /** Declares which sections this protocol can render without building a page model. */
+    fun supports(section: HostProtocolSettingsSection): Boolean = true
 
     fun build(
         section: HostProtocolSettingsSection,

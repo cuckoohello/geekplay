@@ -6,7 +6,6 @@ import com.geekplay.airplay.AirPlayDisplaySettings
 import com.geekplay.airplay.AirPlayPhysicalSizeBasis
 import com.geekplay.airplay.AirPlayIcon
 import com.geekplay.airplay.AirPlayInfoPlist
-import com.geekplay.airplay.AirPlaySafeArea
 import com.geekplay.airplay.AirPlayViewArea
 import com.geekplay.airplay.CarPlayDisplayScale
 import com.geekplay.configuration.ProductIdentity
@@ -14,13 +13,11 @@ import com.geekplay.projection.ConnectionMethodId
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.PhysicalSizeBasis
 import com.geekplay.orchestration.CarPlayRuntimeConfig
 import com.geekplay.orchestration.CarPlayTransport
 import com.geekplay.platform.android.network.HeadUnitNetworkMode
 import com.geekplay.platform.android.network.HeadUnitNetworkRequest
 import com.geekplay.transport.Iap2IdentificationConfig
-import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.VehicleProfile
 
@@ -42,7 +39,6 @@ data class CarPlayDisplayFacts(
     val displaySize: DisplaySize,
     val maximumWidthPixels: Int,
     val maximumHeightPixels: Int,
-    val safeArea: DisplayArea?,
     val icon: AirPlayIcon,
 ) {
     init {
@@ -91,8 +87,8 @@ object CarPlayPlanCompiler {
             hostName = productIdentity.hostName,
             identification = Iap2IdentificationConfig(
                 name = productIdentity.displayName,
-                modelIdentifier = carPlay.model,
-                manufacturer = carPlay.manufacturer,
+                modelIdentifier = productIdentity.displayName,
+                manufacturer = productIdentity.displayName,
                 serialNumber = productIdentity.displayName,
                 firmwareVersion = FIRMWARE_VERSION,
                 hardwareVersion = HARDWARE_VERSION,
@@ -122,8 +118,8 @@ object CarPlayPlanCompiler {
             hevc = carPlay.hevcEnabled,
             disableAudioOutput = carPlay.carBluetoothAudioEnabled,
             microphone = capabilities.microphoneAvailable && !carPlay.carBluetoothAudioEnabled,
-            manufacturer = carPlay.manufacturer,
-            model = carPlay.model,
+            manufacturer = productIdentity.displayName,
+            model = productIdentity.displayName,
             oemLabel = carPlay.oemLabel,
             icons = listOf(display.icon),
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,
@@ -158,11 +154,8 @@ object CarPlayPlanCompiler {
             currentHeightPixels = display.displaySize.heightPixels,
             maximumWidthPixels = maximumWidth,
             maximumHeightPixels = maximumHeight,
-            referenceMillimeters = carPlay.widthPhysicalMm,
-            basis = when (carPlay.physicalSizeBasis) {
-                PhysicalSizeBasis.WIDTH -> AirPlayPhysicalSizeBasis.WIDTH
-                PhysicalSizeBasis.HEIGHT -> AirPlayPhysicalSizeBasis.HEIGHT
-            },
+            referenceMillimeters = AirPlayDisplaySettings.DEFAULT_WIDTH_PHYSICAL_MM,
+            basis = AirPlayPhysicalSizeBasis.WIDTH,
         )
         val scaledDisplay = CarPlayDisplayScale.apply(
             AirPlayDisplayConfig(
@@ -174,29 +167,18 @@ object CarPlayPlanCompiler {
             ),
             carPlay.displayScaleTenths,
         )
-        val airPlayDisplay = scaledDisplay.copy(
-            safeArea = AirPlaySafeArea.toInsets(
-                mapping = display.safeArea,
-                activitySize = display.displaySize,
-                displaySize = DisplaySize(
-                    scaledDisplay.widthPixels,
-                    scaledDisplay.heightPixels,
-                ),
-            ),
-            safeAreaDrawOutside = carPlay.safeAreaDrawOutside,
-        )
         return when {
-            carPlay.dock == CarPlayDock.AUTOMATIC -> airPlayDisplay
-            else -> airPlayDisplay.copy(
+            carPlay.dock == CarPlayDock.AUTOMATIC -> scaledDisplay
+            else -> scaledDisplay.copy(
                 viewAreas = listOf(
                     AirPlayViewArea(
-                        width = airPlayDisplay.widthPixels,
-                        height = airPlayDisplay.heightPixels,
+                        width = scaledDisplay.widthPixels,
+                        height = scaledDisplay.heightPixels,
                         dockEdge = AirPlayInfoPlist.DOCK_EDGE_DRIVER_SIDE,
                     ),
                     AirPlayViewArea(
-                        width = airPlayDisplay.widthPixels,
-                        height = airPlayDisplay.heightPixels,
+                        width = scaledDisplay.widthPixels,
+                        height = scaledDisplay.heightPixels,
                         dockEdge = AirPlayInfoPlist.DOCK_EDGE_BOTTOM,
                     ),
                 ),

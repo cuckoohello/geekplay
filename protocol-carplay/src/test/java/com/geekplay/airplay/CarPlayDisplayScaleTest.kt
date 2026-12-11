@@ -8,11 +8,11 @@ class CarPlayDisplayScaleTest {
     fun scalesHandshakeDisplayAtSupportedSteps() {
         val native = AirPlayDisplayConfig(widthPixels = 1080, heightPixels = 2160)
 
-        val half = CarPlayDisplayScale.apply(native, 5)
+        val scaled = CarPlayDisplayScale.apply(native, 6)
 
-        assertEquals(540, half.widthPixels)
-        assertEquals(1080, half.heightPixels)
-        assertEquals("0.5x", CarPlayDisplayScale.label(5))
+        assertEquals(648, scaled.widthPixels)
+        assertEquals(1296, scaled.heightPixels)
+        assertEquals("60%", CarPlayDisplayScale.label(6))
     }
 
     @Test

@@ -11,10 +11,18 @@ import com.geekplay.vehicle.HeadUnitProfile
  */
 object CarLifeSettingsCodec {
     private const val KEY_CAR_BLUETOOTH_AUDIO_ENABLED = "car_bluetooth_audio_enabled"
+    private const val KEY_VIDEO_SCALE_TENTHS = "video_scale_tenths"
+    private const val KEY_TARGET_VIDEO_FRAME_RATE = "target_video_frame_rate"
 
     val schema = SettingsSchema.ObjectValue(
         mapOf(
             KEY_CAR_BLUETOOTH_AUDIO_ENABLED to SettingsSchema.BooleanValue,
+            KEY_VIDEO_SCALE_TENTHS to SettingsSchema.IntegerValue(3, 10),
+            KEY_TARGET_VIDEO_FRAME_RATE to SettingsSchema.IntegerValue(
+                CarLifeSettings.MIN_TARGET_VIDEO_FRAME_RATE,
+                CarLifeSettings.MAX_TARGET_VIDEO_FRAME_RATE,
+                CarLifeSettings.TARGET_VIDEO_FRAME_RATE_STEP,
+            ),
         ),
     )
 
@@ -30,6 +38,14 @@ object CarLifeSettingsCodec {
                     KEY_CAR_BLUETOOTH_AUDIO_ENABLED,
                     normalizedDefaults.carBluetoothAudioEnabled,
                 ),
+                videoScaleTenths = compatible.int(
+                    KEY_VIDEO_SCALE_TENTHS,
+                    normalizedDefaults.videoScaleTenths,
+                ),
+                targetVideoFrameRate = compatible.int(
+                    KEY_TARGET_VIDEO_FRAME_RATE,
+                    normalizedDefaults.targetVideoFrameRate,
+                ),
             ).normalized(),
         )
     }
@@ -38,11 +54,16 @@ object CarLifeSettingsCodec {
         val normalized = settings.normalized()
         return linkedMapOf(
             KEY_CAR_BLUETOOTH_AUDIO_ENABLED to normalized.carBluetoothAudioEnabled,
+            KEY_VIDEO_SCALE_TENTHS to normalized.videoScaleTenths,
+            KEY_TARGET_VIDEO_FRAME_RATE to normalized.targetVideoFrameRate,
         )
     }
 
     private fun Map<String, *>.boolean(key: String, default: Boolean): Boolean =
         (this[key] as? Boolean) ?: default
+
+    private fun Map<String, *>.int(key: String, default: Int): Int =
+        (this[key] as? Number)?.toInt() ?: default
 }
 
 object CarLifeSettingsRegistration : ProtocolSettingsRegistration<CarLifeSettings> {
@@ -52,7 +73,9 @@ object CarLifeSettingsRegistration : ProtocolSettingsRegistration<CarLifeSetting
     override fun freshInstallDefaults(
         profile: HeadUnitProfile,
         productIdentity: ProductIdentity,
-    ): CarLifeSettings = CarLifeSettings()
+    ): CarLifeSettings = CarLifeSettings(
+        targetVideoFrameRate = profile.performance.targetVideoFrameRate,
+    )
 
     override fun decode(
         values: Map<String, *>,

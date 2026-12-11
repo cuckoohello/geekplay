@@ -49,21 +49,6 @@ class CarPlaySettingsLocalizationTest {
             imageCropViolations.isEmpty(),
         )
 
-        listOf(
-            "displayPreviewText",
-            "safeAreaSummary",
-        ).forEach { functionName ->
-            val body = functionSource(source, functionName)
-            val alphabeticLiterals = Regex(""""[^"\n]*[A-Za-z]{2,}[^"\n]*"""")
-                .findAll(body)
-                .map { it.value }
-                .filterNot { it == "\"UNCHECKED_CAST\"" }
-                .toList()
-            assertTrue(
-                "$functionName must format display text with string resources: $alphabeticLiterals",
-                alphabeticLiterals.isEmpty(),
-            )
-        }
     }
 
     @Test
@@ -130,24 +115,6 @@ class CarPlaySettingsLocalizationTest {
                 )
             }
         }
-    }
-
-    private fun functionSource(source: String, functionName: String): String {
-        val start = source.indexOf("fun $functionName(")
-        check(start >= 0) { "Missing function $functionName" }
-        val bodyStart = source.indexOf('{', start)
-        check(bodyStart >= 0) { "Missing body for $functionName" }
-        var depth = 0
-        for (index in bodyStart until source.length) {
-            when (source[index]) {
-                '{' -> depth += 1
-                '}' -> {
-                    depth -= 1
-                    if (depth == 0) return source.substring(bodyStart, index + 1)
-                }
-            }
-        }
-        error("Unterminated body for $functionName")
     }
 
     private fun lineNumber(source: String, offset: Int): Int =

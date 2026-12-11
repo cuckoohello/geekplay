@@ -31,9 +31,9 @@ internal class CarPlaySmoothnessTest(
         private set
     val running get() = search != null
 
-    fun start(maxFps: Int) {
+    fun start(maxFps: Int, startScaleTenths: Int) {
         check(!running)
-        search = CarPlaySmoothnessSearch(maxFps)
+        search = CarPlaySmoothnessSearch(maxFps, startScaleTenths)
         beginTrial()
     }
 

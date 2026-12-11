@@ -580,7 +580,6 @@ class HostHomeToolbarTest {
         val wireless = ConnectionMethodKey(carPlay, ConnectionMethodId("wireless"))
         return HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(
                 selectedMethodByProtocol = mapOf(carPlay to ConnectionMethodId("wireless")),

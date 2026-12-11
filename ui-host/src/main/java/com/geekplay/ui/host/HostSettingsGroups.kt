@@ -1,6 +1,7 @@
 package com.geekplay.ui.host
 
 import android.widget.LinearLayout
+import com.geekplay.projection.ProtocolId
 
 /**
  * Stable settings categories shared by every host UI.
@@ -73,16 +74,6 @@ class HostSettingsGroupCatalog(
 
     private fun drivingGroups(): List<HostSettingsGroup> =
         buildList {
-            if (pages.drivingSidePresent()) {
-                add(
-                    group(
-                        id = "driving-side",
-                        title = R.string.host_settings_driving_side,
-                        note = R.string.host_settings_group_driving_side_note,
-                        scopeLabel = pages.selectedProtocolDisplayName(),
-                    ) { pages.addDrivingSide(it) },
-                )
-            }
             add(
                 group(
                     id = "steering-wheel",
@@ -117,6 +108,13 @@ class HostSettingsGroupCatalog(
                     ) { pages.addVehicleLighting(it) },
                 )
             }
+            pages.connectionProtocolChoices().forEach { choice ->
+                addProtocolGroup(
+                    categoryId = "driving",
+                    protocol = choice.protocol,
+                    sections = listOf(HostProtocolSettingsSection.DRIVING),
+                )
+            }
         }
 
     private fun displayGroups(): List<HostSettingsGroup> = buildList {
@@ -127,37 +125,18 @@ class HostSettingsGroupCatalog(
                 note = R.string.host_settings_group_appearance_note,
             ) { pages.addAppearance(it); pages.addFullscreen(it) },
         )
-        add(
-            group(
-                id = "projection-quality",
-                title = R.string.host_settings_group_display_quality,
-                note = R.string.host_settings_group_display_quality_note,
-                scopeLabel = if (pages.protocolSectionPresent(HostProtocolSettingsSection.DISPLAY)) {
-                    pages.selectedProtocolDisplayName()?.let {
-                        context.getString(R.string.host_settings_scope_shared_display, it)
-                    }
-                } else context.getString(R.string.host_settings_scope_shared),
-            ) {
-                pages.addProjectionQuality(it)
-                pages.addProtocolDisplay(it, includeAdvancedCodec = false)
-            },
-        )
-        pages.protocolSectionTitle(HostProtocolSettingsSection.DISPLAY_LAYOUT)?.let { title ->
-            add(group("display-layout", title, context.getString(R.string.host_settings_group_display_layout_note), pages.selectedProtocolDisplayName()) {
-                pages.addProtocolLayout(it)
-            })
-        }
-        if (pages.protocolSectionPresent(HostProtocolSettingsSection.SAFE_AREA)) {
-            add(
-                group(
-                    id = "safe-area",
-                    title = R.string.host_settings_safe_area,
-                    note = R.string.host_settings_group_safe_area_note,
-                    scopeLabel = pages.selectedProtocolDisplayName(),
-                ) { pages.addSafeArea(it) },
+        pages.connectionProtocolChoices().forEach { choice ->
+            addProtocolGroup(
+                categoryId = "display",
+                protocol = choice.protocol,
+                sections = listOf(
+                    HostProtocolSettingsSection.DISPLAY,
+                    HostProtocolSettingsSection.DISPLAY_LAYOUT,
+                    HostProtocolSettingsSection.ADVANCED,
+                    HostProtocolSettingsSection.IDENTITY,
+                ),
             )
         }
-
     }
 
     private fun soundGroups(): List<HostSettingsGroup> = buildList {
@@ -189,6 +168,13 @@ class HostSettingsGroupCatalog(
                 ) { pages.addAudioOutput(it) },
             )
         }
+        pages.connectionProtocolChoices().forEach { choice ->
+            addProtocolGroup(
+                categoryId = "sound",
+                protocol = choice.protocol,
+                sections = listOf(HostProtocolSettingsSection.AUDIO_OUTPUT),
+            )
+        }
     }
 
     private fun systemGroups(): List<HostSettingsGroup> = buildList {
@@ -202,17 +188,11 @@ class HostSettingsGroupCatalog(
                 ) { pages.addPermissionActions(it) },
             )
         }
-        if (pages.protocolSectionPresent(HostProtocolSettingsSection.IDENTITY)) {
-            add(group("identity", R.string.host_settings_group_identity, R.string.host_settings_group_identity_note, pages.selectedProtocolDisplayName()) { pages.addIdentity(it) })
-        }
         add(group("language", R.string.host_settings_group_language, R.string.host_settings_group_language_note) { pages.addLanguage(it) })
         if (pages.headUnitStatusPresent()) {
             add(group("head-unit-status", R.string.host_settings_group_head_unit_status, R.string.host_settings_group_diagnostics_note, context.getString(R.string.host_settings_scope_vehicle)) { pages.addHeadUnitStatus(it) })
         }
         add(group("local-tools", R.string.host_settings_group_local_tools, R.string.host_settings_group_local_tools_note) { pages.addLocalTools(it) })
-        if (pages.protocolSectionPresent(HostProtocolSettingsSection.ADVANCED)) {
-            add(group("advanced", R.string.host_settings_group_advanced, R.string.host_settings_group_advanced_note, pages.selectedProtocolDisplayName()) { pages.addAdvanced(it) })
-        }
         add(group("software-update", R.string.host_update_title, R.string.host_update_group_note, null) { pages.addSoftwareUpdate(it) })
         add(group("about", R.string.host_settings_group_about, R.string.host_settings_group_about_note, null) { pages.addAbout(it, includeExit = true) })
     }
@@ -241,4 +221,27 @@ class HostSettingsGroupCatalog(
         render: (android.widget.LinearLayout) -> Unit,
     ): HostSettingsGroup =
         HostSettingsGroup(id = id, title = title, note = note, scopeLabel = scopeLabel, render = render)
+
+    private fun MutableList<HostSettingsGroup>.addProtocolGroup(
+        categoryId: String,
+        protocol: ProtocolId,
+        sections: List<HostProtocolSettingsSection>,
+    ) {
+        if (!pages.protocolEnabled(protocol)) return
+        if (!pages.protocolSectionsPresent(protocol, sections)) return
+        val name = pages.protocolDisplayName(protocol) ?: return
+        val note = sections
+            .mapNotNull { pages.protocolSectionTitle(protocol, it) }
+            .distinct()
+            .joinToString("、")
+        add(
+            HostSettingsGroup(
+                id = "$categoryId-${protocol.value}",
+                title = name,
+                note = note.ifBlank { null },
+                scopeLabel = name,
+                render = { pages.addProtocolSections(it, protocol, sections) },
+            ),
+        )
+    }
 }

@@ -39,8 +39,6 @@ import com.geekplay.ui.host.HostMicrophoneTestUiState
 import com.geekplay.ui.host.HostNavigationMixingReadback
 import com.geekplay.ui.host.HostProjectionControllerMaintenanceUiState
 import com.geekplay.ui.host.HostProtocolSettingsContributionCatalog
-import com.geekplay.ui.host.HostSafeAreaEditorUiState
-import com.geekplay.ui.host.HostSafeAreaEditorView
 import com.geekplay.ui.host.HostSettingsCommand
 import com.geekplay.ui.host.HostSettingsDynamicView
 import com.geekplay.ui.host.HostSettingsUiState
@@ -143,13 +141,20 @@ class GeekPlaySettingsDesignTest {
     @Test
     fun audioPlaybackModeIsOwnedByEachProtocolPage() = withSettings { context, view, _ ->
         view.open("CONNECTION", "protocol-carplay")
+        assertFalse(
+            view.view.texts().contains(
+                context.getString(CarPlayUiR.string.host_settings_audio_output_projection_description),
+            ),
+        )
+
+        view.open("SOUND", "sound-carplay")
         assertTrue(
             view.view.texts().contains(
                 context.getString(CarPlayUiR.string.host_settings_audio_output_projection_description),
             ),
         )
 
-        view.open("CONNECTION", "protocol-carlife")
+        view.open("SOUND", "sound-carlife")
         assertTrue(
             view.view.texts().contains(
                 context.getString(CarLifeUiR.string.carlife_settings_audio_output_projection_description),
@@ -194,10 +199,10 @@ class GeekPlaySettingsDesignTest {
     fun allE01SettingsGroupsUseTheApprovedThreePaneLayoutWithoutBrandChrome() = withSettings { context, view, _ ->
         val expected = linkedMapOf(
             "CONNECTION" to listOf("protocol-carplay", "protocol-carlife", "connection-status"),
-            "DRIVING" to listOf("driving-side", "steering-wheel", "gestures", "location", "hud", "vehicle-lighting"),
-            "DISPLAY" to listOf("appearance", "projection-quality", "display-layout", "safe-area"),
-            "SOUND" to listOf("audio-mixing", "audio-output", "microphone"),
-            "SYSTEM" to listOf("startup", "identity", "language", "head-unit-status", "local-tools", "software-update", "about"),
+            "DRIVING" to listOf("steering-wheel", "gestures", "location", "hud", "vehicle-lighting", "driving-carplay"),
+            "DISPLAY" to listOf("appearance", "display-carplay", "display-carlife"),
+            "SOUND" to listOf("audio-mixing", "audio-output", "microphone", "sound-carplay", "sound-carlife"),
+            "SYSTEM" to listOf("startup", "language", "head-unit-status", "local-tools", "software-update", "about"),
         )
         val rail = view.view.findViewById<View>(HostR.id.host_settings_navigation_rail)
         val detail = view.view.findViewById<View>(HostR.id.host_settings_detail_pane)
@@ -228,11 +233,11 @@ class GeekPlaySettingsDesignTest {
     @Test
     @Config(qualifiers = "w1920dp-h720dp-land-mdpi")
     fun keyboardHeightChangesKeepTheFocusedEditorAndItsDraftInPlace() = withSettings { context, view, _ ->
-        view.open("SYSTEM", "identity")
+        view.open("DISPLAY", "display-carplay")
         shadowOf(Looper.getMainLooper()).idle()
         view.view.layoutAt(size)
         val editor = view.view.descendants().filterIsInstance<EditText>()
-            .single { it.contentDescription == context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_model) }
+            .single { it.contentDescription == context.getString(com.geekplay.protocol.carplay.ui.R.string.host_settings_oem_label) }
         assertTrue(editor.requestFocus())
         editor.setText("Draft model")
         for (height in listOf(360, 720)) {
@@ -243,49 +248,6 @@ class GeekPlaySettingsDesignTest {
             assertSame(editor, current)
             assertTrue(editor.hasFocus())
             assertEquals("Draft model", editor.text.toString())
-        }
-    }
-
-    @Test
-    fun frameRateSelectsDiscreteValuesWithoutWritingOnInitialLayout() = withSettings { context, view, commands ->
-        view.open("DISPLAY", "projection-quality")
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(commands.none { it is HostSettingsCommand.ChangePerformance })
-        val spinner = view.view.descendants().filterIsInstance<Spinner>()
-            .single { it.contentDescription == context.getString(HostR.string.host_settings_frame_rate) }
-        assertEquals(10, spinner.count)
-        assertEquals(context.getString(HostR.string.host_settings_fps, 15), spinner.getItemAtPosition(0))
-        assertEquals(context.getString(HostR.string.host_settings_fps, 60), spinner.getItemAtPosition(9))
-        assertTrue(view.view.descendants().none { it is SeekBar })
-        spinner.setSelection(6)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(45, commands.filterIsInstance<HostSettingsCommand.ChangePerformance>().single().value.targetVideoFrameRate)
-    }
-
-    @Test
-    fun unchangedRefreshDoesNotOverwriteThePendingFrameRateSelection() {
-        withSettings(state = { context ->
-            val initial = state(context)
-            initial.copy(draft = initial.draft.copy(performance = initial.draft.performance.copy(targetVideoFrameRate = 60)))
-        }) { context, view, commands ->
-            val initial = state(context).let {
-                it.copy(draft = it.draft.copy(performance = it.draft.performance.copy(targetVideoFrameRate = 60)))
-            }
-            view.open("DISPLAY", "projection-quality")
-            shadowOf(Looper.getMainLooper()).idle()
-            commands.clear()
-            val spinner = view.view.descendants().filterIsInstance<Spinner>()
-                .single { it.contentDescription == context.getString(HostR.string.host_settings_frame_rate) }
-            // Robolectric dispatches synchronously; defer delivery to match Android's queued callback.
-            val listener = requireNotNull(spinner.onItemSelectedListener)
-            spinner.onItemSelectedListener = null
-            spinner.setSelection(6)
-            repeat(3) { view.render(initial) }
-            assertEquals(6, spinner.selectedItemPosition)
-            spinner.onItemSelectedListener = listener
-            listener.onItemSelected(spinner, null, spinner.selectedItemPosition, spinner.selectedItemId)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(45, commands.filterIsInstance<HostSettingsCommand.ChangePerformance>().single().value.targetVideoFrameRate)
         }
     }
 
@@ -409,88 +371,6 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
-    fun systemBackCommitsTheFocusedInsetAndClosesOnlyTheEditor() {
-        var changed: DisplayArea? = null
-        var closed = 0
-        withSettings(state = { state(it).copy(protocolUiState = protocolState(editor = HostSafeAreaEditorUiState(
-            size, DisplayArea(0, 0, 1920, 720), onChange = { area -> changed = area }, onClose = { closed++ },
-        ))) }) { context, view, commands ->
-            val left = view.view.descendants().filterIsInstance<EditText>()
-                .single { it.contentDescription == context.getString(HostR.string.host_settings_area_left) }
-            left.requestFocus()
-            left.setText("123")
-            view.navigateBack()
-            assertEquals(123, requireNotNull(changed).left)
-            assertEquals(1, closed)
-            assertFalse(commands.contains(HostSettingsCommand.Save))
-        }
-    }
-
-    @Test
-    fun fullScreenResetDoesNotReapplyAnOldFocusedInset() {
-        val changes = mutableListOf<DisplayArea>()
-        withSettings(state = { state(it).copy(protocolUiState = protocolState(editor = HostSafeAreaEditorUiState(
-            size, DisplayArea(100, 0, 1920, 720), onChange = changes::add,
-        ))) }) { context, view, _ ->
-            val left = view.view.descendants().filterIsInstance<EditText>()
-                .single { it.contentDescription == context.getString(HostR.string.host_settings_area_left) }
-            left.requestFocus()
-            left.setText("222")
-            view.view.descendants().filterIsInstance<Button>()
-                .single { it.text == context.getString(HostR.string.host_settings_area_full) }.performClick()
-            assertEquals(listOf(DisplayArea(0, 0, 1920, 720)), changes)
-            assertEquals("0", left.text.toString())
-        }
-    }
-
-    @Test
-    fun draggingAnEdgeAfterFocusingItsNumberDoesNotGetOverwrittenOnReturn() {
-        val changes = mutableListOf<DisplayArea>()
-        withSettings(state = { state(it).copy(protocolUiState = protocolState(editor = HostSafeAreaEditorUiState(
-            size, DisplayArea(0, 0, 1920, 720), onChange = changes::add,
-        ))) }) { context, view, _ ->
-            val root = org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(view.view, "getViewRootImpl")
-            org.robolectric.util.ReflectionHelpers.callInstanceMethod<Boolean>(
-                root, "ensureTouchMode",
-                org.robolectric.util.ReflectionHelpers.ClassParameter.from(java.lang.Boolean.TYPE, true),
-            )
-            val left = view.view.descendants().filterIsInstance<EditText>()
-                .single { it.contentDescription == context.getString(HostR.string.host_settings_area_left) }
-            assertTrue(left.isInTouchMode)
-            assertTrue(left.requestFocus())
-            val canvas = view.view.descendants().filterIsInstance<HostSafeAreaEditorView>().single()
-            canvas.dragLeftTo(100f)
-            view.navigateBack()
-            assertEquals(100, requireNotNull(changes.lastOrNull()).left)
-            assertEquals(1, changes.size)
-            assertEquals("100", left.text.toString())
-        }
-    }
-
-    @Test
-    fun draggingOneEdgePreservesAPendingNumberForAnotherEdge() {
-        val changes = mutableListOf<DisplayArea>()
-        withSettings(state = { state(it).copy(protocolUiState = protocolState(editor = HostSafeAreaEditorUiState(
-            size, DisplayArea(0, 0, 1920, 720), onChange = changes::add,
-        ))) }) { context, view, _ ->
-            val top = view.view.descendants().filterIsInstance<EditText>()
-                .single { it.contentDescription == context.getString(HostR.string.host_settings_area_top) }
-            top.requestFocus()
-            top.setText("50")
-            view.view.descendants().filterIsInstance<HostSafeAreaEditorView>().single().dragLeftTo(100f)
-            view.navigateBack()
-            assertEquals(DisplayArea(100, 50, 1920, 720), changes.last())
-        }
-    }
-
-    private fun HostSafeAreaEditorView.dragLeftTo(x: Float) {
-        for ((action, position) in listOf(MotionEvent.ACTION_DOWN to 0f, MotionEvent.ACTION_MOVE to x, MotionEvent.ACTION_UP to x)) {
-            val event = MotionEvent.obtain(0, 0, action, position, height / 2f, 0)
-            try { onTouchEvent(event) } finally { event.recycle() }
-        }
-    }
-
-    @Test
     fun groupSummariesAndSteeringActionsRemainVisibleAtBothE01Densities() {
         for (density in listOf(160, 240)) withSettings(densityDpi = density) { _, view, _ ->
             view.open("DRIVING", "steering-wheel")
@@ -518,8 +398,8 @@ class GeekPlaySettingsDesignTest {
         assertEquals(context.getString(HostR.string.host_settings_scope_shared), view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
         view.open("DRIVING", "hud")
         assertEquals(context.getString(HostR.string.host_settings_scope_vehicle), view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
-        view.open("DISPLAY", "projection-quality")
-        assertEquals(context.getString(HostR.string.host_settings_scope_shared_display, "CarPlay"), view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
+        view.open("DISPLAY", "display-carplay")
+        assertEquals("CarPlay", view.view.findViewById<TextView>(HostR.id.host_settings_scope).text)
     }
 
     @Test
@@ -568,31 +448,11 @@ class GeekPlaySettingsDesignTest {
     }
 
     @Test
-    fun projectionAreaControlsStayInsideMediumWidthWindows() {
-        for (width in listOf(720, 800, 900)) {
-            withSettings(state = { state(it).copy(protocolUiState = protocolState(editor = HostSafeAreaEditorUiState(
-                size, DisplayArea(0, 0, 1920, 720),
-            ))) }) { _, view, _ ->
-                val window = DisplaySize(width, 480)
-                view.view.layoutAt(window)
-                shadowOf(Looper.getMainLooper()).idle()
-                view.view.layoutAt(window)
-                view.view.descendants().filter { it is EditText || it is Button }.forEach { control ->
-                    val bounds = android.graphics.Rect()
-                    control.getDrawingRect(bounds)
-                    (view.view as ViewGroup).offsetDescendantRectToMyCoords(control, bounds)
-                    assertTrue("width=$width control outside window: $bounds", bounds.left >= 0 && bounds.right <= width)
-                }
-            }
-        }
-    }
-
-    @Test
     fun wrappedSegmentedButtonsStayInsideTheirImmediateContainer() {
         for (density in listOf(160, 240)) withSettings(densityDpi = density) { _, view, _ ->
             for ((category, group) in listOf(
                 "DISPLAY" to "appearance",
-                "DISPLAY" to "display-layout",
+                "DISPLAY" to "display-carplay",
                 "CONNECTION" to "protocol-carplay",
                 "CONNECTION" to "protocol-carlife",
                 "SOUND" to "audio-output",
@@ -626,14 +486,14 @@ class GeekPlaySettingsDesignTest {
     @Test
     fun commonLocationCopySurvivesTheMergedProtocolResources() = withSettings { context, view, _ ->
         view.open("DRIVING", "location")
+        val detail = view.view.findViewById<View>(HostR.id.host_settings_detail_pane)
         assertEquals("报告车机位置", context.getString(HostR.string.host_settings_location_reporting))
-        assertTrue(view.view.texts().contains("报告车机位置"))
-        assertFalse(view.view.texts().any { it.contains("CarPlay") })
+        assertTrue(detail.texts().contains("报告车机位置"))
+        assertFalse(detail.texts().any { it.contains("CarPlay") })
     }
 
-    private fun protocolState(hostAudio: Boolean = true, editor: HostSafeAreaEditorUiState? = null) = CarPlayProtocolSettingsUiState(
-        displayPreview = "Waiting for connection", safeAreaSummary = "Full canvas", assetsEditable = true, artwork = null,
-        safeAreaEditor = editor,
+    private fun protocolState(hostAudio: Boolean = true) = CarPlayProtocolSettingsUiState(
+        assetsEditable = true, artwork = null,
         advancedAudioMappingSupported = false, softwareHevcDecoderSupported = false, usesHostAudioOutput = hostAudio,
     )
 
@@ -647,7 +507,7 @@ class GeekPlaySettingsDesignTest {
         return HostSettingsUiState(
             productIdentity = ProductIdentity("GeekPlay", "geekplay"), draft = testProductSettings(host = HostSettings(appearance = HostAppearance.DARK)),
             protocolSettings = ProtocolSettingsSnapshot.EMPTY
-                .with(CarPlaySettings.KEY, CarPlaySettings(manufacturer = "GeekPlay", model = "GeekPlay", oemLabel = "GEELY"))
+                .with(CarPlaySettings.KEY, CarPlaySettings(oemLabel = "GEELY"))
                 .with(CarLifeSettings.KEY, CarLifeSettings()),
             protocolSettingsContributions = HostProtocolSettingsContributionCatalog(
                 listOf(

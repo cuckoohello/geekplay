@@ -139,7 +139,7 @@ class HostSettingsDraftControllerTest {
                 maintenance = immediateCommands::add,
             ),
         )
-        val performance = state.draft.performance.copy(targetVideoFrameRate = 45)
+        val performance = state.draft.performance.copy(mainMediaAudioBufferDurationMs = 500)
 
         immediate.changePerformance(performance)
 

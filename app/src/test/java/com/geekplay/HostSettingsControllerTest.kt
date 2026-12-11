@@ -21,8 +21,8 @@ class HostSettingsControllerTest {
     @Test
     fun onlyVerifiedH264FallbackPersistsTheCodecWithoutChangingSharedSettings() {
         val base = testProductSettings()
-        val product = base.copy(performance = base.performance.copy(targetVideoFrameRate = 45))
-        val carPlay = CarPlaySettings(hevcEnabled = true)
+        val product = base
+        val carPlay = CarPlaySettings(hevcEnabled = true, targetVideoFrameRate = 45)
         val protocol = ProtocolSettingsSnapshot.EMPTY.with(CarPlaySettings.KEY, carPlay)
         val persistence = FakePersistence(SettingsDocument(product, protocol))
         val controller = HostSettingsController(persistence)

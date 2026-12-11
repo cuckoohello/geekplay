@@ -2,6 +2,7 @@ package com.geekplay
 
 import com.geekplay.airplay.AirPlayDisplaySettings
 import com.geekplay.configuration.ProjectionPerformanceSettings
+import com.geekplay.configuration.VideoFrameRate
 import com.geekplay.media.MainMediaAudioBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -28,22 +29,22 @@ class ProjectionPerformanceSettingsContractTest {
     }
 
     @Test
-    fun sharedFrameRateRangeMatchesTheAirPlayDisplayRuntime() {
+    fun frameRateRangeMatchesTheAirPlayDisplayRuntime() {
         assertEquals(
             AirPlayDisplaySettings.MIN_FPS,
-            ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE,
+            VideoFrameRate.MIN,
         )
         assertEquals(
             AirPlayDisplaySettings.MAX_FPS,
-            ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE,
+            VideoFrameRate.MAX,
         )
         assertEquals(
             AirPlayDisplaySettings.FPS_STEP,
-            ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP,
+            VideoFrameRate.STEP,
         )
         assertEquals(
             AirPlayDisplaySettings.DEFAULT_FPS,
-            ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE,
+            VideoFrameRate.DEFAULT,
         )
     }
 }

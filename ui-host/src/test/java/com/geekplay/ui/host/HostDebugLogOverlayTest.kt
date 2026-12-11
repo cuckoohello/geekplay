@@ -49,7 +49,6 @@ class HostDebugLogOverlayTest {
     ) {}
     private val state = HostUiState(
         settingsOpen = false,
-        safeAreaEditorOpen = false,
         debugLogsEnabled = true,
         projection = testProjectionSettings(),
     )

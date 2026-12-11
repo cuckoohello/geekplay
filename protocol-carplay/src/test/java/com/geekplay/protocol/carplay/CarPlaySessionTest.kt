@@ -575,7 +575,7 @@ class CarPlaySessionTest {
         val session = DefaultCarPlaySession(
             initialRequest = testRequest("initial"),
             createRuntime = { request ->
-                createdModels += request.settings.model
+                createdModels += request.settings.oemLabel
                 runtimes.removeFirst()
             },
             recoveryScheduler = scheduler,
@@ -767,7 +767,7 @@ class CarPlaySessionTest {
         CarPlayLaunchRequest(
             productIdentity =
                 com.geekplay.configuration.ProductIdentity("Test Product", "test-product"),
-            settings = CarPlaySettings(model = model),
+            settings = CarPlaySettings(oemLabel = model),
             capabilities = CarPlayPlatformCapabilities(
                 apiLevel = 21,
                 microphoneAvailable = false,
@@ -777,7 +777,6 @@ class CarPlaySessionTest {
                 displaySize = DisplaySize(1_280, 720),
                 maximumWidthPixels = 1_280,
                 maximumHeightPixels = 720,
-                safeArea = null,
                 icon = AirPlayIcon(1, 1, byteArrayOf(1)),
             ),
         )

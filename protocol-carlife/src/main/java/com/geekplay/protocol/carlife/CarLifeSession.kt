@@ -18,7 +18,6 @@ import com.geekplay.media.MainMediaAudioBuffer
 import com.geekplay.media.TouchDispatchMetrics
 import com.geekplay.network.WirelessBluetoothHandoffResult
 import com.geekplay.configuration.HostAppearance
-import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.projection.ConnectionMethodKey
 import com.geekplay.transport.BlockingDuplexByteStream
 import com.geekplay.vehicle.DisplaySize
@@ -149,7 +148,8 @@ data class CarLifeLaunchRequest(
     val audioOutputs: com.geekplay.vehicle.audio.AudioOutputSettings = com.geekplay.vehicle.audio.AudioOutputSettings(),
     val carBluetoothAudioEnabled: Boolean = false,
     val mainMediaAudioBufferDurationMs: Int = MainMediaAudioBuffer.DEFAULT_DURATION_MS,
-    val targetVideoFrameRate: Int = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE,
+    val targetVideoFrameRate: Int = com.geekplay.configuration.VideoFrameRate.DEFAULT,
+    val videoScaleTenths: Int = com.geekplay.protocol.carlife.settings.CarLifeSettings.DEFAULT_VIDEO_SCALE_TENTHS,
     val locationReportingEnabled: Boolean = false,
     val locationSource: VehicleLocationSource? = null,
     val appearance: HostAppearance = HostAppearance.AUTO,
@@ -281,7 +281,7 @@ private fun watchCarLifeUsbDevice(context: Context, deviceName: String, onDetach
 
 internal object CarLifeHandshakeConfigCompiler {
     fun compile(request: CarLifeLaunchRequest): CarLifeHandshakeConfig {
-        val videoSize = fitVideoSize(request.displaySize)
+        val videoSize = CarLifeVideoSize.requested(request.displaySize, request.videoScaleTenths)
         val supportedAbis = Build.SUPPORTED_ABIS.orEmpty()
         return CarLifeHandshakeConfig(
             deviceInfo = CarLifeDeviceInfo(
@@ -351,19 +351,6 @@ internal object CarLifeHandshakeConfigCompiler {
         )
     }
 
-    private fun fitVideoSize(displaySize: DisplaySize): DisplaySize {
-        val scale = min(
-            1.0,
-            min(
-                MAX_VIDEO_WIDTH.toDouble() / displaySize.widthPixels,
-                MAX_VIDEO_HEIGHT.toDouble() / displaySize.heightPixels,
-            ),
-        )
-        val width = ((displaySize.widthPixels * scale).toInt() and -2).coerceAtLeast(2)
-        val height = ((displaySize.heightPixels * scale).toInt() and -2).coerceAtLeast(2)
-        return DisplaySize(width, height)
-    }
-
     private const val CARLIFE_SDK_VERSION_NAME = "4.0.0"
     private const val CONNECT_TYPE_USB = 2
     private const val CONNECT_TYPE_WIFI_HOTSPOT = 5
@@ -371,8 +358,6 @@ internal object CarLifeHandshakeConfigCompiler {
     private const val AUDIO_TRANSMISSION_PROJECTION = 0
     private const val AUDIO_TRANSMISSION_BLUETOOTH = 1
     private const val VEHICLE_INFO_SUPPORTED = 1
-    private const val MAX_VIDEO_WIDTH = 1920
-    private const val MAX_VIDEO_HEIGHT = 1080
 }
 
 internal interface CarLifeSessionMedia : Closeable {

@@ -424,7 +424,6 @@ class HostConnectingStageTest {
     ): HostUiState =
         HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(
                 selectedMethodByProtocol = mapOf(

@@ -34,8 +34,6 @@ import com.geekplay.protocol.carplay.CarPlayLaunchRequest
 import com.geekplay.protocol.carplay.CarPlayStartupVideo
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.airplay.AirPlayDisplaySettings
-import com.geekplay.airplay.CarPlayDisplayScale
-import com.geekplay.airplay.AirPlayDisplayConfig
 import com.geekplay.configuration.HostAppearance
 import com.geekplay.configuration.HostSettings
 import com.geekplay.configuration.ProductSettings
@@ -66,7 +64,6 @@ import com.geekplay.ui.host.HostUiState
 import com.geekplay.ui.host.HostVideoOutput
 import com.geekplay.ui.host.HostVideoSurfaceListener
 import com.geekplay.ui.host.hostSettingsActionButton
-import com.geekplay.vehicle.DisplayArea
 import com.geekplay.vehicle.DisplaySize
 import com.geekplay.vehicle.input.VehicleInputCommand
 import java.util.concurrent.ExecutorService
@@ -83,6 +80,7 @@ internal class CarPlayProtocolCoordinator(
     private val activity: ProjectionHostActivity,
 ) : ContextWrapper(activity), HostProtocolCoordinator {
     override val usesHostAudioOutput: Boolean get() = !carPlaySettings.carBluetoothAudioEnabled
+    override val targetVideoFrameRate: Int get() = carPlaySettings.targetVideoFrameRate
     override val projectionScreenActive: Boolean get() = sessionController.screenStreamActive
 
     override val protocolId: ProtocolId = CARPLAY_PROTOCOL_ID
@@ -105,18 +103,7 @@ internal class CarPlayProtocolCoordinator(
         get() = activity.hostStore.projectionApplication
     private val presentationMountController
         get() = activity.hostStore.presentationMountController
-    private val settingsAssets = CarPlaySettingsAssets(
-        context = activity,
-        loadArea = { size -> settingsController.currentProtocol.require(CarPlaySettings.KEY).safeAreas[size] },
-        updateArea = { size, area ->
-            settingsController.editProtocol { snapshot ->
-                val settings = snapshot.require(CarPlaySettings.KEY)
-                snapshot.with(CarPlaySettings.KEY, settings.copy(
-                    safeAreas = if (area == null) settings.safeAreas - size else settings.safeAreas + (size to area),
-                ))
-            }
-        },
-    )
+    private val settingsAssets = CarPlaySettingsAssets(activity)
     private val hotspotPresenter = CarPlayHotspotPresenter(this)
     private val statusPresenter = CarPlayStatusPresenter(this) { wirelessEnabled() }
     private val connectionPresenter = CarPlayConnectionPresenter(::renderHostUi)
@@ -183,17 +170,9 @@ internal class CarPlayProtocolCoordinator(
         get() = hostSettings.hideTopBar
     private val hideBottomBar: Boolean
         get() = hostSettings.hideBottomBar
-    private val fps: Int
-        get() = performanceSettings.targetVideoFrameRate
     private val displayScaleTenths: Int
         get() = carPlaySettings.displayScaleTenths
 
-    private val manufacturer: String
-        get() = carPlaySettings.manufacturer
-    private val model: String
-        get() = carPlaySettings.model
-    private val widthPhysicalMm: Int
-        get() = carPlaySettings.widthPhysicalMm
     private val locationReportingEnabled: Boolean
         get() = productSettings.location.reportingEnabled
     private val menuOpen: Boolean
@@ -423,7 +402,6 @@ internal class CarPlayProtocolCoordinator(
                     if (menuOpen) {
                         when {
                             hostUi?.navigateSettingsBack() == true -> Unit
-                            settingsAssets.editorActive -> closeSafeAreaEditor()
                             else -> cancelSettingsEdits()
                         }
                     } else {
@@ -661,20 +639,10 @@ internal class CarPlayProtocolCoordinator(
     }
 
     private fun buildSettingsUiState(): HostSettingsUiState {
-        val editorState = settingsAssets.editorState(
-            useDraft = menuOpen,
-            onChange = ::changeSafeAreaEditor,
-            onSave = ::saveSafeAreaEditor,
-            onCancel = ::closeSafeAreaEditor,
-            onClose = ::closeSafeAreaEditor,
-        )
         return activity.hostStore.buildSettingsUiState(
             protocolUiState = CarPlayProtocolSettingsUiState(
-                displayPreview = displayPreviewText(),
-                safeAreaSummary = safeAreaSummary(),
                 assetsEditable = true,
                 artwork = settingsAssets.artwork(useDraft = menuOpen),
-                safeAreaEditor = editorState,
                 advancedAudioMappingSupported = advancedAudioChannelMappingSupported,
                 softwareHevcDecoderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
                 usesHostAudioOutput = usesHostAudioOutput,
@@ -714,22 +682,6 @@ internal class CarPlayProtocolCoordinator(
                 repair = repairProgressUiState(),
             ),
         )
-    }
-
-    private fun displayPreviewText(): String {
-        if (!sessionController.hasConnection) return getString(R.string.carplay_settings_preview_connection_waiting)
-        val native = displayController.activeSize ?: currentActivitySize()
-        if (native == null) return getString(R.string.carplay_settings_preview_connection_waiting)
-        val requested = CarPlayDisplayScale.apply(
-                AirPlayDisplayConfig(
-                    widthPixels = native.widthPixels,
-                    heightPixels = native.heightPixels,
-                    widthPhysicalMm = widthPhysicalMm,
-                    fps = fps,
-                ),
-                displayScaleTenths,
-            )
-        return getString(R.string.carplay_settings_preview_requested_canvas, requested.widthPixels, requested.heightPixels)
     }
 
     private fun onSettingsCommand(command: HostSettingsCommand) {
@@ -925,8 +877,6 @@ internal class CarPlayProtocolCoordinator(
                 persistSettingsAssetsDraft()
                 renderSettingsUi()
             }
-            CarPlayHostCommand.OpenSafeAreaEditor -> openSafeAreaEditor()
-            CarPlayHostCommand.ResetSafeArea -> resetSafeAreaForCurrentSize()
             else -> hostLogger.append(
                 "Ignored unknown CarPlay host command ${command::class.java.name}",
             )
@@ -1055,105 +1005,12 @@ internal class CarPlayProtocolCoordinator(
         return if (displayControllerDelegate.isInitialized()) displayController.activeSize else null
     }
 
-    private fun safeAreaSummary(): String {
-        val size = currentActivitySize()
-            ?: return getString(R.string.carplay_settings_safe_area_waiting)
-        val mapping = selectedSafeArea(size)
-        return if (mapping == null) {
-            getString(
-                R.string.carplay_settings_safe_area_full,
-                size.widthPixels,
-                size.heightPixels,
-            )
-        } else {
-            getString(
-                R.string.carplay_settings_safe_area_custom,
-                mapping.widthPixels,
-                mapping.heightPixels,
-                mapping.left,
-                mapping.top,
-                size.widthPixels,
-                size.heightPixels,
-            )
-        }
-    }
-
-    private fun selectedSafeArea(size: DisplaySize): DisplayArea? =
-        settingsAssets.selectedSafeArea(size, useDraft = menuOpen)
-
-    private fun openSafeAreaEditor() {
-        val size = currentActivitySize()
-        if (size == null) {
-            hostLogger.append("Safe area editor is unavailable before display layout")
-            return
-        }
-        settingsAssets.openEditor(size)
-        // Keep the current activity size; changing system bars here would remap the safe area.
-        renderHostUi()
-        renderSettingsUi()
-        hostLogger.append(
-            "Safe area editor opened for ${size.widthPixels}x${size.heightPixels}; " +
-                "drag the four boundaries",
-        )
-    }
-
-    private fun closeSafeAreaEditor() {
-        if (!settingsAssets.closeEditor()) return
-        renderHostUi()
-        renderSettingsUi()
-        hostLogger.append("Safe area editor closed")
-    }
-
-    private fun saveSafeAreaEditor(area: DisplayArea) {
-        if (buildConnectionUiState().disconnectEnabled) return
-        val size = settingsAssets.saveEditorArea(area) ?: return
-        persistSettingsAssetsDraft()
-        hostLogger.append(
-            "Safe area draft updated for ${size.widthPixels}x${size.heightPixels}: " +
-                "${area.widthPixels}x${area.heightPixels} at (${area.left}, ${area.top})",
-        )
-        closeSafeAreaEditor()
-    }
-
-    private fun changeSafeAreaEditor(area: DisplayArea) {
-        if (buildConnectionUiState().disconnectEnabled) return
-        val size = settingsAssets.changeEditorArea(area) ?: return
-        persistSettingsAssetsDraft()
-        renderSettingsUi()
-        hostLogger.append(
-            "Safe area draft updated for ${size.widthPixels}x${size.heightPixels}: " +
-                "${area.widthPixels}x${area.heightPixels} at (${area.left}, ${area.top})",
-        )
-    }
-
-    private fun resetSafeAreaForCurrentSize() {
-        if (buildConnectionUiState().disconnectEnabled) return
-        val size = currentActivitySize()
-        if (size == null) {
-            hostLogger.append("Safe area reset is unavailable before display layout")
-            return
-        }
-        settingsAssets.changeSafeArea(size, null)
-        persistSettingsAssetsDraft()
-        renderSettingsUi()
-        hostLogger.append(
-            "Safe area reset to full screen for " +
-                "${size.widthPixels}x${size.heightPixels}",
-        )
-    }
-
     private fun refreshDisplaySizeAfterLayout() {
         hostUi?.videoView?.post {
             val view = hostUi?.videoView ?: return@post
             scheduleDisplaySize(view.width, view.height)
         }
     }
-
-    private fun normalizedManufacturer(): String =
-        manufacturer.trim().ifBlank { CarPlaySettings.DEFAULT_MANUFACTURER }
-
-    private fun normalizedModel(): String =
-        model.trim().ifBlank { CarPlaySettings.DEFAULT_MODEL }
 
     private fun adoptBackgroundSession(): Boolean {
         if (sessionController.hasConnection) return true
@@ -1440,9 +1297,7 @@ internal class CarPlayProtocolCoordinator(
             return
         }
         activity.hostStore.beginSettingsEdit()
-        settingsAssets.begin(
-            displaySize = currentActivitySize(),
-        )
+        settingsAssets.begin()
         presentationMountController.sendPointerFrame(HostPointerFrame.cancel())
         renderHostUi()
         activity.hostStore.applySystemBars()
@@ -1677,7 +1532,6 @@ internal class CarPlayProtocolCoordinator(
         activity.hostStore.renderHostUi {
             HostUiState(
                 settingsOpen = menuOpen,
-                safeAreaEditorOpen = settingsAssets.editorActive,
                 debugLogsEnabled = debugLogsEnabled,
                 projection = connectionStart.projectionForDisplay(projectionSettings),
                 connection = buildConnectionUiState(),
@@ -1760,13 +1614,16 @@ internal class CarPlayProtocolCoordinator(
         activity.hostStore.setConnectionStatusOpen(false)
         renderHostUi()
         val refresh = activity.windowManager.defaultDisplay.refreshRate
-        smoothness.start(kotlin.math.round(refresh).toInt())
+        smoothness.start(kotlin.math.round(refresh).toInt(), displayScaleTenths)
     }
 
     private fun reconcileVideoTrial(mode: SmoothnessMode?, trial: com.geekplay.protocol.carplay.CarPlayVideoTrial? = null): Boolean {
         val base = smoothnessBase ?: return false
         val request = if (mode == null) base else base.copy(
-            settings = base.settings.copy(hevcEnabled = mode.codec == VideoCodec.H265),
+            settings = base.settings.copy(
+                hevcEnabled = mode.codec == VideoCodec.H265,
+                displayScaleTenths = mode.scaleTenths,
+            ),
             targetVideoFrameRate = mode.fps,
             videoTrial = trial,
         )
@@ -1816,8 +1673,15 @@ internal class CarPlayProtocolCoordinator(
         val best = smoothnessResult ?: return
         try {
             settingsController.applySetup(
-                { it.copy(performance = it.performance.copy(targetVideoFrameRate = best.fps)) },
-                { it.with(CarPlaySettings.KEY, it.require(CarPlaySettings.KEY).copy(hevcEnabled = best.codec == VideoCodec.H265)) },
+                { it },
+                { it.with(
+                    CarPlaySettings.KEY,
+                    it.require(CarPlaySettings.KEY).copy(
+                        hevcEnabled = best.codec == VideoCodec.H265,
+                        displayScaleTenths = best.scaleTenths,
+                        targetVideoFrameRate = best.fps,
+                    ),
+                ) },
             )
         } catch (error: Exception) {
             Log.w(TAG, "Could not save video test configuration", error)
@@ -1840,7 +1704,8 @@ internal class CarPlayProtocolCoordinator(
             result != null -> R.string.video_trial_result
             smoothness.stage == CarPlaySmoothnessTest.Stage.RECONNECTING -> R.string.video_trial_reconnecting
             else -> R.string.video_trial_measuring
-        }, if (mode.codec == VideoCodec.H265) "H.265" else "H.264", mode.fps)
+        }, if (mode.codec == VideoCodec.H265) "H.265" else "H.264", mode.fps,
+            com.geekplay.ui.host.VideoResolutionLabels.option(activity, mode.scaleTenths))
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

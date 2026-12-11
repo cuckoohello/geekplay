@@ -11,7 +11,6 @@ class HostSystemBarsTest {
     fun connectionProgressAndNonProjectionPagesKeepBothSystemBars() {
         val connected = HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(),
             connection = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED),
@@ -22,7 +21,6 @@ class HostSystemBarsTest {
             connected.copy(connection = HostConnectionUiState(phase = HostConnectionPhase.STOPPING)),
             connected.copy(connectionStatusOpen = true),
             connected.copy(settingsOpen = true),
-            connected.copy(safeAreaEditorOpen = true),
         ).forEach { page ->
             assertEquals(HostSystemBarsVisibility(false, false), resolveHostSystemBarsVisibility(
                 projectionVisible = page.showsProjection, configuredHideTopBar = true, configuredHideBottomBar = true,

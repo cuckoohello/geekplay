@@ -55,7 +55,7 @@ class HostMediaMetricsIntegrationTest {
                     activity.setContentView(it.root)
                 }
                 fun render(open: Boolean) = store.renderHostUi {
-                    HostUiState(open, false, false, product.projection)
+                    HostUiState(open, false, product.projection)
                 }
                 val first = mount()
                 render(false)

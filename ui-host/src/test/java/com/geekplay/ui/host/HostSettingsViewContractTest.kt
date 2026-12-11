@@ -237,7 +237,6 @@ class HostSettingsViewContractTest {
                     val home = GeekPlayWaitingUi(viewContext, onOpenSettings = {}, onConnectionCommand = {})
                     home.render(HostUiState(
                         settingsOpen = false,
-                        safeAreaEditorOpen = false,
                         debugLogsEnabled = false,
                         projection = settingsState.draft.projection,
                         connection = settingsState.connection,
@@ -295,7 +294,7 @@ class HostSettingsViewContractTest {
             context = context, productIdentity = productIdentity, settingsView = settings,
             callbacks = noOpCallbacks(), palette = geekPlayHostPalette(dark = true), videoOutput = HostVideoOutput.TEXTURE,
         )
-        shell.render(HostUiState(settingsOpen = true, safeAreaEditorOpen = false, debugLogsEnabled = false, projection = testProjectionSettings()))
+        shell.render(HostUiState(settingsOpen = true, debugLogsEnabled = false, projection = testProjectionSettings()))
         val chrome = settings.view.parent as View
         val insets = androidx.core.view.WindowInsetsCompat.Builder()
             .setInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars(), androidx.core.graphics.Insets.of(0, 50, 0, 80))
@@ -485,7 +484,6 @@ class HostSettingsViewContractTest {
         }
         val idle = HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(
                 selectedMethodByProtocol =
@@ -988,14 +986,7 @@ class HostSettingsViewContractTest {
             )
             assertNotNull(settingsView.view.findViewById<View>(R.id.host_settings_back))
             settingsView.render(
-                state().copy(
-                    protocolUiState = carPlayUiState(
-                        safeAreaEditor = HostSafeAreaEditorUiState(
-                            sourceSize = DisplaySize(1_920, 1_080),
-                            area = DisplayArea(100, 80, 1_800, 1_000),
-                        ),
-                    ),
-                ),
+                state().copy(protocolUiState = carPlayUiState()),
             )
             settingsView.view.layoutAt(profile.widthPixels, profile.heightPixels)
             assertEquals(
@@ -1022,160 +1013,6 @@ class HostSettingsViewContractTest {
 
         assertFalse(stateTypes.any(View::class.java::isAssignableFrom))
         assertFalse(commandFieldTypes.any(View::class.java::isAssignableFrom))
-    }
-
-    @Test
-    fun safeAreaEditorUsesTheWholeWindowWithControlsOverlaid() {
-        val (settingsView, _) = createSettingsView()
-        settingsView.render(state().copy(protocolUiState = carPlayUiState(
-            HostSafeAreaEditorUiState(DisplaySize(1920, 720), DisplayArea(0, 0, 1920, 720)),
-        )))
-        settingsView.view.layoutAt(1920, 720)
-        val editor = settingsView.view.descendants().filterIsInstance<HostSafeAreaEditorView>().single()
-        assertTrue(editor.parent is android.widget.FrameLayout)
-        assertEquals(0, editor.left)
-        assertEquals(0, editor.top)
-        assertEquals(settingsView.view.width, editor.width)
-        assertEquals(settingsView.view.height, editor.height)
-        settingsView.close()
-    }
-
-    @Test
-    fun safeAreaReturnClosesOnlyTheEditor() {
-        var closeCount = 0
-        val (settingsView, intents) = createSettingsView()
-        settingsView.render(
-            state().copy(
-                protocolUiState = carPlayUiState(
-                    safeAreaEditor = HostSafeAreaEditorUiState(
-                        sourceSize = DisplaySize(1_920, 1_080),
-                        area = DisplayArea(100, 80, 1_800, 1_000),
-                        onClose = { closeCount += 1 },
-                    ),
-                ),
-            ),
-        )
-        settingsView.view.layoutAt(320, 640)
-        val brand = settingsView.view.findViewById<ViewGroup>(R.id.host_settings_back)
-        val title = brand.descendants().filterIsInstance<TextView>().single()
-        assertEquals(context.getString(R.string.host_settings_safe_area), title.text.toString())
-        assertTrue(title.width > 0 && title.height > 0)
-        assertTrue(brand.width >= context.dp(44) && brand.height >= context.dp(44))
-        assertFalse(settingsView.view.descendants().any { it is ImageButton })
-        assertTrue(settingsView.view.descendants().filterIsInstance<TextView>().any {
-            it.text == context.getString(R.string.host_settings_safe_area) && it.width > 0
-        })
-        assertTrue(brand.performClick())
-        assertEquals(1, closeCount)
-        assertTrue(intents.isEmpty())
-        settingsView.close()
-    }
-
-    @Test
-    fun geekPlaySafeAreaCommitsWhenTheDragEnds() {
-        var changedArea: DisplayArea? = null
-        var saveCount = 0
-        var cancelCount = 0
-        val (settingsView, intents) = createSettingsView()
-        settingsView.render(
-            state().copy(
-                protocolUiState = carPlayUiState(
-                    safeAreaEditor = HostSafeAreaEditorUiState(
-                        sourceSize = DisplaySize(1_000, 600),
-                        area = DisplayArea(100, 60, 900, 540),
-                        onChange = { changedArea = it },
-                        onSave = { saveCount += 1 },
-                        onCancel = { cancelCount += 1 },
-                    ),
-                ),
-            ),
-        )
-        settingsView.view.layoutAt(1_000, 600)
-        val editor = settingsView.view.descendants()
-            .filterIsInstance<HostSafeAreaEditorView>()
-            .single()
-        assertTrue(editor.width > 0)
-        assertTrue(editor.height > 0)
-        editor.setArea(
-            DisplayArea(100, 60, 900, 540),
-            DisplaySize(1_000, 600),
-        )
-        val startX = editor.width * 0.1f
-        val movedX = editor.width * 0.15f
-        val centerY = editor.height * 0.5f
-
-        editor.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, startX, centerY, 0))
-        editor.onTouchEvent(MotionEvent.obtain(0, 1, MotionEvent.ACTION_MOVE, movedX, centerY, 0))
-        editor.onTouchEvent(MotionEvent.obtain(0, 2, MotionEvent.ACTION_UP, movedX, centerY, 0))
-
-        assertTrue(requireNotNull(changedArea).left > 100)
-        assertEquals(0, saveCount)
-        assertEquals(0, cancelCount)
-        assertTrue(intents.none { it is HostProtocolCommand })
-        settingsView.close()
-    }
-
-    @Test
-    fun safeAreaDraftRefreshKeepsTheEditorInstance() {
-        lateinit var settingsView: HostSettingsView
-        val sourceSize = DisplaySize(1_000, 600)
-        val initialArea = DisplayArea(100, 60, 900, 540)
-        fun editorState(area: DisplayArea): HostSafeAreaEditorUiState =
-            HostSafeAreaEditorUiState(
-                sourceSize = sourceSize,
-                area = area,
-                onChange = { changed ->
-                    settingsView.render(
-                        state().copy(
-                            protocolUiState = carPlayUiState(
-                                safeAreaEditor = editorState(changed),
-                            ),
-                        ),
-                    )
-                },
-            )
-
-        settingsView = createSettingsView().first
-        settingsView.render(
-            state().copy(
-                protocolUiState = carPlayUiState(
-                    safeAreaEditor = editorState(initialArea),
-                ),
-            ),
-        )
-        settingsView.view.layoutAt(1_000, 600)
-        val editor = settingsView.view.descendants()
-            .filterIsInstance<HostSafeAreaEditorView>()
-            .single()
-        editor.setArea(initialArea, sourceSize)
-        val boundsBefore = Rect(editor.left, editor.top, editor.right, editor.bottom)
-        val startX = editor.width * 0.1f
-        val movedX = editor.width * 0.15f
-        val centerY = editor.height * 0.5f
-
-        editor.onTouchEvent(
-            MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, startX, centerY, 0),
-        )
-        editor.onTouchEvent(
-            MotionEvent.obtain(0, 1, MotionEvent.ACTION_MOVE, movedX, centerY, 0),
-        )
-        editor.onTouchEvent(
-            MotionEvent.obtain(0, 2, MotionEvent.ACTION_UP, movedX, centerY, 0),
-        )
-        settingsView.view.layoutAt(1_000, 600)
-
-        assertEquals(
-            editor,
-            settingsView.view.descendants()
-                .filterIsInstance<HostSafeAreaEditorView>()
-                .single(),
-        )
-        assertEquals(
-            boundsBefore,
-            Rect(editor.left, editor.top, editor.right, editor.bottom),
-        )
-        assertTrue(requireNotNull(editor.currentAreaForSource()).left > initialArea.left)
-        settingsView.close()
     }
 
     @Test
@@ -1338,37 +1175,6 @@ class HostSettingsViewContractTest {
     }
 
     @Test
-    fun carLifeDisplayShowsSharedPerformanceWithoutCarPlayOnlyControls() {
-        val initial = state().copy(
-            draft = testProductSettings(
-                projection = testProjectionSettings(
-                    selectedProtocol = ProtocolId("carlife"),
-                    selectedMethodByProtocol = mapOf(
-                        ProtocolId("carlife") to ConnectionMethodId("wifi-direct"),
-                    ),
-                ),
-            ),
-        )
-        val (settingsView, _) = createSettingsView(
-
-            initialState = initial,
-        )
-
-        settingsView.view.findTagged("DISPLAY").performClick()
-        val text = settingsView.view.visibleText()
-
-        assertTrue(text.contains(context.getString(R.string.host_settings_frame_rate)))
-        assertFalse(text.contains("Resolution scale"))
-        assertFalse(
-            text,
-            text.contains("CarPlay dock"),
-        )
-        assertFalse(text.contains("HEVC video"))
-        assertFalse(text.contains(context.getString(R.string.host_settings_safe_area)))
-        settingsView.close()
-    }
-
-    @Test
     fun directVideoKeepsCanvasAndTouchBoundsAlignedAcrossRotation() {
         val shell = GeekPlayHostUi.createShell(
 
@@ -1436,7 +1242,6 @@ class HostSettingsViewContractTest {
         val mount = com.geekplay.ui.geekplay.GeekPlayUiMountController(context)
         val uiState = HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = true,
             projection = testProjectionSettings(),
             connection = HostConnectionUiState(capabilities = allConnectionCapabilities()),
@@ -1475,7 +1280,6 @@ class HostSettingsViewContractTest {
         first.render(
             HostUiState(
                 settingsOpen = true,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                                 connection = (HostConnectionUiState(
@@ -1756,7 +1560,7 @@ class HostSettingsViewContractTest {
         val video = shell.videoView
         val surface = (video as ViewGroup).getChildAt(0)
         val home = HostUiState(
-            settingsOpen = false, safeAreaEditorOpen = false, debugLogsEnabled = false,
+            settingsOpen = false, debugLogsEnabled = false,
             projection = testProjectionSettings(),
             connection = HostConnectionUiState(capabilities = allConnectionCapabilities()),
         )
@@ -1866,7 +1670,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -1925,7 +1728,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2012,7 +1814,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2112,7 +1913,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = ProjectionSettings(
                     selectedProtocol = protocol,
@@ -2170,7 +1970,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2226,7 +2025,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2295,7 +2093,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2353,7 +2150,6 @@ class HostSettingsViewContractTest {
             val candidate = HostWirelessProjectionCandidate("phone", "Driver phone", "Paired", method)
             val ready = HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(selectedProtocol = protocol),
                 connection = HostConnectionUiState(
@@ -2434,7 +2230,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2497,7 +2292,6 @@ class HostSettingsViewContractTest {
                     capabilities = allConnectionCapabilities(),
                 ),
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
             ),
@@ -2538,7 +2332,6 @@ class HostSettingsViewContractTest {
         shell.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2585,7 +2378,6 @@ class HostSettingsViewContractTest {
         shell.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2623,7 +2415,6 @@ class HostSettingsViewContractTest {
         shell.render(
             HostUiState(
                 settingsOpen = true,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 mediaMuted = true,
@@ -2651,7 +2442,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = projection,
                 connection = (HostConnectionUiState(
@@ -2711,7 +2501,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(
                     selectedProtocol = ProtocolId("carlife"),
@@ -2790,7 +2579,6 @@ class HostSettingsViewContractTest {
             )
         val initial = HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = projection,
             connection = HostConnectionUiState(
@@ -2857,7 +2645,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                 connection = HostConnectionUiState(
@@ -2924,7 +2711,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = projection,
                 connection = HostConnectionUiState(
@@ -3001,7 +2787,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = ProjectionSettings(
                     selectedProtocol = protocol,
@@ -3063,7 +2848,6 @@ class HostSettingsViewContractTest {
         waiting.render(
             HostUiState(
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                                     connection = (HostConnectionUiState(
@@ -3134,7 +2918,6 @@ class HostSettingsViewContractTest {
                     capabilities = allConnectionCapabilities(),
                 ),
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
             ),
@@ -3210,7 +2993,6 @@ class HostSettingsViewContractTest {
                     capabilities = allConnectionCapabilities(),
                 ),
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
             ),
@@ -3269,7 +3051,6 @@ class HostSettingsViewContractTest {
             HostUiState(
                 connection = HostConnectionUiState(status = "Waiting for Wi-Fi"),
                 settingsOpen = false,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = false,
                 projection = testProjectionSettings(),
                             ),
@@ -3434,13 +3215,9 @@ class HostSettingsViewContractTest {
         ),
     )
 
-    private fun carPlayUiState(
-        safeAreaEditor: HostSafeAreaEditorUiState? = null,
-    ): HostProtocolSettingsUiState =
+    private fun carPlayUiState(): HostProtocolSettingsUiState =
         object : HostProtocolSettingsUiState {
-            override val editor = safeAreaEditor
-            override val structureKey: Any =
-                listOf(safeAreaEditor?.sourceSize, "test-protocol-ui")
+            override val structureKey: Any = "test-protocol-ui"
         }
 
     private data class FutureProtocolSettings(

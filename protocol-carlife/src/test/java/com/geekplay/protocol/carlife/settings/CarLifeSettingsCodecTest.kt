@@ -39,4 +39,27 @@ class CarLifeSettingsCodecTest {
                 .value.carBluetoothAudioEnabled,
         )
     }
+
+    @Test
+    fun videoScaleRoundTripsAndSnapsLegacyValuesToTheNearestTier() {
+        val encoded = CarLifeSettingsCodec.encode(
+            CarLifeSettings(videoScaleTenths = 7),
+        )
+        assertEquals(8, encoded.getValue("video_scale_tenths"))
+
+        val decoded = CarLifeSettingsCodec.decode(encoded)
+        assertEquals(
+            8,
+            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleTenths,
+        )
+    }
+
+    @Test
+    fun missingVideoScaleDefaultsToNativeResolution() {
+        val decoded = CarLifeSettingsCodec.decode(emptyMap<String, Any>())
+        assertEquals(
+            CarLifeSettings.DEFAULT_VIDEO_SCALE_TENTHS,
+            (decoded as ProtocolSettingsDecodeResult.Current).value.videoScaleTenths,
+        )
+    }
 }

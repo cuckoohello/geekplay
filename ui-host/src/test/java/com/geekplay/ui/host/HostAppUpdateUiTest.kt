@@ -45,7 +45,7 @@ class HostAppUpdateUiTest {
             var updateOpens = 0
             val home = HostConnectionHomeUi(context, "GeekPlay", geekPlayHostPalette(false), {}, {}, {}, onOpenSoftwareUpdates = { updateOpens++ })
             try {
-                val idle = HostUiState(false, false, false, projection, HostConnectionUiState(capabilities = caps))
+                val idle = HostUiState(false, false, projection, HostConnectionUiState(capabilities = caps))
                 home.render(idle)
                 layout(home.view, width, height)
                 val stable = descendants(home.view).filter { view ->

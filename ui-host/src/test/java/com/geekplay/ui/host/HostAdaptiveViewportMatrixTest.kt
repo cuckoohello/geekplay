@@ -376,7 +376,6 @@ class HostAdaptiveViewportMatrixTest {
         val method = if (phase == HostConnectionPhase.IDLE) null else wireless
         return HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(),
             connection = HostConnectionUiState(

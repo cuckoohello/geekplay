@@ -41,7 +41,6 @@ enum class HostSettingsDynamicView {
     HOTSPOT_ERROR,
     STARTUP_AUTO_START,
     USAGE_STATISTICS,
-    TARGET_FRAME_RATE,
     HIDE_TOP_BAR,
     HIDE_BOTTOM_BAR,
     MAIN_AUDIO_BUFFER,
@@ -267,11 +266,6 @@ class HostSettingsPages(
                     }
                 }
             }.apply { if (connectionSelectionLocked()) disableSettingControls() },
-        )
-        addProtocolContribution(
-            section = HostProtocolSettingsSection.AUDIO_OUTPUT,
-            parent = parent,
-            protocol = choice.protocol,
         )
         if (choice.protocol in state().autoConnectDescriptions) {
             addAutoConnectDevices(parent, choice.protocol)
@@ -698,18 +692,6 @@ class HostSettingsPages(
         })
     }
 
-    fun addDriving(parent: LinearLayout) {
-        addGestures(parent)
-        addVehicleLighting(parent)
-        addSteeringWheelControls(parent)
-        addDrivingSide(parent)
-    }
-
-    /** Driving side group; owned by the active protocol because it is a negotiated contract. */
-    fun addDrivingSide(parent: LinearLayout) {
-        addProtocolContribution(HostProtocolSettingsSection.DRIVING, parent)
-    }
-
     /** Host-side gestures group. */
     fun addGestures(parent: LinearLayout) {
         parent.addBlock(
@@ -870,16 +852,6 @@ class HostSettingsPages(
         ) { checked ->
             onHostChanged(state().draft.host.copy(autoStartOnBoot = checked))
         }
-        bindSlider(
-            root,
-            HostSettingsDynamicView.TARGET_FRAME_RATE,
-            (
-                ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE..
-                    ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE
-                step ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP
-                ).toList(),
-            state().draft.performance.targetVideoFrameRate,
-        )
         bindToggle(
             root,
             HostSettingsDynamicView.HIDE_TOP_BAR,
@@ -1179,64 +1151,6 @@ class HostSettingsPages(
             kotlin.math.abs(longitude), if (longitude < 0) "W" else "E")
     }
 
-    fun addDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
-        addProjectionQuality(parent)
-        addFullscreen(parent)
-        addProtocolDisplay(parent, includeAdvancedCodec)
-        addSafeArea(parent)
-    }
-
-    internal fun addProtocolDisplay(parent: LinearLayout, includeAdvancedCodec: Boolean) {
-        addProtocolContribution(
-            HostProtocolSettingsSection.DISPLAY,
-            parent,
-            HostProtocolSettingsOptions(includeAdvancedCodec = includeAdvancedCodec),
-        )
-    }
-
-    internal fun addProtocolLayout(parent: LinearLayout) {
-        addProtocolContribution(HostProtocolSettingsSection.DISPLAY_LAYOUT, parent)
-    }
-
-    /** Host frame-rate group. */
-    fun addProjectionQuality(parent: LinearLayout) {
-        parent.addBlock(
-            controls.section(
-                title = context.getString(R.string.host_settings_display_geometry),
-                description = context.getString(
-                    R.string.host_settings_projection_performance_description,
-                ),
-            ) {
-                addView(
-                    controls.dropdown(
-                        label = context.getString(R.string.host_settings_frame_rate),
-                        options = (
-                            ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE..
-                                ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE
-                            step ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP
-                            ).map { it to context.getString(R.string.host_settings_fps, it) },
-                        selected = state().draft.performance.targetVideoFrameRate,
-                        description = context.getString(R.string.host_settings_next_connection),
-                    ) { value ->
-                        onPerformanceChanged(
-                            state().draft.performance.copy(
-                                targetVideoFrameRate = value,
-                            ),
-                        )
-                    }.apply {
-                        tag = HostSettingsDynamicView.TARGET_FRAME_RATE
-                        if (connectionSelectionLocked()) disableSettingControls()
-                    },
-                )
-            },
-        )
-    }
-
-    /** Protocol-owned safe-area group. */
-    fun addSafeArea(parent: LinearLayout) {
-        addProtocolContribution(HostProtocolSettingsSection.SAFE_AREA, parent)
-    }
-
     fun addFullscreen(parent: LinearLayout) {
         parent.addBlock(
             controls.section(context.getString(R.string.host_settings_fullscreen)) {
@@ -1481,10 +1395,6 @@ class HostSettingsPages(
         )
     }
 
-    fun addIdentity(parent: LinearLayout) {
-        addProtocolContribution(HostProtocolSettingsSection.IDENTITY, parent)
-    }
-
     fun addDiagnostics(parent: LinearLayout) {
         addHeadUnitStatus(parent)
         addLocalTools(parent)
@@ -1635,7 +1545,15 @@ class HostSettingsPages(
                 )
             },
         )
-        addProtocolContribution(HostProtocolSettingsSection.DIAGNOSTICS, parent)
+        connectionProtocolChoices().forEach { choice ->
+            if (state().draft.projection.isProtocolEnabled(choice.protocol)) {
+                addProtocolContribution(
+                    HostProtocolSettingsSection.DIAGNOSTICS,
+                    parent,
+                    choice.protocol,
+                )
+            }
+        }
     }
 
     fun addLanguage(parent: LinearLayout) {
@@ -1802,17 +1720,6 @@ class HostSettingsPages(
         }
     }
 
-    fun addAdvanced(parent: LinearLayout) {
-        addProtocolContribution(
-            HostProtocolSettingsSection.ADVANCED,
-            parent,
-            HostProtocolSettingsOptions(
-                includeAdvancedCodec = true,
-                includeAdvancedAudioMapping = true,
-            ),
-        )
-    }
-
     fun refreshProtocolDynamicContent(root: View) {
         root.findViewWithTag<Button>(HostSettingsDynamicView.MICROPHONE_TEST)?.apply {
             text = context.getString(if (state().microphone.running) R.string.host_settings_microphone_stop else R.string.host_settings_microphone_test)
@@ -1869,6 +1776,13 @@ class HostSettingsPages(
                     }
                 }
             }
+        items.filterIsInstance<HostProtocolSettingsItemModel.Dropdown>()
+            .filter { it.dynamicDescriptionId != null }
+            .forEach { dropdown ->
+                root.findViewWithTag<TextView>(
+                    HostProtocolDynamicView(dropdown.dynamicDescriptionId!!),
+                )?.text = dropdown.description
+            }
     }
 
     // ---- group presence and copy, used by the three-pane group list ----
@@ -1884,14 +1798,36 @@ class HostSettingsPages(
             }
         }
 
-    internal fun drivingSidePresent(): Boolean =
-        protocolSectionPresent(HostProtocolSettingsSection.DRIVING)
-
     internal fun protocolSectionPresent(section: HostProtocolSettingsSection): Boolean =
         protocolModel(section).groups.isNotEmpty()
 
-    internal fun protocolSectionTitle(section: HostProtocolSettingsSection): String? =
-        protocolModel(section).groups.firstOrNull()?.title
+    internal fun protocolEnabled(protocol: ProtocolId): Boolean =
+        state().draft.projection.isProtocolEnabled(protocol)
+
+    internal fun protocolDisplayName(protocol: ProtocolId): String? =
+        connectionProtocolChoices().firstOrNull { it.protocol == protocol }?.displayName
+
+    internal fun protocolSectionTitle(
+        protocol: ProtocolId,
+        section: HostProtocolSettingsSection,
+    ): String? = protocolModel(section, protocol).groups.firstOrNull()?.title
+
+    internal fun protocolSectionsPresent(
+        protocol: ProtocolId,
+        sections: List<HostProtocolSettingsSection>,
+    ): Boolean = sections.any { section ->
+        state().protocolSettingsContributions.find(protocol)?.supports(section) == true
+    }
+
+    internal fun addProtocolSections(
+        parent: LinearLayout,
+        protocol: ProtocolId,
+        sections: List<HostProtocolSettingsSection>,
+    ) {
+        sections.forEach { section ->
+            renderProtocolSettingsScreen(parent, protocolModel(section, protocol))
+        }
+    }
 
     internal fun headUnitStatusPresent(): Boolean =
         state().projectionControllerMaintenance.supported
@@ -1978,7 +1914,7 @@ class HostSettingsPages(
     ) {
         model.groups.forEach { group ->
             parent.addView(
-                controls.section(group.title, group.description) {
+                controls.section(group.title, group.description, showHeading = true) {
                     group.items.forEach { item ->
                         addView(
                             renderProtocolSettingsItem(item),
@@ -2028,6 +1964,7 @@ class HostSettingsPages(
                 selected = item.selectedIndex,
                 onSelected = item.onSelected,
                 description = item.description,
+                descriptionTag = item.dynamicDescriptionId?.let(::HostProtocolDynamicView),
             )
         is HostProtocolSettingsItemModel.Slider ->
             controls.slider(

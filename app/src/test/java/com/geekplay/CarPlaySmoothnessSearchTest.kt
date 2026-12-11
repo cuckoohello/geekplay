@@ -9,6 +9,13 @@ import org.junit.Test
 
 class CarPlaySmoothnessSearchTest {
     @Test
+    fun startsAtTheUserSelectedResolutionTier() {
+        val search = CarPlaySmoothnessSearch(60, startScaleTenths = 6)
+
+        assertEquals(SmoothnessMode(H265, 30, 6), search.candidate)
+    }
+
+    @Test
     fun searchesFromHevc30AndOnlyTestsAvcThatCanBeatIt() {
         val search = CarPlaySmoothnessSearch(60)
         search.verify(H265, 30, SmoothnessOutcome.STABLE)
@@ -22,14 +29,23 @@ class CarPlaySmoothnessSearchTest {
     }
 
     @Test
-    fun bisectsDownWhenThirtyCannotKeepUpAndKeepsBestIfAvcFails() {
+    fun dropsResolutionBeforeLoweringTheThirtyFpsBaseline() {
         val search = CarPlaySmoothnessSearch(60)
         search.verify(H265, 30, SmoothnessOutcome.OVERLOADED)
-        search.verify(H265, 20, SmoothnessOutcome.STABLE)
-        search.verify(H265, 25, SmoothnessOutcome.OVERLOADED)
-        search.verify(H264, 25, SmoothnessOutcome.OVERLOADED)
-        assertEquals(SmoothnessMode(H265, 20), search.best)
-        assertNull(search.candidate)
+        search.verify(H264, 30, SmoothnessOutcome.OVERLOADED)
+        search.verify(H265, 30, SmoothnessOutcome.STABLE, scaleTenths = 8)
+        assertEquals(SmoothnessMode(H265, 30, 8), search.best)
+        assertEquals(SmoothnessMode(H265, 45, 8), search.candidate)
+    }
+
+    @Test
+    fun reducesFrameRateOnlyAfterTheLowestResolutionIsOverloaded() {
+        val search = CarPlaySmoothnessSearch(60, startScaleTenths = 3)
+        search.verify(H265, 30, SmoothnessOutcome.OVERLOADED, scaleTenths = 3)
+        search.verify(H264, 30, SmoothnessOutcome.OVERLOADED, scaleTenths = 3)
+        search.verify(H264, 20, SmoothnessOutcome.STABLE, scaleTenths = 3)
+        assertEquals(SmoothnessMode(H264, 20, 3), search.best)
+        assertEquals(SmoothnessMode(H264, 25, 3), search.candidate)
     }
 
     @Test
@@ -38,6 +54,14 @@ class CarPlaySmoothnessSearchTest {
         search.verify(H265, 30, SmoothnessOutcome.DECODER_FAILED)
         assertEquals(SmoothnessMode(H264, 30), search.candidate)
         assertNull(search.best)
+    }
+
+    @Test
+    fun keepsAvcAfterHevcDecoderFailureWhenResolutionDrops() {
+        val search = CarPlaySmoothnessSearch(60)
+        search.verify(H265, 30, SmoothnessOutcome.DECODER_FAILED)
+        search.verify(H264, 30, SmoothnessOutcome.OVERLOADED)
+        assertEquals(SmoothnessMode(H264, 30, 8), search.candidate)
     }
 
     @Test
@@ -61,8 +85,13 @@ class CarPlaySmoothnessSearchTest {
         assertEquals(SmoothnessOutcome.UNVERIFIED, classifySmoothness(candidate, H265, sample.copy(longestInputGapNs = 400_000_000L)))
     }
 
-    private fun CarPlaySmoothnessSearch.verify(codec: com.geekplay.media.VideoCodec, fps: Int, outcome: SmoothnessOutcome) {
-        assertEquals(SmoothnessMode(codec, fps), candidate)
+    private fun CarPlaySmoothnessSearch.verify(
+        codec: com.geekplay.media.VideoCodec,
+        fps: Int,
+        outcome: SmoothnessOutcome,
+        scaleTenths: Int = 10,
+    ) {
+        assertEquals(SmoothnessMode(codec, fps, scaleTenths), candidate)
         report(outcome)
     }
 }

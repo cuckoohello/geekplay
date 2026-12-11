@@ -97,7 +97,6 @@ class UsageStatisticsIntegrationTest {
                 store.renderHostUi {
                     HostUiState(
                         settingsOpen = false,
-                        safeAreaEditorOpen = false,
                         debugLogsEnabled = false,
                         projection = testProductSettings().projection,
                         connection = HostConnectionUiState(

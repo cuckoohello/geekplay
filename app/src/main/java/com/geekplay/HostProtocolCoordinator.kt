@@ -75,6 +75,7 @@ internal fun HeadUnitNetworkBackend.toUsageBackend(): UsageBackend = when (this)
 internal interface HostProtocolCoordinator : Closeable {
     val protocolId: ProtocolId
     val usesHostAudioOutput: Boolean get() = true
+    val targetVideoFrameRate: Int get() = com.geekplay.configuration.VideoFrameRate.DEFAULT
     fun setMediaMetricsMonitor(monitor: com.geekplay.media.MediaMetricsMonitor?)
 
     fun onCreate(intent: Intent)
@@ -319,7 +320,10 @@ internal class HostStore(
             context = activity,
             shell = { mountedHostUi },
             enabled = { settings.draftProduct.host.mediaMetricsEnabled },
-            fpsAxisMax = { settings.currentProduct.performance.targetVideoFrameRate.toFloat() },
+            fpsAxisMax = {
+                (delegate?.targetVideoFrameRate
+                    ?: com.geekplay.configuration.VideoFrameRate.DEFAULT).toFloat()
+            },
             setPresentationMonitor = { delegate?.setMediaMetricsMonitor(it) },
         )
     }
@@ -752,7 +756,7 @@ internal class HostStore(
         projectionVisible = displayState.showsProjection
         if (!snapshot.connection.connectEnabled) cancelSteeringWheelLearning()
         uiMountController.render(displayState, settings.draftProduct.host.appearance)
-        mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && !snapshot.safeAreaEditorOpen && displayRecovery.stage == null)
+        mediaMetricsControllerDelegate.value.update(!snapshot.settingsOpen && displayRecovery.stage == null)
         applySystemBars(force = false)
         if (foreground && !headUnitCheckOpen && !snapshot.settingsOpen && displayState.connection.phase == HostConnectionPhase.IDLE &&
             projectionApplication.phase == ProjectionPhase.IDLE && delegate?.connectionPending != true

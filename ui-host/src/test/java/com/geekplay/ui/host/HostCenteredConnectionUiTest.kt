@@ -180,7 +180,7 @@ class HostCenteredConnectionUiTest {
     private fun state(protocol: String, phase: HostConnectionPhase, step: HostConnectionStep?): HostUiState {
         val selected = ProtocolId(protocol)
         val protocols = listOf(ProtocolId("carplay"), ProtocolId("carlife"))
-        return HostUiState(false, false, false,
+        return HostUiState(false, false,
             projection = testProjectionSettings(selectedProtocol = selected,
                 selectedMethodByProtocol = protocols.associateWith { ConnectionMethodId("wireless") }),
             connection = HostConnectionUiState(
@@ -228,7 +228,7 @@ class HostCenteredConnectionUiTest {
         val protocol = ProtocolId("usb-only")
         val capability = testHostConnectionCapability(protocol, ConnectionMethodKind.USB, false,
             unavailableReason = "This receiver cannot access the USB port")
-        val base = HostUiState(false, false, false,
+        val base = HostUiState(false, false,
             projection = testProjectionSettings(selectedProtocol = protocol,
                 selectedMethodByProtocol = mapOf(protocol to capability.methodKey.method)),
             connection = HostConnectionUiState(capabilities = listOf(capability)),

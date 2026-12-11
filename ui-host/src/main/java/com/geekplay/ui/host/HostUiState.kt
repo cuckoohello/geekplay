@@ -32,11 +32,10 @@ data class HostUiVisibility(
     val stage: Boolean,
     val returnButton: Boolean,
     val settings: Boolean,
-    val safeAreaEditor: Boolean,
 ) {
     companion object {
         fun resolve(state: HostUiState): HostUiVisibility {
-            val modalOpen = state.settingsOpen || state.safeAreaEditorOpen
+            val modalOpen = state.settingsOpen
             return HostUiVisibility(
                 gestureLayer = state.showsProjection,
                 logs = state.debugLogsEnabled && !modalOpen && state.connection.displayRecovery == null,
@@ -44,7 +43,6 @@ data class HostUiVisibility(
                 returnButton = state.showsProjection &&
                     state.returnMethod == com.geekplay.configuration.ProjectionReturnMethod.SCREEN_BUTTON,
                 settings = modalOpen,
-                safeAreaEditor = state.safeAreaEditorOpen,
             )
         }
     }

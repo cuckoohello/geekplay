@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="video_trial_reconnecting">正在重连 · %1$s · 目标 %2$d FPS</string>
-    <string name="video_trial_measuring">正在测试画面表现 · %1$s · 目标 %2$d FPS</string>
-    <string name="video_trial_result">推荐设置：%1$s · 目标 %2$d FPS</string>
-    <string name="video_trial_shared_fps">保存帧率也会改变 CarLife 的帧率；本次仅测试了 CarPlay。</string>
+    <string name="video_trial_reconnecting">正在重连 · %1$s · 目标 %2$d FPS · %3$s</string>
+    <string name="video_trial_measuring">正在测试画面表现 · %1$s · 目标 %2$d FPS · %3$s</string>
+    <string name="video_trial_result">推荐设置：%1$s · 目标 %2$d FPS · %3$s</string>
+    <string name="video_trial_shared_fps">帧率和分辨率只影响 CarPlay。本次仅测试了 CarPlay。</string>
     <string name="video_trial_use">应用推荐</string>
     <string name="video_trial_keep">保留原设置</string>
     <string name="video_trial_stop">停止测试</string>
     <string name="video_trial_invalid">未验证出稳定的配置，已保留原设置。</string>
     <string name="video_trial_connection_failed">CarPlay 未能为本次测试重新连接，已保留原设置。</string>
-    <string name="video_trial_parked">请停车后开始。测试会重新连接 CarPlay，并自动滑动应用列表。确认前不保存设置。</string>
+    <string name="video_trial_parked">请停车后开始。测试会重新连接 CarPlay、自动滑动应用列表，并可能降低分辨率或帧率；确认前不保存设置。</string>
     <string name="video_trial_start">开始测试</string>
     <string name="carplay_first_frame_hint">CarPlay 已连接</string>
     <string name="carplay_dismiss_smoothness_hint">关闭流畅度提示</string>

@@ -1,6 +1,6 @@
 package com.geekplay.airplay
 
-import com.geekplay.configuration.ProjectionPerformanceSettings
+import com.geekplay.configuration.VideoFrameRate
 
 enum class AirPlayPhysicalSizeBasis {
     WIDTH,
@@ -14,29 +14,17 @@ data class AirPlayPhysicalSizeMm(
 
 /** User-adjustable display values with the same stepped ranges used by the settings UI. */
 object AirPlayDisplaySettings {
-    const val MIN_FPS = ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE
-    const val MAX_FPS = ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE
-    const val FPS_STEP = ProjectionPerformanceSettings.TARGET_VIDEO_FRAME_RATE_STEP
-    const val DEFAULT_FPS = ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE
+    const val MIN_FPS = VideoFrameRate.MIN
+    const val MAX_FPS = VideoFrameRate.MAX
+    const val FPS_STEP = VideoFrameRate.STEP
+    const val DEFAULT_FPS = VideoFrameRate.DEFAULT
 
-    const val MIN_WIDTH_PHYSICAL_MM = 100
-    const val MAX_WIDTH_PHYSICAL_MM = 400
-    const val WIDTH_PHYSICAL_MM_STEP = 50
     const val DEFAULT_WIDTH_PHYSICAL_MM = 200
-    val DEFAULT_PHYSICAL_SIZE_BASIS = AirPlayPhysicalSizeBasis.WIDTH
     const val MIN_REPORTED_PHYSICAL_MM = 1
     const val MAX_REPORTED_PHYSICAL_MM = 2_000
 
     fun sanitizeFps(value: Int): Int =
         snapToStep(value, MIN_FPS, MAX_FPS, FPS_STEP)
-
-    fun sanitizeWidthPhysicalMm(value: Int): Int =
-        snapToStep(
-            value,
-            MIN_WIDTH_PHYSICAL_MM,
-            MAX_WIDTH_PHYSICAL_MM,
-            WIDTH_PHYSICAL_MM_STEP,
-        )
 
     fun sanitizeReportedPhysicalMm(value: Int): Int =
         value.coerceIn(MIN_REPORTED_PHYSICAL_MM, MAX_REPORTED_PHYSICAL_MM)
@@ -82,9 +70,6 @@ object AirPlayDisplaySettings {
 
     fun fpsProgress(value: Int): Int =
         (sanitizeFps(value) - MIN_FPS) / FPS_STEP
-
-    fun widthPhysicalMmProgress(value: Int): Int =
-        (sanitizeWidthPhysicalMm(value) - MIN_WIDTH_PHYSICAL_MM) / WIDTH_PHYSICAL_MM_STEP
 
     private fun snapToStep(value: Int, minimum: Int, maximum: Int, step: Int): Int {
         val clamped = value.coerceIn(minimum, maximum)

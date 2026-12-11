@@ -5,7 +5,7 @@ import com.geekplay.ui.host.HostProtocolCommand
 import com.geekplay.projection.ProtocolId
 import com.geekplay.protocol.carplay.settings.CarPlayDock
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
-import com.geekplay.protocol.carplay.settings.PhysicalSizeBasis
+import com.geekplay.configuration.VideoResolutionScale
 import com.geekplay.ui.host.HostProtocolSettingsActionModel
 import com.geekplay.ui.host.HostProtocolSettingsActionOrientation
 import com.geekplay.ui.host.HostProtocolSettingsChoiceModel
@@ -16,28 +16,21 @@ import com.geekplay.ui.host.HostProtocolSettingsItemModel
 import com.geekplay.ui.host.HostProtocolSettingsScreenModel
 import com.geekplay.ui.host.HostProtocolSettingsSection
 import com.geekplay.ui.host.HostProtocolSettingsUiState
-import com.geekplay.ui.host.HostSafeAreaEditorUiState
-import com.geekplay.vehicle.DisplaySize
+import com.geekplay.ui.host.VideoResolutionLabels
 
 class CarPlayProtocolSettingsUiState(
-    val displayPreview: String,
-    val safeAreaSummary: String,
     val assetsEditable: Boolean,
     artwork: ByteArray?,
-    val safeAreaEditor: HostSafeAreaEditorUiState?,
     val advancedAudioMappingSupported: Boolean,
     val softwareHevcDecoderSupported: Boolean,
     override val usesHostAudioOutput: Boolean = true,
 ) : HostProtocolSettingsUiState {
     override val reportsLocationSharingStatus: Boolean = true
     private val artworkSnapshot = artwork?.copyOf()
-    override val editor: HostSafeAreaEditorUiState?
-        get() = safeAreaEditor
     override val structureKey: Any
         get() = StructureKey(
             assetsEditable = assetsEditable,
             artworkHash = artworkSnapshot?.contentHashCode(),
-            safeAreaEditorSourceSize = safeAreaEditor?.sourceSize,
             advancedAudioMappingSupported = advancedAudioMappingSupported,
             softwareHevcDecoderSupported = softwareHevcDecoderSupported,
             usesHostAudioOutput = usesHostAudioOutput,
@@ -47,21 +40,15 @@ class CarPlayProtocolSettingsUiState(
 
     override fun equals(other: Any?): Boolean =
         other is CarPlayProtocolSettingsUiState &&
-            displayPreview == other.displayPreview &&
-            safeAreaSummary == other.safeAreaSummary &&
             assetsEditable == other.assetsEditable &&
             artworkSnapshot.contentEqualsNullable(other.artworkSnapshot) &&
-            safeAreaEditor == other.safeAreaEditor &&
             advancedAudioMappingSupported == other.advancedAudioMappingSupported &&
             softwareHevcDecoderSupported == other.softwareHevcDecoderSupported &&
             usesHostAudioOutput == other.usesHostAudioOutput
 
     override fun hashCode(): Int {
-        var result = displayPreview.hashCode()
-        result = 31 * result + safeAreaSummary.hashCode()
-        result = 31 * result + assetsEditable.hashCode()
+        var result = assetsEditable.hashCode()
         result = 31 * result + (artworkSnapshot?.contentHashCode() ?: 0)
-        result = 31 * result + (safeAreaEditor?.hashCode() ?: 0)
         result = 31 * result + advancedAudioMappingSupported.hashCode()
         result = 31 * result + softwareHevcDecoderSupported.hashCode()
         result = 31 * result + usesHostAudioOutput.hashCode()
@@ -78,7 +65,6 @@ class CarPlayProtocolSettingsUiState(
     private data class StructureKey(
         val assetsEditable: Boolean,
         val artworkHash: Int?,
-        val safeAreaEditorSourceSize: DisplaySize?,
         val advancedAudioMappingSupported: Boolean,
         val softwareHevcDecoderSupported: Boolean,
         val usesHostAudioOutput: Boolean,
@@ -93,10 +79,6 @@ sealed interface CarPlayHostCommand : HostProtocolCommand {
 
     data object UseDefaultArtwork : CarPlayHostCommand
 
-    data object OpenSafeAreaEditor : CarPlayHostCommand
-
-    data object ResetSafeArea : CarPlayHostCommand
-
 }
 
 /**
@@ -107,6 +89,18 @@ sealed interface CarPlayHostCommand : HostProtocolCommand {
  */
 class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
     override val protocolId = CARPLAY_PROTOCOL_ID
+
+    override fun supports(section: HostProtocolSettingsSection): Boolean = when (section) {
+        HostProtocolSettingsSection.DRIVING,
+        HostProtocolSettingsSection.DISPLAY,
+        HostProtocolSettingsSection.DISPLAY_LAYOUT,
+        HostProtocolSettingsSection.AUDIO_OUTPUT,
+        HostProtocolSettingsSection.IDENTITY,
+        HostProtocolSettingsSection.DIAGNOSTICS,
+        HostProtocolSettingsSection.ADVANCED
+        -> true
+        else -> false
+    }
 
     override fun build(
         section: HostProtocolSettingsSection,
@@ -151,8 +145,6 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 displayGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.DISPLAY_LAYOUT ->
                 layoutGroups(environment, carPlay, ::update)
-            HostProtocolSettingsSection.SAFE_AREA ->
-                safeAreaGroups(environment, carPlay, ::update)
             HostProtocolSettingsSection.AUDIO -> emptyList()
             HostProtocolSettingsSection.AUDIO_OUTPUT ->
                 audioOutputGroups(environment, carPlay, ::update)
@@ -195,22 +187,50 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
             title = context.getString(com.geekplay.ui.host.R.string.host_settings_display_geometry),
             items = listOf(
                 dropdown(
-                    label = context.getString(R.string.host_settings_display_scale),
-                    values = (CarPlaySettings.MIN_DISPLAY_SCALE_TENTHS..CarPlaySettings.MAX_DISPLAY_SCALE_TENTHS).toList(),
-                    selected = carPlay.displayScaleTenths,
-                    valueLabel = { context.getString(com.geekplay.ui.host.R.string.host_settings_percent, it * 10) },
+                    label = context.getString(
+                        com.geekplay.ui.host.R.string.host_settings_frame_rate,
+                    ),
+                    values = CarPlaySettings.TARGET_VIDEO_FRAME_RATE_STEPS,
+                    selected = carPlay.targetVideoFrameRate,
+                    valueLabel = {
+                        context.getString(
+                            com.geekplay.ui.host.R.string.host_settings_fps,
+                            it,
+                        )
+                    },
+                    description = context.getString(
+                        com.geekplay.ui.host.R.string.host_settings_next_connection,
+                    ),
+                    onSelected = { update { settings ->
+                        settings.copy(targetVideoFrameRate = it)
+                    } },
+                ),
+                dropdown(
+                    label = context.getString(
+                        com.geekplay.ui.host.R.string.host_settings_video_resolution,
+                    ),
+                    values = CarPlaySettings.DISPLAY_SCALE_STEPS_TENTHS,
+                    selected = VideoResolutionScale.snap(carPlay.displayScaleTenths),
+                    valueLabel = { VideoResolutionLabels.option(context, it) },
+                    description = VideoResolutionLabels.description(
+                        context,
+                        carPlay.displayScaleTenths,
+                    ),
+                    dynamicDescriptionId = VIDEO_RESOLUTION_DESCRIPTION_ID,
                     onSelected = { update { settings -> settings.copy(displayScaleTenths = it) } },
+                ),
+                HostProtocolSettingsItemModel.Text(
+                    value = context.getString(
+                        com.geekplay.ui.host.R.string.host_settings_video_resolution_note,
+                        "CarPlay",
+                    ),
+                    sizeSp = 20f,
                 ),
                 HostProtocolSettingsItemModel.Toggle(
                     label = context.getString(R.string.host_settings_hevc),
                     description = context.getString(R.string.host_settings_hevc_description),
                     checked = carPlay.hevcEnabled,
                     onChanged = { update { settings -> settings.copy(hevcEnabled = it) } },
-                ),
-                HostProtocolSettingsItemModel.Status(
-                    title = context.getString(R.string.host_settings_display_preview),
-                    value = environment.carPlayUiState().displayPreview,
-                    dynamicId = DISPLAY_PREVIEW_DYNAMIC_ID,
                 ),
             ),
         ))
@@ -248,96 +268,8 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 ),
                 topMarginDp = 6,
             ),
-            segmented(
-                label = context.getString(
-                    R.string.host_settings_physical_size_basis,
-                ),
-                options = listOf(
-                    PhysicalSizeBasis.WIDTH to context.getString(
-                        R.string.host_settings_width,
-                    ),
-                    PhysicalSizeBasis.HEIGHT to context.getString(
-                        R.string.host_settings_height,
-                    ),
-                ),
-                selected = carPlay.physicalSizeBasis,
-                topMarginDp = 0,
-                onSelected = { update { settings ->
-                    settings.copy(physicalSizeBasis = it)
-                } },
-            ),
-            dropdown(
-                label = context.getString(R.string.host_settings_physical_length),
-                values = (
-                    CarPlaySettings.MIN_PHYSICAL_SIZE_MM..
-                        CarPlaySettings.MAX_PHYSICAL_SIZE_MM
-                    step CarPlaySettings.PHYSICAL_SIZE_STEP_MM
-                    ).toList(),
-                selected = carPlay.widthPhysicalMm,
-                valueLabel = {
-                    context.getString(R.string.host_settings_millimeters, it)
-                },
-                onSelected = { update { settings ->
-                    settings.copy(widthPhysicalMm = it)
-                } },
-                topMarginDp = 0,
-            ),
             ),
         ))
-    }
-
-    private fun safeAreaGroups(
-        environment: HostProtocolSettingsEnvironment,
-        carPlay: CarPlaySettings,
-        update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
-    ): List<HostProtocolSettingsGroupModel> {
-        val context = environment.context
-        val ui = environment.carPlayUiState()
-        return listOf(
-            HostProtocolSettingsGroupModel(
-                title = context.getString(
-                    com.geekplay.ui.host.R.string.host_settings_safe_area,
-                ),
-                items = listOf(
-                    HostProtocolSettingsItemModel.Status(
-                        title = context.getString(
-                            R.string.host_settings_safe_area_current,
-                        ),
-                        value = ui.safeAreaSummary,
-                        dynamicId = SAFE_AREA_SUMMARY_DYNAMIC_ID,
-                    ),
-                    HostProtocolSettingsItemModel.Action(
-                        HostProtocolSettingsActionModel(
-                            label = context.getString(R.string.host_settings_safe_area_set),
-                            buttonLabel = context.getString(com.geekplay.ui.host.R.string.host_settings_adjust),
-                            enabled = ui.assetsEditable,
-                            onClick = { environment.onCommand(CarPlayHostCommand.OpenSafeAreaEditor) },
-                        ),
-                    ),
-                    HostProtocolSettingsItemModel.Action(
-                        HostProtocolSettingsActionModel(
-                            label = context.getString(R.string.host_settings_safe_area_reset),
-                            buttonLabel = context.getString(com.geekplay.ui.host.R.string.host_settings_restore),
-                            enabled = ui.assetsEditable,
-                            onClick = { environment.onCommand(CarPlayHostCommand.ResetSafeArea) },
-                        ),
-                    ),
-                    HostProtocolSettingsItemModel.Toggle(
-                        label = context.getString(
-                            R.string.host_settings_safe_area_draw_outside,
-                        ),
-                        description = context.getString(
-                            R.string.host_settings_safe_area_draw_outside_description,
-                        ),
-                        checked = carPlay.safeAreaDrawOutside,
-                        onChanged = { update { settings ->
-                            settings.copy(safeAreaDrawOutside = it)
-                        } },
-                        topMarginDp = 12,
-                    ),
-                ),
-            ),
-        )
     }
 
     private fun audioOutputGroups(
@@ -397,8 +329,8 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
         update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
     ): List<HostProtocolSettingsGroupModel> {
         val context = environment.context
-        val ui = environment.carPlayUiState()
-        return listOf(
+        val ui = environment.uiState(CarPlayProtocolSettingsUiState::class.java)
+        val groups = mutableListOf(
             HostProtocolSettingsGroupModel(
                 title = context.getString(R.string.host_settings_identity),
                 description = context.getString(
@@ -406,31 +338,17 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                 ),
                 items = listOf(
                     HostProtocolSettingsItemModel.Input(
-                        label = context.getString(
-                            R.string.host_settings_manufacturer,
-                        ),
-                        value = carPlay.manufacturer,
-                        onChanged = { update { settings ->
-                            settings.copy(manufacturer = it)
-                        } },
-                    ),
-                    HostProtocolSettingsItemModel.Input(
-                        label = context.getString(R.string.host_settings_model),
-                        value = carPlay.model,
-                        onChanged = { update { settings -> settings.copy(model = it) } },
-                        topMarginDp = 10,
-                    ),
-                    HostProtocolSettingsItemModel.Input(
                         label = context.getString(R.string.host_settings_oem_label),
                         value = carPlay.oemLabel,
                         onChanged = { update { settings ->
                             settings.copy(oemLabel = it)
                         } },
-                        topMarginDp = 10,
                     ),
                 ),
             ),
-            HostProtocolSettingsGroupModel(
+        )
+        if (ui != null) {
+            groups += HostProtocolSettingsGroupModel(
                 title = context.getString(R.string.host_settings_airplay_icon),
                 items = listOf(
                     HostProtocolSettingsItemModel.ArtworkEditor(
@@ -463,8 +381,9 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
                         topMarginDp = 10,
                     ),
                 ),
-            ),
-        )
+            )
+        }
+        return groups
     }
 
     private fun advancedGroups(
@@ -473,7 +392,7 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
         update: ((CarPlaySettings) -> CarPlaySettings) -> Unit,
     ): List<HostProtocolSettingsGroupModel> {
         val context = environment.context
-        val showCodec = environment.carPlayUiState().softwareHevcDecoderSupported
+        val showCodec = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
         val items = mutableListOf<HostProtocolSettingsItemModel>()
         if (showCodec) {
             items += HostProtocolSettingsItemModel.Toggle(
@@ -504,6 +423,8 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
         values: List<Int>,
         selected: Int,
         valueLabel: (Int) -> String,
+        description: String? = null,
+        dynamicDescriptionId: String? = null,
         topMarginDp: Int = 0,
         onSelected: (Int) -> Unit,
     ) = HostProtocolSettingsItemModel.Dropdown(
@@ -511,6 +432,8 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
         options = values.map(valueLabel),
         selectedIndex = values.indexOf(selected),
         onSelected = { onSelected(values[it]) },
+        description = description,
+        dynamicDescriptionId = dynamicDescriptionId,
         topMarginDp = topMarginDp,
     )
 
@@ -533,10 +456,4 @@ class CarPlayProtocolSettingsContribution : HostProtocolSettingsContribution {
     }
 }
 
-private fun HostProtocolSettingsEnvironment.carPlayUiState(): CarPlayProtocolSettingsUiState =
-    requireNotNull(uiState(CarPlayProtocolSettingsUiState::class.java)) {
-        "CarPlay settings contribution requires CarPlayProtocolSettingsUiState"
-    }
-
-private const val DISPLAY_PREVIEW_DYNAMIC_ID = "carplay.display-preview"
-private const val SAFE_AREA_SUMMARY_DYNAMIC_ID = "carplay.safe-area-summary"
+private const val VIDEO_RESOLUTION_DESCRIPTION_ID = "carplay.video-resolution-description"

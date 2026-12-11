@@ -113,34 +113,6 @@ class ProductSettingsCodecTest {
     }
 
     @Test
-    fun frameRateDefaultsTo30AndRoundTripsTheExpandedRange() {
-        val defaults = testProductSettings()
-        assertEquals(30, ProductSettingsCodec.decode(emptyMap<String, Any>(), defaults).performance.targetVideoFrameRate)
-        for (fps in 15..60 step 5) {
-            val settings = defaults.copy(performance = defaults.performance.copy(targetVideoFrameRate = fps))
-            val encoded = ProductSettingsCodec.encode(settings)
-            assertTrue(ProductSettingsCodec.schema.accepts(encoded))
-            assertEquals(fps, ProductSettingsCodec.decode(encoded, defaults).performance.targetVideoFrameRate)
-        }
-        assertEquals(15, defaults.performance.copy(targetVideoFrameRate = 1).normalized().targetVideoFrameRate)
-        assertEquals(20, defaults.performance.copy(targetVideoFrameRate = 18).normalized().targetVideoFrameRate)
-        assertEquals(60, defaults.performance.copy(targetVideoFrameRate = 100).normalized().targetVideoFrameRate)
-    }
-
-    @Test
-    fun currentDocumentPreservesAnExplicitFrameRate() {
-        val defaults = SettingsDocument(testProductSettings(), com.geekplay.projection.ProtocolSettingsSnapshot.EMPTY)
-        val codec = SettingsDocumentCodec(defaults, emptyList())
-        val read = codec.decode(mapOf(
-            "schemaVersion" to SettingsDocumentCodec.CURRENT_VERSION,
-            "product" to mapOf("display_fps" to 60),
-        ))
-        assertEquals(60, read.document.product.performance.targetVideoFrameRate)
-        assertTrue(read.discardedPaths.isEmpty())
-        assertEquals(SettingsDocumentCodec.CURRENT_VERSION, codec.encode(read.document)["schemaVersion"])
-    }
-
-    @Test
     fun voiceKeyTakeoverIsOnePublicSettingAndMissingValuesPreserveTheEnabledDefault() {
         val defaults = testProductSettings()
         assertEquals(true, ProductSettingsCodec.encode(defaults)["voice_key_takeover_enabled"])
@@ -203,7 +175,6 @@ class ProductSettingsCodecTest {
             ),
             performance = ProjectionPerformanceSettings(
                 mainMediaAudioBufferDurationMs = 600,
-                targetVideoFrameRate = 55,
             ),
             networkModesByMethod = mapOf(
                 ConnectionMethodKey(ProtocolId("carplay"), ConnectionMethodId("bluetooth-bootstrap")) to

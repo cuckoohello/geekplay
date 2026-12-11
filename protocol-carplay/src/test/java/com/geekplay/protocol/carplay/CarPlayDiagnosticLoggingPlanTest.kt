@@ -32,7 +32,6 @@ class CarPlayDiagnosticLoggingPlanTest {
                 displaySize = DisplaySize(1080, 1792),
                 maximumWidthPixels = 1920,
                 maximumHeightPixels = 1920,
-                safeArea = null,
                 icon = AirPlayIcon(1, 1, byteArrayOf(1)),
             ),
             diagnosticLoggingEnabled = diagnosticLoggingEnabled,

@@ -15,17 +15,9 @@ class CarPlaySettingsCodecTest {
             advancedAudioChannelMapping = true,
             carBluetoothAudioEnabled = true,
             audioPacketCaptureEnabled = true,
-            manufacturer = " Maker ",
-            model = "Model",
             oemLabel = "Vehicle",
-            widthPhysicalMm = 250,
-            physicalSizeBasis = PhysicalSizeBasis.HEIGHT,
             dock = CarPlayDock.DRIVER_SIDE,
             rightHandDrive = true,
-            safeAreaDrawOutside = false,
-            safeAreas = mapOf(
-                com.geekplay.vehicle.DisplaySize(1920, 720) to com.geekplay.vehicle.DisplayArea(10, 20, 1900, 700),
-            ),
         )
 
         val decoded = CarPlaySettingsCodec.decode(CarPlaySettingsCodec.encode(value))
@@ -67,13 +59,13 @@ class CarPlaySettingsCodecTest {
     @Test
     fun malformedCurrentValuesUseTypedDefaultsAndNormalizeBounds() {
         val defaults = CarPlaySettings(
-            model = "Default Model",
+            oemLabel = "Default Label",
             dock = CarPlayDock.BOTTOM,
         )
         val decoded = CarPlaySettingsCodec.decode(
             mapOf(
                 "display_scale_tenths" to 99,
-                "model" to 7,
+                "oem_label" to 7,
                 "dock" to "MISSING",
             ),
             defaults,
@@ -81,7 +73,7 @@ class CarPlaySettingsCodecTest {
 
         assertTrue(decoded is ProtocolSettingsDecodeResult.Current)
         assertEquals(CarPlaySettings.MAX_DISPLAY_SCALE_TENTHS, decoded.value.displayScaleTenths)
-        assertEquals(defaults.model, decoded.value.model)
+        assertEquals(defaults.oemLabel, decoded.value.oemLabel)
         assertEquals(defaults.dock, decoded.value.dock)
     }
 }

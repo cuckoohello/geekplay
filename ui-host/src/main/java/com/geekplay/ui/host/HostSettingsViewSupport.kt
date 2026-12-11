@@ -459,16 +459,18 @@ class HostSettingsControls(
     fun section(
         title: CharSequence,
         description: CharSequence? = null,
+        showHeading: Boolean? = null,
         build: LinearLayout.() -> Unit,
     ): LinearLayout = LinearLayout(context).apply {
         id = R.id.host_settings_section
         orientation = LinearLayout.VERTICAL
-        if (sectionHeadingsVisible()) addView(
+        val headingsVisible = showHeading ?: sectionHeadingsVisible()
+        if (headingsVisible) addView(
             text(title, metrics.sectionTitleSizeSp, palette.primaryText, bold = true).apply {
                 setPadding(0, context.dp(14), 0, context.dp(6))
             },
         )
-        description?.takeIf { sectionHeadingsVisible() && it.isNotBlank() }?.let {
+        description?.takeIf { headingsVisible && it.isNotBlank() }?.let {
             addView(
                 text(it, metrics.noteSizeSp, palette.secondaryText).apply {
                     setPadding(0, 0, 0, context.dp(6))
@@ -582,6 +584,7 @@ class HostSettingsControls(
         label: CharSequence,
         control: View,
         description: CharSequence? = null,
+        descriptionTag: Any? = null,
         controlWidthDp: Int? = null,
     ): LinearLayout = object : LinearLayout(context) {
         init {
@@ -593,7 +596,9 @@ class HostSettingsControls(
                 orientation = VERTICAL
                 addView(text(label, metrics.titleSizeSp, palette.primaryText, bold = true))
                 description?.takeIf { it.isNotBlank() }?.let {
-                    addView(text(it, metrics.noteSizeSp, palette.secondaryText))
+                    addView(text(it, metrics.noteSizeSp, palette.secondaryText).apply {
+                        tag = descriptionTag
+                    })
                 }
             }
             addView(copy, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -698,6 +703,7 @@ class HostSettingsControls(
         options: List<Pair<Value, CharSequence>>,
         selected: Value,
         description: CharSequence? = null,
+        descriptionTag: Any? = null,
         onSelected: (Value) -> Unit,
     ): View {
         require(options.isNotEmpty())
@@ -754,7 +760,7 @@ class HostSettingsControls(
             onValueSelected = { position -> options.getOrNull(position)?.let { onSelected(it.first) } }
             applyHostDropdownPopup(context, palette)
         }
-        return settingRow(label, spinner, description,
+        return settingRow(label, spinner, description, descriptionTag,
             controlWidthDp = choiceControlWidthDp(options.map { it.second }, 1, 60))
     }
 

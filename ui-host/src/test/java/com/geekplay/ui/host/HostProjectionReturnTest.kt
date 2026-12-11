@@ -62,7 +62,6 @@ class HostProjectionReturnTest {
     ) {}.also { activity.setContentView(it.root) }
     private val state = HostUiState(
         settingsOpen = false,
-        safeAreaEditorOpen = false,
         debugLogsEnabled = false,
         projection = testProjectionSettings(),
         connection = HostConnectionUiState(phase = HostConnectionPhase.CONNECTED),

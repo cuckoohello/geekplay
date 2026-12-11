@@ -35,6 +35,5 @@ internal fun compileHeadUnitProductSettingsDefaults(
         performance = ProjectionPerformanceSettings(
             mainMediaAudioBufferDurationMs =
                 profile.performance.mainMediaAudioBufferDurationMs,
-            targetVideoFrameRate = profile.performance.targetVideoFrameRate,
         ),
     )

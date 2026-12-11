@@ -72,7 +72,6 @@ internal class CarPlayLaunchRequestFactory(
                 displaySize = displaySize,
                 maximumWidthPixels = facts.maximumDisplaySize?.widthPixels ?: 0,
                 maximumHeightPixels = facts.maximumDisplaySize?.heightPixels ?: 0,
-                safeArea = facts.settings.safeAreas[displaySize],
                 icon = iconProvider.load(),
             ),
             navigationAudioPolicy = facts.productSettings.audio.navigationAudioPolicy,
@@ -82,7 +81,7 @@ internal class CarPlayLaunchRequestFactory(
             mainMediaAudioBufferDurationMs =
                 facts.productSettings.performance.mainMediaAudioBufferDurationMs,
             targetVideoFrameRate =
-                facts.productSettings.performance.targetVideoFrameRate,
+                facts.settings.targetVideoFrameRate,
             locationReportingEnabled = facts.productSettings.location.reportingEnabled,
             diagnosticLoggingEnabled = facts.productSettings.host.debugLogsEnabled,
             preferredWirelessDeviceAddress = preferredWirelessAddress,

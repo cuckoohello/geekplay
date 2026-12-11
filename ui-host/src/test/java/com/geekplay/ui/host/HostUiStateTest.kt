@@ -28,7 +28,6 @@ class HostUiStateTest {
                 ),
             ),
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(),
         )
@@ -45,7 +44,6 @@ class HostUiStateTest {
         assertFalse(visibility.returnButton)
         assertFalse(visibility.logs)
         assertFalse(visibility.settings)
-        assertFalse(visibility.safeAreaEditor)
     }
 
     @Test
@@ -76,21 +74,6 @@ class HostUiStateTest {
         assertTrue(visibility.logs)
         assertTrue(visibility.stage)
         assertFalse(visibility.returnButton)
-    }
-
-    @Test
-    fun settingsAdapterOwnsItsEditorModal() {
-        val settings = HostUiVisibility.resolve(state(settingsOpen = true))
-        val editor = HostUiVisibility.resolve(
-            state(settingsOpen = true, safeAreaEditorOpen = true),
-        )
-
-        assertTrue(settings.settings)
-        assertFalse(settings.safeAreaEditor)
-        assertFalse(settings.gestureLayer)
-        assertTrue(editor.settings)
-        assertTrue(editor.safeAreaEditor)
-        assertFalse(editor.gestureLayer)
     }
 
     @Test
@@ -134,7 +117,6 @@ class HostUiStateTest {
 
     private fun state(
         settingsOpen: Boolean = false,
-        safeAreaEditorOpen: Boolean = false,
         debugLogsEnabled: Boolean = false,
         connectionPhase: HostConnectionPhase = HostConnectionPhase.IDLE,
     ): HostUiState = HostUiState(
@@ -154,7 +136,6 @@ class HostUiStateTest {
             ),
         ),
         settingsOpen = settingsOpen,
-        safeAreaEditorOpen = safeAreaEditorOpen,
         debugLogsEnabled = debugLogsEnabled,
         projection = testProjectionSettings(),
     )

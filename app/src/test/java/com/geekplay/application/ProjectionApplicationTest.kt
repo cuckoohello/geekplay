@@ -422,7 +422,6 @@ class ProjectionApplicationTest {
                 displaySize = DisplaySize(1_280, 720),
                 maximumWidthPixels = 1_280,
                 maximumHeightPixels = 720,
-                safeArea = null,
                 icon = AirPlayIcon(1, 1, byteArrayOf(1)),
             ),
         )

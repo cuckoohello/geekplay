@@ -67,6 +67,49 @@ class CarLifeProtocolSettingsContributionTest {
         )
     }
 
+    @Test
+    fun displaySectionOffersFiveResolutionTiersAndEditsOnlyTheCarLifeDraft() {
+        var state = state()
+        val contribution = CarLifeProtocolSettingsContribution()
+        val environment = HostProtocolSettingsEnvironment(
+            context = context,
+            stateProvider = { state },
+            onProtocolSettingsChanged = { change ->
+                state = state.copy(
+                    protocolSettings = state.protocolSettings.applying(change),
+                )
+            },
+            onCommand = {},
+            options = HostProtocolSettingsOptions(),
+        )
+
+        val dropdown = contribution.build(
+            HostProtocolSettingsSection.DISPLAY,
+            environment,
+        ).groups.single().items
+            .filterIsInstance<HostProtocolSettingsItemModel.Dropdown>()
+            .single {
+                it.label == context.getString(
+                    com.geekplay.ui.host.R.string.host_settings_video_resolution,
+                )
+            }
+
+        assertEquals(5, dropdown.options.size)
+        assertEquals(0, dropdown.selectedIndex)
+        assertEquals(
+            context.getString(com.geekplay.ui.host.R.string.host_settings_video_resolution),
+            dropdown.label,
+        )
+        assertTrue(dropdown.description?.isNotBlank() == true)
+
+        dropdown.onSelected(2)
+
+        assertEquals(
+            6,
+            state.protocolSettings.require(CarLifeSettings.KEY).videoScaleTenths,
+        )
+    }
+
     private val context: Context
         get() = RuntimeEnvironment.getApplication()
 

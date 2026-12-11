@@ -12,7 +12,6 @@ import android.widget.Button
 import android.widget.ProgressBar
 import androidx.activity.ComponentActivity
 import com.geekplay.configuration.SettingsDocument
-import com.geekplay.configuration.ProjectionPerformanceSettings
 import com.geekplay.projection.ProtocolSettingsSnapshot
 import com.geekplay.protocol.carplay.settings.CarPlaySettings
 import com.geekplay.ui.geekplay.geekPlayHostPalette
@@ -108,11 +107,24 @@ class HeadUnitSetupTest {
         settings.beginEdit()
         settings.editProduct { it.copy(host = it.host.copy(hideTopBar = !it.host.hideTopBar)) }
         settings.applySetup(
-            { it.copy(performance = ProjectionPerformanceSettings(targetVideoFrameRate = 25)) },
-            { it.with(CarPlaySettings.KEY, it.require(CarPlaySettings.KEY).copy(hevcEnabled = false)) },
+            { it.copy(performance = it.performance.copy(mainMediaAudioBufferDurationMs = 500)) },
+            { it.with(
+                CarPlaySettings.KEY,
+                it.require(CarPlaySettings.KEY).copy(
+                    hevcEnabled = false,
+                    targetVideoFrameRate = 25,
+                ),
+            ) },
         )
         assertEquals(1, persistence.writes)
-        assertEquals(25, persistence.document.product.performance.targetVideoFrameRate)
+        assertEquals(
+            500,
+            persistence.document.product.performance.mainMediaAudioBufferDurationMs,
+        )
+        assertEquals(
+            25,
+            persistence.document.protocol.require(CarPlaySettings.KEY).targetVideoFrameRate,
+        )
         assertFalse(persistence.document.protocol.require(CarPlaySettings.KEY).hevcEnabled)
         assertTrue(settings.draftProduct.host.hideTopBar != persistence.document.product.host.hideTopBar)
     }

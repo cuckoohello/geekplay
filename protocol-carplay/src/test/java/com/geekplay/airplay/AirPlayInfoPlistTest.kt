@@ -1,7 +1,5 @@
 package com.geekplay.airplay
 
-import com.geekplay.vehicle.DisplayArea
-import com.geekplay.vehicle.DisplaySize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -242,53 +240,6 @@ class AirPlayInfoPlistTest {
         assertEquals(20, safe["originXPixels"])
         assertEquals(10, safe["originYPixels"])
         assertEquals(false, safe["drawUIOutsideSafeArea"])
-    }
-
-    @Test
-    fun reportedSafeAreaUsesActivityMappingAndEvenAlignment() {
-        val fullHdInsets = AirPlaySafeArea.toInsets(
-            mapping = DisplayArea(left = 0, top = 0, right = 1920, bottom = 975),
-            activitySize = DisplaySize(1920, 1080),
-            displaySize = DisplaySize(1920, 1080),
-        )
-        val compactInsets = AirPlaySafeArea.toInsets(
-            mapping = DisplayArea(left = 34, top = 75, right = 734, bottom = 725),
-            activitySize = DisplaySize(768, 800),
-            displaySize = DisplaySize(768, 800),
-        )
-
-        fun safeArea(
-            widthPixels: Int,
-            heightPixels: Int,
-            insets: AirPlayInsets,
-        ): Map<*, *> {
-            val info = AirPlayInfoPlist.build(
-                AirPlayConfig(
-                    deviceName = "test",
-                    deviceId = "02:00:00:00:00:02",
-                    btMac = "02:00:00:00:00:02",
-                    sourceVersion = "366.0",
-                    main = AirPlayDisplayConfig(
-                        widthPixels = widthPixels,
-                        heightPixels = heightPixels,
-                        safeArea = insets,
-                    ),
-                ),
-            )
-            val display = (info["displays"] as List<*>).single() as Map<*, *>
-            val view = (display["viewAreas"] as List<*>).single() as Map<*, *>
-            return view["safeArea"] as Map<*, *>
-        }
-
-        val fullHd = safeArea(1920, 1080, fullHdInsets)
-        val compact = safeArea(768, 800, compactInsets)
-
-        assertEquals(1920, fullHd["widthPixels"])
-        assertEquals(976, fullHd["heightPixels"])
-        assertEquals(700, compact["widthPixels"])
-        assertEquals(650, compact["heightPixels"])
-        assertEquals(34, compact["originXPixels"])
-        assertEquals(75, compact["originYPixels"])
     }
 
     @Test

@@ -77,6 +77,40 @@ class CarLifeHandshakeConfigCompilerTest {
     }
 
     @Test
+    fun userScalePreservesAspectRatioAndAlignsToEvenPixels() {
+        for ((scaleTenths, expected) in listOf(
+            6 to CarLifeVideoEncoderInfo(1152, 432, 30),
+            4 to CarLifeVideoEncoderInfo(768, 288, 30),
+            3 to CarLifeVideoEncoderInfo(576, 216, 30),
+        )) {
+            val config = CarLifeHandshakeConfigCompiler.compile(
+                CarLifeLaunchRequest(
+                    usbDevice = usbDevice(),
+                    connectionMethod = CarLifeConnectionMethods.USB,
+                    displaySize = DisplaySize(1920, 720),
+                    videoScaleTenths = scaleTenths,
+                ),
+            )
+
+            assertEquals(expected, config.videoEncoderInfo)
+        }
+    }
+
+    @Test
+    fun userScaleAppliesAfterTheEncoderCap() {
+        val config = CarLifeHandshakeConfigCompiler.compile(
+            CarLifeLaunchRequest(
+                usbDevice = usbDevice(),
+                connectionMethod = CarLifeConnectionMethods.USB,
+                displaySize = DisplaySize(3840, 1440),
+                videoScaleTenths = 6,
+            ),
+        )
+
+        assertEquals(CarLifeVideoEncoderInfo(1152, 432, 30), config.videoEncoderInfo)
+    }
+
+    @Test
     fun sharedTargetFrameRateReachesThePhoneEncoderRequest() {
         for (fps in listOf(15, 25, 45, 60)) {
             val config = CarLifeHandshakeConfigCompiler.compile(

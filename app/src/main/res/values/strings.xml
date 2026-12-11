@@ -65,9 +65,6 @@
     <string name="carplay_settings_hotspot_backend_value">Backend: %1$s</string>
     <string name="carplay_settings_hotspot_band_value">Band: %1$s</string>
     <string name="carplay_settings_hotspot_channel_value">Channel: %1$s</string>
-    <string name="carplay_settings_safe_area_waiting">Safe area: waiting for activity size</string>
-    <string name="carplay_settings_safe_area_full">Safe area: full screen at %1$d × %2$d</string>
-    <string name="carplay_settings_safe_area_custom">Safe area: %1$d × %2$d at (%3$d, %4$d) in %5$d × %6$d</string>
     <string name="carlife_status_waiting_device">Waiting for Android phone</string>
     <string name="carlife_settings_wired_usb">Wired USB</string>
     <string name="carlife_status_requesting_usb_permission">Allow USB access to prepare CarLife</string>
@@ -150,7 +147,5 @@
     <string name="carlife_status_waiting_wireless_phone">Waiting for wireless CarLife phone</string>
     <string name="carlife_status_connecting_wireless_channels">Connecting CarLife data channels</string>
     <string name="carplay_status_vpn_denied">VPN consent was denied</string>
-    <string name="carplay_settings_preview_connection_waiting">Waiting for connection</string>
-    <string name="carplay_settings_preview_requested_canvas">Requested canvas: %1$d × %2$d</string>
     <string name="head_unit_check_carlife_usb_advice">Unlock the Android phone, reconnect the data cable, then open Baidu CarLife and follow the prompts.</string>
 </resources>

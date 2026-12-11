@@ -10,7 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
-import com.geekplay.configuration.ProjectionPerformanceSettings
+import com.geekplay.configuration.VideoFrameRate
 import com.geekplay.media.MediaMetricsMonitor
 import java.util.Locale
 import kotlin.math.ceil
@@ -20,7 +20,7 @@ import kotlin.math.ceil
 class HostMediaMetricsOverlayView(
     context: Context,
     private val snapshotProvider: () -> MediaMetricsMonitor.Snapshot,
-    private val fpsAxisMax: () -> Float = { ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE.toFloat() },
+    private val fpsAxisMax: () -> Float = { VideoFrameRate.DEFAULT.toFloat() },
 ) : View(context) {
     var collapsed: Boolean = false
         set(value) {
@@ -285,8 +285,8 @@ class HostMediaMetricsOverlayView(
      */
     private fun resolvedFpsAxisMax(): Float = fpsAxisMax()
         .takeIf { it.isFinite() && it > 0f }
-        ?.coerceIn(ProjectionPerformanceSettings.MIN_TARGET_VIDEO_FRAME_RATE.toFloat(), ProjectionPerformanceSettings.MAX_TARGET_VIDEO_FRAME_RATE.toFloat())
-        ?: ProjectionPerformanceSettings.DEFAULT_TARGET_VIDEO_FRAME_RATE.toFloat()
+        ?.coerceIn(VideoFrameRate.MIN.toFloat(), VideoFrameRate.MAX.toFloat())
+        ?: VideoFrameRate.DEFAULT.toFloat()
 
     private fun formatAxis(value: Float): String = String.format(Locale.US, "%.0f", value)
 

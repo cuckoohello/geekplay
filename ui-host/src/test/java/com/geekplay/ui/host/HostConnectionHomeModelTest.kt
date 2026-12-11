@@ -1105,7 +1105,6 @@ class HostConnectionHomeModelTest {
     ): HostUiState =
         HostUiState(
             settingsOpen = false,
-            safeAreaEditorOpen = false,
             debugLogsEnabled = false,
             projection = testProjectionSettings(
                 selectedProtocol = protocol,

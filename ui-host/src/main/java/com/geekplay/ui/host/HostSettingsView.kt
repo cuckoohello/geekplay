@@ -17,16 +17,10 @@ import java.io.Closeable
 
 /**
  * Opaque protocol-owned settings presentation state transported by the generic host.
- *
- * A protocol may opt into an existing host semantic editor without exposing its private fields to
- * UI packs. New protocols using existing settings primitives do not require generic model changes.
  */
 interface HostProtocolSettingsUiState {
     val usesHostAudioOutput: Boolean get() = true
     val reportsLocationSharingStatus: Boolean get() = false
-
-    val editor: HostSafeAreaEditorUiState?
-        get() = null
 
     /**
      * Stable fields that require rebuilding a settings page.

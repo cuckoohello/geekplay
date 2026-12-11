@@ -66,6 +66,7 @@ internal class CarLifeProtocolCoordinator(
         get() = !carLifeSettings.carBluetoothAudioEnabled
 
     override val protocolId: ProtocolId = CARLIFE_PROTOCOL_ID
+    override val targetVideoFrameRate: Int get() = carLifeSettings.targetVideoFrameRate
     private val window
         get() = activity.window
     private val isDestroyed: Boolean
@@ -1078,7 +1079,8 @@ internal class CarLifeProtocolCoordinator(
                 carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
                 mainMediaAudioBufferDurationMs =
                     performanceSettings.mainMediaAudioBufferDurationMs,
-                targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
+                targetVideoFrameRate = carLifeSettings.targetVideoFrameRate,
+                videoScaleTenths = carLifeSettings.videoScaleTenths,
                 locationReportingEnabled = productSettings.location.reportingEnabled &&
                     startupPrerequisites.state.preciseLocationAvailable,
                 locationSource =
@@ -1124,7 +1126,8 @@ internal class CarLifeProtocolCoordinator(
             carBluetoothAudioEnabled = carLifeSettings.carBluetoothAudioEnabled,
             mainMediaAudioBufferDurationMs =
                 performanceSettings.mainMediaAudioBufferDurationMs,
-            targetVideoFrameRate = performanceSettings.targetVideoFrameRate,
+            targetVideoFrameRate = carLifeSettings.targetVideoFrameRate,
+            videoScaleTenths = carLifeSettings.videoScaleTenths,
             locationReportingEnabled = productSettings.location.reportingEnabled &&
                 startupPrerequisites.state.preciseLocationAvailable,
             locationSource =
@@ -1306,7 +1309,6 @@ internal class CarLifeProtocolCoordinator(
         activity.hostStore.renderHostUi {
             HostUiState(
                 settingsOpen = settingsOpen,
-                safeAreaEditorOpen = false,
                 debugLogsEnabled = hostSettings.debugLogsEnabled,
                 projection = connectionStart.projectionForDisplay(projectionSettings),
                 connection = buildConnectionUiState(),
