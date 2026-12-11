@@ -37,10 +37,10 @@ git push --no-follow-tags geekplay refs/tags/v0.9.0:refs/tags/v0.9.0
 
 ## Release optimization
 
-Release builds use conservative R8 shrinking: obfuscation and aggressive
-optimization stay off, app names, BouncyCastle, JmDNS and enums are preserved,
-and resource shrinking stays off. This keeps reflective protocol code and
-cryptography intact while reducing install size.
+Release builds use R8 shrinking and optimization with obfuscation off: app
+names, BouncyCastle, JmDNS and enums are preserved, and resource shrinking
+stays off. This keeps reflective protocol code and cryptography intact while
+cutting dex size and install-time dexopt on older head units.
 
 ## GitHub configuration
 

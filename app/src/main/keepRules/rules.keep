@@ -4,11 +4,9 @@
 # For more details, see
 #   https://d.android.com/r/tools/r8/keep-rules
 
-# Release keeps names and reflective protocol/crypto entry points; R8 only
-# removes code that is provably unused.
+# Release keeps names and reflective protocol/crypto entry points; R8 shrinks
+# unused app code and optimizes the rest to keep install-time dexopt short.
 -dontobfuscate
--dontoptimize
--keep class com.geekplay.** { *; }
 -keep class org.bouncycastle.crypto.** { *; }
 -keep class org.bouncycastle.asn1.** { *; }
 -keep class org.bouncycastle.jce.provider.** { *; }
