@@ -30,6 +30,9 @@ object RtspMessage {
         val consumedBytes: Int,
     )
 
+    internal const val MAX_HEADER_BYTES = 16 * 1024
+    internal const val MAX_BODY_BYTES = 1024 * 1024
+
     private val headerEnd = "\r\n\r\n".toByteArray(Charsets.US_ASCII)
     private val statusText = mapOf(
         200 to "OK",
@@ -58,9 +61,20 @@ object RtspMessage {
         val windowEnd = offset + length
         var cursor = offset
         while (cursor < windowEnd) {
-            val headerEndIndex = indexOf(buffer, headerEnd, cursor, windowEnd) ?: break
-            val headerText =
-                String(buffer, cursor, headerEndIndex - cursor, Charsets.US_ASCII)
+            val headerEndIndex = indexOf(buffer, headerEnd, cursor, windowEnd)
+            if (headerEndIndex == null) {
+                if (windowEnd - cursor > MAX_HEADER_BYTES) {
+                    throw RtspProtocolException(
+                        "RTSP header exceeds $MAX_HEADER_BYTES bytes without terminator",
+                    )
+                }
+                break
+            }
+            val headerLength = headerEndIndex - cursor
+            if (headerLength > MAX_HEADER_BYTES) {
+                throw RtspProtocolException("RTSP header exceeds $MAX_HEADER_BYTES bytes")
+            }
+            val headerText = String(buffer, cursor, headerLength, Charsets.US_ASCII)
             val lines = headerText.split("\r\n")
             if (lines.isEmpty()) {
                 cursor = headerEndIndex + headerEnd.size
@@ -68,16 +82,25 @@ object RtspMessage {
             }
             val requestLine = lines.first().split(" ", limit = 3)
             val headers = HashMap<String, String>()
+            var contentLength: Int? = null
             for (line in lines.drop(1)) {
                 val separator = line.indexOf(':')
                 if (separator == -1) continue
-                headers[line.substring(0, separator).trim().lowercase()] =
-                    line.substring(separator + 1).trim()
+                val name = line.substring(0, separator).trim().lowercase()
+                val value = line.substring(separator + 1).trim()
+                if (name == "content-length") {
+                    val declared = parseContentLength(value)
+                    if (contentLength != null && contentLength != declared) {
+                        throw RtspProtocolException("Conflicting Content-Length headers")
+                    }
+                    contentLength = declared
+                }
+                headers[name] = value
             }
             val bodyStart = headerEndIndex + headerEnd.size
-            val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-            if (contentLength > windowEnd - bodyStart) break
-            val bodyEnd = bodyStart + contentLength
+            val bodyLength = contentLength ?: 0
+            if (bodyLength > windowEnd - bodyStart) break
+            val bodyEnd = bodyStart + bodyLength
             messages.add(
                 Request(
                     method = requestLine[0],
@@ -90,6 +113,24 @@ object RtspMessage {
             cursor = bodyEnd
         }
         return WindowParsed(messages, cursor - offset)
+    }
+
+    private fun parseContentLength(value: String): Int {
+        if (value.isEmpty()) {
+            throw RtspProtocolException("Content-Length is empty")
+        }
+        if (value[0] == '-') {
+            throw RtspProtocolException("Content-Length is negative")
+        }
+        if (value.any { it !in '0'..'9' }) {
+            throw RtspProtocolException("Content-Length is not a decimal integer")
+        }
+        val length = value.toLongOrNull()
+            ?: throw RtspProtocolException("Content-Length overflows")
+        if (length > MAX_BODY_BYTES) {
+            throw RtspProtocolException("Content-Length exceeds $MAX_BODY_BYTES bytes")
+        }
+        return length.toInt()
     }
 
     /** Builds a response, echoing the request protocol and CSeq. */

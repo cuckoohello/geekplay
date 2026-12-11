@@ -392,6 +392,9 @@ class AirPlaySession(
                 output.flush()
                 notifySetupResponseSent()
             }
+        } catch (error: RtspProtocolException) {
+            closeReason = "control RTSP protocol violation: ${error.message}"
+            if (!closed.get()) Log.e(TAG, "airplay $closeReason", error)
         } catch (error: Exception) {
             closeReason = "control I/O failed: ${error.message ?: error.javaClass.simpleName}"
             if (!closed.get()) Log.e(TAG, "airplay $closeReason", error)
@@ -746,6 +749,7 @@ class AirPlaySession(
     }
 
     private fun runEventRead(socket: Socket) {
+        var closeReason = "event connection closed"
         try {
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
@@ -794,10 +798,14 @@ class AirPlaySession(
                     }
                 }
             }
+        } catch (error: RtspProtocolException) {
+            closeReason = "event RTSP protocol violation: ${error.message}"
+            if (!closed.get()) Log.e(TAG, "airplay $closeReason", error)
         } catch (error: Exception) {
-            if (!closed.get()) Log.e(TAG, "airplay event read failed", error)
+            closeReason = "event read failed: ${error.message ?: error.javaClass.simpleName}"
+            if (!closed.get()) Log.e(TAG, "airplay $closeReason", error)
         } finally {
-            debugLog("airplay event connection closed")
+            debugLog("airplay event connection closed reason=$closeReason")
             if (eventSocket === socket) eventSocket = null
             eventCipher = null
             safeClose(socket)
@@ -825,7 +833,8 @@ class AirPlaySession(
         const val STREAM_TYPE_DATA = 130
 
         const val READ_CHUNK_BYTES = 16 * 1024
-        const val MAX_RTSP_ACCUMULATED_BYTES = 1024 * 1024
+        const val MAX_RTSP_ACCUMULATED_BYTES =
+            RtspMessage.MAX_HEADER_BYTES + RtspMessage.MAX_BODY_BYTES + READ_CHUNK_BYTES + 4
         const val CONTROL_READ_POLL_MILLIS = 1_000
         const val EVENT_READY_POLL_MILLIS = 25L
         const val NANOS_PER_MILLISECOND = 1_000_000L

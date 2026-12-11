@@ -59,6 +59,20 @@ class AirPlayControlLivenessTest {
         }
     }
 
+    @Test(timeout = 10_000)
+    fun oversizedRtspHeaderClosesControlWithProtocolReason() {
+        Peer().use { peer ->
+            peer.client.getOutputStream().apply {
+                write(ByteArray(RtspMessage.MAX_HEADER_BYTES + 1) { 'a'.code.toByte() })
+                flush()
+            }
+
+            assertTrue(peer.ended.await(5, TimeUnit.SECONDS))
+            assertEquals(1, peer.closeCount.get())
+            assertTrue(peer.closeReason.contains("control RTSP protocol violation"))
+        }
+    }
+
     private class Peer(encrypted: Boolean = false) : Closeable {
         val client: Socket
         val session: AirPlaySession
