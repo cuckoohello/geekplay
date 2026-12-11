@@ -109,6 +109,11 @@ internal class AndroidCarLifeSessionMedia(
         sendVideoCommands(videoLifecycle.onVideoInitialized())
     }
 
+    override fun onVideoBacklogDropped(): Boolean {
+        if (closed.get()) return false
+        return sendVideoCommands(videoLifecycle.onRecoveryRequested())
+    }
+
     override fun attachSurface(surface: Surface) {
         synchronized(surfaceLock) {
             if (closed.get() || this.surface === surface) return

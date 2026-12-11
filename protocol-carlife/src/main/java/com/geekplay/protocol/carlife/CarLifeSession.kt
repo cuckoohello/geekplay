@@ -382,6 +382,7 @@ internal interface CarLifeSessionMedia : Closeable {
     fun updateAudioOutputs(settings: com.geekplay.vehicle.audio.AudioOutputSettings): Boolean = false
     fun accept(frame: CarLifeFrame)
     fun onVideoInitialized(videoInfo: CarLifeVideoEncoderInfo)
+    fun onVideoBacklogDropped(): Boolean = false
     fun attachSurface(surface: Surface)
     fun detachSurface(surface: Surface)
     fun sendTouch(
@@ -665,6 +666,9 @@ internal class DefaultCarLifeSession(
                 val rawFrame = try {
                     activeTransport.read(frameReadTimeoutMillis)
                 } catch (_: SocketTimeoutException) {
+                    if (activeTransport.consumeVideoBacklogDrop()) {
+                        media.onVideoBacklogDropped()
+                    }
                     timeoutFailure()?.let { failure ->
                         reportFailure(failure)
                         terminalEventReported = true
@@ -675,6 +679,9 @@ internal class DefaultCarLifeSession(
                 lastRxFrame = rawFrame
                 lastRxAtNanos = nanoTime()
                 rxFrameCount += 1
+                if (activeTransport.consumeVideoBacklogDrop()) {
+                    media.onVideoBacklogDropped()
+                }
                 traceFrame("RX", rawFrame)
                 if (CarLifeService.nameOf(rawFrame.serviceType).startsWith("UNKNOWN_")) {
                     unknownRxCount += 1

@@ -11,6 +11,7 @@ internal data class CarLifeFrame(
     val payload: ByteArray = ByteArray(0),
     val timestamp: Int = 0,
     val reserved: Int = 0,
+    val receivedAtNanos: Long = 0L,
 )
 
 internal object CarLifeChannel {
@@ -253,6 +254,7 @@ internal class CarLifeChannelStreamReader(
         }
         return try {
             CarLifeFrameCodec.decodeBodyParts(channel, header, framePayload)
+                .copy(receivedAtNanos = System.nanoTime())
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
         } finally {
@@ -340,6 +342,7 @@ internal class CarLifeFrameReader(
         }
         return try {
             CarLifeFrameCodec.decodeBodyParts(frameChannel, frameInnerHeader, framePayload)
+                .copy(receivedAtNanos = System.nanoTime())
         } catch (error: IllegalArgumentException) {
             throw CarLifeProtocolException(error.message ?: "Malformed CarLife frame", error)
         } finally {

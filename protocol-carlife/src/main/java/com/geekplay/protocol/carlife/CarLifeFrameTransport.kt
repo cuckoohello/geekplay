@@ -1,5 +1,6 @@
 package com.geekplay.protocol.carlife
 
+import android.os.Build
 import android.os.Process
 import android.util.Log
 import com.geekplay.transport.BlockingDuplexByteStream
@@ -26,6 +27,8 @@ internal interface CarLifeFrameTransport : Closeable {
     fun read(timeoutMillis: Long): CarLifeFrame
 
     fun pendingWrite(frame: CarLifeFrame): CarLifePendingWrite?
+
+    fun consumeVideoBacklogDrop(): Boolean = false
 }
 
 internal class CarLifeUsbFrameTransport(
@@ -165,6 +168,7 @@ internal class CarLifeInboundFrameQueue(
     }
     private var size = 0
     private var priorityDispatched = false
+    private var droppedVideoFrames = 0
 
     init {
         require(capacity > 0)
@@ -172,31 +176,50 @@ internal class CarLifeInboundFrameQueue(
 
     @Synchronized
     fun offer(frame: CarLifeFrame): Boolean {
-        if (size >= capacity) return false
-        framesByChannel.getOrNull(frame.channel)?.addLast(frame) ?: return false
+        val target = framesByChannel.getOrNull(frame.channel) ?: return false
+        if (size >= capacity && !dropOldestForSpace()) {
+            if (frame.channel == CarLifeChannel.VIDEO) droppedVideoFrames++
+            return false
+        }
+        target.addLast(frame)
         size++
         (this as java.lang.Object).notifyAll()
         return true
     }
 
     @Synchronized
+    fun consumeVideoBacklogDrop(): Boolean {
+        val dropped = droppedVideoFrames > 0
+        droppedVideoFrames = 0
+        return dropped
+    }
+
+    @Synchronized
     fun poll(timeoutMillis: Long): CarLifeFrame? {
         require(timeoutMillis >= 0)
         val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        while (size == 0) {
-            if (timeoutMillis == 0L) return null
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0L) return null
-            try {
-                (this as java.lang.Object).wait(
-                    TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L),
-                )
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return null
+        while (true) {
+            if (size == 0) {
+                if (timeoutMillis == 0L) return null
+                val remainingNanos = deadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0L) return null
+                try {
+                    (this as java.lang.Object).wait(
+                        TimeUnit.NANOSECONDS.toMillis(remainingNanos).coerceAtLeast(1L),
+                    )
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+                continue
             }
+            val frame = selectNext()
+            if (frame.channel == CarLifeChannel.VIDEO && isVideoFrameStale(frame)) {
+                droppedVideoFrames++
+                continue
+            }
+            return frame
         }
-        return selectNext()
     }
 
     @Synchronized
@@ -204,12 +227,28 @@ internal class CarLifeInboundFrameQueue(
         framesByChannel.forEach(ArrayDeque<CarLifeFrame>::clear)
         size = 0
         priorityDispatched = false
+        droppedVideoFrames = 0
         (this as java.lang.Object).notifyAll()
     }
 
     val currentSize: Int
         @Synchronized
         get() = size
+
+    private fun dropOldestForSpace(): Boolean {
+        val channel = DROP_PRIORITY.firstOrNull {
+            framesByChannel[it].isNotEmpty()
+        } ?: return false
+        framesByChannel[channel].removeFirst()
+        size--
+        if (channel == CarLifeChannel.VIDEO) droppedVideoFrames++
+        priorityDispatched = false
+        return true
+    }
+
+    private fun isVideoFrameStale(frame: CarLifeFrame): Boolean =
+        frame.receivedAtNanos > 0L &&
+            System.nanoTime() - frame.receivedAtNanos > MAX_VIDEO_FRAME_AGE_NANOS
 
     private fun selectNext(): CarLifeFrame {
         val video = framesByChannel[CarLifeChannel.VIDEO]
@@ -238,6 +277,21 @@ internal class CarLifeInboundFrameQueue(
             CarLifeChannel.TOUCH,
             CarLifeChannel.RESERVED,
         )
+        val DROP_PRIORITY = intArrayOf(
+            CarLifeChannel.VIDEO,
+            CarLifeChannel.RESERVED,
+            CarLifeChannel.TOUCH,
+            CarLifeChannel.TTS,
+            CarLifeChannel.VOICE_RECOGNITION,
+            CarLifeChannel.MEDIA,
+            CarLifeChannel.COMMAND,
+        )
+        val MAX_VIDEO_FRAME_AGE_NANOS =
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
+                1_000_000_000L
+            } else {
+                250_000_000L
+            }
     }
 }
 
@@ -296,7 +350,12 @@ internal class CarLifeWifiFrameTransport private constructor(
                             continue
                         }
                         if (!incoming.offer(frame)) {
-                            throw IOException("CarLife Wi-Fi receive queue is full")
+                            Log.w(
+                                TAG,
+                                "Dropped CarLife ${channelName(channel)} frame: " +
+                                    "receive queue could not evict",
+                            )
+                            continue
                         }
                         metrics.record(frame, incoming.currentSize)
                     }
@@ -348,6 +407,8 @@ internal class CarLifeWifiFrameTransport private constructor(
             },
         )
     }
+
+    override fun consumeVideoBacklogDrop(): Boolean = incoming.consumeVideoBacklogDrop()
 
     private fun markChannelFailed(
         channel: Int,

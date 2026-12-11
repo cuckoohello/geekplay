@@ -55,6 +55,28 @@ internal class VideoWorkQueue<T>(capacity: Int, private val discard: (T) -> Unit
         }
     }
 
+    /** Drop queued frames while keeping control messages, so recovery can start at a keyframe. */
+    @Synchronized
+    fun discardFrames(): Int {
+        if (closed) return 0
+        var discarded = 0
+        val iterator = entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (!entry.frame) continue
+            entry.value?.let(discard)
+            entry.value = null
+            iterator.remove()
+            freeFrames.addLast(entry)
+            discarded++
+        }
+        if (discarded > 0) {
+            check(freeFrames.size <= frameCapacity)
+            (this as java.lang.Object).notifyAll()
+        }
+        return discarded
+    }
+
     @Synchronized
     fun poll(timeoutMs: Long): T? {
         require(timeoutMs >= 0)
@@ -112,6 +134,11 @@ internal class VideoSyncGate(private val codec: VideoCodec) {
     private var waiting = true
     private var skipRasl = false
     val waitingForRandomAccess: Boolean get() = waiting
+
+    fun reset() {
+        waiting = true
+        skipRasl = false
+    }
 
     fun accept(annexB: ByteArray, length: Int = annexB.size): Boolean {
         require(length in 0..annexB.size)

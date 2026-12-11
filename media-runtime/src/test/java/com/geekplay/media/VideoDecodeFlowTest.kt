@@ -88,6 +88,56 @@ class VideoDecodeFlowTest {
     }
 
     @Test
+    fun discardFramesDropsQueuedFramesButKeepsControlMessages() {
+        val discarded = mutableListOf<String>()
+        val queue = VideoWorkQueue<String>(capacity = 2) { discarded += it }
+        queue.frame("frame-1")
+        queue.control("config")
+        queue.frame("frame-2")
+
+        assertEquals(2, queue.discardFrames())
+        assertEquals(listOf("frame-1", "frame-2"), discarded)
+        assertEquals("config", queue.poll(0))
+        assertNull(queue.poll(0))
+        queue.close()
+    }
+
+    @Test
+    fun resetGateRequiresNewRandomAccess() {
+        val gate = VideoSyncGate(VideoCodec.H264)
+
+        assertTrue(gate.accept(accessUnit(byteArrayOf(0x65, 1))))
+        assertTrue(gate.accept(accessUnit(byteArrayOf(0x41, 1))))
+        gate.reset()
+        assertFalse(gate.accept(accessUnit(byteArrayOf(0x41, 2))))
+        assertTrue(gate.accept(accessUnit(byteArrayOf(0x65, 2))))
+    }
+
+    @Test
+    fun legacyFrameAgeLimitCoversAndroid5() {
+        assertEquals(1_000_000_000L, videoFrameAgeLimitNanos(22))
+        assertEquals(1_000_000_000L, videoFrameAgeLimitNanos(27))
+        assertEquals(250_000_000L, videoFrameAgeLimitNanos(28))
+    }
+
+    @Test
+    fun cachedCodecBuffersAreLimitedToAndroid5() {
+        assertTrue(shouldReuseCachedCodecBuffers(21))
+        assertTrue(shouldReuseCachedCodecBuffers(22))
+        assertFalse(shouldReuseCachedCodecBuffers(23))
+        assertFalse(shouldReuseCachedCodecBuffers(28))
+    }
+
+    @Test
+    fun codecBufferAtUsesCacheOnlyForValidIndexes() {
+        val cached = arrayOf("cached-0", "cached-1")
+
+        assertEquals("cached-1", codecBufferAt(cached, 1) { "fallback" })
+        assertEquals("fallback", codecBufferAt(cached, 2) { "fallback" })
+        assertEquals("fallback", codecBufferAt<String>(null, 0) { "fallback" })
+    }
+
+    @Test
     fun h264GateWaitsForIdrThenAcceptsFollowingPictures() {
         val gate = VideoSyncGate(VideoCodec.H264)
 

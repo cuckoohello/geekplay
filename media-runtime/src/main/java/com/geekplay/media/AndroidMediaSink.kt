@@ -582,8 +582,10 @@ private class VideoDecoder(
     private var dequeuingOutputFrom: MediaCodec? = null
     private var pump: CodecDecodePump? = null
     private var syncGate: VideoSyncGate? = null
+    private var cachedInputBuffers: Array<ByteBuffer>? = null
     private var pendingSinceNs = 0L
     private var lastPtsUs = 0L
+    private val maxFrameAgeUs = videoFrameAgeLimitNanos(Build.VERSION.SDK_INT) / 1_000L
     private var statsStartNs = System.nanoTime()
     private val inputCount = AtomicInteger()
     private val outputCount = AtomicInteger()
@@ -681,6 +683,29 @@ private class VideoDecoder(
         outputThread?.interrupt()
     }
 
+    private fun isFrameStale(frame: VideoJob.Frame): Boolean {
+        if (frame.receivedUs <= 0L) return false
+        val ageUs = System.nanoTime() / 1_000L - frame.receivedUs
+        return ageUs > maxFrameAgeUs
+    }
+
+    private fun recoverFromBacklog() {
+        val dropped = queue.discardFrames()
+        pump?.clear()
+        syncGate?.reset()
+        needsKeyFrame = true
+        lastKeyFrameRequestNs = 0L
+        val codec = decoder
+        if (codec != null && runCatching { codec.flush() }.isFailure) {
+            releaseDecoder()
+        }
+        Log.w(
+            TAG,
+            "video backlog exceeded ${maxFrameAgeUs / 1_000}ms; " +
+                "dropped=$dropped; waiting for keyframe",
+        )
+    }
+
     private fun run() {
         try {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
@@ -721,9 +746,15 @@ private class VideoDecoder(
                     when (val job = heldFrame ?: queue.poll(nextInputWaitMillis())) {
                         is VideoJob.Config -> configureDecoder(job)
                         is VideoJob.Frame -> {
-                            // Preserve the initial random access picture until a Surface exists.
-                            heldFrame = if (outputSurface == null) job else null
-                            if (outputSurface != null) feed(job)
+                            if (outputSurface != null && isFrameStale(job)) {
+                                heldFrame = null
+                                job.payload.close()
+                                recoverFromBacklog()
+                            } else {
+                                // Preserve the initial random access picture until a Surface exists.
+                                heldFrame = if (outputSurface == null) job else null
+                                if (outputSurface != null) feed(job)
+                            }
                         }
                         VideoJob.Wake -> Unit
                         null -> Unit
@@ -931,6 +962,7 @@ private class VideoDecoder(
         val activeDecoder = next
         configuredDecoderName = selectedDecoderName
         configuredCodec = codec
+        cachedInputBuffers = activeDecoder.cachedInputBuffersForAndroid5()
         syncGate = VideoSyncGate(codec)
         pump = CodecDecodePump(object : CodecDecodePump.Port {
             override fun drain() {
@@ -948,7 +980,9 @@ private class VideoDecoder(
                     if (diagnosticLoggingEnabled) inputRetries.incrementAndGet()
                     return false
                 }
-                val input = checkNotNull(activeDecoder.getInputBuffer(index)) {
+                val input = checkNotNull(
+                    codecBufferAt(cachedInputBuffers, index, activeDecoder::getInputBuffer),
+                ) {
                     "Missing video input buffer"
                 }
                 input.clear()
@@ -1296,6 +1330,7 @@ private class VideoDecoder(
         pump?.clear()
         pump = null
         syncGate = null
+        cachedInputBuffers = null
         if (codec != null) {
             needsKeyFrame = true
             try {
@@ -1396,6 +1431,8 @@ private class AudioRenderer(
     private val retentionGate = AudioRetentionGate()
     @Volatile private var running = true
     private var codec: MediaCodec? = null
+    private var cachedInputBuffers: Array<ByteBuffer>? = null
+    private var cachedOutputBuffers: Array<ByteBuffer>? = null
     @Volatile private var track: AudioTrack? = null
     private var trackSessionId = 0
     private val outputInfo = MediaCodec.BufferInfo()
@@ -1652,9 +1689,13 @@ private class AudioRenderer(
             MediaCodec.createDecoderByType(mime).also {
                 it.configure(mediaFormat, null, null, 0)
                 it.start()
+                cachedInputBuffers = it.cachedInputBuffersForAndroid5()
+                cachedOutputBuffers = it.cachedOutputBuffersForAndroid5()
                 Log.i(TAG, "audio decoder configured mime=$mime name=${it.name}")
             }
         } catch (error: Exception) {
+            cachedInputBuffers = null
+            cachedOutputBuffers = null
             Log.e(TAG, "audio decoder configuration failed mime=$mime", error)
             null
         }
@@ -1894,7 +1935,9 @@ private class AudioRenderer(
         val codec = codec ?: return true
         val index = codec.dequeueInputBuffer(0)
         if (index < 0) return false
-        val input = checkNotNull(codec.getInputBuffer(index))
+        val input = checkNotNull(
+            codecBufferAt(cachedInputBuffers, index, codec::getInputBuffer),
+        )
         input.clear()
         val inputSize = length
         if (inputSize <= input.remaining()) {
@@ -1915,6 +1958,7 @@ private class AudioRenderer(
         return true
     }
 
+    @Suppress("DEPRECATION")
     private fun drainCodec(codec: MediaCodec) {
         val info = outputInfo
         while (running) {
@@ -1922,6 +1966,8 @@ private class AudioRenderer(
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED ->
+                    cachedOutputBuffers = codec.cachedOutputBuffersForAndroid5()
                 index >= 0 -> {
                     val size = info.size
                     if (size > 0) {
@@ -1937,7 +1983,11 @@ private class AudioRenderer(
                     }
                     try {
                         if (size > 0) {
-                            val output = codec.getOutputBuffer(index)
+                            val output = codecBufferAt(
+                                cachedOutputBuffers,
+                                index,
+                                codec::getOutputBuffer,
+                            )
                             if (output != null) {
                                 output.limit(info.offset + size)
                                 output.position(info.offset)
@@ -2090,6 +2140,8 @@ private class AudioRenderer(
         pump.clear()
         val codec = codec
         this.codec = null
+        cachedInputBuffers = null
+        cachedOutputBuffers = null
         if (codec != null) {
             try {
                 codec.stop()
@@ -2145,3 +2197,42 @@ private class AudioRenderer(
 
 private fun ByteArray.toHexString(): String =
     joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+internal fun videoFrameAgeLimitNanos(sdkInt: Int): Long =
+    if (sdkInt <= Build.VERSION_CODES.O_MR1) {
+        LEGACY_VIDEO_FRAME_AGE_NS
+    } else {
+        DEFAULT_VIDEO_FRAME_AGE_NS
+    }
+
+private const val DEFAULT_VIDEO_FRAME_AGE_NS = 250_000_000L
+private const val LEGACY_VIDEO_FRAME_AGE_NS = 1_000_000_000L
+
+internal fun shouldReuseCachedCodecBuffers(sdkInt: Int): Boolean =
+    sdkInt in Build.VERSION_CODES.LOLLIPOP..Build.VERSION_CODES.LOLLIPOP_MR1
+
+internal inline fun <T> codecBufferAt(
+    cachedBuffers: Array<T>?,
+    index: Int,
+    currentBuffer: (Int) -> T?,
+): T? = if (cachedBuffers != null && index in cachedBuffers.indices) {
+    cachedBuffers[index]
+} else {
+    currentBuffer(index)
+}
+
+@Suppress("DEPRECATION")
+private fun MediaCodec.cachedInputBuffersForAndroid5(): Array<ByteBuffer>? =
+    if (shouldReuseCachedCodecBuffers(Build.VERSION.SDK_INT)) {
+        runCatching { inputBuffers }.getOrNull()
+    } else {
+        null
+    }
+
+@Suppress("DEPRECATION")
+private fun MediaCodec.cachedOutputBuffersForAndroid5(): Array<ByteBuffer>? =
+    if (shouldReuseCachedCodecBuffers(Build.VERSION.SDK_INT)) {
+        runCatching { outputBuffers }.getOrNull()
+    } else {
+        null
+    }

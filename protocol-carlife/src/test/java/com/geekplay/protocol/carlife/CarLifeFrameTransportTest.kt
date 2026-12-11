@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,18 +39,54 @@ class CarLifeFrameTransportTest {
     }
 
     @Test
-    fun inboundQueueKeepsOrderInsideEveryChannelAndHonorsCapacity() {
+    fun inboundQueueDropsOldestVideoWhenFullInsteadOfFailing() {
         val queue = CarLifeInboundFrameQueue(capacity = 2)
         val first = frame(CarLifeChannel.VIDEO, 1)
         val second = frame(CarLifeChannel.VIDEO, 2)
+        val third = frame(CarLifeChannel.VIDEO, 3)
 
         assertTrue(queue.offer(first))
         assertTrue(queue.offer(second))
         assertEquals(2, queue.currentSize)
-        assertTrue(!queue.offer(frame(CarLifeChannel.VIDEO, 3)))
-        assertEquals(first, queue.poll(0))
+        assertFalse(queue.consumeVideoBacklogDrop())
+        assertTrue(queue.offer(third))
+        assertEquals(2, queue.currentSize)
+        assertTrue(queue.consumeVideoBacklogDrop())
+        assertFalse(queue.consumeVideoBacklogDrop())
         assertEquals(second, queue.poll(0))
+        assertEquals(third, queue.poll(0))
         assertEquals(0, queue.currentSize)
+    }
+
+    @Test
+    fun inboundQueueEvictsVideoBeforeControlWhenFull() {
+        val queue = CarLifeInboundFrameQueue(capacity = 2)
+        val firstVideo = frame(CarLifeChannel.VIDEO, 1)
+        val secondVideo = frame(CarLifeChannel.VIDEO, 2)
+        val command = frame(CarLifeChannel.COMMAND, 3)
+
+        assertTrue(queue.offer(firstVideo))
+        assertTrue(queue.offer(secondVideo))
+        assertTrue(queue.offer(command))
+
+        assertEquals(command, queue.poll(0))
+        assertEquals(secondVideo, queue.poll(0))
+        assertNull(queue.poll(0))
+    }
+
+    @Test
+    fun inboundQueueDropsStaleVideoAndKeepsLatestFrame() {
+        val queue = CarLifeInboundFrameQueue(capacity = 4)
+        val stale = frame(CarLifeChannel.VIDEO, 1).copy(
+            receivedAtNanos = System.nanoTime() - 2_000_000_000L,
+        )
+        val fresh = frame(CarLifeChannel.VIDEO, 2)
+
+        assertTrue(queue.offer(stale))
+        assertTrue(queue.offer(fresh))
+        assertEquals(fresh, queue.poll(0))
+        assertTrue(queue.consumeVideoBacklogDrop())
+        assertNull(queue.poll(0))
     }
 
     @Test
