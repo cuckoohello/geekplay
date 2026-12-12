@@ -1,10 +1,16 @@
 package com.geekplay
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
+import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import com.geekplay.application.ProjectionPhase
 import com.geekplay.projection.ConnectionMethodKey
 
@@ -19,6 +25,32 @@ class ProjectionHostActivity : ComponentActivity() {
         private set
     private var pendingLaunchTarget: ProjectionLaunchTarget? = null
     private var checkAutoStartOnResume = false
+    private var usbAttachReceiverRegistered = false
+    private val usbAttachReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+            if (hostStore.projectionApplication.phase != ProjectionPhase.IDLE) return
+            val device = intent.usbDevice() ?: return
+            val target = ProjectionDestinationResolver.usb(
+                projection = hostStore.settings.currentProduct.projection,
+                device = HostUsbDeviceIdentity(
+                    vendorId = device.vendorId,
+                    productId = device.productId,
+                    interfaces = (0 until device.interfaceCount).map { index ->
+                        val usbInterface = device.getInterface(index)
+                        HostUsbInterfaceIdentity(
+                            classCode = usbInterface.interfaceClass,
+                            subclassCode = usbInterface.interfaceSubclass,
+                            protocolCode = usbInterface.interfaceProtocol,
+                        )
+                    },
+                ),
+                registrations = (application as ProjectionHostApplication).protocolRegistrations,
+            ) ?: return
+            onNewIntent(Intent(intent).putProjectionLaunchTarget(target))
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState?.getBoolean(OPEN_SOFTWARE_UPDATES, false) == true) {
@@ -60,6 +92,14 @@ class ProjectionHostActivity : ComponentActivity() {
             setIntent(Intent(intent).putProjectionLaunchTarget(launchTarget.copy(trigger = ProjectionLaunchTrigger.USER_OPEN)))
         }
         finishSoftwareUpdateNavigation()
+        val usbAttachFilter = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(usbAttachReceiver, usbAttachFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(usbAttachReceiver, usbAttachFilter)
+        }
+        usbAttachReceiverRegistered = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -161,6 +201,10 @@ class ProjectionHostActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (usbAttachReceiverRegistered) {
+            usbAttachReceiverRegistered = false
+            runCatching { unregisterReceiver(usbAttachReceiver) }
+        }
         if (::hostStore.isInitialized) hostStore.close()
         super.onDestroy()
     }
