@@ -48,9 +48,14 @@ internal class CarPlaySmoothnessSearch(
             return
         }
         when (result) {
-            SmoothnessOutcome.STABLE, SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
+            SmoothnessOutcome.STABLE -> {
                 best = current
                 low = current.fps + step
+            }
+            SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
+                best = current
+                candidate = null
+                return
             }
             SmoothnessOutcome.OVERLOADED -> high = current.fps - step
             SmoothnessOutcome.DECODER_FAILED, SmoothnessOutcome.CODEC_NOT_SELECTED ->
@@ -73,7 +78,7 @@ internal class CarPlaySmoothnessSearch(
      */
     private fun resolveResolution(current: SmoothnessMode, result: SmoothnessOutcome) {
         when (result) {
-            SmoothnessOutcome.STABLE, SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
+            SmoothnessOutcome.STABLE -> {
                 best = current
                 resolvingResolution = false
                 low = current.fps + step
@@ -83,6 +88,10 @@ internal class CarPlaySmoothnessSearch(
                 } else {
                     startAvc(current.scaleStep)
                 }
+            }
+            SmoothnessOutcome.STABLE_SOURCE_LIMITED -> {
+                best = current
+                candidate = null
             }
             SmoothnessOutcome.OVERLOADED -> {
                 when {
@@ -148,12 +157,26 @@ internal class CarPlaySmoothnessSearch(
 }
 
 internal fun classifySmoothness(mode: SmoothnessMode, codec: VideoCodec?, sample: VideoSmoothnessSample): SmoothnessOutcome {
-    if (codec != mode.codec || sample.durationNs <= 0 || sample.longestInputGapNs > 250_000_000L) {
+    if (codec != mode.codec || sample.durationNs <= 0) {
         return SmoothnessOutcome.UNVERIFIED
     }
     val seconds = sample.durationNs / 1_000_000_000.0
+    if (sample.inputFrames < MIN_INPUT_FPS * seconds) return SmoothnessOutcome.UNVERIFIED
     val expected = (mode.fps - 2.5) * seconds
-    if (sample.inputFrames < expected) return SmoothnessOutcome.UNVERIFIED
-    return if (sample.outputFrames >= expected && sample.outputStalls < 3) SmoothnessOutcome.STABLE
-    else SmoothnessOutcome.OVERLOADED
+    val sourceSaturated = sample.inputFrames >= expected
+    if (sourceSaturated && sample.longestInputGapNs > 250_000_000L) {
+        return SmoothnessOutcome.UNVERIFIED
+    }
+    if (sample.outputFrames < sample.inputFrames * OUTPUT_KEEP_UP_RATIO) {
+        return SmoothnessOutcome.OVERLOADED
+    }
+    return when {
+        // AirPlay is content-driven: a static screen legitimately sends few frames.
+        !sourceSaturated -> SmoothnessOutcome.STABLE_SOURCE_LIMITED
+        sample.outputFrames >= expected && sample.outputStalls < 3 -> SmoothnessOutcome.STABLE
+        else -> SmoothnessOutcome.OVERLOADED
+    }
 }
+
+private const val MIN_INPUT_FPS = 3.0
+private const val OUTPUT_KEEP_UP_RATIO = 0.95

@@ -81,8 +81,21 @@ class CarPlaySmoothnessSearchTest {
         assertEquals(SmoothnessOutcome.OVERLOADED, classifySmoothness(candidate, H265, sample.copy(outputStalls = 3)))
         assertEquals(SmoothnessOutcome.OVERLOADED, classifySmoothness(candidate, H265, sample.copy(outputFrames = 398)))
         assertEquals(SmoothnessOutcome.UNVERIFIED, classifySmoothness(candidate, H264, sample))
-        assertEquals(SmoothnessOutcome.UNVERIFIED, classifySmoothness(candidate, H265, sample.copy(inputFrames = 300, outputFrames = 300)))
+        assertEquals(
+            SmoothnessOutcome.STABLE_SOURCE_LIMITED,
+            classifySmoothness(candidate, H265, sample.copy(inputFrames = 300, outputFrames = 300)),
+        )
         assertEquals(SmoothnessOutcome.UNVERIFIED, classifySmoothness(candidate, H265, sample.copy(longestInputGapNs = 400_000_000L)))
+    }
+
+    @Test
+    fun sourceLimitedTrialStopsAtTheCurrentMode() {
+        val search = CarPlaySmoothnessSearch(60)
+
+        search.verify(H265, 30, SmoothnessOutcome.STABLE_SOURCE_LIMITED)
+
+        assertEquals(SmoothnessMode(H265, 30, 10), search.best)
+        assertNull(search.candidate)
     }
 
     private fun CarPlaySmoothnessSearch.verify(

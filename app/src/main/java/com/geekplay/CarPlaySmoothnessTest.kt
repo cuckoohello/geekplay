@@ -16,7 +16,7 @@ internal class CarPlaySmoothnessTest(
     private val completed: (SmoothnessMode?, SmoothnessMode?, Completion) -> Unit,
     private val changed: () -> Unit,
 ) {
-    enum class Completion { MEASURED, INCONCLUSIVE, CONNECTION_FAILED, CANCELED }
+    enum class Completion { MEASURED, SOURCE_LIMITED, INCONCLUSIVE, CONNECTION_FAILED, CANCELED }
     enum class Stage { RECONNECTING, MEASURING }
 
     private var search: CarPlaySmoothnessSearch? = null
@@ -108,7 +108,11 @@ internal class CarPlaySmoothnessTest(
         val last = plan.candidate
         plan.report(outcome)
         if (plan.candidate != null) beginTrial() else finish(
-            if (plan.best == null) Completion.INCONCLUSIVE else Completion.MEASURED,
+            when {
+                outcome == SmoothnessOutcome.STABLE_SOURCE_LIMITED -> Completion.SOURCE_LIMITED
+                plan.best == null -> Completion.INCONCLUSIVE
+                else -> Completion.MEASURED
+            },
             last,
         )
     }

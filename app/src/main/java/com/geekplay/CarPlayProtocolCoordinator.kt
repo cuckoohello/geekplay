@@ -1662,11 +1662,28 @@ internal class CarPlayProtocolCoordinator(
         if (smoothnessBase == null) return
         when (reason) {
             CarPlaySmoothnessTest.Completion.MEASURED -> {
-                smoothnessResult = best
-                if (best != last) reconcileVideoTrial(best)
-                renderSmoothnessPanel()
-                return
+                val base = smoothnessBase?.settings?.let {
+                    SmoothnessMode(
+                        codec = if (it.hevcEnabled) VideoCodec.H265 else VideoCodec.H264,
+                        fps = it.targetVideoFrameRate,
+                        scaleStep = it.displayScaleStep,
+                    )
+                }
+                if (base != null && best != null &&
+                    best.codec == base.codec &&
+                    best.fps == base.fps &&
+                    best.scaleStep == base.scaleStep
+                ) {
+                    Toast.makeText(activity, R.string.video_trial_keep_current, Toast.LENGTH_LONG).show()
+                } else {
+                    smoothnessResult = best
+                    if (best != last) reconcileVideoTrial(best)
+                    renderSmoothnessPanel()
+                    return
+                }
             }
+            CarPlaySmoothnessTest.Completion.SOURCE_LIMITED ->
+                Toast.makeText(activity, R.string.video_trial_source_limited, Toast.LENGTH_LONG).show()
             CarPlaySmoothnessTest.Completion.CONNECTION_FAILED -> {
                 abandonSmoothness()
                 if (!projectionApplication.userDisconnected) projectionApplication.disconnectByUser()
