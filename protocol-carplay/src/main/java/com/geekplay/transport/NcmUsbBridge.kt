@@ -121,21 +121,24 @@ class NcmUsbBridge internal constructor(
             if (closed) return
             closed = true
         }
-        statusThread?.let { thread ->
-            try {
-                thread.join(STATUS_READ_TIMEOUT_MILLIS + 250L)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
+        // An in-flight bulk OUT call owns its USB endpoints until send() releases this lock.
+        synchronized(writeLock) {
+            statusThread?.let { thread ->
+                try {
+                    thread.join(STATUS_READ_TIMEOUT_MILLIS + 250L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
             }
-        }
-        for (usbInterface in claimedInterfaces.asReversed()) {
-            try {
-                connection.releaseInterface(usbInterface)
-            } catch (_: RuntimeException) {
-                // Best-effort release; the connection close below is authoritative.
+            for (usbInterface in claimedInterfaces.asReversed()) {
+                try {
+                    connection.releaseInterface(usbInterface)
+                } catch (_: RuntimeException) {
+                    // Best-effort release; the connection close below is authoritative.
+                }
             }
+            connectionOwner.close()
         }
-        connectionOwner.close()
     }
 
     private fun drainStatus(endpoint: UsbEndpoint) {

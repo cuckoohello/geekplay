@@ -416,7 +416,7 @@ class Iap2UsbSession internal constructor(
         }
     }
 
-    /** Returns null only when no completed USB request arrives before [timeoutMillis]. */
+    /** Preserves completed data at the timeout boundary and returns null when no bytes were read. */
     fun read(timeoutMillis: Long): ByteArray? = synchronized(readLock) {
         checkOpen()
         require(timeoutMillis > 0) { "timeoutMillis must be positive" }
@@ -447,17 +447,18 @@ class Iap2UsbSession internal constructor(
                 throw IphoneUsbException.DeviceUnavailable("Android could not queue USBMUX read request")
             }
             val completed = awaitReadRequest(request, timeoutMillis)
-            // A null result on API 26+ means awaitReadRequest already cancelled and drained the
-            // request. A non-null result is complete. Cancelling either one again poisons the
-            // bulk endpoint on Huawei Android 8 and makes the next queue() return false.
-            completionObserved = true
             if (completed == null) {
-                return@synchronized null
+                throw failSession("Android could not complete USBMUX read request")
             }
             if (completed !== request) {
                 throw failSession("Android completed an unexpected USB request")
             }
-            return@synchronized ByteArray(buffer.position()).also {
+            // A cancelled request can already contain bytes. Its completion transfers ownership
+            // of those bytes to this reader, including when the timeout raced with completion.
+            completionObserved = true
+            val byteCount = buffer.position()
+            if (byteCount == 0) return@synchronized null
+            return@synchronized ByteArray(byteCount).also {
                 buffer.flip()
                 buffer.get(it)
             }
@@ -514,18 +515,15 @@ class Iap2UsbSession internal constructor(
                 connection.requestWait(timeoutMillis)
             } catch (_: TimeoutException) {
                 drainCancelledRead(request)
-                null
             }
         }
 
         val finished = AtomicBoolean(false)
-        val timedOut = AtomicBoolean(false)
         val cancellation = Thread(
             {
                 try {
                     Thread.sleep(timeoutMillis)
                     if (finished.compareAndSet(false, true)) {
-                        timedOut.set(true)
                         request.cancel()
                     }
                 } catch (_: InterruptedException) {
@@ -538,8 +536,7 @@ class Iap2UsbSession internal constructor(
             start()
         }
         return try {
-            val completed = connection.requestWait()
-            if (timedOut.get()) null else completed
+            connection.requestWait()
         } finally {
             finished.set(true)
             cancellation.interrupt()
@@ -547,10 +544,9 @@ class Iap2UsbSession internal constructor(
     }
 
     @android.annotation.TargetApi(Build.VERSION_CODES.O)
-    private fun drainCancelledRead(request: UsbRequest) {
-        if (!request.cancel()) {
-            throw failSession("Android could not cancel timed out USBMUX read request")
-        }
+    private fun drainCancelledRead(request: UsbRequest): UsbRequest {
+        // Cancellation can lose the race to completion. Drain the owned request in either case.
+        request.cancel()
         val completed = try {
             connection.requestWait(CANCEL_DRAIN_TIMEOUT_MILLIS)
         } catch (_: TimeoutException) {
@@ -559,6 +555,7 @@ class Iap2UsbSession internal constructor(
         if (completed !== request) {
             throw failSession("Android did not drain the cancelled USBMUX read request")
         }
+        return completed
     }
 
     private fun failSession(message: String, cause: Throwable? = null): IphoneUsbException.DeviceUnavailable {

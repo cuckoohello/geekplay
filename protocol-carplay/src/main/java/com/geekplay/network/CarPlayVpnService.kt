@@ -101,11 +101,14 @@ class CarPlayVpnService : VpnService() {
                 ?: throw IOException("VpnService.establish returned null")
             tun = tunFd
 
-            val ipv6Bridge = Ipv6NcmBridge(ncm, tunFd, hostMac) { error ->
-                onTransportError(generation, listener, error)
-            }
-            ipv6Bridge.start()
+            val ipv6Bridge = Ipv6NcmBridge(
+                ncm = ncm,
+                tun = tunFd,
+                hostMac = hostMac,
+                onError = { error -> onTransportError(generation, listener, error) },
+            )
             bridge = ipv6Bridge
+            ipv6Bridge.start()
 
             startAirPlayServer(
                 generation,
@@ -308,10 +311,15 @@ class CarPlayVpnService : VpnService() {
         runCatching { controlListeners?.close() }.onFailure { Log.w(TAG, "AirPlay listeners close failed", it) }
         controlListeners = null
         closeSessionsLocked()
-        bridge?.close()
+        val previousBridge = bridge
+        val previousTun = tun
         bridge = null
-        tun?.close()
         tun = null
+        try {
+            previousBridge?.close()
+        } finally {
+            previousTun?.close()
+        }
     }
 
     companion object {

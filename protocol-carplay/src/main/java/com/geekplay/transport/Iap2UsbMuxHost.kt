@@ -575,6 +575,7 @@ class Iap2UsbMuxTcpConnection internal constructor(
     internal fun onPacket(flags: Int, sequence: Int, payload: ByteArray) {
         if ((flags and TCP_RST) != 0) {
             synchronized(stateLock) {
+                if (closed) return
                 failure = IphoneUsbException.DeviceUnavailable("USBMUX TCP connection was reset by the peer")
                 closed = true
                 received.clear()
@@ -587,8 +588,10 @@ class Iap2UsbMuxTcpConnection internal constructor(
         if ((flags and TCP_SYN) != 0 && (flags and TCP_ACK) != 0) {
             synchronized(stateLock) {
                 if (closed) return
-                nextSequence += 1
-                nextAcknowledgement = sequence + 1
+                if (!connected) {
+                    nextSequence += 1
+                    nextAcknowledgement = sequence + 1
+                }
             }
             sendControl(TCP_ACK)
             synchronized(stateLock) {
@@ -599,22 +602,35 @@ class Iap2UsbMuxTcpConnection internal constructor(
             }
             return
         }
-        if (payload.isNotEmpty()) {
+        if (payload.isNotEmpty() || (flags and TCP_FIN) != 0) {
             var overflow = false
+            var peerFinished = false
             synchronized(stateLock) {
                 if (closed) return
-                if (payload.size > maximumReceivedBytes - receivedBytes) {
-                    failure = IphoneUsbException.Protocol(
-                        "USBMUX TCP receive buffer for port $destinationPort exceeded $maximumReceivedBytes bytes",
-                    )
+                // TCP serial arithmetic wraps at 32 bits. The bounded receive window is smaller
+                // than half that space, so a negative offset identifies a gap ahead of RCV.NXT.
+                val offset = nextAcknowledgement - sequence
+                if (offset >= 0 && offset < payload.size) {
+                    val count = payload.size - offset
+                    if (count > maximumReceivedBytes - receivedBytes) {
+                        failure = IphoneUsbException.Protocol(
+                            "USBMUX TCP receive buffer for port $destinationPort exceeded $maximumReceivedBytes bytes",
+                        )
+                        closed = true
+                        received.clear()
+                        receivedBytes = 0
+                        overflow = true
+                    } else {
+                        val unread = if (offset == 0) payload else payload.copyOfRange(offset, payload.size)
+                        nextAcknowledgement += count
+                        received.addLast(unread)
+                        receivedBytes += count
+                    }
+                }
+                if (!overflow && (flags and TCP_FIN) != 0 && sequence + payload.size == nextAcknowledgement) {
+                    nextAcknowledgement += 1
                     closed = true
-                    received.clear()
-                    receivedBytes = 0
-                    overflow = true
-                } else {
-                    nextAcknowledgement += payload.size
-                    received.addLast(payload)
-                    receivedBytes += payload.size
+                    peerFinished = true
                 }
                 stateLock.notifyAll()
             }
@@ -627,19 +643,10 @@ class Iap2UsbMuxTcpConnection internal constructor(
                 removeFromHost(this)
                 return
             }
+            // Duplicate and future segments receive the current cumulative ACK. The peer can
+            // retransmit missing data while TLS receives a continuous byte stream.
             sendControl(TCP_ACK)
-        }
-        if ((flags and TCP_FIN) != 0) {
-            synchronized(stateLock) {
-                if (closed) return
-                nextAcknowledgement += 1
-            }
-            sendControl(TCP_ACK)
-            synchronized(stateLock) {
-                closed = true
-                stateLock.notifyAll()
-            }
-            removeFromHost(this)
+            if (peerFinished) removeFromHost(this)
         }
     }
 

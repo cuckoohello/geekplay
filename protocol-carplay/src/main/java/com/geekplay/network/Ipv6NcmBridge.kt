@@ -8,8 +8,32 @@ import java.io.Closeable
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
+
+internal interface Ipv6NcmTransport : Closeable {
+    fun recv(timeoutMillis: Long): ByteArray?
+    fun send(frame: ByteArray, timeoutMillis: Int)
+}
+
+private class UsbIpv6NcmTransport(private val ncm: NcmUsbBridge) : Ipv6NcmTransport {
+    override fun recv(timeoutMillis: Long) = ncm.recv(timeoutMillis)
+    override fun send(frame: ByteArray, timeoutMillis: Int) = ncm.send(frame, timeoutMillis)
+    override fun close() = ncm.close()
+}
+
+internal interface Ipv6Tun : Closeable {
+    fun input(): InputStream
+    fun output(): OutputStream
+}
+
+private class DescriptorIpv6Tun(private val tun: ParcelFileDescriptor) : Ipv6Tun {
+    override fun input(): InputStream = FileInputStream(tun.fileDescriptor)
+    override fun output(): OutputStream = FileOutputStream(tun.fileDescriptor)
+    override fun close() = tun.close()
+}
 
 /**
  * Moves IPv6 packets between an Android VpnService tun and the iPhone NCM Ethernet link.
@@ -18,12 +42,19 @@ import java.util.concurrent.locks.LockSupport
  * restores the Ethernet II header. Link-local neighbor discovery stays in the Android kernel,
  * mirroring LIVI's reliance on the host kernel for NDP on its TAP interface.
  */
-class Ipv6NcmBridge(
-    private val ncm: NcmUsbBridge,
-    private val tun: ParcelFileDescriptor,
+class Ipv6NcmBridge internal constructor(
+    private val ncm: Ipv6NcmTransport,
+    private val tun: Ipv6Tun,
     private val hostMac: ByteArray,
     private val onError: (Throwable) -> Unit,
 ) : Closeable {
+    constructor(
+        ncm: NcmUsbBridge,
+        tun: ParcelFileDescriptor,
+        hostMac: ByteArray,
+        onError: (Throwable) -> Unit,
+    ) : this(UsbIpv6NcmTransport(ncm), DescriptorIpv6Tun(tun), hostMac, onError)
+
     init {
         require(hostMac.size == EthernetIpv6Codec.MAC_BYTES) { "hostMac must be 6 bytes" }
     }
@@ -33,35 +64,57 @@ class Ipv6NcmBridge(
     private var loggedInbound = false
     private var loggedOutbound = false
     private var loggedWaitingForPeer = false
+    private val lifecycleLock = Any()
+    private var closed = false
     private val running = AtomicBoolean(false)
-    private lateinit var ncmToTunThread: Thread
-    private lateinit var tunToNcmThread: Thread
+    private var ncmToTunThread: Thread? = null
+    private var tunToNcmThread: Thread? = null
 
     fun start() {
-        check(running.compareAndSet(false, true)) { "bridge is already started" }
-        ncmToTunThread = Thread(::runNcmToTun, "ncm-ipv6-in").apply {
-            isDaemon = true
-            start()
-        }
-        tunToNcmThread = Thread(::runTunToNcm, "ncm-ipv6-out").apply {
-            isDaemon = true
-            start()
+        synchronized(lifecycleLock) {
+            check(!closed) { "bridge is closed" }
+            check(running.compareAndSet(false, true)) { "bridge is already started" }
+            val inputPump = Thread(::runNcmToTun, "ncm-ipv6-in").apply { isDaemon = true }
+            val outputPump = Thread(::runTunToNcm, "ncm-ipv6-out").apply { isDaemon = true }
+            ncmToTunThread = inputPump
+            tunToNcmThread = outputPump
+            inputPump.start()
+            outputPump.start()
         }
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        ncm.close()
-        tun.close()
-        join(ncmToTunThread)
-        join(tunToNcmThread)
+        val pumps = synchronized(lifecycleLock) {
+            if (closed) return
+            closed = true
+            running.set(false)
+            ncmToTunThread to tunToNcmThread
+        }
+        var failure: Exception? = null
+        try {
+            tun.close()
+        } catch (error: Exception) {
+            failure = error
+        }
+        join(pumps.second, "out")
+        try {
+            ncm.close()
+        } catch (error: Exception) {
+            if (failure == null) failure = error else failure.addSuppressed(error)
+        } finally {
+            join(pumps.first, "in")
+        }
+        failure?.let { throw it }
     }
 
     private fun runNcmToTun() {
-        val output = FileOutputStream(tun.fileDescriptor)
         try {
+            if (!running.get()) return
+            val output = tun.output()
             while (running.get()) {
-                val frame = ncm.recv(READ_TIMEOUT_MILLIS) ?: continue
+                val frame = ncm.recv(READ_TIMEOUT_MILLIS)
+                if (!running.get()) return
+                if (frame == null) continue
                 val ipv6 = EthernetIpv6Codec.parseIpv6View(frame) ?: continue
                 if (!ipv6.sourceMacEquals(peerMac)) {
                     peerMac = ipv6.copySourceMac()
@@ -84,11 +137,13 @@ class Ipv6NcmBridge(
     }
 
     private fun runTunToNcm() {
-        val input = FileInputStream(tun.fileDescriptor)
-        val buffer = ByteArray(TUN_READ_BYTES)
         try {
+            if (!running.get()) return
+            val input = tun.input()
+            val buffer = ByteArray(TUN_READ_BYTES)
             while (running.get()) {
                 val length = input.read(buffer)
+                if (!running.get()) return
                 if (length == -1) {
                     if (running.get()) onError(IOException("NCM IPv6 tunnel closed"))
                     return
@@ -130,14 +185,17 @@ class Ipv6NcmBridge(
         }
     }
 
-    private fun join(thread: Thread) {
-        if (thread === Thread.currentThread()) return
+    private fun join(thread: Thread?, direction: String) {
+        if (thread == null || thread === Thread.currentThread()) return
         try {
             thread.join(JOIN_TIMEOUT_MILLIS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
-        if (thread.isAlive) thread.interrupt()
+        if (thread.isAlive) {
+            thread.interrupt()
+            Log.w(TAG, "ncm pump exit pending direction=$direction waitMs=$JOIN_TIMEOUT_MILLIS")
+        }
     }
 
     private fun ByteArray.macString(): String =
