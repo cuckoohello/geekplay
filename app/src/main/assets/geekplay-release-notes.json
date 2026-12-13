@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.15",
+      "releaseNotes": {
+        "en": "- Plugging in an iPhone while GeekPlay is in the foreground now starts a wired CarPlay connection.\n- Wired CarPlay preserves received USB data when a read completes at the timeout boundary and correctly handles repeated, overlapping and out-of-order TCP packets.\n- Wired CarPlay releases resources in order during disconnects and reconnects, waiting for in-flight USB writes before releasing interfaces and continuing cleanup after a partial failure.\n- CarPlay smoothness testing handles screens with little change. It keeps current settings when no stutter is found and avoids repeated recommendations when they are already optimal.",
+        "zh-CN": "- 应用在前台时插入 iPhone，会自动启动有线 CarPlay 连接。\n- 有线 CarPlay 在 USB 读取超时边界保留已收到的数据，并正确处理重复、重叠和乱序的 TCP 数据包。\n- 有线 CarPlay 断开和重连时按顺序回收资源，等待在途 USB 写入结束后再释放接口，清理异常时继续回收剩余资源。\n- CarPlay 流畅度测试支持画面变化较少的场景，未发现卡顿时保留当前设置，当前设置已是最佳时避免重复推荐。"
+      }
+    },
+    {
       "versionName": "0.9.14",
       "releaseNotes": {
         "en": "- Smaller download and faster installation on older head units.\n- Simpler wireless CarLife setup: GeekPlay always uses the head-unit hotspot and shows its name and password on the connection screen.\n- Video quality uses five fixed tiers (Native, Clear, Balanced, Smooth, Fast) without percentages; CarPlay and CarLife are configured separately.\n- The smoothness test is now one in-projection panel for both protocols, can be stopped at any time, and no longer reports a false failure when the screen changes little.\n- Switching protocols releases CarPlay's retained network first, so CarLife wireless no longer reports \"Wi-Fi P2P is busy\".\n- Fixed the steering-wheel voice key occasionally not starting voice; CarLife voice no longer stops right after it starts.\n- The failure screen now offers Disconnect so you can switch protocols quickly, and group headers are clearer on narrow settings screens.",
