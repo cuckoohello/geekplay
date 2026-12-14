@@ -6,7 +6,7 @@
 
 **GeekPlay is an open-source, multi-protocol projection framework for Android head units.** Drivers can install the APK to use CarPlay with an iPhone or CarLife with an Android phone. Developers can integrate a vehicle's audio system, steering-wheel buttons and head-up display (HUD) once and expose those capabilities to projection protocols through shared interfaces.
 
-[Download on GitHub](https://github.com/cuckoohello/geekplay/releases) · [Download on Gitee](https://gitee.com/cuckoohello/geekplay-releases/releases) · [Install and connect](#install-and-connect) · [Add a vehicle or protocol](#add-a-vehicle-or-protocol)
+[Download on GitHub](https://github.com/cuckoohello/geekplay/releases) · [Download on Gitee](https://gitee.com/cuckoohello/geekplay-releases/releases) · [Install and connect](#install-and-connect) · [Product specifications (中文)](specs/README.md) · [Engineering and user guides](docs/README.md) · [Add a vehicle or protocol](#add-a-vehicle-or-protocol)
 
 ## How the framework works
 
@@ -27,11 +27,11 @@ The phone determines which projection protocol to use. The head unit determines 
 
 Download `geekplay-<version>.apk` from a release page and install it on a head unit running **Android 5.0 (API 21) or later**. Open GeekPlay, select the protocol on the home screen and grant the permissions requested for that connection method.
 
-The home, settings and connecting screens:
+These screenshots show the Chinese interface of 0.9.15 on an Android 5.1 emulator. The home screen shows Bluetooth availability and USB connection instructions. [Portrait layout and display acceptance criteria (中文)](specs/ui-design.md#视觉基线与复测)
 
-| <img src="asset/screenshots/en/home.png" width="300" alt="Home"> | <img src="asset/screenshots/en/settings.png" width="300" alt="Settings"> | <img src="asset/screenshots/en/connecting.png" width="300" alt="Connecting"> |
-| --- | --- | --- |
-| Home: choose a protocol and connection method | Settings: connection, driving, display, sound and system | Connecting: waiting for the phone |
+| Home screen with wireless and USB options | Landscape settings with categories, groups and options |
+| --- | --- |
+| <img src="specs/images/home-landscape-zh.png" width="420" alt="Home screen with Bluetooth unavailable and USB ready for attachment"> | <img src="specs/images/settings-landscape-zh.png" width="420" alt="Three-pane settings showing CarPlay options"> |
 
 | Phone and protocol | USB cable | Wireless |
 | --- | --- | --- |

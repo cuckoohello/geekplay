@@ -29,10 +29,9 @@ fully anonymous reporting. No account is required.
 A failure code is stable and namespaced by protocol, for example
 `carlife.network.cl-113` or `carplay.protocol.iap2-ready`. It identifies the failure class, not a
 specific vehicle, phone, log line or free-form message. The report contains failure counts and
-codes, but no failure detail text. New clients send `schemaVersion: 3`; the server still accepts
-older `schemaVersion: 1` and `2` reports. Schema v3 records the attempt trigger and Wi-Fi mode.
-It also records `canceled` when the user disconnects before the attempt reaches success or failure;
-older v3 clients omit the field and the server treats it as zero. `attempts` remains the total, so
+codes, but no failure detail text. GeekPlay sends `schemaVersion: 3` with the attempt trigger
+and Wi-Fi mode. Disconnecting before success or failure counts as `canceled`. A missing
+`canceled` count is read as zero. `attempts` is the total, so
 `attempts - successes - failures - canceled` is the number of attempts still waiting for a terminal
 state (normally zero; a non-zero value means the process ended before recording one).
 Wireless failures additionally record the actual network backend only when it differs from the
@@ -45,7 +44,7 @@ Cloudflare supplies the source IP and its approximate country or territory when 
 upload. Each installation's daily usage record stores those values and the UTC time of the last
 successful upload that included that usage date. A later upload for the same date replaces that
 record's source details. These details describe the uploading network, not the car's location on
-that usage date. Existing dates are not backfilled from the earlier installation-level snapshot.
+that usage date. A daily record can have empty source fields when those details were unavailable for that date.
 The Worker does not log request bodies.
 
 GeekPlay keeps its most recent seven **active dates**, not seven calendar days. A changed pending

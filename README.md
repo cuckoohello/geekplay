@@ -6,7 +6,7 @@
 
 **GeekPlay 是面向 Android 车机的开源多协议投屏框架。** 车主可以直接安装 APK，用 iPhone 连接 CarPlay，或用 Android 手机连接 CarLife。开发者可以为一款车接入原车音响、方向盘按键和 HUD，让各个投屏协议通过同一组接口使用这些能力。
 
-[GitHub 下载](https://github.com/cuckoohello/geekplay/releases) · [Gitee 下载](https://gitee.com/cuckoohello/geekplay-releases/releases) · [安装与连接](#安装与连接) · [适配车型与接入协议](#适配车型与接入协议)
+[GitHub 下载](https://github.com/cuckoohello/geekplay/releases) · [Gitee 下载](https://gitee.com/cuckoohello/geekplay-releases/releases) · [安装与连接](#安装与连接) · [产品规格与验收](specs/README.md) · [工程与使用文档](docs/README.md) · [适配车型与接入协议](#适配车型与接入协议)
 
 ## 框架如何工作
 
@@ -19,19 +19,19 @@
 | 平台适配器 | 通用车机使用公开 Android API。原车蓝牙、导航混音、方控等厂商接口由对应的平台模块实现，按匹配结果和实际可用能力启用。 |
 | 共享宿主 | 给两种协议提供同一套连接界面、设置、媒体输出和诊断。宿主协调启动、断开和协议切换，同一时刻由一个会话使用投屏资源。 |
 
-**以吉利 E01 的导航混音为例。** E01 的车型档案声明支持原车混音，并将导航的默认输出设为声道 10、开启音频焦点。用户在「声音 → 导航时音乐」选择硬件压低后，GKUI 适配器写入原车的 `NAVI_MIX_SWITCH`，再读回确认是否生效。CarPlay 和 CarLife 各自处理来自手机的导航音频，共用车机的声道和焦点设置。[E01 车型声明](vehicle-profiles/head-unit-profiles.json) · [音频适配说明](docs/head-unit-integration.md#shared-audio-defaults-and-user-choices)
+**以吉利 E01 的导航混音为例。** E01 的车型档案声明支持原车混音，并将导航的默认输出设为声道 10、开启音频焦点。用户在「声音 → 导航时音乐」选择硬件压低后，GKUI 适配器写入原车的 `NAVI_MIX_SWITCH`，再读回确认是否生效。CarPlay 和 CarLife 各自处理来自手机的导航音频，共用车机的声道和焦点设置。[E01 车型规格](specs/vehicles/geely-e01.md) · [音频适配说明](docs/head-unit-integration.md#shared-audio-defaults-and-user-choices)
 
-**2024 款比亚迪唐 DiLink 5 中控屏**展示了另一种适配范围。它在车型目录中登记参考分辨率、屏幕方向及帧率、缓冲默认值，运行时复用标准 Android 接口。界面按车机实际窗口排版，登记尺寸用于 UI 回归测试。未匹配车型也从标准 Android 能力开始。[显示适配说明](docs/head-unit-integration.md#display-registration-and-ui-regression)
+**2024 款比亚迪唐 DiLink 5 中控屏**展示了另一种适配范围。它在车型目录中登记参考分辨率、屏幕方向及帧率、缓冲默认值，运行时复用标准 Android 接口。界面按车机实际窗口排版，登记尺寸用于 UI 回归测试。未匹配车型也从标准 Android 能力开始。[唐 DiLink 5 中控规格](specs/vehicles/byd-tang-2024.md)
 
 ## 安装与连接
 
-将发布页的 `geekplay-<版本>.apk` 安装到运行 **Android 5.0（API 21）或更高版本**的车机上。打开 GeekPlay，在首页选择协议，首次启动连接时按提示授予所需权限。
+将发布页的 `geekplay-<版本>.apk` 安装到运行 **Android 5.0（API 21）或更高版本**的车机上。打开 GeekPlay，在首页选择协议，首次启动连接时按提示授予所需权限。[各 Android 版本的功能差异与验收范围](specs/android-compatibility.md)
 
-首页、设置与连接中的界面：
+以下是 0.9.15 在 Android 5.1 模拟器上的中文界面。首页同时显示无线和 USB 两种入口，此处模拟器的蓝牙不可用。[竖屏设置与其他窗口的验收条件](specs/ui-design.md#视觉基线与复测)
 
-| <img src="asset/screenshots/zh/home.png" width="300" alt="首页"> | <img src="asset/screenshots/zh/settings.png" width="300" alt="设置"> | <img src="asset/screenshots/zh/connecting.png" width="300" alt="连接中"> |
-| --- | --- | --- |
-| 首页：选择协议与连接方式 | 设置：连接、驾驶、显示、声音与系统 | 连接中：等待手机接入 |
+| 首页选择协议和连接方式 | 横屏设置中的分类、分组和选项 |
+| --- | --- |
+| <img src="specs/images/home-landscape-zh.png" width="420" alt="首页的无线状态与 USB 接入提示"> | <img src="specs/images/settings-landscape-zh.png" width="420" alt="三栏设置页中的 CarPlay 选项"> |
 
 | 手机与协议 | USB 数据线 | 无线连接 |
 | --- | --- | --- |
@@ -47,6 +47,8 @@
 **遇到问题。** 连接失败时点「查看诊断」，查看失败阶段和下一步操作。平时也可通过「设置 → 系统 → 车机信息」打开检查页，导出脱敏会话日志。反馈车型适配问题时，请附车型、车机系统版本、所用协议和连接方式。[提交问题](https://github.com/cuckoohello/geekplay/issues) · [问题报告说明](docs/diagnostic-reports.md) · [使用统计与关闭方式](docs/usage-statistics.md)
 
 ## 适配车型与接入协议
+
+开发新车型、投屏协议或车机界面时，可从相应规格核对输入、接入边界和验收场景。[车型与平台接入](specs/vehicle-integration.md) · [新协议接入](specs/protocol-integration.md) · [UI 设计与交互](specs/ui-design.md)
 
 | 要做的事 | 从哪里开始 | 如何验证 |
 | --- | --- | --- |

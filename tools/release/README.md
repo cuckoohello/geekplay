@@ -1,7 +1,8 @@
 # Release helpers
 
-These reusable CI helpers publish and verify the same APK on GitHub and Gitee. They use Python's standard library; the workflow also uses `gh`, AWS CLI,
-`aapt`, and `apksigner` supplied by the runner/Android SDK.
+The release workflow distributes one verified APK through Cloudflare R2, GitHub and Gitee.
+Its Python helpers use the standard library. The workflow also uses `gh`, AWS CLI, `aapt`
+and `apksigner` supplied by the runner and Android SDK.
 
 - `check_public_tree.py`: checks tracked files, never ignored local credentials.
 - `create_update_manifest.py`: builds schema-1 metadata from the actual APK,
@@ -20,5 +21,5 @@ python3 -m unittest discover -s tools/release -p 'test_*.py'
 ```
 
 For arguments, run each helper with `--help`. Gitee credentials are read from
-`GITEE_ACCESS_TOKEN`, not command-line arguments. See `docs/releasing.md` for the
-workflow, targets, and manual recovery procedure.
+`GITEE_ACCESS_TOKEN`. See the [release guide](../../docs/releasing.md) for the workflow,
+targets and manual recovery procedure.

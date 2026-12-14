@@ -11,5 +11,6 @@ manual retry. A successful submission shows a report number. Neither the report 
 linked to usage statistics. The email is available to the maintainer for a manual reply only.
 
 For troubleshooting and abuse investigation, reports can include the source IP provided by
-Cloudflare. The IP is not returned in the receipt or stored in usage statistics. The report entry
-is only available in builds configured with a diagnostic reporting endpoint.
+Cloudflare. It stays with the problem report and is omitted from the receipt. Daily usage uploads
+record their own source information separately. The report entry is available in builds configured
+with a diagnostic reporting endpoint. [Usage statistics and privacy](usage-statistics.md)

@@ -8,19 +8,15 @@ The release workflow builds one canonical APK and publishes the same bytes to:
 
 It does not delete historical releases or overwrite different versioned files.
 Every destination receives the same verified APK and schema-1 manifest. GitHub
-versions below 1.0 are marked as prereleases; Gitee still exposes their versioned
-manifest through its latest-release API. The client reads `latest.json` from
-Cloudflare first, then Gitee's latest-release API, then GitHub's releases list.
-GitHub is last because pre-1.0 releases are published as prereleases, which the
-`/releases/latest` endpoint hides, so the client reads the list endpoint instead. Application signing keys remain in the runner's temporary
-directory, never in source or APK assets. The two offline MFi assets are
-intentionally packaged for projection authentication.
+marks pre-1.0 versions as prereleases. The client discovers these through the
+releases list. Application signing keys stay in the runner's temporary directory.
+The two offline MFi assets are intentionally packaged for projection authentication.
+See the [client update guide](software-updates.md) for source selection.
 
 ## Prepare a version
 
 1. Update `app/build.gradle.kts`: the display version must match the tag; increment
-   the internal version code, independently of the display version. Test version 0.9.0
-   uses code 2001 to remain above development code 2000. Updating an existing
+   the internal version code, independently of the display version. Updating an existing
    installation also requires the same signing certificate.
 2. Add the version's English and Chinese notes to
    `app/src/main/assets/geekplay-release-notes.json` and archive its changelog.
@@ -29,10 +25,14 @@ intentionally packaged for projection authentication.
 4. Push the explicit source branch, create `vX.Y.Z` on that reviewed commit, then
    push only that tag. Never push all branches or tags, including local backups.
 
+For a release authorized from `main`, set `RELEASE_COMMIT` to the full SHA of the reviewed
+source commit and `RELEASE_TAG` to the matching `vX.Y.Z` tag.
+
 ```sh
-git push geekplay HEAD:refs/heads/codex/ideal-architecture
-git tag -a v0.9.0 -m 'GeekPlay 0.9.0'
-git push --no-follow-tags geekplay refs/tags/v0.9.0:refs/tags/v0.9.0
+: "${RELEASE_COMMIT:?Set the reviewed commit SHA}" "${RELEASE_TAG:?Set the reviewed tag}" &&
+  git push --no-follow-tags geekplay "${RELEASE_COMMIT}:refs/heads/main" &&
+  git tag -a "$RELEASE_TAG" -m "GeekPlay ${RELEASE_TAG#v}" "$RELEASE_COMMIT" &&
+  git push --no-follow-tags geekplay "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
 ```
 
 ## Release optimization
@@ -72,7 +72,7 @@ signing fingerprint and checks that its APK version matches the tag.
 
 ## Verify and recover
 
-Check the Actions run and downloads from both destinations. Confirm package
+Check the Actions run and downloads from all three destinations. Confirm package
 `com.geekplay`, the requested version, increasing version code, APK SHA-256 and
 signing identity. Each manifest is `geekplay-X.Y.Z.json` and includes the source
 commit.
@@ -83,12 +83,10 @@ and signer, so an interrupted Gitee upload does not cause a different rebuild.
 Different bytes or an incomplete GitHub pair are explicit errors. The run's
 publication artifact retains its canonical files for manual inspection.
 
-After repairing the confirmed cause, rerun the failed run rather than retagging
-or switching to the repository's older `main` implementation:
+After repairing the confirmed cause, rerun the failed jobs on the original tag run.
 
 ```sh
 gh run rerun RUN_ID --repo cuckoohello/geekplay --failed
 ```
 
-The workflow does not automatically roll back, delete releases, or clean up
-partial releases. It does not access any retired storage backend.
+Partial releases remain available for inspection and recovery.

@@ -1,55 +1,15 @@
 # Software updates
 
-Software updates are shared by all vehicles and projection protocols. Open
-Settings > System > Software update to check, download or install an update.
-The home screen shows **Update** or **Install ready** beside Settings without
-adding a banner or moving the connection controls. Projection screens do not
-show an update reminder.
-
-Automatic checks are enabled by default. They run when the app is foregrounded
-on an idle home screen with a connected network, at most once per local calendar
-day. Failed automatic checks do not display a popup or retry on every redraw.
-Manual checks remain available when automatic checking is disabled. Checking
-never downloads or installs an APK automatically.
-
-The preference is `product.automatic_update_check_enabled` in the shared settings
-document. It changes only update checks, not projection
-resources or session restart behavior. Check timestamps belong to updater
-runtime storage, not the product configuration.
+Open **Settings → System → Software update** to check for a new version, download it or install it. The idle home screen also shows **Update** or **Install ready** when available. You can turn off automatic checks and still check manually. [Update behavior and acceptance](../specs/operations.md)
 
 ## Update sources
 
-GeekPlay uses one public update source: the Gitee latest release API:
-`https://gitee.com/api/v5/repos/cuckoohello/geekplay-releases/releases/latest`.
-
-Each release provides a `geekplay-X.Y.Z.json` attachment next to the APK. Failed
-checks or invalid downloads report the error; they do not try another backend.
-GitHub Releases archives the same signed APK and manifest, but the private GitHub
-repository is not an unauthenticated client update source.
-
-The manifest schema remains version 1 and includes `packageName`, `versionCode`,
-`versionName`, `minSdk`, `apkFile`, `sha256`, `sizeBytes`, `publishedAt`, and
-localized `releaseNotes`. Only a higher `versionCode` is considered an update;
-the display version is not used for ordering.
-
-The release must match `com.geekplay`, require a supported Android version, and
-be signed with the installed application's certificate. A feed for the previous
-`com.shihab.geekplay` package is not a compatible update and is clearly reported
-as such; it is not downloaded or installed. Publish matching release manifests
-and APKs to Gitee before relying on this update path. This feature does
-not change either source's release configuration or publish an APK.
+By default the app checks the Cloudflare manifest, then Gitee's latest release, then the GitHub releases list. An unreachable or invalid source, or a manifest for another package, allows the check to continue. The first usable manifest determines the result. The app compares `versionCode` with the installed build and checks the device's Android version. [Source selection](../app/src/main/java/com/geekplay/update/AppUpdateManager.kt) · [Android compatibility](../specs/android-compatibility.md)
 
 ## Download and installation
 
-Downloads are opt-in. The app verifies file size, SHA-256, package identity,
-version and signing certificate, and verifies the downloaded file again before
-opening the installer. An update cannot install over an active or pending
-projection session, and the app never disconnects a session on the user's
-behalf. On Android 8 and later, installation-source permission is requested only
-when the user taps the installation action. Android then asks for installation
-confirmation; there is no silent install or automatic restart.
+1. Select **Download**. The APK comes from the selected manifest. A failed transfer or verification is reported and partial files are discarded. Mirror fallback applies to the manifest check.
+2. Select **Install** after projection has stopped. GeekPlay rechecks the downloaded APK. On Android 8 or later, allow installation from this source if prompted, then confirm in the Android installer.
+3. Within the running app you can leave Settings and return to the download. After process exit, check again to start a fresh download. Automatic-check dates survive process restarts. [Updater tests](../app/src/test/java/com/geekplay/update/AppUpdateControllerTest.kt)
 
-The updater keeps download progress and verified-file state across settings
-navigation and protocol/Activity changes within the running application. After
-the application process ends, check the update again to download a fresh copy.
-Automatic-check timestamps persist across process restarts.
+For signing, publishing the same files to all three destinations and recovering an interrupted release, see the [release runbook](releasing.md).
