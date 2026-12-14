@@ -37,10 +37,11 @@ source commit and `RELEASE_TAG` to the matching `vX.Y.Z` tag.
 
 ## Release optimization
 
-Release builds use R8 shrinking and optimization with obfuscation off: app
+Release builds use R8 shrinking with obfuscation and optimization off: app
 names, BouncyCastle, JmDNS and enums are preserved, and resource shrinking
-stays off. This keeps reflective protocol code and cryptography intact while
-cutting dex size and install-time dexopt on older head units.
+stays off. Optimization remains disabled because it breaks E01's reflective
+access to the ECARX Bluetooth services. Shrinking still cuts dex size and
+install-time dexopt on older head units.
 
 ## GitHub configuration
 

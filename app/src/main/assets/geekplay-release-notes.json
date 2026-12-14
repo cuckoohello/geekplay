@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "versionName": "0.9.16",
+      "releaseNotes": {
+        "en": "- Fixed an issue on some E01 head units where Wireless CarPlay did not show the paired iPhone in 0.9.14 and 0.9.15.",
+        "zh-CN": "- 修复部分 E01 车机在 0.9.14 和 0.9.15 上无线 CarPlay 不显示已配对 iPhone 的问题。"
+      }
+    },
+    {
       "versionName": "0.9.15",
       "releaseNotes": {
         "en": "- Plugging in an iPhone while GeekPlay is in the foreground now starts a wired CarPlay connection.\n- Wired CarPlay preserves received USB data when a read completes at the timeout boundary and correctly handles repeated, overlapping and out-of-order TCP packets.\n- Wired CarPlay releases resources in order during disconnects and reconnects, waiting for in-flight USB writes before releasing interfaces and continuing cleanup after a partial failure.\n- CarPlay smoothness testing handles screens with little change. It keeps current settings when no stutter is found and avoids repeated recommendations when they are already optimal.",
